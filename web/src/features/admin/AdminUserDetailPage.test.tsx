@@ -31,6 +31,17 @@ it.each([['an app', 'Authentication code', '123 456', '123456'], ['a recovery', 
   await waitFor(() => expect(privateRequest).toHaveBeenCalledExactlyOnceWith('POST', '/api/private/admin/users/3/password-reset', { body: { password: 'admin-password', totp_code: sent } }))
 })
 
+it('does not ask an administrator without a password for one', async () => {
+  const client = new QueryClient()
+  client.setQueryData(['me'], { user: { id: 1, name: 'A', email: 'a@example.test', password_set: false }, memberships: [] })
+  client.setQueryData(['auth-config'], { signup: 'invite' })
+  render(<QueryClientProvider client={client}><AdminUserDetailPage userId={3} adminTotpEnabled /></QueryClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Send password reset' }))
+  expect(await screen.findByText(/^Your account has no password/)).toBeVisible()
+  expect(document.querySelector('input')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull()
+})
+
 it('drops the error after a change to a recovery code', async () => {
   privateRequest.mockReset().mockRejectedValue(new Error('code is invalid'))
   render(<QueryClientProvider client={new QueryClient()}><AdminUserDetailPage userId={3} adminTotpEnabled /></QueryClientProvider>)

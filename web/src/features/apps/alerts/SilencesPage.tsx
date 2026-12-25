@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 
+import { LocalTimeInput } from '@/components/LocalTimeInput'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
@@ -12,9 +13,10 @@ import { type AlertRule, useAlerts } from '@/features/settings/alertsApi'
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 import { knownZone } from '@/lib/format'
+import { incompleteTime, readLocalTime } from '@/lib/localTime'
 
 import { CheckField, selectClass } from './fieldBits'
-import { formatInZone, localInstant, nextOccurrences } from './maintenance'
+import { formatInZone, nextOccurrences } from './maintenance'
 
 export type AlertSilence = components['schemas']['AlertSilence']
 type SilenceInput = components['schemas']['AlertSilenceInput']
@@ -90,13 +92,26 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
   const windowZone = knownZone(tz) === tz ? tz : projectZone
   const preview = kind === 'maintenance' ? safePreview(weekdays, startTime, duration, tz) : []
 
+  function changeKind(next: 'silence' | 'maintenance') {
+    setKind(next)
+    // The other type has fields of its own, and they cannot show half a date.
+    const complete = (value: string) => (value === incompleteTime ? '' : value)
+    setStarts(complete)
+    setEnds(complete)
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault()
     const input: SilenceInput = { kind, reason, ...(alertId ? { alert_id: Number(alertId) } : {}) }
     if (kind === 'silence') {
-      Object.assign(input, { starts_at: localInstant(starts, projectZone), ends_at: localInstant(ends, projectZone) })
+      const start = readLocalTime(starts, projectZone)
+      const end = readLocalTime(ends, projectZone)
+      if ('error' in start || 'error' in end || !end.iso) return
+      Object.assign(input, { starts_at: start.iso ?? undefined, ends_at: end.iso })
     } else {
-      Object.assign(input, { weekdays, start_time: startTime, duration_minutes: duration, tz, ...(ends ? { ends_at: localInstant(ends, windowZone) } : {}) })
+      const until = readLocalTime(ends, windowZone)
+      if ('error' in until) return
+      Object.assign(input, { weekdays, start_time: startTime, duration_minutes: duration, tz, ...(until.iso ? { ends_at: until.iso } : {}) })
     }
     void onCreate(input).catch(() => undefined)
   }
@@ -108,7 +123,7 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="silence-kind">{t.silences.type}</FieldLabel>
-            <select id="silence-kind" className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as 'silence' | 'maintenance')}>
+            <select id="silence-kind" className={selectClass} value={kind} onChange={(e) => changeKind(e.target.value as 'silence' | 'maintenance')}>
               <option value="silence">{t.silences.typeSilence}</option><option value="maintenance">{t.silences.typeMaintenance}</option>
             </select>
           </Field>
@@ -122,13 +137,13 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
         </div>
         {kind === 'silence' ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field>
+            <Field className="has-aria-invalid:text-destructive">
               <FieldLabel htmlFor="silence-starts">{t.silences.starts}</FieldLabel>
-              <Input id="silence-starts" type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} />
+              <LocalTimeInput id="silence-starts" value={starts} zone={projectZone} onChange={setStarts} />
             </Field>
-            <Field>
+            <Field className="has-aria-invalid:text-destructive">
               <FieldLabel htmlFor="silence-ends">{t.silences.ends}</FieldLabel>
-              <Input id="silence-ends" required type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
+              <LocalTimeInput id="silence-ends" required value={ends} zone={projectZone} onChange={setEnds} />
             </Field>
             <FieldDescription className="sm:col-span-2">{t.silences.zoneNote(projectZone)}</FieldDescription>
           </div>
@@ -157,9 +172,9 @@ function SilenceForm({ rules, siteTimezone, error, pending, onCreate }: {
                 <Input id="silence-tz" required value={tz} onChange={(e) => setTz(e.target.value)} />
               </Field>
             </div>
-            <Field>
+            <Field className="has-aria-invalid:text-destructive">
               <FieldLabel htmlFor="silence-until">{t.silences.until}</FieldLabel>
-              <Input id="silence-until" aria-describedby="silence-until-zone" type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
+              <LocalTimeInput id="silence-until" aria-describedby="silence-until-zone" value={ends} zone={windowZone} onChange={setEnds} />
               <FieldDescription id="silence-until-zone">{t.silences.tz} · <bdi>{windowZone}</bdi></FieldDescription>
             </Field>
             <div aria-label={t.silences.next} role="status" className="rounded-lg bg-muted/40 p-3 text-sm">

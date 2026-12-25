@@ -28,11 +28,11 @@ const base: ShortLink = {
 }
 const expired: ShortLink = { ...base, id: 2, slug: 'old', name: 'Old promo', status: 'expired', clicks: 3, short_url: 'https://sm.example.test/l/old' }
 
-function renderPage(canManage = true) {
+function renderPage(canManage = true, timezone = 'Asia/Kolkata') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return renderWithRouter(
     <QueryClientProvider client={client}>
-      <LinksPage canManage={canManage} org="acme" siteId={7} siteSlug="main" />
+      <LinksPage canManage={canManage} org="acme" siteId={7} siteSlug="main" timezone={timezone} />
     </QueryClientProvider>,
   )
 }
@@ -107,17 +107,43 @@ describe('LinksPage', () => {
     expect(options.body).toMatchObject({
       name: 'Launch', destination: 'https://supermetry.com/launch', slug: 'launch', utm_campaign: 'oct', enabled: true, click_limit: 50,
     })
-    expect(options.body.expires_at).toBe(new Date('2030-01-02T03:04').toISOString())
+    expect(options.body.expires_at).toBe('2030-01-01T21:34:00.000Z')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('says when the clocks skip the expiry, and saves nothing', async () => {
+    renderPage(true, 'Europe/Berlin')
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Spring sale' }))
+    const dialog = await screen.findByRole('dialog')
+    const expires = within(dialog).getByLabelText('Expires')
+    fireEvent.change(expires, { target: { value: '2030-03-31T02:30' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save link' }))
+    expect(expires).toBeInvalid()
+    expect(expires).toHaveAccessibleDescription(/This time does not exist: the clocks skip it on that day\. Choose another time\./)
+    expect(patch).not.toHaveBeenCalled()
+  })
+
+  it('does not save a link without the expiry that it cannot read', async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Spring sale' }))
+    const dialog = await screen.findByRole('dialog')
+    const expires = within(dialog).getByLabelText('Expires')
+    fireEvent.change(expires, { target: { value: '20266-05-06T10:00' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save link' }))
+    fireEvent.submit(expires.closest('form')!)
+    expect(expires).toHaveAccessibleDescription(/^Enter a full date and time/)
+    expect(patch).not.toHaveBeenCalled()
+  })
+
   it('edits with a patch that clears an expiry and shows server validation errors', async () => {
+    get.mockResolvedValue({ data: [{ ...base, expires_at: '2030-01-01T21:34:00Z' }], response: { status: 200 } })
     patch.mockResolvedValueOnce({ error: { detail: 'destination must start with http:// or https://' }, response: { status: 400 } })
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Spring sale' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByLabelText('Name')).toHaveValue('Spring sale')
     fireEvent.change(within(dialog).getByLabelText('Short URL ending'), { target: { value: 'spring2' } })
+    fireEvent.change(within(dialog).getByLabelText('Expires'), { target: { value: '' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save link' }))
     expect(await within(dialog).findByText(/must start with http/)).toBeInTheDocument()
     const [path, options] = patch.mock.calls[0]!

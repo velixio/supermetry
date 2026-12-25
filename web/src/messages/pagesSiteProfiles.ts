@@ -47,6 +47,8 @@ export const pagesSiteProfiles = {
     },
     delete: 'Delete profile',
     deleteTitle: fmt('Delete {externalId}?', (externalId: string) => ({ externalId })),
+    // Shown before deleteDescription in an app project, where a profile is an install.
+    deleteDescriptionApp: "This deletes the event bodies, attachments and feedback of this install's error events, whoever used it, and removes the install's ID from error events and sessions.",
     deleteDescription: 'This permanently erases this profile and its events. Error reports in a linked app project stay, but the ID is removed from those recognized as coming from this person. App projects this website was linked to earlier are not included. Historical aggregate rollups cannot be un-counted. This action cannot be undone.',
     cancel: 'Cancel',
     deleteConfirm: 'Delete profile permanently',
@@ -111,6 +113,7 @@ export const pagesSiteProfiles = {
     loading: 'Loading events',
     // The nameless signal of the tracker, sent when a page is left.
     timeOnPage: 'Time on page',
+    kinds: { pageview: 'Pageview', event: 'Event' },
     noneTitle: 'No events found',
     noneDescription: 'Try another date range, event name, or filter.',
     tableLabel: 'Events',

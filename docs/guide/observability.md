@@ -121,8 +121,8 @@ and lower never do. Records group by exception type and message (with a
 stack trace from `exception.stacktrace` when present), or by the message with
 numbers normalised, and the issue shows "From logs" as its source.
 
-- One logs request creates at most 100 issue events; the rest are counted as
-  `log_issue_capped` in the drop counters. The request itself still succeeds.
+- One logs request creates at most 100 issue events; the rest are
+  stored in Logs only, and nothing counts them. The request itself still succeeds.
 - A record over the daily logs quota is not stored in Logs, but its issue is
   still created. Issues are limited only by the key's event budget and the
   app's error quota.

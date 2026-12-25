@@ -20,6 +20,27 @@ import (
 	"supermetry/internal/writer"
 )
 
+func newBenchmarkHandler(b *testing.B, queueSize int) *ingest.Handler {
+	b.Helper()
+	pool, _ := testpg.New(b)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		b.Fatal(err)
+	}
+	clk := &fakeClock{now: fakeNow()}
+	saltStore := salts.New(pool, clk)
+	if err := saltStore.Refresh(ctx); err != nil {
+		b.Fatal(err)
+	}
+	enricher, err := enrich.New("")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = enricher.Close() })
+	sessions := session.NewMemory(4, clk)
+	return &ingest.Handler{Sites: siteRegistry{site: sites.Site{ID: 1, PublicID: "abc123", TZ: time.UTC, Retention: db.Ret30, AllowedHosts: []string{"supermetry.com"}}}, Enricher: enricher, Salts: saltStore, Dict: dict.New(pool), Sessions: sessions, Clock: clk, Writer: writer.New(nil, sessions, queueSize, time.Hour, time.Hour)}
+}
+
 func BenchmarkHandlerCapacity(b *testing.B) {
 	for _, saturated := range []bool{false, true} {
 		name := "warm_normal"
@@ -28,29 +49,13 @@ func BenchmarkHandlerCapacity(b *testing.B) {
 		}
 		b.Run(name, func(b *testing.B) {
 			b.StopTimer()
-			pool, _ := testpg.New(b)
-			ctx := context.Background()
-			if err := db.Migrate(ctx, pool); err != nil {
-				b.Fatal(err)
-			}
-			clk := &fakeClock{now: fakeNow()}
-			saltStore := salts.New(pool, clk)
-			if err := saltStore.Refresh(ctx); err != nil {
-				b.Fatal(err)
-			}
-			enricher, err := enrich.New("")
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.Cleanup(func() { _ = enricher.Close() })
-			sessions := session.NewMemory(4, clk)
 			// No database consumer is needed: all timed events fit. Fixtures, warming
 			// and queue allocation are outside the timer; normal never becomes full.
 			queueSize := b.N + 1
 			if saturated {
 				queueSize = 1
 			}
-			h := &ingest.Handler{Sites: siteRegistry{site: sites.Site{ID: 1, PublicID: "abc123", TZ: time.UTC, Retention: db.Ret30, AllowedHosts: []string{"supermetry.com"}}}, Enricher: enricher, Salts: saltStore, Dict: dict.New(pool), Sessions: sessions, Clock: clk, Writer: writer.New(nil, sessions, queueSize, time.Hour, time.Hour)}
+			h := newBenchmarkHandler(b, queueSize)
 			request := func() int {
 				req := httptest.NewRequest(http.MethodPost, "/api/event", strings.NewReader(okBody))
 				req.Header.Set("User-Agent", testUA)

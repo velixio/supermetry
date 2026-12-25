@@ -30,22 +30,22 @@ function load(api, href = "https://supermetry.com/page") {
 }
 
 // Default and direct events endpoints load replay from the origin.
-assert.deepEqual(load(undefined), {src: "https://supermetry.com/replay.js", base: "https://supermetry.com"});
-assert.deepEqual(load("https://app.supermetry.com/api/public/v1/events"), {src: "https://app.supermetry.com/replay.js", base: "https://app.supermetry.com"});
+assert.deepEqual(load(undefined), {src: "https://supermetry.com/replay.js?2", base: "https://supermetry.com"});
+assert.deepEqual(load("https://app.supermetry.com/api/public/v1/events"), {src: "https://app.supermetry.com/replay.js?2", base: "https://app.supermetry.com"});
 
 // A first-party proxy under a path prefix keeps the prefix.
-assert.deepEqual(load("/sm/api/public/v1/events"), {src: "https://supermetry.com/sm/replay.js", base: "https://supermetry.com/sm"});
-assert.deepEqual(load("https://supermetry.com/a/b/api/public/v1/events"), {src: "https://supermetry.com/a/b/replay.js", base: "https://supermetry.com/a/b"});
-assert.deepEqual(load("/sm/api/public/v1/events/"), {src: "https://supermetry.com/sm/replay.js", base: "https://supermetry.com/sm"});
+assert.deepEqual(load("/sm/api/public/v1/events"), {src: "https://supermetry.com/sm/replay.js?2", base: "https://supermetry.com/sm"});
+assert.deepEqual(load("https://supermetry.com/a/b/api/public/v1/events"), {src: "https://supermetry.com/a/b/replay.js?2", base: "https://supermetry.com/a/b"});
+assert.deepEqual(load("/sm/api/public/v1/events/"), {src: "https://supermetry.com/sm/replay.js?2", base: "https://supermetry.com/sm"});
 
 // A custom event path (SUPERMETRY_EVENT_PATH) has no known suffix: fall back to the origin.
-assert.deepEqual(load("/a/e"), {src: "https://supermetry.com/replay.js", base: "https://supermetry.com"});
+assert.deepEqual(load("/a/e"), {src: "https://supermetry.com/replay.js?2", base: "https://supermetry.com"});
 
 // The site's neutral events path loads the recorder from the neutral base and
 // hands that base to the recorder; a custom path that merely contains /e/
 // for another name stays classic.
-assert.deepEqual(load("https://app.supermetry.com/e/abc123def456"), {src: "https://app.supermetry.com/e/abc123def456/r.js", base: "https://app.supermetry.com", neutral: "https://app.supermetry.com/e/abc123def456"});
-assert.deepEqual(load("/sm/e/abc123def456/"), {src: "https://supermetry.com/sm/e/abc123def456/r.js", base: "https://supermetry.com", neutral: "https://supermetry.com/sm/e/abc123def456"});
-assert.deepEqual(load("/e/collect"), {src: "https://supermetry.com/replay.js", base: "https://supermetry.com"});
+assert.deepEqual(load("https://app.supermetry.com/e/abc123def456"), {src: "https://app.supermetry.com/e/abc123def456/r.js?2", base: "https://app.supermetry.com", neutral: "https://app.supermetry.com/e/abc123def456"});
+assert.deepEqual(load("/sm/e/abc123def456/"), {src: "https://supermetry.com/sm/e/abc123def456/r.js?2", base: "https://supermetry.com", neutral: "https://supermetry.com/sm/e/abc123def456"});
+assert.deepEqual(load("/e/collect"), {src: "https://supermetry.com/replay.js?2", base: "https://supermetry.com"});
 
 console.log("tracker replay runtime contract ok");

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"supermetry/internal/scheduler"
+	"supermetry/internal/shownerror"
 )
 
 const (
@@ -50,6 +51,38 @@ var (
 	// should replace or clear the token.
 	ErrTokenIgnored = errors.New("ghstars: github rejected the stored token (401); synced without it, replace or clear the token in the repository settings")
 )
+
+var errTokenLost = errors.New("stored token cannot be decrypted")
+
+// answerError is an error about what GitHub answered. People see its text.
+type answerError struct{ error }
+
+func (e answerError) Unwrap() error { return e.error }
+
+// connectionError reports that no complete answer came. Its cause can name
+// addresses of this network.
+type connectionError struct{ error }
+
+func (e connectionError) Unwrap() error { return e.error }
+
+// shownError is the text of a failed run on the repository's page.
+func shownError(ctx context.Context, repoID int64, err error) string {
+	for _, known := range []error{ErrTokenRequired, ErrTokenIgnored, errTokenLost} {
+		if err == known {
+			return known.Error()
+		}
+	}
+	var answer answerError
+	if errors.As(err, &answer) {
+		return truncateError(answer)
+	}
+	text := shownerror.Internal(ctx, "github star sync failed", err, "repo_id", repoID)
+	var connection connectionError
+	if errors.As(err, &connection) {
+		return "GitHub could not be reached or did not answer completely; the next sync tries again"
+	}
+	return text
+}
 
 // Client reads one repository from the GitHub REST API. The host is the fixed
 // GitHub API unless BaseURL overrides it for tests.
@@ -106,7 +139,7 @@ func refused(base error, path string, resp *http.Response) error {
 	if needed := resp.Header.Get("X-Accepted-GitHub-Permissions"); needed != "" {
 		detail += "; needs token permissions: " + needed
 	}
-	return fmt.Errorf("%w%s)", base, detail)
+	return answerError{fmt.Errorf("%w%s)", base, detail)}
 }
 
 func (c *Client) get(ctx context.Context, path string, query url.Values, accept string, out any) error {
@@ -134,7 +167,7 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, accept 
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("github request: %w", err)
+		return connectionError{fmt.Errorf("github request: %w", err)}
 	}
 	defer resp.Body.Close()
 	switch {
@@ -149,14 +182,14 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, accept 
 	case resp.StatusCode == http.StatusUnprocessableEntity:
 		message := githubMessage(resp)
 		if strings.Contains(message, "pagination is limited") {
-			return fmt.Errorf("%w (GET %s)%s", ErrPaginationLimited, path, message)
+			return answerError{fmt.Errorf("%w (GET %s)%s", ErrPaginationLimited, path, message)}
 		}
-		return fmt.Errorf("github request: status %d (GET %s)%s", resp.StatusCode, path, message)
+		return answerError{fmt.Errorf("github request: status %d (GET %s)%s", resp.StatusCode, path, message)}
 	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("github request: status %d (GET %s)%s", resp.StatusCode, path, githubMessage(resp))
+		return answerError{fmt.Errorf("github request: status %d (GET %s)%s", resp.StatusCode, path, githubMessage(resp))}
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponse)).Decode(out); err != nil {
-		return fmt.Errorf("decode github response: %w", err)
+		return connectionError{fmt.Errorf("decode github response: %w", err)}
 	}
 	return nil
 }
@@ -206,7 +239,7 @@ func (c *Client) Stargazers(ctx context.Context, repo string) ([]Stargazer, erro
 			return all, nil
 		}
 	}
-	return nil, fmt.Errorf("github stargazers: more than %d pages", maxPages)
+	return nil, answerError{fmt.Errorf("github stargazers: more than %d pages", maxPages)}
 }
 
 // ReconcileJob returns the daily scheduler job. It also runs at startup, which
@@ -372,7 +405,7 @@ func (s *Service) reconcileLocked(ctx context.Context, id int64) error {
 	runErr := s.reconcile(ctx, r)
 	status := (*string)(nil)
 	if runErr != nil {
-		msg := truncateError(runErr)
+		msg := shownError(ctx, id, runErr)
 		status = &msg
 	}
 	if _, err := s.pool.Exec(ctx, `update github_star_repos set last_reconcile_at=$2, last_error=$3 where id=$1`, id, s.Now(), status); err != nil {
@@ -386,7 +419,7 @@ func (s *Service) reconcile(ctx context.Context, r repoRow) error {
 	if len(r.tokenEnc) > 0 {
 		var err error
 		if token, err = s.open(r.tokenEnc); err != nil {
-			return errors.New("stored token cannot be decrypted")
+			return errTokenLost
 		}
 	}
 	err := s.reconcileWith(ctx, r, token)

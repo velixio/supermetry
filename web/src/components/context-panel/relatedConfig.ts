@@ -27,8 +27,6 @@ export const RELATED: Record<PageKey, readonly PageKey[]> = {
   'settings/installation': ['settings/tracking', 'settings/general', 'settings/integrations'],
   'settings/tracking': ['settings/installation', 'settings/replay', 'settings/general'],
   'settings/replay': ['settings/tracking', 'settings/general', 'org/replay-storage'],
-  'settings/goals': ['goals', 'funnels', 'settings/alerts'],
-  'settings/funnels': ['funnels', 'settings/goals'],
   'settings/alerts': ['settings/monitors', 'settings/alert-silences', 'settings/notification-history'],
   'settings/alert-silences': ['settings/alerts', 'settings/notification-history'],
   'settings/monitors': ['settings/alerts', 'settings/notification-history'],
@@ -60,7 +58,7 @@ export const RELATED: Record<PageKey, readonly PageKey[]> = {
 
 /** Pages whose route reads the period, comparison and filters from the URL, so a link can carry them. */
 export const CARRIES_SEARCH: ReadonlySet<PageKey> = new Set([
-  'dashboard', 'events', 'sessions', 'journeys', 'retention', 'cohorts', 'heatmaps', 'vitals', 'revenue', 'replays', 'profiles',
+  'dashboard', 'events', 'sessions', 'journeys', 'retention', 'cohorts', 'heatmaps', 'vitals', 'revenue', 'replays', 'profiles', 'funnels', 'goals',
 ])
 const CARRIED = ['period', 'from', 'to', 'compare', 'f'] as const
 

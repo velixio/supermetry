@@ -31,6 +31,9 @@ function mockApi(options: { apps?: typeof sites; linked?: number | null } = {}) 
   })
 }
 
+Element.prototype.scrollIntoView = () => undefined
+Element.prototype.hasPointerCapture = () => false
+
 describe('AppLinkSetting', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
@@ -39,7 +42,8 @@ describe('AppLinkSetting', () => {
     mockApi({ linked: 13 })
     renderSetting()
     const select = await screen.findByLabelText('Send diagnostic reports to app')
-    await waitFor(() => expect(select).toHaveValue('13'))
+    await waitFor(() => expect(select).toHaveTextContent('Mobile app'))
+    fireEvent.click(select)
     expect(screen.getByRole('option', { name: 'Desktop app' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Website' })).not.toBeInTheDocument()
   })
@@ -48,10 +52,13 @@ describe('AppLinkSetting', () => {
     mockApi()
     renderSetting()
     const select = await screen.findByLabelText('Send diagnostic reports to app')
-    fireEvent.change(select, { target: { value: '12' } })
+    fireEvent.keyDown(select, { key: 'ArrowDown' })
+    expect(privateRequest).not.toHaveBeenCalledWith('PUT', expect.anything(), expect.anything())
+    fireEvent.click(await screen.findByRole('option', { name: 'Desktop app' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PUT', '/api/private/sites/4/app-link', { orgId: 3, body: { app_site_id: 12 } }))
-    await waitFor(() => expect(select).toHaveValue('12'))
-    fireEvent.change(select, { target: { value: '' } })
+    await waitFor(() => expect(select).toHaveTextContent('Desktop app'))
+    fireEvent.click(select)
+    fireEvent.click(await screen.findByRole('option', { name: 'None' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PUT', '/api/private/sites/4/app-link', { orgId: 3, body: { app_site_id: null } }))
   })
 

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 
-import { en } from '@/messages/en'
+import { mainJourneys } from '@/messages/mainJourneys'
 
 import type { JourneyDirection } from './types'
 
@@ -16,7 +16,7 @@ type JourneyControlsProps = {
   onChange: (value: { direction: JourneyDirection; path: string; steps: number }) => void
 }
 
-const t = en.journeyUi
+const t = mainJourneys
 
 const selectClass =
   'h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'

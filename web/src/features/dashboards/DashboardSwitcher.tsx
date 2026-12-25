@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 
 import { ChevronDownIcon, LayoutDashboardIcon, PlusIcon } from 'lucide-react'
 
+import { switcherWidth } from '@/components/HeaderFilters'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -13,6 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
 import { dashboardView } from '@/messages/dashboardView'
 import { en } from '@/messages/en'
 
@@ -53,10 +55,10 @@ export function DashboardSwitcher({ siteId, value, onChange, onDefault, canWrite
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button aria-label={pagesReportMisc.dashboards.switcherLabel(dashboardView.switcher.trigger, currentName)} className="max-sm:min-h-11 max-sm:shrink min-w-0 max-w-full justify-between gap-1.5 px-2 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground sm:max-w-64" size="sm" type="button" variant="ghost">
-          <LayoutDashboardIcon aria-hidden="true" className="sm:hidden" />
-          <span className="truncate max-sm:sr-only">{currentName}</span>
-          <ChevronDownIcon aria-hidden="true" className="shrink-0 max-sm:hidden" />
+        <Button aria-label={pagesReportMisc.dashboards.switcherLabel(dashboardView.switcher.trigger, currentName)} className={cn('max-sm:min-h-11 max-sm:shrink min-w-0 max-w-full justify-between gap-1.5 px-2! text-muted-foreground hover:text-foreground data-[state=open]:text-foreground max-sm:justify-center @max-[40rem]/filters:justify-center', switcherWidth)} size="sm" title={currentName} type="button" variant="ghost">
+          <LayoutDashboardIcon aria-hidden="true" className="sm:hidden @max-[40rem]/filters:block" />
+          <span className="truncate max-sm:sr-only @max-[40rem]/filters:sr-only">{currentName}</span>
+          <ChevronDownIcon aria-hidden="true" className="shrink-0 max-sm:hidden @max-[40rem]/filters:hidden" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">

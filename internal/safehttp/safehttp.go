@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 )
 
 type Resolver interface {
@@ -15,9 +16,37 @@ type Resolver interface {
 
 type DialContextFunc func(context.Context, string, string) (net.Conn, error)
 
+// AddressRule decides whether a connection to host may use address. The host
+// is the name or literal the caller dials, in lower case and without a port.
+type AddressRule func(host string, address netip.Addr) bool
+
+// ErrBlockedAddress is returned when a destination resolves to an address the
+// caller may not reach.
+var ErrBlockedAddress = errors.New("destination resolves to a blocked address")
+
 // GuardedDial resolves the complete address set before dialing and rejects the
 // destination if any answer is blocked. This prevents mixed-answer rebinding.
 func GuardedDial(resolver Resolver, dial DialContextFunc, allowPrivate bool) DialContextFunc {
+	return guardedDial(resolver, dial, func(_ string, address netip.Addr) bool {
+		return allowPrivate || !BlockedAddress(address)
+	})
+}
+
+// GuardedDialRule is GuardedDial with a rule instead of a switch. Every
+// resolved address must be public or a PrivateNetworkAddress, and the rule must
+// accept it. No rule can open link-local, metadata, multicast or reserved
+// addresses.
+func GuardedDialRule(resolver Resolver, dial DialContextFunc, rule AddressRule) DialContextFunc {
+	return guardedDial(resolver, dial, func(host string, address netip.Addr) bool {
+		// Only link-local addresses need a zone, and those are never allowed.
+		if address.Zone() != "" || BlockedAddress(address) && !PrivateNetworkAddress(address) {
+			return false
+		}
+		return rule(strings.ToLower(host), address.Unmap())
+	})
+}
+
+func guardedDial(resolver Resolver, dial DialContextFunc, allowed AddressRule) DialContextFunc {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
@@ -33,8 +62,8 @@ func GuardedDial(resolver Resolver, dial DialContextFunc, allowPrivate bool) Dia
 			}
 		}
 		for _, resolved := range addresses {
-			if !allowPrivate && BlockedAddress(resolved) {
-				return nil, errors.New("destination resolves to a blocked address")
+			if !allowed(host, resolved) {
+				return nil, ErrBlockedAddress
 			}
 		}
 		for _, resolved := range addresses {
@@ -45,6 +74,34 @@ func GuardedDial(resolver Resolver, dial DialContextFunc, allowPrivate bool) Dia
 		}
 		return nil, errors.New("connect to destination host")
 	}
+}
+
+var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
+
+// Metadata services that live inside otherwise private ranges. The IPv4 ones
+// at 169.254.0.0/16 are link-local and need no entry.
+var metadataPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("100.100.100.200/32"),     // Alibaba Cloud
+	netip.MustParsePrefix("fd00:ec2::/32"),          // AWS
+	netip.MustParsePrefix("fd20:ce::254/128"),       // Google Cloud
+	netip.MustParsePrefix("fd00:c1::a9fe:a9fe/128"), // Oracle Cloud
+	netip.MustParsePrefix("fd00:42::42/128"),        // Scaleway
+}
+
+// PrivateNetworkAddress reports whether an address belongs to a network an
+// operator can run services in: private ranges, loopback and shared address
+// space (100.64.0.0/10, used by Tailscale), without known metadata services.
+func PrivateNetworkAddress(address netip.Addr) bool {
+	address = address.Unmap()
+	if address.Zone() != "" || !address.IsPrivate() && !address.IsLoopback() && !sharedAddressSpace.Contains(address) {
+		return false
+	}
+	for _, prefix := range metadataPrefixes {
+		if prefix.Contains(address) {
+			return false
+		}
+	}
+	return true
 }
 
 var blockedPrefixes = []netip.Prefix{

@@ -17,6 +17,8 @@ import (
 	"supermetry/internal/orgbundle"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/problemcode"
+	"supermetry/internal/reqlog"
 )
 
 // Organization-level export and portability: scheduled exports to S3-compatible
@@ -206,13 +208,20 @@ func (h *handler) testExportSchedule(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	err := svc.Test(ctx, principal.OrgID, id)
+	var storage *exportschedule.StorageError
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	case errors.Is(err, exportschedule.ErrNotFound):
-		exportScheduleError(w, err)
-	default:
+	case errors.Is(err, exportschedule.ErrInvalidDestination):
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+	case errors.As(err, &storage) && storage.Answer() != "":
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": storage.Answer()})
+	case errors.As(err, &storage):
+		reqlog.Failure(w, r, "export storage could not be reached", err)
+		code, _ := problemcode.Of(exportschedule.Unreachable)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": exportschedule.Unreachable, "code": code})
+	default:
+		exportScheduleError(w, err)
 	}
 }
 

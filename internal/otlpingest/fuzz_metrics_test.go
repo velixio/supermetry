@@ -1,6 +1,7 @@
 package otlpingest
 
 import (
+	"bytes"
 	"os"
 	"testing"
 
@@ -26,7 +27,7 @@ func FuzzDecodeMetrics(f *testing.F) {
 		if asJSON {
 			req, err = DecodeMetricsJSON(b)
 		} else {
-			req, err = DecodeMetricsProto(b)
+			req, err = DecodeMetricsProto(bytes.Clone(b))
 		}
 		if err != nil {
 			return

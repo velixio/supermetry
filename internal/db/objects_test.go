@@ -11,6 +11,7 @@ import (
 
 // A restore replaces exactly the objects in this list.
 func TestOwnObjectsAreThoseOfAMigratedDatabase(t *testing.T) {
+	t.Parallel()
 	pool, schema := testpg.New(t)
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)

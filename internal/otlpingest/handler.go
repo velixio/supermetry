@@ -280,6 +280,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fit := h.budget.Take(site.ID, n, now)
 		if fit < n {
 			h.count("span_rate_limited", n-fit)
+			h.intake.Drop(site, now, dropstats.AppSpansRateLimited)
 			rejected += n - fit
 			clear(batch[fit:]) // the queue keeps the array
 			batch = batch[:fit]

@@ -53,6 +53,12 @@ const (
 	AppCheckInNoSchedule // check-ins for an unknown monitor, sent without a schedule
 	AppRequestBusy       // requests refused because the server had no room or time for them
 	AppRequestTooLarge   // requests over a size limit
+	// The next three count errors that are stored, but not completely.
+	AppDetailsSkipped     // no room to resolve the stack, read the crash dump or store the details
+	AppMinidumpUnreadable // the crash dump is damaged, no minidump or too large
+	AppMinidumpEventLost  // the event sent beside an uploaded crash dump cannot be read
+	AppSpansRateLimited   // requests with spans over the project's limit per minute
+	AppNotStored          // accepted, but never stored: the database was away or refused it, or has no partition for its day
 	reasonCount
 )
 
@@ -64,6 +70,9 @@ var reasonNames = [...]string{
 	"app_filtered", "app_key_refused", "app_origin_refused", "app_rate_limited_ip",
 	"app_checkin_invalid", "app_checkin_no_schedule",
 	"app_request_busy", "app_request_too_large",
+	"app_details_skipped", "app_minidump_unreadable", "app_minidump_event_lost",
+	"app_spans_rate_limited",
+	"app_not_stored",
 }
 
 func (r Reason) String() string {

@@ -39,18 +39,27 @@ export const pagesSettingsApp = {
   },
   erase: {
     title: "Erase a user's data",
-    description: "Deletes the stored event bodies of this user's events and clears the user hash on their event rows. Aggregate counts stay, without any link to the user.",
+    description: 'Deletes what this project stores about a user, an install or both. Enter at least one ID. Issue and session counts stay.',
     userId: 'User id',
     // One sentence around a code word: "The user id your SDK reports with <setUser>."
     userIdHelp: { beforeCode: 'The user id your SDK reports with', afterCode: '.' },
+    installId: 'Install ID',
+    installIdHelp: 'The install ID your app sends with screens and custom events, or the device ID of a Sentry SDK. Sentry SDKs often use the user ID as the device ID: to erase the app opens of its sessions, enter it here too.',
+    tooLong: fmt('The user id is too long: {bytes} bytes, and at most {max} are allowed. A letter outside the English alphabet takes 2 or more bytes.', (bytes: number, max: number) => ({ bytes, max })),
     submit: 'Erase data',
     failed: 'Erasure failed. Run it again to retry.',
     failedWith: fmt('Erasure failed: {error}. Run it again to retry.', (error: string) => ({ error })),
     // The numbers are printed as they are, so these are functions and not plural templates.
     running: fmt('Erasing in the background. {bodies, plural, one {# stored event body} other {# stored event bodies}} deleted and {events, plural, one {# event} other {# events}} anonymized so far.', (bodies: number, events: number) => ({ bodies, events })),
     done: fmt('Erased {bodies, plural, one {# stored event body} other {# stored event bodies}} and anonymized {events, plural, one {# event} other {# events}}.', (bodies: number, events: number) => ({ bodies, events })),
+    runningInstall: "Erasing the install's data in the background. This takes a few minutes.",
+    doneInstall: "Erased the install's data.",
     confirmTitle: "Erase this user's data?",
-    confirmBody: "This permanently deletes the stored event bodies of this user's events. It cannot be undone.",
+    confirmTitleInstall: "Erase this install's data?",
+    // One of these three, depending on the IDs entered.
+    confirmUser: "This permanently deletes this user's event bodies, attachments, feedback and logs, and removes their ID from error events and sessions. An install with the same ID loses its ID there too, so counts of affected installs can change. If an install has the same ID, enter it now: its error events cannot be found later. Without an install ID, screens, custom events, visits and profile stay. It cannot be undone.",
+    confirmBoth: "This permanently deletes this user's event bodies, attachments, feedback and logs, the screens, custom events, visits and profile of the install, and the event bodies, attachments and feedback of the install's error events. It removes both IDs from error events and sessions. An install with the same ID as the user loses its ID there too, so counts of affected installs can change. It cannot be undone.",
+    confirmInstall: "This permanently deletes the screens, custom events, visits and profile of this install, and the event bodies, attachments and feedback of its error events, whoever used it. It removes the install's ID from error events and sessions. Without a user ID, logs and the user's ID on error events stay. It cannot be undone.",
     confirm: 'Erase',
   },
   rules: {

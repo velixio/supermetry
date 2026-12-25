@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // rows lists the releases with a version, oldest first: their projects, the number
@@ -210,17 +212,7 @@ func TestReleaseChangesWhileATokenCreatesIt(t *testing.T) {
 			wg.Go(func() {
 				status, rel = e.json(t, "POST", relBase, ten, map[string]any{"version": "1.0", "status": "archived"})
 			})
-			for waiting, start := 0, time.Now(); waiting < 1; time.Sleep(5 * time.Millisecond) {
-				if time.Since(start) > 30*time.Second {
-					t.Fatal("the request does not wait")
-				}
-				if _, err := tx.Exec(ctx, `select pg_stat_clear_snapshot()`); err != nil {
-					t.Fatal(err)
-				}
-				if err := tx.QueryRow(ctx, `select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`).Scan(&waiting); err != nil {
-					t.Fatal(err)
-				}
-			}
+			waitForLock(t, tx)
 			if err := tx.Commit(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -239,6 +231,80 @@ func TestReleaseChangesWhileATokenCreatesIt(t *testing.T) {
 				t.Errorf("%d %v, releases %q, want %d %v %q", status, rel["ref"], got, code, ref, want)
 			}
 		})
+	}
+}
+
+// A release that gets another project while a limited token changes or deletes it is not
+// the token's any more: the request finds nothing and leaves it alone.
+func TestReleaseChangesWhileATokenUsesIt(t *testing.T) {
+	ctx := context.Background()
+	for _, method := range []string{"PUT", "DELETE"} {
+		for name, change := range map[string]string{
+			"shared":  `update app_releases set site_ids='{10,20}', ref='other' where version='1.0'`,
+			"deleted": `delete from app_releases where version='1.0'`,
+			"nothing": `update app_releases set ref='own' where version='1.0'`,
+		} {
+			t.Run(method+" "+name, func(t *testing.T) {
+				e := newEnv(t, nil)
+				ten := e.svc(t, e.owner, []string{Scope}, []int32{10})
+				e.createRel(t, ten, "1.0", nil)
+				e.setCommits(t, ten, "1.0", commitPayload("aaa1", "first"))
+				tx, err := e.deps.Pool.Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = tx.Rollback(ctx) }()
+				if _, err := tx.Exec(ctx, change); err != nil {
+					t.Fatal(err)
+				}
+				var status int
+				var wg sync.WaitGroup
+				wg.Go(func() {
+					var body any
+					if method == "PUT" {
+						body = map[string]any{"status": "archived", "commits": []any{commitPayload("bbb2", "second")}}
+					}
+					status, _ = e.json(t, method, relBase+"1.0/", ten, body)
+				})
+				waitForLock(t, tx)
+				if err := tx.Commit(ctx); err != nil {
+					t.Fatal(err)
+				}
+				wg.Wait()
+				var got string
+				if err := e.deps.Pool.QueryRow(ctx, `select coalesce(string_agg(site_ids::text||' '||status||' '||ref||' '||
+					(select string_agg(c.sha, ',') from app_release_commits l join app_commits c on c.id=l.commit_id where l.release_id=r.id), '; '), '') from app_releases r`).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				want, code := map[string]string{"shared": "{10,20} open other aaa1", "deleted": "", "nothing": ""}[name], 404
+				if name == "nothing" {
+					code = 204
+					if method == "PUT" {
+						want, code = "{10} archived own bbb2", 200
+					}
+				}
+				if got != want || status != code {
+					t.Errorf("%d, releases %q, want %d %q", status, got, code, want)
+				}
+			})
+		}
+	}
+}
+
+// waitForLock returns when another connection waits for a lock of tx.
+func waitForLock(t *testing.T, tx pgx.Tx) {
+	t.Helper()
+	ctx := context.Background()
+	for waiting, start := 0, time.Now(); waiting < 1; time.Sleep(5 * time.Millisecond) {
+		if time.Since(start) > 30*time.Second {
+			t.Fatal("the request does not wait")
+		}
+		if _, err := tx.Exec(ctx, `select pg_stat_clear_snapshot()`); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.QueryRow(ctx, `select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

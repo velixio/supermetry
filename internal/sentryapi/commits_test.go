@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
+
+	"supermetry/internal/apprelease"
 )
 
 func commitPayload(sha, msg string, files ...[2]string) map[string]any {
@@ -204,7 +207,7 @@ func TestFirstReleaseOfALargeRepository(t *testing.T) {
 		}
 		return n, first, last
 	}
-	all := files(80_000) // about 6.5 MB
+	all := files(120_000) // about 10 MB
 	for version, c := range map[string]struct {
 		at, sent, want int
 	}{
@@ -378,5 +381,303 @@ func TestReposStaysEmpty(t *testing.T) {
 	s, rows, _ := e.list(t, "/api/0/organizations/acme/repos/", token)
 	if s != 200 || len(rows) != 0 {
 		t.Fatalf("repos = %d %v", s, rows)
+	}
+}
+
+func (e *env) setCommits(t *testing.T, token, version string, commits ...map[string]any) {
+	t.Helper()
+	if s, out := e.json(t, "PUT", relBase+version+"/", token, map[string]any{"commits": commits}); s != 200 {
+		t.Fatalf("set commits of %s = %d %v", version, s, out)
+	}
+}
+
+// commitText is what a token reads about the commits of a release.
+func (e *env) commitText(t *testing.T, token, version string) string {
+	t.Helper()
+	var out []string
+	for _, row := range e.commitsOf(t, token, version) {
+		author, _ := row["author"].(map[string]any)
+		out = append(out, fmt.Sprint(row["id"], " ", row["message"], " ", author["name"], " ", author["email"]))
+	}
+	return strings.Join(out, "; ")
+}
+
+// A release shows details of a commit only if they were sent to a release with the same
+// projects. The ID and the repository are not enough.
+func TestCommitDetailsStayWithTheirProjects(t *testing.T) {
+	bare := func(sha string) map[string]any { return map[string]any{"id": sha, "repository": "acme/app"} }
+	const full, empty = "abc1 secret plan Dev One dev1@example.com", "abc1   "
+	setup := func(t *testing.T) (e *env, all, ten, twenty string) {
+		e = newEnv(t, nil)
+		all, ten, twenty = e.svc(t, e.owner, []string{Scope}, nil), e.svc(t, e.owner, []string{Scope}, []int32{10}), e.svc(t, e.owner, []string{Scope}, []int32{20})
+		e.createRel(t, twenty, "theirs", nil)
+		e.setCommits(t, twenty, "theirs", commitPayload("abc1", "secret plan", [2]string{"a.ts", "M"}))
+		e.createRel(t, ten, "mine", nil)
+		return e, all, ten, twenty
+	}
+	files := func(t *testing.T, e *env, version string) int {
+		return e.countOf(t, `select count(*) from app_commit_files f join app_release_commits l on l.commit_id=f.commit_id join app_releases r on r.id=l.release_id where r.version=$1`, version)
+	}
+	check := func(t *testing.T, what, got, want string) {
+		t.Helper()
+		if strings.Join(strings.Fields(got), " ") != strings.Join(strings.Fields(want), " ") {
+			t.Errorf("%s reads %q, want %q", what, got, want)
+		}
+	}
+
+	t.Run("only the ID", func(t *testing.T) {
+		e, _, ten, twenty := setup(t)
+		e.setCommits(t, ten, "mine", bare("abc1"))
+		check(t, "the other token", e.commitText(t, ten, "mine"), empty)
+		if n := files(t, e, "mine"); n != 0 {
+			t.Errorf("%d files of the other project", n)
+		}
+		check(t, "the owner", e.commitText(t, twenty, "theirs"), full)
+		// Again, it is the same row and not one more for each upload.
+		e.setCommits(t, ten, "mine", bare("abc1"))
+		if n := e.countOf(t, `select count(*) from app_commits where sha='abc1'`); n != 2 {
+			t.Errorf("%d rows, want 2", n)
+		}
+	})
+	t.Run("another text", func(t *testing.T) {
+		e, _, ten, twenty := setup(t)
+		e.setCommits(t, ten, "mine", commitPayload("abc1", "my text"))
+		check(t, "the other token", e.commitText(t, ten, "mine"), "abc1 my text Dev One dev1@example.com")
+		check(t, "the owner", e.commitText(t, twenty, "theirs"), full)
+	})
+	t.Run("the same details", func(t *testing.T) {
+		e, _, ten, twenty := setup(t)
+		e.setCommits(t, ten, "mine", commitPayload("abc1", "secret plan", [2]string{"a.ts", "M"}))
+		check(t, "the other token", e.commitText(t, ten, "mine"), full)
+		check(t, "the owner", e.commitText(t, twenty, "theirs"), full)
+		if n := e.countOf(t, `select count(*) from app_commits where sha='abc1'`); n != 2 {
+			t.Errorf("%d rows for the commit in two projects, want 2", n)
+		}
+	})
+	t.Run("the same text with other files", func(t *testing.T) {
+		e, _, ten, _ := setup(t)
+		e.setCommits(t, ten, "mine", commitPayload("abc1", "secret plan", [2]string{"b.ts", "A"}))
+		if files(t, e, "mine") != 1 || files(t, e, "theirs") != 1 {
+			t.Errorf("%d and %d files, want 1 and 1", files(t, e, "mine"), files(t, e, "theirs"))
+		}
+	})
+	t.Run("a release of the whole organization", func(t *testing.T) {
+		e, all, ten, _ := setup(t)
+		e.createRel(t, all, "everyone", nil)
+		e.mustExec(t, `update app_releases set site_ids='{}' where version='everyone'`)
+		e.setCommits(t, all, "everyone", commitPayload("abc1", "secret plan", [2]string{"a.ts", "M"}))
+		e.setCommits(t, ten, "mine", bare("abc1"))
+		check(t, "the other token", e.commitText(t, ten, "mine"), empty)
+	})
+	t.Run("a shared release", func(t *testing.T) {
+		e, _, ten, _ := setup(t)
+		e.mustExec(t, `update app_releases set site_ids='{10,20}' where version='theirs'`)
+		e.setCommits(t, ten, "mine", bare("abc1"))
+		check(t, "the other token", e.commitText(t, ten, "mine"), empty)
+	})
+	t.Run("an own release", func(t *testing.T) {
+		e, _, _, twenty := setup(t)
+		e.createRel(t, twenty, "next", nil)
+		e.setCommits(t, twenty, "next", bare("abc1"))
+		check(t, "the owner", e.commitText(t, twenty, "next"), full)
+	})
+	t.Run("a key without a limit", func(t *testing.T) {
+		e, all, ten, _ := setup(t)
+		e.createRel(t, all, "later", map[string]any{"projects": []string{"appsite00010"}})
+		e.setCommits(t, all, "later", bare("abc1"))
+		check(t, "the token of the project", e.commitText(t, ten, "later"), empty)
+	})
+	t.Run("a release that got another project", func(t *testing.T) {
+		e, all, ten, twenty := setup(t)
+		e.mustExec(t, `update app_releases set site_ids='{20,10}' where version='theirs'`)
+		check(t, "a key for both", e.commitText(t, all, "theirs"), full)
+		e.setCommits(t, all, "theirs", commitPayload("abc1", "for both"))
+		check(t, "a key for both", e.commitText(t, all, "theirs"), "abc1 for both Dev One dev1@example.com")
+		e.setCommits(t, ten, "mine", bare("abc1"))
+		check(t, "one of them", e.commitText(t, ten, "mine"), empty)
+		e.createRel(t, twenty, "next", nil)
+		e.setCommits(t, twenty, "next", bare("abc1"))
+		check(t, "the first project", e.commitText(t, twenty, "next"), full)
+	})
+	t.Run("a row from before the upgrade", func(t *testing.T) {
+		e, all, ten, twenty := setup(t)
+		e.mustExec(t, `update app_commits set projects=null`)
+		e.setCommits(t, ten, "mine", bare("abc1"))
+		check(t, "the other token", e.commitText(t, ten, "mine"), empty)
+		check(t, "the owner", e.commitText(t, twenty, "theirs"), full)
+		e.setCommits(t, all, "theirs", commitPayload("abc1", "new text"))
+		check(t, "the owner", e.commitText(t, twenty, "theirs"), "abc1 new text Dev One dev1@example.com")
+		if n := e.countOf(t, `select count(*) from app_commits where projects is null and message='secret plan'`); n != 1 {
+			t.Errorf("%d old rows, want 1 unchanged", n)
+		}
+	})
+}
+
+// A row that a release with more projects shows is not changed by uploads for the old set:
+// the new project would get details that were never sent for it.
+func TestCommitOfAReleaseThatGotAnotherProject(t *testing.T) {
+	for _, first := range []int32{10, 20} { // the project of the first upload; the other one joins later
+		t.Run(fmt.Sprint(first), func(t *testing.T) {
+			e := newEnv(t, nil)
+			all, token := e.svc(t, e.owner, []string{Scope}, nil), e.svc(t, e.owner, []string{Scope}, []int32{first})
+			details := func(version string) (text string) {
+				t.Helper()
+				if err := e.deps.Pool.QueryRow(context.Background(), `select concat_ws('|', c.message, coalesce(c.committed_at::date::text, '-'),
+					(select string_agg(path, ',' order by path) from app_commit_files where commit_id=c.id))
+					from app_release_commits l join app_commits c on c.id=l.commit_id join app_releases r on r.id=l.release_id where r.version=$1`, version).Scan(&text); err != nil {
+					t.Fatal(err)
+				}
+				return text
+			}
+			short := commitPayload("abc1", "change", [2]string{"a.ts", "M"})
+			delete(short, "timestamp")
+			long := commitPayload("abc1", "change", [2]string{"a.ts", "M"}, [2]string{"later/b.ts", "A"})
+			e.createRel(t, token, "joined", nil)
+			e.setCommits(t, token, "joined", short)
+			if s, out := e.json(t, "PUT", relBase+"joined/", all, map[string]any{"projects": []string{"appsite00010", "appsite00020"}}); s != 200 || len(out["projects"].([]any)) != 2 {
+				t.Fatalf("add a project = %d %v", s, out)
+			}
+			e.createRel(t, token, "own", nil)
+			e.setCommits(t, token, "own", long)
+			for _, version := range []string{"joined", "own"} {
+				if got := details(version); got != "change|-|a.ts" {
+					t.Errorf("%s has %q after an upload for one project", version, got)
+				}
+			}
+			// The release for both has its own row after its next upload, so the old one is free.
+			e.setCommits(t, all, "joined", short)
+			e.setCommits(t, token, "own", long)
+			if got := details("joined"); got != "change|-|a.ts" {
+				t.Errorf("the release for both has %q", got)
+			}
+			if got := details("own"); got != "change|2026-11-01|a.ts,later/b.ts" {
+				t.Errorf("the release for one has %q", got)
+			}
+		})
+	}
+}
+
+// A commit that is sent again with only its ID keeps the details that the release shows,
+// also in a row from before the upgrade. Another release does not get them from there.
+func TestCommitSentAgainWithOnlyItsID(t *testing.T) {
+	for name, old := range map[string]string{"a row of the set": `select 1`, "a row without a set": `update app_commits set projects=null`} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, nil)
+			ten := e.svc(t, e.owner, []string{Scope}, []int32{10})
+			e.createRel(t, ten, "1.0", nil)
+			e.createRel(t, ten, "2.0", nil)
+			e.setCommits(t, ten, "1.0", commitPayload("abc1", "change", [2]string{"a.ts", "M"}), commitPayload("abc2", "goes away"))
+			e.mustExec(t, old)
+			bare := func(sha string) map[string]any { return map[string]any{"id": sha, "repository": "acme/app"} }
+			e.setCommits(t, ten, "1.0", bare("abc3"), bare("abc1"))
+			if got := e.commitText(t, ten, "1.0"); got != "abc3   ; abc1 change Dev One dev1@example.com" {
+				t.Errorf("commits = %q", got)
+			}
+			if n := e.countOf(t, `select count(*) from app_commit_files f join app_release_commits l on l.commit_id=f.commit_id`); n != 1 {
+				t.Errorf("%d files, want 1", n)
+			}
+			if name == "a row without a set" {
+				e.setCommits(t, ten, "2.0", bare("abc1"))
+				if got := e.commitText(t, ten, "2.0"); got != "abc1   " {
+					t.Errorf("another release has %q", got)
+				}
+			}
+		})
+	}
+}
+
+// What a limited token stored for a commit first has no part in what a wider key uploads
+// for another project later, and does not get anything from it.
+func TestCommitSentFirstByALimitedToken(t *testing.T) {
+	first := map[string]map[string]any{
+		"only the ID":         {"id": "abc1", "repository": "acme/app"},
+		"a false text":        {"id": "abc1", "repository": "acme/app", "message": "FALSE"},
+		"no files, same text": commitPayload("abc1", "secret plan"),
+	}
+	for name, sent := range first {
+		for key, sites := range map[string][]int32{"organization key": nil, "key for both projects": {10, 20}} {
+			for target, projects := range map[string][]string{"the other project": {"appsite00020"}, "both projects": {"appsite00010", "appsite00020"}} {
+				t.Run(name+", "+key+", "+target, func(t *testing.T) {
+					e := newEnv(t, nil)
+					wide, ten := e.svc(t, e.owner, []string{Scope}, sites), e.svc(t, e.owner, []string{Scope}, []int32{10})
+					e.createRel(t, ten, "mine", nil)
+					e.setCommits(t, ten, "mine", sent)
+					// The text, the date and the files, as a suspect commit has them too.
+					details := func(version string, site int32) string {
+						t.Helper()
+						var text string
+						if err := e.deps.Pool.QueryRow(context.Background(), `select concat_ws('|', c.message, c.author_name, coalesce(c.committed_at::date::text, '-'),
+							(select string_agg(path, ',' order by path) from app_commit_files where commit_id=c.id))
+							from app_release_commits l join app_commits c on c.id=l.commit_id where l.release_id = `+apprelease.SiteRow("$1", "$2", "$3::int"), e.owner.OrgID, version, site).Scan(&text); err != nil {
+							t.Fatal(err)
+						}
+						return text
+					}
+					before, listed := details("mine", 10), fmt.Sprint(e.commitsOf(t, ten, "mine"))
+					e.createRel(t, wide, "theirs", map[string]any{"projects": projects})
+					e.setCommits(t, wide, "theirs", commitPayload("abc1", "secret plan", [2]string{"private/x.ts", "M"}))
+					if got := details("mine", 10); got != before || strings.Contains(got, "x.ts") {
+						t.Errorf("the token's commit changed from %q to %q", before, got)
+					}
+					if got := fmt.Sprint(e.commitsOf(t, ten, "mine")); got != listed {
+						t.Errorf("the token reads %s, before %s", got, listed)
+					}
+					if got := details("theirs", 20); got != "secret plan|Dev One|2026-11-01|private/x.ts" {
+						t.Errorf("the other project has %q", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestProjectSet(t *testing.T) {
+	many := make([]int32, 700)
+	for i := range many {
+		many[i] = int32(i + 1000)
+	}
+	for _, c := range []struct {
+		sites []int32
+		want  string
+	}{{nil, "all"}, {[]int32{}, "all"}, {[]int32{20, 10, 20}, "10,20"}, {[]int32{7}, "7"}} {
+		if got := projectSet(c.sites); got != c.want {
+			t.Errorf("projectSet(%v) = %q, want %q", c.sites, got, c.want)
+		}
+	}
+	if a, b := projectSet(many), projectSet(many[1:]); len(a) != 71 || a == b {
+		t.Errorf("long sets = %q, %q", a, b)
+	}
+}
+
+// Uploads of the same commits in other orders at the same time neither fail nor store a
+// commit twice.
+func TestParallelUploadsOfTheSameCommits(t *testing.T) {
+	e := newEnv(t, nil)
+	token := e.svc(t, e.owner, []string{Scope}, nil)
+	const uploads, commits = 6, 200
+	var wg sync.WaitGroup
+	for n := range uploads {
+		e.createRel(t, token, fmt.Sprint("1.", n), nil)
+	}
+	for n := range uploads {
+		list := make([]any, commits)
+		for i := range list {
+			at := i
+			if n%2 == 1 {
+				at = commits - 1 - i
+			}
+			list[i] = commitPayload(fmt.Sprintf("%08x", at), "change", [2]string{"b.ts", "M"}, [2]string{"a.ts", "M"})
+		}
+		wg.Go(func() {
+			for range 5 {
+				if s, out := e.json(t, "PUT", fmt.Sprint(relBase, "1.", n, "/"), token, map[string]any{"commits": list}); s != 200 || out["commitCount"] != float64(commits) {
+					t.Errorf("upload %d = %d %v", n, s, out)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if n := e.countOf(t, `select count(*) from app_commits`); n != commits {
+		t.Errorf("%d commit rows, want %d", n, commits)
 	}
 }

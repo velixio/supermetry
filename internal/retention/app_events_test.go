@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"supermetry/internal/db"
+	"supermetry/internal/feedbackcopy"
 	"supermetry/internal/retention"
 	"supermetry/internal/testpg"
 )
@@ -33,6 +34,108 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overri
 	}
 	if containsPrefix(dropped, "app_events_202609") || containsPrefix(dropped, "app_events_202610") {
 		t.Fatalf("dropped an unexpired app_events partition: %v", dropped)
+	}
+}
+
+// Stored feedback gets the hash of its user from these events.
+func TestRunKeepsAppEventsWhileFeedbackIsCopied(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 7, 3, 0, 0, 0, time.UTC)
+	if err := db.EnsureAppEventPartitions(ctx, pool, now.AddDate(0, -3, 0), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(1,1,'appret003abc','App','UTC',30,'app');
+update instance_settings set settings='{"app_feedback_user_copy": {"after": 0}}'`); err != nil {
+		t.Fatal(err)
+	}
+	dropped, err := retention.Run(ctx, pool, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if containsPrefix(dropped, "app_events_") || containsPrefix(dropped, "app_event_bodies_") || !containsPrefix(dropped, "app_event_attachments_") {
+		t.Fatalf("dropped %v, want attachments and neither events nor bodies", dropped)
+	}
+	if err := feedbackcopy.Job(pool).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if dropped, err = retention.Run(ctx, pool, now); err != nil || !containsPrefix(dropped, "app_events_") || !containsPrefix(dropped, "app_event_bodies_") {
+		t.Fatalf("dropped after the copy: %v (%v)", dropped, err)
+	}
+}
+
+func TestRunDropsTheOthersWhenTheFeedbackCopyCannotBeRead(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 7, 3, 0, 0, 0, time.UTC)
+	if err := db.EnsureAppEventPartitions(ctx, pool, now.AddDate(0, -3, 0), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(1,1,'appret005abc','App','UTC',30,'app');
+update instance_settings set settings='{"app_feedback_user_copy": {"after": 0, "started": "soon"}}';
+create function refuse_settings() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$;
+create trigger refuse_settings before update on instance_settings for each row execute function refuse_settings()`); err != nil {
+		t.Fatal(err)
+	}
+	dropped, err := retention.Run(ctx, pool, now)
+	if err != nil || containsPrefix(dropped, "app_events_") || containsPrefix(dropped, "app_event_bodies_") || !containsPrefix(dropped, "app_event_attachments_") {
+		t.Fatalf("dropped %v (%v), want attachments and neither events nor bodies", dropped, err)
+	}
+	// Without the error, a start that is no time counts from now.
+	if _, err := pool.Exec(ctx, `drop trigger refuse_settings on instance_settings`); err != nil {
+		t.Fatal(err)
+	}
+	if dropped, err = retention.Run(ctx, pool, now); err != nil || containsPrefix(dropped, "app_events_") {
+		t.Fatalf("dropped with a new start: %v (%v), want no events", dropped, err)
+	}
+	if dropped, err = retention.Run(ctx, pool, now.Add(feedbackcopy.MaxWait)); err != nil || !containsPrefix(dropped, "app_events_") || !containsPrefix(dropped, "app_event_bodies_") {
+		t.Fatalf("dropped at the limit: %v (%v), want events and bodies", dropped, err)
+	}
+}
+
+func TestRunKeepsAppEventsForTheFeedbackCopyAtMostSevenDays(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 7, 3, 0, 0, 0, time.UTC)
+	if err := db.EnsureAppEventPartitions(ctx, pool, now.AddDate(0, -3, 0), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(1,1,'appret004abc','App','UTC',30,'app');
+insert into app_feedback(site_id,at,message) values(1,'2026-10-01T00:00:00Z','old');
+update instance_settings set settings='{"app_feedback_user_copy": {"after": 0}}'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Time{now, now.Add(feedbackcopy.MaxWait - time.Second)} {
+		dropped, err := retention.Run(ctx, pool, at)
+		if err != nil || containsPrefix(dropped, "app_events_") || containsPrefix(dropped, "app_event_bodies_") {
+			t.Fatalf("dropped at %s: %v (%v), want neither events nor bodies", at, dropped, err)
+		}
+	}
+	end := now.Add(feedbackcopy.MaxWait)
+	dropped, err := retention.Run(ctx, pool, end)
+	if err != nil || !containsPrefix(dropped, "app_events_") || !containsPrefix(dropped, "app_event_bodies_") {
+		t.Fatalf("dropped at the limit: %v (%v), want events and bodies", dropped, err)
+	}
+	if open, started, err := feedbackcopy.Open(ctx, pool, end); err != nil || !open || !started.Equal(now) {
+		t.Fatalf("copy after the limit: open %v, started %s, %v", open, started, err)
+	}
+	if err := feedbackcopy.Job(pool).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if open, _, err := feedbackcopy.Open(ctx, pool, end); err != nil || open {
+		t.Fatalf("copy with what is left: open %v, %v", open, err)
 	}
 }
 

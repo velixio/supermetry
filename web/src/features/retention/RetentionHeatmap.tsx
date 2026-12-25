@@ -3,34 +3,33 @@ import { fmt } from '@/lib/format'
 import type { RetentionCohort } from './types'
 import { pagesReportRetention } from '@/messages/pagesReportRetention'
 
-function cellLabel(count: number, size: number): string {
+function cellLabel(count: number, size: number, installs: boolean): string {
   const percentage = size > 0 ? (count / size) * 100 : 0
-  return pagesReportRetention.heatmap.cell(count, fmt.percent(percentage))
+  return (installs ? pagesReportRetention.heatmap.installCell : pagesReportRetention.heatmap.cell)(count, fmt.percent(percentage))
 }
 
 export function RetentionHeatmap({
   cohorts,
   identityWindow,
   interval,
-  retentionMode,
 }: {
   cohorts: RetentionCohort[]
   identityWindow: string
   interval: 'day' | 'week' | 'month'
-  retentionMode: string
 }) {
   const columns = Math.max(0, ...cohorts.map((cohort) => cohort.retained.length))
-  const usesProfiles = identityWindow === 'profile'
-  const title = usesProfiles ? pagesReportRetention.heatmap.profileTitle : pagesReportRetention.heatmap.anonymousTitle
+  const text = pagesReportRetention.heatmap
+  // Profiles and installs are recognised on later days; anonymous visitors only within a day.
+  const installs = identityWindow === 'install'
+  const acrossDays = installs || identityWindow === 'profile'
+  const title = installs ? text.installTitle : acrossDays ? text.profileTitle : text.anonymousTitle
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <div className="rounded-md bg-muted/50 px-3 py-2 text-sm">
         <p className="font-medium">{title}</p>
         <p className="text-muted-foreground">
-          {usesProfiles
-            ? pagesReportRetention.heatmap.profileNote(identityWindow, retentionMode)
-            : pagesReportRetention.heatmap.anonymousNote(identityWindow, retentionMode)}
+          {installs ? text.installNote : acrossDays ? text.profileNote : text.anonymousNote}
         </p>
       </div>
       <div className="min-w-0 overflow-x-auto rounded-lg bg-card" tabIndex={0}>
@@ -41,7 +40,7 @@ export function RetentionHeatmap({
               <th className="px-3 py-2 text-end font-medium">{pagesReportRetention.heatmap.size}</th>
               {Array.from({ length: columns }, (_, index) => (
                 <th className="min-w-28 px-3 py-2 text-center font-medium" key={index}>
-                  {usesProfiles ? pagesReportRetention.heatmap.period[interval](index) : index === 0 ? pagesReportRetention.heatmap.firstSession : pagesReportRetention.heatmap.returnN(index)}
+                  {acrossDays ? pagesReportRetention.heatmap.period[interval](index) : index === 0 ? pagesReportRetention.heatmap.firstSession : pagesReportRetention.heatmap.returnN(index)}
                 </th>
               ))}
             </tr>
@@ -57,7 +56,7 @@ export function RetentionHeatmap({
                   const percentage = cohort.size > 0 ? (count / cohort.size) * 100 : 0
                   return (
                     <td
-                      aria-label={cellLabel(count, cohort.size)}
+                      aria-label={cellLabel(count, cohort.size, installs)}
                       className="px-3 py-2 text-center tabular-nums"
                       key={index}
                       style={{ backgroundColor: `color-mix(in oklab, var(--primary) ${Math.min(60, Math.max(5, percentage * 0.6))}%, transparent)` }}

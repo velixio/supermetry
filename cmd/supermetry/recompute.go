@@ -17,8 +17,8 @@ import (
 // rollup counter (for example engaged_n for time on page). It is idempotent.
 //
 // For app projects it also rebuilds the daily numbers of the app. One exception:
-// stored counts of active installs older than seven days are not corrected,
-// because part of their raw data may have expired.
+// stored counts of active installs that are seven or more days old are raised if
+// the raw data has more, but never lowered, because part of it may have expired.
 func recomputeRollupsCommand(ctx context.Context, args []string, getenv func(string) string) error {
 	if len(args) > 0 {
 		return errors.New("recompute-rollups takes no arguments")

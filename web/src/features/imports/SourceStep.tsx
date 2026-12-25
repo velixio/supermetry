@@ -1,6 +1,7 @@
 import { useEffect, useId, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
+import { ErrorState } from '@/components/ErrorState'
 import { SegmentedControl } from '@/components/SegmentedControl'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -9,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { EventExportFormat, eventExportAccept, isEventExportSource } from '@/features/settings/EventExportFormat'
 import { Ga4Format } from '@/features/settings/Ga4ImportPreview'
 import type { ImportSource } from '@/features/settings/privateApi'
+import { fmt } from '@/lib/format'
 import { importWizard } from '@/messages/importWizard'
 
 import { importKeys, importsApi, type PullMethod } from './api'
@@ -54,6 +56,8 @@ function TextField({ id, label, help, value, onChange, type = 'text', secret = f
 type Props = {
   siteId: number
   orgId: number
+  /** Zone of the project. */
+  timezone: string
   draft: Draft
   onChange: (patch: Partial<Draft>) => void
   /** Starts the Google consent flow (wrapped in step-up by the caller). */
@@ -64,7 +68,7 @@ type Props = {
   ga4Outcome?: 'connected' | 'denied' | 'error'
 }
 
-export function SourceStep({ siteId, orgId, draft, onChange, onConnectGoogle, connecting, connectError, ga4Outcome }: Props) {
+export function SourceStep({ siteId, orgId, timezone, draft, onChange, onConnectGoogle, connecting, connectError, ga4Outcome }: Props) {
   const id = useId()
   const capabilities = useQuery({ queryKey: importKeys.capabilities(siteId), queryFn: () => importsApi.capabilities(siteId, orgId), enabled: draft.mode === 'api' })
   const connections = useQuery({
@@ -113,16 +117,21 @@ export function SourceStep({ siteId, orgId, draft, onChange, onConnectGoogle, co
       ) : (
         <FieldGroup>
           {capabilities.isLoading ? <p role="status" className="text-sm text-muted-foreground">{t.loadingCapabilities}</p> : null}
-          {capabilities.isError ? <p role="alert" className="text-sm text-destructive">{t.capabilitiesFailed}</p> : null}
+          {capabilities.isError ? <ErrorState detail={t.capabilitiesFailed} onRetry={() => void capabilities.refetch()} /> : null}
           <SelectField id={`${id}-api-source`} label={t.apiSourceLabel} value={draft.apiMethod} onChange={(value) => chooseMethod(value as PullMethod)}>
             {apiMethods.map((method) => (
-              <option key={method} value={method} disabled={capabilities.data?.[method]?.available === false}>
+              // Google Analytics stays open to choose: the text below says how to set it up, and Next needs a connection.
+              <option key={method} value={method} disabled={method !== 'ga4_api' && capabilities.data?.[method]?.available === false}>
                 {t.apis[method]}
               </option>
             ))}
           </SelectField>
           {capability && !capability.available ? (
-            <Alert><AlertDescription>{t.unavailable(capability.reason ?? '')}</AlertDescription></Alert>
+            <Alert><AlertDescription>
+              {draft.apiMethod === 'ga4_api'
+                ? <p>{t.unavailable} <code dir="ltr" className="wrap-anywhere">{'SUPERMETRY_GA4_OAUTH_CLIENT_ID'}</code>, <code dir="ltr" className="wrap-anywhere">{'SUPERMETRY_GA4_OAUTH_CLIENT_SECRET'}</code></p>
+                : t.unavailableService}
+            </AlertDescription></Alert>
           ) : null}
 
           {draft.apiMethod === 'plausible_api' ? (
@@ -152,17 +161,18 @@ export function SourceStep({ siteId, orgId, draft, onChange, onConnectGoogle, co
                   onChange={(value) => onChange({ connectionId: Number(value), property: '' })}>
                   <option value="">{t.ga4Choose}</option>
                   {connections.data.data.map((connection) => (
-                    <option key={connection.id} value={connection.id}>{t.ga4ConnectionOption(connection.id, connection.created_at.slice(0, 10))}</option>
+                    <option key={connection.id} value={connection.id}>{t.ga4ConnectionOption(connection.id, fmt.date(connection.created_at, timezone))}</option>
                   ))}
                 </SelectField>
-              ) : <p className="text-sm text-muted-foreground">{t.ga4ConnectHelp}</p>}
+              ) : connections.isError ? <ErrorState detail={t.ga4ConnectionsFailed} onRetry={() => void connections.refetch()} />
+                : <p className="text-sm text-muted-foreground">{t.ga4ConnectHelp}</p>}
               <Button type="button" variant="outline" className="self-start" disabled={connecting} onClick={onConnectGoogle}>
                 {connecting ? t.ga4Connecting : connections.data?.data.length ? t.ga4ConnectAnother : t.ga4Connect}
               </Button>
               {connectError ? <p role="alert" className="text-sm text-destructive">{connectError}</p> : null}
               {draft.connectionId > 0 ? (
                 properties.isLoading ? <p role="status" className="text-sm text-muted-foreground">{t.ga4PropertiesLoading}</p>
-                : properties.isError ? <p role="alert" className="text-sm text-destructive">{t.ga4PropertiesFailed}</p>
+                : properties.isError ? <ErrorState detail={t.ga4PropertiesFailed} onRetry={() => void properties.refetch()} />
                 : properties.data && properties.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{t.ga4PropertiesEmpty}</p>
                 : properties.data ? (
                   <SelectField id={`${id}-prop`} label={t.ga4Property} value={draft.property} onChange={(property) => onChange({ property })}>

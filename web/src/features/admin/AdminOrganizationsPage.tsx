@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { useLoadMore } from '@/lib/useLoadMore'
-import { en } from '@/messages/en'
+import { mainAdmin } from '@/messages/mainAdmin'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { uiFlows } from '@/messages/uiFlows'
 import { useAdminOrganization, type AdminSort, useAdminOrganizations, useDeleteAdminOrganization, useRestoreAdminOrganization, type AdminOrganization, type AdminOrganizationDetail } from './adminApi'
@@ -67,8 +67,8 @@ function OrganizationDetail({ id, onClose, onDeleted, onRestored }: { id: number
   return (
     <section aria-labelledby="admin-org-detail-title" className="flex flex-col gap-3 rounded-lg bg-card p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="admin-org-detail-title" ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{detail.data ? pagesAdmin.organizations.detailsHeading(detail.data.name) : en.admin.loading}</h2>
-        <Button variant="outline" className="max-sm:min-h-11" onClick={onClose}>{en.admin.close}</Button>
+        <h2 id="admin-org-detail-title" ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{detail.data ? pagesAdmin.organizations.detailsHeading(detail.data.name) : mainAdmin.loading}</h2>
+        <Button variant="outline" className="max-sm:min-h-11" onClick={onClose}>{mainAdmin.close}</Button>
       </div>
       <ErrorLine error={detail.error} />
       {detail.data ? (
@@ -117,18 +117,18 @@ export function AdminOrganizationsPage({ search: urlSearch, onSearch, sort: urlS
     if (id !== null) requestAnimationFrame(() => detailsButtons.current.get(id)?.focus())
   }
   return (
-    <AdminPage title={en.admin.organizations}>
+    <AdminPage title={mainAdmin.organizations}>
       <SearchForm onSearch={setSearch} initial={search} />
       <ErrorLine error={listError} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
-      {organizations.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
-      {organizations.data && organizations.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
+      {organizations.isPending ? <p role="status" className="text-sm text-muted-foreground">{mainAdmin.loading}</p> : null}
+      {organizations.data && organizations.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{mainAdmin.empty}</p> : null}
       {organizations.data && organizations.data.data.length > 0 ? (
         <div className="relative overflow-x-auto rounded-lg" tabIndex={0}>
           <table className={tableClass}>
-            <caption className="sr-only">{en.admin.organizations}</caption>
+            <caption className="sr-only">{mainAdmin.organizations}</caption>
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-              <tr><SortHeader field="name" label={pagesAdmin.organizations.column} sort={sort} onSort={setSort} /><SortHeader field="members" label={en.admin.members} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{en.admin.quota}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}><span className="sr-only">{en.admin.details}</span></th></tr>
+              <tr><SortHeader field="name" label={pagesAdmin.organizations.column} sort={sort} onSort={setSort} /><SortHeader field="members" label={mainAdmin.members} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{mainAdmin.quota}</th><SortHeader field="storage" label={uiFlows.admin.storage} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}><span className="sr-only">{mainAdmin.details}</span></th></tr>
             </thead>
             <tbody ref={list}>
               {organizations.data.data.map((org) => (
@@ -143,7 +143,7 @@ export function AdminOrganizationsPage({ search: urlSearch, onSearch, sort: urlS
                       size="sm" variant="outline" className="max-sm:min-h-11" aria-label={pagesAdmin.organizations.detailsFor(org.name)} aria-expanded={selected === org.id}
                       onClick={() => { setNotice(''); setSelected(org.id) }}
                     >
-                      {en.admin.details}
+                      {mainAdmin.details}
                     </Button>
                   </td>
                 </tr>

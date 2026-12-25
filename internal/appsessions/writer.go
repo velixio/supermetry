@@ -7,13 +7,20 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
+	"supermetry/internal/lateerase"
+	"supermetry/internal/outage"
 	"supermetry/internal/rowbatch"
 )
 
@@ -22,7 +29,6 @@ const (
 	defaultBatchSize  = 500
 	defaultFlushEvery = time.Second
 	shutdownTimeout   = 15 * time.Second
-	defaultRetryDelay = time.Second
 )
 
 // Stats counts named events (sentryingest.Stats satisfies it).
@@ -33,6 +39,8 @@ type Stats interface {
 // Update is one session update. The hashes are HMACs under the app's secret;
 // the raw sid and did never reach this package.
 type Update struct {
+	at time.Time // of its arrival, set by Enqueue
+
 	SiteID                         int32
 	SessionHash, InstallHash       []byte
 	Started                        time.Time
@@ -66,25 +74,30 @@ type WriterConfig struct {
 	QueueSize  int
 	BatchSize  int
 	FlushEvery time.Duration
+	// Drop, when set, counts a session that is not stored in the statistics of its project.
+	Drop func(siteID int32, at time.Time, reason dropstats.Reason)
 }
 
 // Writer upserts session updates in batches. Enqueue never blocks and never
 // touches the database: a full queue drops the update and counts it.
+//
+// While the database is away, the batch being written is tried again until it is stored.
+// Its updates keep their places in the queue, so memory does not grow. Writing a batch again
+// is safe, because the upsert is idempotent.
 type Writer struct {
 	pool       *pgxpool.Pool
 	stats      Stats
 	ch         chan *Update
 	batchSize  int
 	flushEvery time.Duration
-	retryDelay time.Duration
+	drop       func(siteID int32, at time.Time, reason dropstats.Reason)
+	stopLimit  time.Duration
+	places     atomic.Int64 // updates that are queued or being written
 
 	closeMu sync.RWMutex
 	closed  bool
 	done    chan struct{}
 	stop    chan struct{}
-
-	// write stores a merged batch; tests replace it.
-	write func(ctx context.Context, batch []Update) error
 
 	mu         sync.Mutex
 	partitions map[time.Time]struct{}
@@ -107,13 +120,11 @@ func newWriter(pool *pgxpool.Pool, cfg WriterConfig, stats Stats) *Writer {
 	if cfg.FlushEvery <= 0 {
 		cfg.FlushEvery = defaultFlushEvery
 	}
-	w := &Writer{
+	return &Writer{
 		pool: pool, stats: stats, ch: make(chan *Update, cfg.QueueSize), batchSize: cfg.BatchSize,
-		flushEvery: cfg.FlushEvery, retryDelay: defaultRetryDelay,
+		flushEvery: cfg.FlushEvery, drop: cfg.Drop, stopLimit: shutdownTimeout,
 		done: make(chan struct{}), stop: make(chan struct{}), partitions: map[time.Time]struct{}{},
 	}
-	w.write = w.upsert
-	return w
 }
 
 func (w *Writer) start() { go w.loop() }
@@ -121,24 +132,26 @@ func (w *Writer) start() { go w.loop() }
 // Enqueue queues one update. It reports false when the queue is full (counted
 // as session_queue_full) or the writer is closed.
 func (w *Writer) Enqueue(u Update) bool {
+	u.at = time.Now()
 	w.closeMu.RLock()
 	defer w.closeMu.RUnlock()
 	if w.closed {
 		return false
 	}
-	select {
-	case w.ch <- &u:
-		return true
-	default:
+	if w.places.Add(1) > int64(cap(w.ch)) {
+		w.places.Add(-1)
 		if w.stats != nil {
 			w.stats.Add("session_queue_full", 1)
 		}
 		return false
 	}
+	w.ch <- &u // there is room: it has a place
+	return true
 }
 
 // Close stops accepting updates, writes what is queued and waits for the
-// flush loop to end. It is safe to call more than once.
+// flush loop to end. After 15 seconds it gives up what is left. It is safe to call more
+// than once.
 func (w *Writer) Close() {
 	w.closeMu.Lock()
 	if w.closed {
@@ -154,12 +167,21 @@ func (w *Writer) Close() {
 
 func (w *Writer) loop() {
 	defer close(w.done)
+	work, stopWork := context.WithCancel(context.Background())
+	defer stopWork()
+	go func() {
+		<-w.stop
+		time.AfterFunc(w.stopLimit, stopWork)
+	}()
+	keep := &dbretry.Keeper{Stopping: w.stop, Growing: true, Log: outage.Log{
+		Start: "app sessions cannot be stored; they wait and are tried again", Still: "app sessions still cannot be stored",
+		End: "app sessions can be stored again"}}
 	ticker := time.NewTicker(w.flushEvery)
 	defer ticker.Stop()
 	var batch []Update // grows with traffic, up to batchSize
-	flush := func(ctx context.Context) {
+	flush := func() {
 		if len(batch) > 0 {
-			w.flushRetry(ctx, batch)
+			w.store(work, keep, batch)
 			clear(batch)
 			batch = batch[:0]
 		} else {
@@ -171,47 +193,49 @@ func (w *Writer) loop() {
 		case u := <-w.ch:
 			batch = append(batch, *u)
 			if len(batch) >= w.batchSize {
-				flush(context.Background())
+				flush()
 			}
 		case <-ticker.C:
-			flush(context.Background())
+			flush()
 		case <-w.stop:
-			final, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-			defer cancel()
 			for {
 				select {
 				case u := <-w.ch:
 					batch = append(batch, *u)
 					if len(batch) >= w.batchSize {
-						flush(final)
+						flush()
 					}
 					continue
 				default:
 				}
 				break
 			}
-			flush(final)
+			flush()
 			return
 		}
 	}
 }
 
-// flushRetry writes a batch and retries once after a failure; a second
-// failure drops the batch and counts it. Sessions the database refuses are
-// dropped alone. Replaying is safe: the upsert is idempotent.
-func (w *Writer) flushRetry(ctx context.Context, batch []Update) {
+// store writes a batch, for as long as it takes while the database is away. Sessions that the
+// database refuses are dropped alone. They, and what is left when work ends, are counted.
+func (w *Writer) store(work context.Context, keep *dbretry.Keeper, batch []Update) {
+	defer w.places.Add(-int64(len(batch)))
 	lost, err := rowbatch.Batch[Update]{
-		Site: func(u *Update) int32 { return u.SiteID }, Write: w.write, RetryDelay: w.retryDelay,
-		Retrying: func(sessions int, err error) {
-			slog.Warn("app session write failed, retrying once", "sessions", sessions, "error", err)
+		Site: func(u *Update) int32 { return u.SiteID }, Keeper: keep, Write: w.upsert,
+		Lost: func(sessions []Update) {
+			for _, u := range sessions {
+				if w.drop != nil {
+					w.drop(u.SiteID, u.at, dropstats.AppNotStored)
+				}
+			}
 		},
-	}.Store(ctx, merge(batch))
+	}.Store(work, merge(batch))
 	if err != nil {
 		health.AppIngestWriteFailed.Add(uint64(lost))
 		if w.stats != nil {
 			w.stats.Add("session_write_failed", uint64(lost))
 		}
-		slog.Error("app session write failed", "sessions", lost, "error", err)
+		slog.Error("app sessions are lost", "sessions", lost, "error", dbretry.Describe(err))
 	}
 }
 
@@ -243,7 +267,7 @@ func merge(batch []Update) []Update {
 			cur.DurationMS = u.DurationMS
 		}
 		if cur.InstallHash == nil {
-			cur.InstallHash = u.InstallHash
+			cur.InstallHash, cur.at = u.InstallHash, u.at
 		}
 		if cur.Release == "" {
 			cur.Release = u.Release
@@ -266,7 +290,7 @@ insert into app_sessions (site_id, started, session_hash, install_hash, release,
 select u.site_id, u.started, u.session_hash, u.install_hash, u.release, u.environment, u.platform, u.status, u.errors, u.duration_ms, $11
 from unnest($1::int[], $2::timestamptz[], $3::bytea[], $4::bytea[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::bigint[])
   as u(site_id, started, session_hash, install_hash, release, environment, platform, status, errors, duration_ms)
-join sites s on s.id = u.site_id
+join sites s on s.id = u.site_id and s.deleted_at is null
 on conflict (site_id, session_hash, started) do update set
   status = case
     when (case excluded.status when 'exited' then 1 when 'errored' then 2 when 'abnormal' then 3 when 'crashed' then 4 else 0 end)
@@ -305,7 +329,20 @@ func (w *Writer) upsert(ctx context.Context, batch []Update) error {
 		errs[i] = int32(min(max(u.Errors, 0), 1<<30))
 		durs[i] = u.DurationMS
 	}
-	_, err := w.pool.Exec(ctx, upsertSQL, sites, started, sessions, installs, releases, envs, platforms, statuses, errs, durs, time.Now().UTC())
+	err := pgx.BeginTxFunc(ctx, w.pool, lateerase.TxOptions, func(tx pgx.Tx) error {
+		if err := db.LimitSilence(ctx, tx); err != nil {
+			return err
+		}
+		if err := lateerase.Lock(ctx, tx); err != nil {
+			return err
+		}
+		installs, err := withoutErased(ctx, tx, batch, installs)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, upsertSQL, sites, started, sessions, installs, releases, envs, platforms, statuses, errs, durs, time.Now().UTC())
+		return err
+	})
 	if err != nil {
 		w.mu.Lock()
 		clear(w.partitions) // a partition may have been dropped by retention
@@ -313,6 +350,30 @@ func (w *Writer) upsert(ctx context.Context, batch []Update) error {
 		return fmt.Errorf("upsert app sessions: %w", err)
 	}
 	return nil
+}
+
+// withoutErased returns the install hashes of the batch without those of erased people
+// that were in the queue for so long that the erasure can have ended.
+func withoutErased(ctx context.Context, tx pgx.Tx, batch []Update, installs [][]byte) ([][]byte, error) {
+	var index []int
+	var rows []lateerase.Row
+	for i, u := range batch {
+		if len(u.InstallHash) > 0 && lateerase.Late(u.at) {
+			index = append(index, i)
+			rows = append(rows, lateerase.Row{Site: u.SiteID, Received: u.at, Install: u.InstallHash})
+		}
+	}
+	erased, err := lateerase.Find(ctx, tx, rows)
+	if err != nil {
+		return nil, err
+	}
+	kept := slices.Clone(installs)
+	for n, by := range erased {
+		if by.Any() {
+			kept[index[n]] = nil
+		}
+	}
+	return kept, nil
 }
 
 // ensurePartitions creates the monthly partitions the batch needs; a late

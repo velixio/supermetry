@@ -188,12 +188,9 @@ func TestImpersonateCreatesShortSession(t *testing.T) {
 	if cookie == nil || cookie.Value == e.adminCookie || !cookie.HttpOnly || cookie.MaxAge != 3600 {
 		t.Fatalf("session cookie = %+v", cookie)
 	}
-	var csrfSet bool
-	for _, c := range response.Result().Cookies() {
-		csrfSet = csrfSet || (c.Name == "supermetry_csrf" && c.Value != "")
-	}
-	if !csrfSet {
-		t.Fatal("csrf cookie not set")
+	// The CSRF cookie goes first, as in setAuthCookiesFor.
+	if cookies := response.Result().Cookies(); len(cookies) != 2 || cookies[0].Name != "supermetry_csrf" || cookies[0].Value == "" || cookies[0].MaxAge != 3600 || cookies[1].Name != platformauth.CookieName {
+		t.Fatalf("cookies = %+v, want the CSRF cookie before the session", cookies)
 	}
 	var impersonatedBy int64
 	var hardExpiresAt, expiresAt time.Time

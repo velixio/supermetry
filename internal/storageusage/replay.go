@@ -2,6 +2,7 @@ package storageusage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -61,7 +62,7 @@ func (s *ReplayScanner) Scan(ctx context.Context, runID int64, unit WorkUnit) ([
 	var recordingBytes, cssBytes int64
 	add := func(blob replay.BlobInfo) error {
 		if blob.Size < 0 {
-			return fmt.Errorf("replay blob %q has negative size", blob.Key)
+			return errors.New("a replay blob has a negative size")
 		}
 		if !strings.HasPrefix(blob.Key, prefix+"/") {
 			return nil
@@ -90,7 +91,7 @@ func (s *ReplayScanner) Scan(ctx context.Context, runID int64, unit WorkUnit) ([
 		for _, blob := range blobs {
 			if previous, duplicate := seen[blob.Key]; duplicate {
 				if previous != blob.Size {
-					return nil, fmt.Errorf("replay blob %q has conflicting sizes", blob.Key)
+					return nil, errors.New("a replay blob is listed with two sizes")
 				}
 				continue
 			}

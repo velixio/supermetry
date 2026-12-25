@@ -100,6 +100,7 @@ func TestMinidumpEndpointAcceptsCrashpadUpload(t *testing.T) {
 		formPart{"upload_file_minidump", "x.dmp", appDump()},
 		formPart{"sentry[release]", "", []byte("fixture@1.0.0")},
 		formPart{"sentry[tags][process]", "", []byte("browser")},
+		formPart{"sentry[tags][api_token]", "", []byte("plainword")},
 		formPart{"secret", "", []byte("xyz")},
 	)
 	w := e.do(dumpRequest(t, dumpURL, body, ct, false))
@@ -116,6 +117,9 @@ func TestMinidumpEndpointAcceptsCrashpadUpload(t *testing.T) {
 	b := e.waitBody(t)
 	if q.Event.Release != "fixture@1.0.0" || q.Event.Tags["process"] != "main" || b.Tags["process"] != "main" || q.Event.Kind != "crash" {
 		t.Fatalf("event %+v tags %v", q.Event, b.Tags)
+	}
+	if q.Event.Tags["api_token"] != "[token]" || b.Tags["api_token"] != "[token]" {
+		t.Errorf("tags %v and %v", q.Event.Tags, b.Tags)
 	}
 	if q.Event.Symbolication != "ok" || b.Exceptions[0].Frames[1].Function != "crash_here" {
 		t.Fatalf("symbolication %q frames %+v", q.Event.Symbolication, b.Exceptions[0].Frames)
@@ -215,12 +219,15 @@ func FuzzMinidumpForm(f *testing.F) {
 	boundary := strings.TrimPrefix(ct, "multipart/form-data; boundary=")
 	f.Add(body.Bytes(), boundary)
 	f.Add([]byte("--b\r\nContent-Disposition: form-data; name=\"upload_file_minidump\"\r\n\r\nMDMP\r\n--b--"), "b")
+	inParts, ct := multipartBody(f, formPart{"sentry__2", "", []byte(`"r"}`)}, formPart{"sentry__1", "", []byte(`{"release":`)}, formPart{"sentry__1", "", []byte("x")},
+		formPart{"sentry___initialScope", "", []byte(`{"tags":{"a":"b"}}`)})
+	f.Add(inParts.Bytes(), strings.TrimPrefix(ct, "multipart/form-data; boundary="))
 	f.Fuzz(func(t *testing.T, data []byte, boundary string) {
 		if len(data) > 1<<20 {
 			return
 		}
 		form, _ := parseMinidumpForm(data, boundary)
-		total := len(form.file) + len(form.sentry)
+		total := len(form.file) + len(form.sentry) + len(form.scope)
 		for k, v := range form.fields {
 			total += len(k) + len(v)
 		}

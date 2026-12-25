@@ -14,8 +14,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appproduct"
+	"supermetry/internal/db"
+	"supermetry/internal/lateerase"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/scheduler"
+	"supermetry/internal/shownerror"
+	"supermetry/internal/sites"
 )
 
 const (
@@ -25,6 +29,8 @@ const (
 	appDoneRetention    = 30 * 24 * time.Hour
 	appMaxAttempts      = 20
 	appErasureJobPeriod = 5 * time.Second
+	appSettle           = 2 * time.Minute
+	appClockSkew        = lateerase.ClockSkew
 )
 
 // AppUserHash returns the keyed hash of userID as given, which is what
@@ -83,8 +89,9 @@ type AppStore struct{ pool *pgxpool.Pool }
 func NewAppStore(pool *pgxpool.Pool) *AppStore { return &AppStore{pool: pool} }
 
 // CreateOrGetTx queues an erasure for userID, or returns the live request for
-// the same user. The caller owns the transaction. When the project never
-// hashed a user the request is stored already done with zero counts.
+// the same user, which then waits again for what is on its way now. The caller owns
+// the transaction. A project that has not hashed a user yet gets its secret here,
+// because the first event can still be in a queue.
 func (s *AppStore) CreateOrGetTx(ctx context.Context, tx pgx.Tx, siteID int32, userID, requestedBy string) (AppRequest, error) {
 	id := appproduct.UserID(userID)
 	if id == "" {
@@ -95,9 +102,12 @@ func (s *AppStore) CreateOrGetTx(ctx context.Context, tx pgx.Tx, siteID int32, u
 		return AppRequest{}, err
 	}
 	if !ok {
-		return scanAppRequest(tx.QueryRow(ctx, `
-			insert into app_erasure_requests(site_id,status,requested_by,completed_at)
-			values ($1,'done',$2,now()) returning `+appColumns, siteID, requestedBy))
+		if err := sites.InsertAppHashSecret(ctx, tx, siteID); err != nil {
+			return AppRequest{}, err
+		}
+		if hash, _, err = AppUserHash(ctx, tx, siteID, id); err != nil {
+			return AppRequest{}, err
+		}
 	}
 	// Logs stored before every intake shortened the id carry the hash of the
 	// whole id.
@@ -120,6 +130,7 @@ func (s *AppStore) CreateOrGetTx(ctx context.Context, tx pgx.Tx, siteID int32, u
 			attempts=case when app_erasure_requests.status='failed' then 0 else app_erasure_requests.attempts end,
 			last_error=case when app_erasure_requests.status='failed' then null else app_erasure_requests.last_error end,
 			retry_after=case when app_erasure_requests.status='failed' then null else app_erasure_requests.retry_after end,
+			created_at=greatest(app_erasure_requests.created_at,now()),
 			updated_at=case when app_erasure_requests.status='failed' then now() else app_erasure_requests.updated_at end
 		returning `+appColumns, siteID, hash, requestedBy, logHashes))
 }
@@ -176,9 +187,15 @@ func prefixed(alias, columns string) string {
 	return strings.Join(parts, ",")
 }
 
+// NeedAttention counts the requests that failed for good or are not finished
+// after a day.
+func (s *AppStore) NeedAttention(ctx context.Context) (int64, error) {
+	return needAttention(ctx, s.pool, "app_erasure_requests")
+}
+
 // markFailure returns the request to the queue after exponential backoff
 // (5 s up to 10 min), or fails it for good at the attempt limit. It returns the
-// request as it is now.
+// request as it is now. People see the text of cause.
 func (s *AppStore) markFailure(ctx context.Context, id int64, cause error) (AppRequest, error) {
 	return scanAppRequest(s.pool.QueryRow(ctx, `
 		update app_erasure_requests
@@ -191,6 +208,15 @@ func (s *AppStore) markFailure(ctx context.Context, id int64, cause error) (AppR
 		where id=$1 and status='running' returning `+appColumns, id, cause.Error(), appMaxAttempts))
 }
 
+// resetAttempts starts the count of failed attempts again after a batch changed
+// rows, for the same reason as Store.Progress.
+func (s *AppStore) resetAttempts(ctx context.Context, id int64) error {
+	if _, err := s.pool.Exec(ctx, `update app_erasure_requests set attempts=0 where id=$1 and status='running' and attempts>0`, id); err != nil {
+		return fmt.Errorf("reset app erasure attempts: %w", err)
+	}
+	return nil
+}
+
 // AppWorker runs queued app user erasures in batches. Each batch is one
 // statement that also adds to the request's counters and renews its lease, so
 // a restart resumes where the last committed batch stopped and the counts stay
@@ -201,10 +227,16 @@ type AppWorker struct {
 	batch int
 
 	lockTimeout time.Duration
+	// settle is how long after the request the last pass begins. What was in a queue then
+	// is stored by now, or its writer compares it with the request, see lateerase. The time
+	// of an event counts from when it was received, also if it waits for symbols.
+	settle time.Duration
+	// beforeFinish is for tests.
+	beforeFinish func()
 }
 
 func NewAppWorker(pool *pgxpool.Pool, store *AppStore) *AppWorker {
-	return &AppWorker{pool: pool, store: store, batch: appBatchSize, lockTimeout: batchLockTimeout}
+	return &AppWorker{pool: pool, store: store, batch: appBatchSize, lockTimeout: db.BatchLockTimeout, settle: appSettle}
 }
 
 func (w *AppWorker) Job() scheduler.Job {
@@ -222,8 +254,8 @@ func (w *AppWorker) RunOnce(ctx context.Context) error {
 			continue
 		}
 		if err := w.process(ctx, r); err != nil {
-			slog.WarnContext(ctx, "app user erasure attempt failed", "erasure_id", r.ID, "error", err)
-			failed, mErr := w.store.markFailure(ctx, r.ID, err)
+			shown := shownerror.Internal(ctx, "app user erasure attempt failed", err, "erasure_id", r.ID)
+			failed, mErr := w.store.markFailure(ctx, r.ID, errors.New(shown))
 			if mErr != nil {
 				slog.ErrorContext(ctx, "record app erasure failure", "erasure_id", r.ID, "error", mErr)
 				continue
@@ -237,44 +269,53 @@ func (w *AppWorker) RunOnce(ctx context.Context) error {
 }
 
 func (w *AppWorker) process(ctx context.Context, r AppRequest) error {
-	// The install ID of an event is the user's ID too when a Sentry SDK or a
-	// linked website sent it, so both hashes are cleared together.
-	// Bodies first: they are found through the event row's user hash, which the
-	// second phase clears. Both phases are idempotent, so a resumed run
-	// re-checks the first and carries on with the second.
+	// What a writer stores from now on it compares with this request, unless it is new.
+	if err := lateerase.Wait(ctx, w.pool); err != nil {
+		return err
+	}
+	// Rows are deleted only if they are known to be the user's, but the hash goes
+	// wherever it is: an install hash can be the user's ID, email or username that
+	// a Sentry SDK sent as device ID, and an install that only has the same text as
+	// ID loses no more than a count.
+	//
+	// The content of an install's events is found through its hash. While an erasure
+	// of that install is open, the hash therefore stays for that worker to clear,
+	// also if the install is named only after this erasure has started. A failed one
+	// clears nothing until someone asks again: then the content goes here, and the
+	// hash with it.
+	external := HashExternalID(appproduct.ProfileExternalIDOf(r.UserHash))
+	var installNamed bool
+	if err := w.pool.QueryRow(ctx, `select exists(select 1 from profile_erasure_requests where site_id=$1 and external_hash=$2 and status<>'done')`,
+		r.SiteID, external[:]).Scan(&installNamed); err != nil {
+		return fmt.Errorf("find erasure of the install: %w", err)
+	}
+	events := `e.user_hash = $2`
+	if installNamed {
+		events = `(e.user_hash = $2 or e.install_hash = $2)`
+	}
+	// What the user wrote, also about an event that is gone or that names no one.
 	if err := w.drain(ctx, r.ID, `
 with target as (
-  select a.tableoid, a.ctid from app_event_attachments a
-  join app_events e on e.site_id = a.site_id and e.event_id = a.event_id and e.ts = a.ts
-  where e.site_id = $1 and e.user_hash = $2
-  limit $3
+  select ctid from app_feedback where site_id = $1 and user_hash = $2 limit $3
 ), del as (
-  delete from app_event_attachments a using target t where a.tableoid = t.tableoid and a.ctid = t.ctid returning 1
+  delete from app_feedback f using target t where f.ctid = t.ctid returning 1
 ) update app_erasure_requests set updated_at = now()
 where id = $4 returning (select count(*) from target), (select count(*) from del)`, r); err != nil {
-		return fmt.Errorf("delete app event attachments: %w", err)
+		return fmt.Errorf("delete feedback of the user: %w", err)
 	}
-	if err := w.drain(ctx, r.ID, `
-with target as (
-  select b.tableoid, b.ctid from app_event_bodies b
-  join app_events e on e.site_id = b.site_id and e.event_id = b.event_id and e.ts = b.ts
-  where e.site_id = $1 and e.user_hash = $2
-  limit $3
-), del as (
-  delete from app_event_bodies b using target t where b.tableoid = t.tableoid and b.ctid = t.ctid returning 1
-) update app_erasure_requests set bodies_deleted = bodies_deleted + (select count(*) from del), updated_at = now()
-where id = $4 returning (select count(*) from target), (select count(*) from del)`, r); err != nil {
-		return fmt.Errorf("delete app event bodies: %w", err)
-	}
-	if err := w.drain(ctx, r.ID, `
-with target as (
-  select tableoid, ctid from app_events
-  where site_id = $1 and (user_hash = $2 or (install_hash = $2 and kind <> 'session')) limit $3
-), upd as (
-  update app_events e set user_hash = nullif(user_hash, $2), install_hash = nullif(install_hash, $2) from target t where e.tableoid = t.tableoid and e.ctid = t.ctid returning 1
-) update app_erasure_requests set events_anonymized = events_anonymized + (select count(*) from upd), updated_at = now()
-where id = $4 returning (select count(*) from target), (select count(*) from upd)`, r); err != nil {
-		return fmt.Errorf("clear app event user hash: %w", err)
+	// Feedback about the user's events and bodies come next: they are found through
+	// the event row's hash, which the last phase clears. All phases are idempotent, so
+	// a resumed run and a later pass go through them again.
+	for _, content := range eventContents {
+		count := ""
+		if content.table == "app_event_bodies" {
+			count = "bodies_deleted = bodies_deleted + (select count(*) from changed), "
+		}
+		if err := w.drain(ctx, r.ID, `with `+content.deleteSQL(events)+`
+			update app_erasure_requests set `+count+`updated_at = now()
+			where id = $4 returning (select count(*) from target), (select count(*) from changed)`, r); err != nil {
+			return fmt.Errorf("delete %s: %w", content.table, err)
+		}
 	}
 	// Log records carry the same keyed hash; delete them in ctid batches. The
 	// request counters track event rows only, so this batch just touches
@@ -300,10 +341,9 @@ where id = $4 returning (select count(*) from target), (select count(*) from del
 			return fmt.Errorf("delete app logs: %w", err)
 		}
 	}
-	// Sentry SDKs set the session did to the user's id, email or username, so
-	// install_hash can carry the same keyed hash as user_hash. Clear it on the
-	// session state and on the session pings. The request counters track event
-	// rows only; these batches just touch updated_at to report their size.
+	// The same on the session state and on the session pings. The request counters
+	// track error events only; these batches just touch updated_at to report their
+	// size.
 	for _, table := range []string{"app_sessions", "app_events"} {
 		extra := ""
 		if table == "app_events" {
@@ -319,12 +359,88 @@ where id = $4 returning (select count(*) from target), (select count(*) from upd
 			return fmt.Errorf("clear %s install hash: %w", table, err)
 		}
 	}
+	// Last: a body is stored after its event and is found through these hashes, so an
+	// event that came a moment ago keeps them. If the user is still active, the next
+	// request finds it. What was stored since the steps above goes with the hash. The
+	// claim, just before this pass, set updated_at. The hash of an install whose own
+	// erasure is open stays, see above.
+	settled := r.UpdatedAt.Add(-w.settle)
+	if err := w.drain(ctx, r.ID, `
+with install as (
+  select exists(select 1 from profile_erasure_requests where site_id = $1 and external_hash = $5 and status not in ('done','failed')) as open
+), target as (
+  select tableoid, ctid, event_id, ts, coalesce(`+events+`, false) as own from app_events e
+  where site_id = $1 and (user_hash = $2 or (install_hash = $2 and kind <> 'session' and not (select open from install))) and received_at <= $6 limit $3
+), feedback as (
+  delete from app_feedback c using target t where t.own and c.site_id = $1 and c.event_id = t.event_id
+), files as (
+  delete from app_event_attachments a using target t where t.own and a.site_id = $1 and a.event_id = t.event_id and a.ts = t.ts
+), bodies as (
+  delete from app_event_bodies b using target t where t.own and b.site_id = $1 and b.event_id = t.event_id and b.ts = t.ts returning 1
+), upd as (
+  update app_events e set user_hash = nullif(user_hash, $2),
+    install_hash = case when (select open from install) then install_hash else nullif(install_hash, $2) end
+  from target t where e.tableoid = t.tableoid and e.ctid = t.ctid returning 1
+) update app_erasure_requests set events_anonymized = events_anonymized + (select count(*) from upd),
+  bodies_deleted = bodies_deleted + (select count(*) from bodies), updated_at = now()
+where id = $4 returning (select count(*) from target), (select count(*) from upd)`, r, external[:], settled.Add(appClockSkew)); err != nil {
+		return fmt.Errorf("clear app event hashes: %w", err)
+	}
+	if settled.Before(r.CreatedAt) {
+		return w.passAgain(ctx, r)
+	}
+	if w.beforeFinish != nil {
+		w.beforeFinish()
+	}
 	return w.finish(ctx, r)
 }
 
-// drain repeats a batch statement until nothing is left to change.
-func (w *AppWorker) drain(ctx context.Context, id int64, sql string, r AppRequest) error {
-	err := drainBatches(ctx, w.pool, w.lockTimeout, nil, sqlBatch(sql, r.SiteID, r.UserHash, w.batch, id), nil)
+// passAgain puts the request back into the queue for its last pass. A repeated request
+// moves created_at, but the pass that is due already still comes, so repeats do not hold
+// up what the first request is about.
+func (w *AppWorker) passAgain(ctx context.Context, r AppRequest) error {
+	if _, err := w.pool.Exec(ctx, `
+		update app_erasure_requests set status='pending',last_error=null,
+		    retry_after=created_at+$2::double precision*interval '1 second',updated_at=now()
+		where id=$1 and status='running'`, r.ID, w.settle.Seconds()); err != nil {
+		return fmt.Errorf("queue the last pass: %w", err)
+	}
+	return nil
+}
+
+// eventContent is a table with what someone wrote or did, as opposed to the event
+// row, which stays as a count. Its rows are found through an event e.
+type eventContent struct{ table, event string }
+
+// Feedback goes with the event that it is about, also if its own hash is someone else's.
+// Without a hash of its own, nothing else finds it.
+var eventContents = []eventContent{
+	{"app_feedback", `e.event_id=c.event_id`},
+	{"app_event_attachments", `e.event_id=c.event_id and e.ts=c.ts`},
+	{"app_event_bodies", `e.event_id=c.event_id and e.ts=c.ts`},
+}
+
+// deleteSQL returns the parts of a batch that deletes the content of matching
+// events e of site $1, at most $3 rows.
+func (c eventContent) deleteSQL(events string) string {
+	return `target as (
+			select c.tableoid,c.ctid from ` + c.table + ` c
+			where c.site_id=$1 and exists (select 1 from app_events e where e.site_id=c.site_id and ` + c.event + ` and ` + events + `)
+			limit $3
+		), changed as (
+			delete from ` + c.table + ` c using target t where c.tableoid=t.tableoid and c.ctid=t.ctid returning 1
+		) `
+}
+
+// drain repeats a batch statement until nothing is left to change. Its arguments
+// are the site, the hash, the batch size, the request and then more.
+func (w *AppWorker) drain(ctx context.Context, id int64, sql string, r AppRequest, more ...any) error {
+	err := db.DrainBatches(ctx, w.pool, w.lockTimeout, nil, db.SQLBatch(sql, append([]any{r.SiteID, r.UserHash, w.batch, id}, more...)...), func(ctx context.Context, progress bool) error {
+		if !progress {
+			return nil
+		}
+		return w.store.resetAttempts(ctx, id)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("request %d is no longer running", id)
 	}
@@ -332,20 +448,29 @@ func (w *AppWorker) drain(ctx context.Context, id int64, sql string, r AppReques
 }
 
 // finish marks the request done and writes the audit row (counts only) in one
-// transaction, so the audit is written exactly once. A request that got another
-// log hash while it ran is not done: the error sends it back to the queue.
+// transaction, so the audit is written exactly once. A request that was repeated
+// while it ran is not done: it waits for another pass.
 func (w *AppWorker) finish(ctx context.Context, claimed AppRequest) error {
-	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		r, err := scanAppRequest(tx.QueryRow(ctx, `
 			update app_erasure_requests
 			set status='done',last_error=null,retry_after=null,updated_at=now(),completed_at=now()
-			where id=$1 and status='running' and cardinality(log_hashes)=$2 returning `+appColumns, claimed.ID, len(claimed.LogHashes)))
+			where id=$1 and status='running' and created_at=$2 and cardinality(log_hashes)=$3 returning `+appColumns, claimed.ID, claimed.CreatedAt, len(claimed.LogHashes)))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errRepeated
+		}
 		if err != nil {
 			return fmt.Errorf("mark app erasure done: %w", err)
 		}
 		return w.auditTx(ctx, tx, r, "app.user_erased")
 	})
+	if errors.Is(err, errRepeated) {
+		return w.passAgain(ctx, claimed)
+	}
+	return err
 }
+
+var errRepeated = errors.New("the request was repeated")
 
 // auditFailure records a request that ran out of attempts. The request stays
 // failed when the audit entry cannot be written.
@@ -369,50 +494,70 @@ func (w *AppWorker) auditTx(ctx context.Context, tx pgx.Tx, r AppRequest, action
 	})
 }
 
-// AppHashSecret returns the project's hash secret, or ok=false when it has
-// none (nothing was ever hashed, so there is nothing to erase).
-func AppHashSecret(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}, siteID int32) (secret []byte, ok bool, err error) {
-	err = q.QueryRow(ctx, `select secret from app_hash_secrets where site_id = $1`, siteID).Scan(&secret)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, nil
+// AppHashSecret returns the project's hash secret. A project without one gets it here,
+// because the first event can still be in a queue.
+func AppHashSecret(ctx context.Context, tx pgx.Tx, siteID int32) (secret []byte, err error) {
+	if err := sites.InsertAppHashSecret(ctx, tx, siteID); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return nil, false, fmt.Errorf("read app hash secret: %w", err)
+	if err := tx.QueryRow(ctx, `select secret from app_hash_secrets where site_id = $1`, siteID).Scan(&secret); err != nil {
+		return nil, fmt.Errorf("read app hash secret: %w", err)
 	}
-	return secret, true, nil
+	return secret, nil
 }
 
-// EraseAppInstall removes what an app project keeps about one install beyond
-// raw events: its app_active_day rows (found by the keyed visitor id) and, when
-// the install has a profile (external id "i:" + keyed hash), a queued profile
-// erasure that the profile worker carries out. It returns the number of
-// active-day rows deleted. The caller owns the transaction. The raw install id
-// is only hashed here, never stored.
-func EraseAppInstall(ctx context.Context, tx pgx.Tx, profiles *Store, siteID int32, installID string, secret []byte, requestedBy string) (int64, error) {
+// EraseAppInstall removes the product data of one install: its app_active_day
+// rows now, its events, sessions and profile through a queued profile erasure,
+// which also deletes the bodies, attachments and feedback of its error events
+// and clears the install hash on them and on app sessions.
+// It returns that erasure and the number of active-day rows deleted. The caller
+// owns the transaction. The raw install id is only hashed here, never stored.
+func EraseAppInstall(ctx context.Context, tx pgx.Tx, profiles *Store, siteID int32, installID string, secret []byte, requestedBy string) (Request, int64, error) {
 	installID = appproduct.UserID(installID)
 	if installID == "" || len(secret) == 0 {
-		return 0, errors.New("install id and hash secret are required")
+		return Request{}, 0, errors.New("install id and hash secret are required")
 	}
-	tag, err := tx.Exec(ctx, `delete from app_active_day where site_id = $1 and visitor_id = $2`,
-		siteID, appproduct.VisitorID(secret, installID))
+	h := hmac.New(sha256.New, secret)
+	h.Write([]byte(installID))
+	hash := h.Sum(nil)
+	// While profiles are off, product events are stored without one, so the install
+	// gets a profile here: the profile worker derives the visitor ID from it. The
+	// tombstone keeps events that are still queued from bringing the profile back.
+	tag, err := tx.Exec(ctx, `delete from app_active_day where site_id = $1 and visitor_id = $2`, siteID, appproduct.VisitorIDOf(hash))
 	if err != nil {
-		return 0, fmt.Errorf("delete app active days: %w", err)
+		return Request{}, 0, fmt.Errorf("delete app active days: %w", err)
 	}
-	external := appproduct.ProfileExternalID(secret, installID)
+	external := appproduct.ProfileExternalIDOf(hash)
+	identity := HashExternalID(external)
+	if _, err := tx.Exec(ctx, `
+		insert into profile_tombstones(site_id,external_hash,erased_at) values ($1,$2,now())
+		on conflict (site_id,external_hash) do update set erased_at=excluded.erased_at`, siteID, identity[:]); err != nil {
+		return Request{}, 0, fmt.Errorf("remember erased install: %w", err)
+	}
 	var profileID int64
-	err = tx.QueryRow(ctx, `select id from profiles where site_id = $1 and external_id = $2`, siteID, external).Scan(&profileID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return tag.RowsAffected(), nil
+	if err := tx.QueryRow(ctx, `
+		insert into profiles(site_id,external_id,first_seen_at,last_seen_at) values ($1,$2,now(),now())
+		on conflict (site_id,external_id) do update set external_id=excluded.external_id returning id`, siteID, external).Scan(&profileID); err != nil {
+		return Request{}, 0, fmt.Errorf("find install profile: %w", err)
 	}
+	request, err := profiles.CreateOrGetTx(ctx, tx, siteID, profileID, external, requestedBy)
 	if err != nil {
-		return 0, fmt.Errorf("find install profile: %w", err)
+		return Request{}, 0, fmt.Errorf("queue install profile erasure: %w", err)
 	}
-	if _, err := profiles.CreateOrGetTx(ctx, tx, siteID, profileID, external, requestedBy); err != nil {
-		return 0, fmt.Errorf("queue install profile erasure: %w", err)
+	return request, tag.RowsAffected(), nil
+}
+
+// OpenInstallErasure returns the erasure under way of the install with the same ID
+// as the user of r, or a request without an ID. While there is one, the user's
+// erasure leaves the install hash to it.
+func OpenInstallErasure(ctx context.Context, tx pgx.Tx, r AppRequest) (Request, error) {
+	external := HashExternalID(appproduct.ProfileExternalIDOf(r.UserHash))
+	request, err := scanRequest(tx.QueryRow(ctx, `select `+requestColumns+` from profile_erasure_requests
+		where site_id=$1 and external_hash=$2 and status not in ('done','failed')`, r.SiteID, external[:]))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Request{}, nil
 	}
-	return tag.RowsAffected(), nil
+	return request, err
 }
 
 // prune drops finished requests after a month.

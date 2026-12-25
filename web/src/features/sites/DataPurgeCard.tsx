@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { NoPasswordNotice, useProof } from '@/components/NoPasswordNotice'
 import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 
+import { useReauth } from '@/lib/useReauth'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 import { createPurge, listPurges, type PurgeRequest } from './purgeApi'
@@ -34,6 +36,9 @@ export function DataPurgeCard({ orgId, siteId }: { orgId: number; siteId: number
   const t = pagesSiteSites.purge
   const queryClient = useQueryClient()
   const [error, setError] = useState('')
+  const proof = useProof()
+  const hasPassword = proof === 'password'
+  const { withReauth, reauthDialog } = useReauth()
   const queryKey = ['site', siteId, 'purges']
   const purges = useQuery({
     queryKey,
@@ -42,14 +47,14 @@ export function DataPurgeCard({ orgId, siteId }: { orgId: number; siteId: number
   })
   const mutation = useMutation({
     mutationFn: ({ form, code }: { form: FormData; code: string }) =>
-      createPurge(siteId, orgId, {
+      withReauth(() => createPurge(siteId, orgId, {
         from: String(form.get('from') ?? ''),
         to: String(form.get('to') ?? ''),
         source: String(form.get('source') ?? '').trim(),
         country: String(form.get('country') ?? '').trim(),
         password: String(form.get('password') ?? ''),
         totp_code: code || undefined,
-      }),
+      })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
   })
   const busy = purges.data?.data.some(active) ?? false
@@ -72,7 +77,7 @@ export function DataPurgeCard({ orgId, siteId }: { orgId: number; siteId: number
       <p className="mt-1 text-sm text-muted-foreground">
         {t.description}
       </p>
-      <form className="mt-4 flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+      {proof !== 'none' ? <form className="mt-4 flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
         <FieldGroup>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
@@ -94,17 +99,18 @@ export function DataPurgeCard({ orgId, siteId }: { orgId: number; siteId: number
             <Input id="purge-country" name="country" placeholder="US" maxLength={2} autoComplete="off" className="w-24 uppercase" />
             <FieldDescription>{t.countryHint}</FieldDescription>
           </Field>
-          <Field data-invalid={Boolean(error) || undefined}>
+          {hasPassword ? <Field data-invalid={Boolean(error) || undefined}>
             <FieldLabel htmlFor="purge-password">{t.password}</FieldLabel>
             <Input id="purge-password" name="password" type="password" autoComplete="current-password" required aria-invalid={Boolean(error) || undefined} />
             <FieldError>{error}</FieldError>
-          </Field>
-          <SecondFactorField required={false} note={t.totpHint} onSwitch={() => setError('')} />
+          </Field> : <FieldError>{error}</FieldError>}
+          {hasPassword ? <SecondFactorField required={false} note={t.totpHint} onSwitch={() => setError('')} /> : null}
         </FieldGroup>
         <Button type="submit" variant="destructive" className="self-start" disabled={mutation.isPending || busy}>
           {busy ? t.inProgressButton : mutation.isPending ? t.starting : t.submit}
         </Button>
-      </form>
+      </form> : <div className="mt-4"><NoPasswordNotice /></div>}
+      {reauthDialog}
       {purges.data && purges.data.data.length > 0 ? (
         <div className="mt-5">
           <h3 className="text-sm font-medium">{t.recent}</h3>

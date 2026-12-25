@@ -1,6 +1,7 @@
 package otlpingest
 
 import (
+	"bytes"
 	"os"
 	"testing"
 )
@@ -17,7 +18,7 @@ func FuzzDecodeProto(f *testing.F) {
 		f.Add(b)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		req, err := DecodeProto(b)
+		req, err := DecodeProto(bytes.Clone(b))
 		if err != nil {
 			return
 		}

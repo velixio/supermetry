@@ -109,7 +109,7 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | API reference in the app + typed client | ✓ (docs) | ✓ (client) | ✓ | ✅ |
 | Sites / goals / funnels API | ✓ (not in CE) | ✓ | ✓ | ✅ |
 | MCP server for AI assistants | ? | ✓ | ✓ | ✅ |
-| SSO / OIDC | ✓ (enterprise) | ? | ? | ⏸ |
+| SSO / OIDC | ✓ (enterprise) | ? | ? | ✅ ([guide](guide/single-sign-on.md)) |
 
 ## Self-hosting
 
@@ -131,4 +131,4 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 
 ### Not available yet
 
-Deferred: AI insights, SSO/OIDC, Camo IP-range verification, and more open-counter hosts.
+Deferred: AI insights, Camo IP-range verification, and more open-counter hosts.

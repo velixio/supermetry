@@ -2,6 +2,7 @@ package reports
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"supermetry/internal/platform/mail"
@@ -38,11 +39,12 @@ func RenderWithBase(baseURL string, site sites.Site, current, previous Summary) 
 		cadence = Weekly
 	}
 	name := site.PublicID
+	sources := namedValues(current.Sources, noSource(site))
 	var text strings.Builder
 	fmt.Fprintf(&text, "%d visitors (%s)\n", current.Visitors, percentChange(current.Visitors, previous.Visitors))
 	fmt.Fprintf(&text, "%d pageviews (%s)\n\n", current.Pageviews, percentChange(current.Pageviews, previous.Pageviews))
-	writeTextBreakdowns(&text, "Top pages", current.Pages)
-	writeTextBreakdowns(&text, "Top sources", current.Sources)
+	writeTextBreakdowns(&text, "Top pages", namedValues(current.Pages, unknownValue))
+	writeTextBreakdowns(&text, "Top sources", sources)
 
 	notice := mail.Notice{
 		Subject:   name + " — " + cadence + " report",
@@ -54,8 +56,8 @@ func RenderWithBase(baseURL string, site sites.Site, current, previous Summary) 
 				{Label: "Visitors", Value: fmt.Sprintf("%d (%s)", current.Visitors, percentChange(current.Visitors, previous.Visitors))},
 				{Label: "Pageviews", Value: fmt.Sprintf("%d (%s)", current.Pageviews, percentChange(current.Pageviews, previous.Pageviews))},
 			}},
-			breakdownSection("Top pages", current.Pages),
-			breakdownSection("Top sources", current.Sources),
+			breakdownSection("Top pages", namedValues(current.Pages, unknownValue)),
+			breakdownSection("Top sources", sources),
 		},
 		ActionLabel: "Open dashboard",
 		ActionURL:   strings.TrimRight(baseURL, "/") + "/app",
@@ -79,7 +81,7 @@ func tailOf(n mail.Notice) string {
 
 func breakdownSection(heading string, values []Breakdown) mail.Section {
 	section := mail.Section{Heading: heading}
-	for _, value := range firstFive(values) {
+	for _, value := range values {
 		section.Rows = append(section.Rows, mail.Row{Label: value.Value, Value: fmt.Sprintf("%d visitors, %d pageviews", value.Visitors, value.Pageviews)})
 	}
 	return section
@@ -98,10 +100,36 @@ func percentChange(current, previous int64) string {
 
 func writeTextBreakdowns(builder *strings.Builder, heading string, values []Breakdown) {
 	builder.WriteString(heading + ":\n")
-	for _, value := range firstFive(values) {
+	for _, value := range values {
 		fmt.Fprintf(builder, "- %s: %d visitors, %d pageviews\n", value.Value, value.Visitors, value.Pageviews)
 	}
 	builder.WriteByte('\n')
+}
+
+// unknownValue is the word of the dashboard for an empty value that is not a
+// source (web/src/lib/breakdown-labels.ts).
+const unknownValue = "Unknown"
+
+// noSource returns the words of the dashboard for a visit without a source. With
+// profiles off the project does not keep where visits came from, so such a visit
+// need not be a direct one (web/src/lib/sources-kept.ts, writer.IdentityAllowed).
+// Without permission to identify visitors, a report has no sources at all.
+func noSource(site sites.Site) string {
+	if site.Demo || site.ProfilesEnabled {
+		return "Direct / none"
+	}
+	return "Direct or unknown"
+}
+
+// namedValues returns the first rows, with empty instead of an empty name.
+func namedValues(values []Breakdown, empty string) []Breakdown {
+	named := slices.Clone(firstFive(values))
+	for i := range named {
+		if named[i].Value == "" {
+			named[i].Value = empty
+		}
+	}
+	return named
 }
 
 func firstFive(values []Breakdown) []Breakdown {

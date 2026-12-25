@@ -1,3 +1,4 @@
+import { fmt } from '@/lib/format'
 import { useEffect, useState, type FormEvent } from 'react'
 
 import { InfoTip } from '@/components/InfoTip'
@@ -27,13 +28,21 @@ function ReplayStatus({ settings }: { settings: SiteSettings }) {
   )
 }
 
-function ConstraintNote({ setting }: { setting: SiteSettings['sample_rate'] }) {
+const GIB = 1024 ** 3
+
+/** Rounded down, so that the shown number is never above the maximum. Very small quotas keep their digits. */
+function gib(bytes: number): string {
+  const value = bytes / GIB
+  return String(value < 0.01 ? value : Math.floor(value * 100) / 100)
+}
+
+function ConstraintNote({ setting, format = (value) => value }: { setting: SiteSettings['sample_rate']; format?: (value: number) => number | string }) {
   const t = pagesSiteReplay.settings
   return <>
-    {setting.configured !== undefined ? <FieldDescription>{t.configuredEffective(setting.configured, setting.value)}</FieldDescription> : null}
+    {setting.configured !== undefined ? <FieldDescription>{t.configuredEffective(format(setting.configured), format(setting.value))}</FieldDescription> : null}
     {setting.maximum !== undefined && setting.restriction === 'org_retention_capped'
       ? <FieldDescription>{t.organizationMaximum(setting.maximum)}</FieldDescription>
-      : setting.maximum !== undefined ? <FieldDescription>{t.instanceMaximum(setting.maximum)}</FieldDescription> : null}
+      : setting.maximum !== undefined ? <FieldDescription>{t.instanceMaximum(format(setting.maximum))}</FieldDescription> : null}
   </>
 }
 
@@ -79,7 +88,9 @@ export function ReplaySettingsForm({
   const t = pagesSiteReplay.settings
   const states = pagesSiteReplay.state
   const [draft, setDraft] = useState(settings)
-  useEffect(() => setDraft(settings), [settings])
+  // The text of the field: the bytes only change when somebody edits it.
+  const [quota, setQuota] = useState(gib(settings.quota_bytes.value))
+  useEffect(() => { setDraft(settings); setQuota(gib(settings.quota_bytes.value)) }, [settings])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -147,13 +158,19 @@ export function ReplaySettingsForm({
               <Input
                 id="replay-quota"
                 type="number"
-                max={settings.quota_bytes.maximum}
-                min={1}
-                value={draft.quota_bytes.value}
+                max={settings.quota_bytes.maximum === undefined ? undefined : settings.quota_bytes.maximum / GIB}
+                min={1 / GIB}
+                step="any"
+                required
+                value={quota}
                 disabled={!editable || saving}
-                onChange={(event) => setDraft((current) => ({ ...current, quota_bytes: { ...current.quota_bytes, value: Number(event.target.value) } }))}
+                onChange={(event) => {
+                  const text = event.target.value
+                  setQuota(text)
+                  setDraft((current) => ({ ...current, quota_bytes: { ...current.quota_bytes, value: Math.round(Number(text) * GIB) } }))
+                }}
               />
-              <ConstraintNote setting={settings.quota_bytes} />
+              <ConstraintNote setting={settings.quota_bytes} format={fmt.bytes} />
             </Field>
             <FieldSet>
               <FieldLegend>{t.triggers}</FieldLegend>

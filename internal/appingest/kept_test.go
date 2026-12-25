@@ -37,7 +37,8 @@ func TestAnEventDoesNotKeepTheRequest(t *testing.T) {
 		t.Fatal("the ordinary event is refused")
 	}
 	const long, margin = 256 << 10, 8 << 10
-	ordinary := memtest.Kept(parse(doc))
+	// The measurement is not exact, and can be below zero.
+	ordinary := max(0, memtest.Kept(parse(doc)))
 	if err := memtest.JSON(doc, long, func(name string, variant []byte) {
 		if kept := memtest.Kept(parse(variant)); kept > ordinary+margin {
 			t.Errorf("%s: %d KB kept, an ordinary one keeps %d KB", name, kept>>10, ordinary>>10)

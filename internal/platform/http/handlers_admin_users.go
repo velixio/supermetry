@@ -22,6 +22,12 @@ func (h *handler) adminGetUser(w http.ResponseWriter, r *http.Request) {
 		adminError(w, err)
 		return
 	}
+	if h.deps.Auth != nil {
+		if detail.SSOLinked, err = h.deps.Auth.SSOConnected(r.Context(), userID); err != nil {
+			serviceError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, detail)
 }
 

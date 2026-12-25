@@ -60,8 +60,11 @@ export default defineConfig({
             { name: 'vendor-tanstack', test: /[\\/]node_modules[\\/]@tanstack[\\/](react-query|query-core|react-router|router-core|history|react-store|store)[\\/]/, priority: 4 },
             { name: 'start', tags: ['$initial'], priority: 3 },
             // The rest of the interface libraries loads with the pages that use it. entriesAware keeps, for example,
-            // the menus out of the sign-in page; the threshold joins the many small pieces into a few files.
-            { name: 'vendor-ui', test: /[\\/]node_modules[\\/](@radix-ui|radix-ui|@floating-ui|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden)[\\/]/, priority: 2, entriesAware: true, entriesAwareMergeThreshold: 20_000 },
+            // the menus out of the sign-in page. Never raise the threshold of vendor-ui above 0: each file then has what the
+            // same pages use, so it can only import files that at least those pages use, and no circle is possible.
+            // Joining small files breaks that, and a page with files in a circle may not start (size-check.mjs looks for
+            // it). The icons may be joined: they import the start-up code only, never each other.
+            { name: 'vendor-ui', test: /[\\/]node_modules[\\/](@radix-ui|radix-ui|@floating-ui|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden)[\\/]/, priority: 2, entriesAware: true, entriesAwareMergeThreshold: 0 },
             { name: 'vendor-icons', test: /[\\/]node_modules[\\/]lucide-react[\\/]/, priority: 2, entriesAware: true, entriesAwareMergeThreshold: 10_000 },
           ],
         },

@@ -45,7 +45,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: A user with this email already exists., content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'A user with this email already exists, or password sign-in is off and people must be invited (code `password_signin_off`).', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '429': { $ref: '#/components/responses/RateLimited' }
   /api/private/admin/users/{user}:
     get:
@@ -138,6 +138,20 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Busy' }
+  /api/private/admin/users/{user}/identity:
+    delete:
+      operationId: adminDisconnectIdentity
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Disconnect a user from the sign-in provider
+      description: Also ends the user's sessions opened through the provider and tells them by email. Audited as instance.user.sso_unlinked. With a cookie session the admin must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`. 403 for an instance administrator, 404 when no provider is configured.
+      parameters: [{ $ref: '#/components/parameters/AdminUserID' }]
+      responses:
+        '204': { description: Disconnected. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The user is not connected (code `sso_not_connected`), or has no password, so nothing else would let them in (code `sso_last_sign_in`), or the provider is the only way to sign in to this server (code `password_signin_off`).', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /api/private/admin/users/{user}/password-reset/{reset}:
     get:
       operationId: adminPasswordLinkState
@@ -646,7 +660,7 @@ paths:
         - { name: schedule, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
       summary: Check the destination by writing and deleting a small object
       responses:
-        '200': { description: Result; ok false carries the error text., content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean }, error: { type: string } } } } } }
+        '200': { description: Result; ok false carries the error text and sometimes its code., content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean }, error: { type: string }, code: { type: string } } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1094,6 +1108,7 @@ paths:
                 totp_code: { type: string, description: Six-digit code of the authenticator app or a recovery code. }
       responses:
         '204': { description: Account anonymised and authentication cookies cleared. }
+        '403': { $ref: '#/components/responses/ReauthRequired' }
         '409': { description: Transfer ownership or delete the organization first. }
         '429': { description: Too many password checks. }
         '503': { $ref: '#/components/responses/Busy' }
@@ -1365,9 +1380,10 @@ paths:
                 new_email: { type: string, format: email }
                 password: { type: string, format: password }
       responses:
-        '202': { description: Accepted. A confirmation is sent to the new address unless it is already registered; the response is the same either way. }
+        '202': { description: Accepted. A confirmation is sent to the new address in the background unless it is already registered; the response is the same either way. The address stays unchanged until it is confirmed. }
+        '403': { $ref: '#/components/responses/ReauthRequired' }
         '409': { description: SMTP is not configured. }
-        '429': { description: Too many password checks. }
+        '429': { description: Too many password checks or too many emails. }
         '503': { $ref: '#/components/responses/Busy' }
   /api/private/auth/email-change/confirm:
     get:
@@ -1412,6 +1428,7 @@ paths:
                 new_password: { type: string, format: password }
       responses:
         '204': { description: Password changed and other sessions revoked. }
+        '403': { $ref: '#/components/responses/ReauthRequired' }
         '429': { description: Too many password checks. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '503': { $ref: '#/components/responses/Busy' }
@@ -1645,7 +1662,7 @@ paths:
       operationId: updateReplayStorage
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       summary: Replace instance replay storage settings
-      description: migrate records a background migration request; migration execution is asynchronous.
+      description: migrate records a background migration request; migration execution is asynchronous. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.
       requestBody:
         required: true
         content:
@@ -1656,7 +1673,24 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: A submitted field is locked by an environment variable. }
+        '409': { description: 'A submitted field is locked by an environment variable, or the recordings of the last move are still being moved, or that move has left files in the old storage and a further one is asked for.' }
+  /api/private/instance/replay-storage/old:
+    delete:
+      operationId: stopOldReplayStorage
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Stop using the old replay storage
+      description: Irreversible. The server no longer reads or deletes anything in the storage of old_storage, and a move from it ends. Its files stay there and have to be deleted by hand, also those of people whose deletion was requested. It works at once, without a restart. Deletions that failed because of the old storage start again. Audited as instance.replay_storage.old_stopped. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.
+      parameters:
+        - name: place
+          in: query
+          required: true
+          description: The place of old_storage, so that never another storage is meant.
+          schema: { type: string }
+      responses:
+        '200': { description: Resolved storage settings, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayStorageSettings' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'The server does not use this storage as an old one, or no longer, or the files are being moved from it.' }
   /api/public/v1/events:
     options:
       operationId: preflightEvent
@@ -2649,6 +2683,32 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/private/sites/{site_id}/erasures:
+    parameters:
+      - $ref: '#/components/parameters/SitePathID'
+    get:
+      operationId: listOpenProfileErasures
+      summary: List the profile erasures of a project that are not finished
+      description: >-
+        Owner or Admin only. The oldest first, with those that wait, run or have failed. It names nobody: the
+        number of a request is all that is needed to retry a failed one. Erasures of one user's data in an app
+        project are not in this list, those of one install are.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - name: cursor
+          in: query
+          description: The next_cursor of the page before.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Erasures that are not finished
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenProfileErasureList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/private/erasures/{erasure_id}:
     parameters:
       - name: erasure_id
@@ -2676,6 +2736,7 @@ paths:
     post:
       operationId: retryProfileErasure
       summary: Retry a failed profile erasure
+      description: Owner or Admin only. Audited as profile.erasure_requested with retry set.
       responses:
         '200':
           description: Erasure queued again
@@ -3282,15 +3343,30 @@ paths:
     post:
       operationId: eraseAppUser
       tags: [Apps]
-      summary: Erase what an app project stores about one end user
+      summary: Erase what an app project stores about one end user or install
       description: |
-        Queues the erasure of the user's stored event bodies and of the user hash on their event rows, which stay
-        as anonymous counts, and of the user's log records. Of an id longer than 128 bytes the first 128 count. A worker does the batched deletion, so this returns 202 at once with a status URL; poll
-        it for the counts. The user is matched by the HMAC of `user_id` under the project's hash secret, and the
-        request stores only that hash, never the id. A repeat call for a user whose erasure is still queued or
-        running returns the same request; after it is done a repeat is a new request that reports zeros.
+        At least one of `user_id` and `install_id` is required. `user_id` queues the erasure of the user's stored event
+        bodies and attachments, of the feedback about their events, of their log records and of their hash on event and
+        app session rows, which stay as anonymous counts. An install with the same id text loses its hash there too, so
+        counts of affected installs can change. `install_id` queues the erasure of the install's screens, custom events,
+        sessions and profile, of the bodies, attachments and feedback of its error events, and of the install hash on
+        these events and on app sessions. A user hash on them stays.
+
+        A user id alone deletes no screens, custom events or profile, because the install or the username of someone
+        else can have the same text. Sentry SDKs often send the user id as device id: give it as `install_id` in the
+        same request to erase those app opens too. Of an id longer than 128 bytes the first 128 count.
+
+        A worker does the batched deletion, so this returns 202 at once with a status URL. With `user_id` it is that of
+        the user's erasure and has the counts. With `install_id` alone it is that of the install's erasure, which has no
+        counts: here they are 0. `install_status_url` names the install's whenever `install_id` was sent, or when
+        an erasure of the install with the same id as `user_id` is under way. Everything is erased when both are done. IDs are
+        matched by their HMAC under the project's hash secret, and the request never stores the id. A repeat call for a
+        user or install whose erasure is still queued or running returns the same request, which then waits again; after
+        it is done a repeat is a new request. An erasure takes about two minutes: a second pass covers events that were
+        still on their way at the request. Data that arrives after the request is not covered.
         Owner or admin only. Audited as app.user_erased with counts only, once the erasure finishes, or as
-        app.user_erase_failed when it ran out of attempts.
+        app.user_erase_failed when it ran out of attempts; an install's erasure as profile.erased or
+        profile.erasure_failed.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/AppUserErase' } } }
@@ -5707,6 +5783,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    ReauthRequired:
+      description: The account has no password (`password_set` is false) and its session has no recent confirmation. The problem's `code` is `reauth_required`. Also returned when the CSRF cookie and header are missing.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     Forbidden:
       description: The authenticated principal lacks permission.
       content:
@@ -5953,11 +6035,12 @@ components:
               fingerprint: { type: string, minLength: 1, maxLength: 64 }
     AppUserErase:
       type: object
-      required: [user_id]
+      description: At least one of user_id and install_id is required.
+      minProperties: 1
       additionalProperties: false
       properties:
-        user_id: { type: string, minLength: 1, maxLength: 512, description: The user id the app's SDK reports. }
-        install_id: { type: string, maxLength: 512, description: 'Optional. The install id of the same person''s device: also deletes the install''s daily activity rows now and queues the erasure of its profile. Matched by keyed hash; never stored.' }
+        user_id: { type: string, minLength: 1, maxLength: 512, x-go-type-skip-optional-pointer: true, description: The user id the app's SDK reports. }
+        install_id: { type: string, maxLength: 512, description: 'The install id of a device. Deletes the install''s daily activity rows now and queues the erasure of its screens, custom events, sessions and profile, of the bodies, attachments and feedback of its error events, and of its hash on them and on app sessions. Matched by keyed hash; never stored.' }
     AppUserErasure:
       type: object
       required: [id, status, bodies_deleted, events_anonymized, attempts, last_error, created_at, completed_at]
@@ -5966,11 +6049,12 @@ components:
         status: { type: string, enum: [pending, running, done, failed] }
         status_url: { type: string, description: Present on the 202 response. }
         install_active_days_deleted: { type: integer, format: int64, description: Present on the 202 response when install_id was sent. }
+        install_status_url: { type: string, description: 'The status URL of the install''s erasure. Present on the 202 response when install_id was sent, unless the project never stored an id, and when an erasure of the install with the same ID as user_id is under way.' }
         bodies_deleted: { type: integer, format: int64 }
         events_anonymized: { type: integer, format: int64 }
         attempts: { type: integer }
         last_error: { type: string, nullable: true }
-        created_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time, description: 'The time of the latest request; a repeat moves it.' }
         completed_at: { type: string, format: date-time, nullable: true }
     AppDSNKeyCreate:
       type: object
@@ -6334,6 +6418,7 @@ components:
           properties:
             active_sessions: { type: integer, description: Unexpired sessions. }
             two_factor_exempt: { type: boolean }
+            sso_linked: { type: boolean, description: Whether the user can sign in through the sign-in provider; absent when none is configured. }
     AdminPasswordReset:
       type: object
       additionalProperties: false
@@ -6981,12 +7066,14 @@ components:
       properties:
         user:
           type: object
-          required: [id, email, name, totp_enabled, created_at, instance_admin, two_factor_setup_required]
+          required: [id, email, name, totp_enabled, password_set, created_at, instance_admin, two_factor_setup_required]
           properties:
             id: { type: integer, format: int64 }
             email: { type: string, format: email }
             name: { type: string }
             totp_enabled: { type: boolean }
+            password_set: { type: boolean, description: False for an account that has no password yet. It cannot confirm sensitive actions with one. }
+            sso_linked: { type: boolean, description: Whether the account can sign in through the sign-in provider; absent when none is configured. }
             created_at: { type: string, format: date-time }
             last_login_at: { type: string, format: date-time }
             instance_admin: { type: boolean }
@@ -7296,7 +7383,9 @@ components:
           items: { type: string }
         site_ids:
           type: array
+          minItems: 1
           items: { type: integer, format: int32 }
+          description: Limits the key to these sites. Leave it out for every site of the organization; an empty list is refused.
         expires_at: { type: string, format: date-time, description: Explicit expiry. Choose at most one of expires_at, expires_in_days and never_expires. }
         expires_in_days:
           type: integer
@@ -9079,6 +9168,15 @@ components:
         compare:
           type: string
           enum: [previous_period, previous_year]
+        compare_until:
+          type: string
+          enum: [now]
+          x-enum-varnames: [CompareUntilNow]
+          description: >-
+            With compare, and a range that ends today in the site's time zone: the last day of the comparison period
+            counts only until the current time of day, rounded down to 5 minutes, so that a day that is still running is
+            compared with the same part of a day. The comparison then has until. It has no effect on a range that does
+            not end today. Not allowed with dimensions or revenue metrics.
     QueryPrivacy:
       type: object
       additionalProperties: false
@@ -9109,8 +9207,9 @@ components:
           type: string
           format: date
           description: >-
-            Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day
-            query starts before this date, the first with complete raw data.
+            Set, with no comparison in the response, when the comparison needs raw data from before this date: for an
+            hour, weekday or hour_of_day query from the start of the comparison period, with compare_until from its
+            last day.
     QueryEventAttribution:
       type: object
       additionalProperties: false
@@ -9166,6 +9265,12 @@ components:
         event_attribution: { $ref: '#/components/schemas/QueryEventAttribution' }
         date_range:
           $ref: '#/components/schemas/DateRange'
+        until:
+          type: string
+          format: date-time
+          description: >-
+            Set when compare_until applied: the moment up to which the last day of date_range counts, with the offset
+            of the site's time zone.
         rows:
           type: array
           items:
@@ -9634,6 +9739,20 @@ components:
         backend: { $ref: '#/components/schemas/ReplayValueString' }
         dir: { $ref: '#/components/schemas/ReplayValueString' }
         s3: { $ref: '#/components/schemas/ReplayStorageS3Value' }
+        old_storage: { $ref: '#/components/schemas/ReplayOldStorage' }
+    ReplayOldStorage:
+      type: object
+      description: The storage used before, while files are left there. The server reads and deletes them there too.
+      additionalProperties: false
+      required: [backend, place, state, files]
+      properties:
+        backend: { type: string, enum: [disk, s3, unknown] }
+        place: { type: string, description: 'The folder, or endpoint, bucket and prefix.' }
+        state:
+          type: string
+          enum: [not_begun, moving, files_left, unreachable]
+          description: 'not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.'
+        files: { type: integer, format: int64, minimum: 0, description: How many files a finished move has left there. }
     ReplaySummary:
       type: object
       additionalProperties: false
@@ -9814,7 +9933,55 @@ components:
           type: [integer, 'null']
           format: int64
           minimum: 0
-          description: Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
+          description: Error events, sessions, logs, user feedback and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
+    OpenProfileErasureList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/OpenProfileErasure' }
+        next_cursor: { type: [string, 'null'] }
+    OpenProfileErasure:
+      type: object
+      additionalProperties: false
+      required: [id, status, requested_at, last_attempt_at, next_attempt_at, last_error, left]
+      properties:
+        id: { type: integer, format: int64, minimum: 1 }
+        status:
+          type: string
+          enum: [pending, running, settling, failed]
+          description: "pending: waits for its turn or, after an error, for the next attempt. settling: waits for the last check, about two minutes after everything found was deleted. failed: starts again only with a retry."
+        requested_at: { type: string, format: date-time }
+        last_attempt_at:
+          type: [string, 'null']
+          format: date-time
+          description: Null before the first attempt, and after a retry until the next one.
+        next_attempt_at:
+          type: [string, 'null']
+          format: date-time
+          description: Null if the erasure runs, has failed, or starts as soon as it is its turn.
+        last_error: { type: [string, 'null'] }
+        left: { $ref: '#/components/schemas/OpenProfileErasureLeft' }
+    OpenProfileErasureLeft:
+      type: object
+      additionalProperties: false
+      description: What is still to be deleted. With nothing left, only the last check is missing.
+      required: [profile_and_visits, recordings, linked_app]
+      properties:
+        profile_and_visits:
+          type: boolean
+          description: The profile is deleted after its visits, so false means that both are gone.
+        recordings:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Recording files found so far that are not deleted yet. More can be found while profile_and_visits is true.
+        linked_app:
+          type: [string, 'null']
+          enum: [not_started, started, null]
+          description: "Reports in the linked app project. started: reports were looked for, and are again in each further attempt. Null without a linked app project, or if the caller may not read profiles of it."
     EventExploreItem:
       type: object
       additionalProperties: false
@@ -9923,6 +10090,11 @@ components:
       properties:
         value: { type: string }
         count: { type: integer, format: int64, minimum: 0 }
+        country:
+          type: string
+          description: |-
+            Two-letter country code of a region or city, which its filter needs. Places of the same name in two
+            countries are two suggestions. Left out for other dimensions and when the country is unknown.
     TopPage:
       type: object
       additionalProperties: false
@@ -10176,11 +10348,12 @@ components:
           type: integer
           format: int64
           minimum: 0
+          description: Profile erasures that ran out of attempts or are not finished 24 hours after they were requested.
         failed_app_user_erasures:
           type: integer
           format: int64
           minimum: 0
-          description: Erasures of one user's data in an app project that ran out of attempts.
+          description: Erasures of one user's data in an app project that ran out of attempts or are not finished 24 hours after they were requested.
         rollup_backfill:
           $ref: '#/components/schemas/RollupBackfillProgress'
         site_drops:
@@ -10214,7 +10387,7 @@ components:
       properties:
         reason:
           type: string
-          enum: [bot_user_agent, bot_headless, bot_spam_referrer, rate_limited_ip, rate_limited_site, rate_limited_global, privacy_signal, dimension_overflow, host_not_allowed, clock_skew, too_old, app_invalid, app_duplicate, app_rate_limited, app_filtered, app_key_refused, app_origin_refused, app_rate_limited_ip, app_checkin_invalid, app_checkin_no_schedule, app_request_busy, app_request_too_large]
+          enum: [bot_user_agent, bot_headless, bot_spam_referrer, rate_limited_ip, rate_limited_site, rate_limited_global, privacy_signal, dimension_overflow, host_not_allowed, clock_skew, too_old, app_invalid, app_duplicate, app_rate_limited, app_filtered, app_key_refused, app_origin_refused, app_rate_limited_ip, app_checkin_invalid, app_checkin_no_schedule, app_request_busy, app_request_too_large, app_details_skipped, app_minidump_unreadable, app_minidump_event_lost, app_spans_rate_limited, app_not_stored]
         today: { type: integer, format: int64, minimum: 0 }
         previous_7_days: { type: integer, format: int64, minimum: 0 }
         trailing_7_day_average: { type: number, format: double, minimum: 0 }

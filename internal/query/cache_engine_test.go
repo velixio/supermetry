@@ -45,6 +45,25 @@ func TestEngineCachesOnlyEntirelyClosedRanges(t *testing.T) {
 	}
 }
 
+func TestEngineDoesNotCacheFurtherPages(t *testing.T) {
+	_, engine := setupTinyDims(t)
+	engine.SetCache(query.NewCache(16))
+	req := queryRequestRange("2026-10-06", "2026-10-07", []string{"country"}, nil)
+	limit := 1
+	req.Limit = &limit
+	first := mustQuery(t, engine, req)
+	if first.NextCursor == nil {
+		t.Fatal("the test needs a second page")
+	}
+	if again := mustQuery(t, engine, req); !again.Meta.Cached {
+		t.Error("the first page was not served from cache")
+	}
+	req.Cursor = first.NextCursor
+	if page, again := mustQuery(t, engine, req), mustQuery(t, engine, req); page.Meta.Cached || again.Meta.Cached || !reflect.DeepEqual(page, again) {
+		t.Errorf("the second page was cached or differs: %+v, %+v", page, again)
+	}
+}
+
 func TestEngineDoesNotCacheComparisonTouchingOpenDay(t *testing.T) {
 	_, engine := setupTinyDims(t)
 	engine.SetCache(query.NewCache(16))

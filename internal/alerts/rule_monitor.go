@@ -149,7 +149,7 @@ type monitorFailure struct {
 }
 
 // failureKeys looks up the failure events by their Key, which is also the key
-// they fire with. Releases up to v0.1.38 used the expected time instead
+// they fire with. Releases up to v0.1.39 used the expected time instead
 // (slotKey), so that a second failure of the same slot was lost. A failure they
 // have reported keeps that key: it is not reported again, and its recovery
 // closes the incident opened with it.

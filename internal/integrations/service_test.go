@@ -36,6 +36,7 @@ type fakeProvider struct {
 	revoked     []string
 	tokensSeen  []string
 	verifierBad bool
+	onFetch     func()
 }
 
 func newFake() *fakeProvider {
@@ -81,6 +82,9 @@ func (f *fakeProvider) Fetch(_ context.Context, access, _ string, day time.Time,
 	f.tokensSeen = append(f.tokensSeen, access)
 	if f.fetchErr != nil {
 		return nil, f.fetchErr
+	}
+	if f.onFetch != nil {
+		f.onFetch()
 	}
 	key := day.Format(time.DateOnly)
 	f.fetched = append(f.fetched, key)

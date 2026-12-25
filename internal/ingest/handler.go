@@ -22,6 +22,7 @@ import (
 	"supermetry/internal/enrich"
 	"supermetry/internal/health"
 	"supermetry/internal/privacy"
+	"supermetry/internal/refusedhosts"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
@@ -66,6 +67,7 @@ type Handler struct {
 	Clock          Clock
 	Dedup          *Deduplicator
 	DropStats      *dropstats.Recorder
+	RefusedHosts   *refusedhosts.Recorder
 	// AppIntake receives diagnostic reports of sites linked to an app project;
 	// nil leaves them as ordinary custom events.
 	AppIntake *appingest.Intake
@@ -158,8 +160,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.invalid(w)
 		return
 	}
-	if !site.Allows(strings.ToLower(pageURL.Hostname())) {
-		h.recordDrop(site, dropstats.HostNotAllowed, "", time.Time{})
+	if host := strings.ToLower(pageURL.Hostname()); !site.Allows(host) {
+		now := h.now()
+		h.recordDrop(site, dropstats.HostNotAllowed, "", now)
+		h.RefusedHosts.Record(site.ID, host, now)
 		h.invalid(w)
 		return
 	}
@@ -168,10 +172,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	receivedAt := time.Now()
-	if h.Clock != nil {
-		receivedAt = h.Clock.Now()
-	}
+	receivedAt := h.now()
 	if payload.ID != "" && h.Dedup != nil && h.Dedup.Seen(site.ID, payload.ID, receivedAt) {
 		health.IngestDuplicates.Add(1)
 		w.WriteHeader(http.StatusAccepted)
@@ -204,7 +205,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// below, after exclusions have inspected the original request path.
 		payload.Props = nil
 		payload.URL = privacy.AnonymousURL(payload.URL)
-		payload.Referrer = privacy.AnonymousURL(payload.Referrer)
+		payload.Referrer = privacy.AnonymousURL(payload.Referrer) // only for the check for spam referrers
 	}
 	if payload.Name == "heatmap" && !site.HeatmapsEnabled {
 		health.HeatmapDropped.Add(1)
@@ -329,7 +330,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	event, hit, err := h.buildEvent(
 		r.Context(), payload, pageURL, site, location, ua,
 		r.Header.Get("Accept-Language"), payload.ScreenWidth,
-		eventTime, localDay, visitorID, previousVisitorID,
+		eventTime, localDay, visitorID, previousVisitorID, identityAllowed,
 	)
 	if err != nil {
 		h.unavailable(w)
@@ -447,13 +448,21 @@ func (h *Handler) buildEvent(
 	screenWidth int,
 	now, localDay time.Time,
 	visitorID, previousVisitorID int64,
+	identityAllowed bool,
 ) (writer.Event, session.Hit, error) {
 	path := pageURL.Path
 	if path == "" {
 		path = "/"
 	}
-	utm := enrich.ParseUTM(payload.URL)
-	source, medium := h.Enricher.Source(payload.Referrer, payload.URL, utm)
+	// Looking up an id stores the text for good. Where a visit came from is not
+	// kept for such a site (see writer.IdentityAllowed), so it is not looked up.
+	var utm enrich.UTM
+	var referrer, source, medium string
+	if identityAllowed {
+		utm = enrich.ParseUTM(payload.URL)
+		source, medium = h.Enricher.Source(payload.Referrer, payload.URL, utm)
+		referrer = privacy.AnonymousURL(payload.Referrer) // like a page path, without the query
+	}
 	client := h.Enricher.Client(ua)
 	language := enrich.PrimaryLanguage(acceptLanguage)
 	hostname := ""
@@ -464,7 +473,7 @@ func (h *Handler) buildEvent(
 	if err != nil {
 		return writer.Event{}, session.Hit{}, err
 	}
-	referrerID, err := h.dimensionID(ctx, site.ID, localDay, dict.Referrer, payload.Referrer)
+	referrerID, err := h.dimensionID(ctx, site.ID, localDay, dict.Referrer, referrer)
 	if err != nil {
 		return writer.Event{}, session.Hit{}, err
 	}
@@ -673,12 +682,16 @@ func recordIngestRateLimit(reason RateLimitReason) {
 	}
 }
 
+func (h *Handler) now() time.Time {
+	if h.Clock != nil {
+		return h.Clock.Now()
+	}
+	return time.Now()
+}
+
 func (h *Handler) recordDrop(site sites.Site, reason dropstats.Reason, rule string, eventTime time.Time) {
 	if eventTime.IsZero() {
-		eventTime = time.Now()
-		if h.Clock != nil {
-			eventTime = h.Clock.Now()
-		}
+		eventTime = h.now()
 	}
 	h.DropStats.Record(site.ID, salts.LocalDay(eventTime, site.TZ), reason, rule)
 }

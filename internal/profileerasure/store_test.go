@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/shownerror"
 	"supermetry/internal/testpg"
 )
 
@@ -150,6 +151,9 @@ func TestStoreExpiredRunningClaimsExhaustAttempts(t *testing.T) {
 	store, pool, siteID, userID := newStoreFixture(t)
 	ctx := context.Background()
 	request := createRequest(t, store, pool, siteID, 41, "crashing", userID)
+	if _, err := pool.Exec(ctx, `update profile_erasure_requests set last_error='of an earlier attempt'`); err != nil {
+		t.Fatal(err)
+	}
 
 	for wantAttempts := 1; wantAttempts <= maxAttempts; wantAttempts++ {
 		if _, err := pool.Exec(ctx, `
@@ -162,12 +166,12 @@ func TestStoreExpiredRunningClaimsExhaustAttempts(t *testing.T) {
 		if err != nil || len(claimed) != 1 {
 			t.Fatalf("expired claim %d = (%+v, %v)", wantAttempts, claimed, err)
 		}
-		wantStatus := StatusRunning
+		wantStatus, wantError := StatusRunning, "of an earlier attempt"
 		if wantAttempts == maxAttempts {
-			wantStatus = StatusFailed
+			wantStatus, wantError = StatusFailed, "worker lease expired too many times"
 		}
-		if claimed[0].Attempts != wantAttempts || claimed[0].Status != wantStatus {
-			t.Fatalf("expired claim %d = %+v, want attempts=%d status=%s", wantAttempts, claimed[0], wantAttempts, wantStatus)
+		if claimed[0].Attempts != wantAttempts || claimed[0].Status != wantStatus || errorText(claimed[0].LastError) != wantError {
+			t.Fatalf("expired claim %d = %+v, error %q, want attempts=%d status=%s error %q", wantAttempts, claimed[0], errorText(claimed[0].LastError), wantAttempts, wantStatus, wantError)
 		}
 	}
 }
@@ -276,7 +280,7 @@ func TestStoreTransitionsAndRetry(t *testing.T) {
 	if got.Status != StatusFailed || got.Attempts != 20 {
 		t.Fatalf("terminal failure = %+v", got)
 	}
-	if err := store.Retry(ctx, request.ID); err != nil {
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return store.RetryTx(ctx, tx, request.ID) }); err != nil {
 		t.Fatal(err)
 	}
 	got, err = store.Get(ctx, request.ID)
@@ -298,7 +302,7 @@ func TestStoreBlobWorkListSurvivesFailures(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	blobs, err := store.PendingBlobs(ctx, request.ID, 10)
+	blobs, err := store.PendingBlobs(ctx, request.ID, time.Now().Add(time.Minute), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +312,7 @@ func TestStoreBlobWorkListSurvivesFailures(t *testing.T) {
 	if err := store.MarkBlobDeleted(ctx, request.ID, "replay/a"); err != nil {
 		t.Fatal(err)
 	}
-	blobs, err = store.PendingBlobs(ctx, request.ID, 10)
+	blobs, err = store.PendingBlobs(ctx, request.ID, time.Now().Add(time.Minute), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,4 +371,26 @@ func createRequest(t *testing.T, store *Store, pool txPool, siteID int32, profil
 		t.Fatal(err)
 	}
 	return request
+}
+
+func TestOnlyKnownErrorsAreShown(t *testing.T) {
+	const old = `the old storage of the recordings was not cleaned: input/output error (if that storage is gone for good, choose "Stop using the old storage" in the replay storage settings)`
+	for stored, want := range map[string]string{
+		shownerror.Text:                       shownerror.Text,
+		"worker lease expired too many times": "worker lease expired too many times",
+		old:                                   old,
+		`delete replay blob "replay/1/2026-10-09/987654.gz": ` + old:                                             old,
+		`delete replay blob "replay/1/2026-10-09/987654.gz": remove /var/lib/supermetry/x.gz: permission denied`: shownerror.Text,
+		`the old storage of the recordings was not cleaned: remove /var/lib/supermetry/x.gz: permission denied`:  shownerror.Text,
+		"the old storage of the recordings was not cleaned":                                                      shownerror.Text,
+		"worker lease expired too many times: x":                                                                 shownerror.Text,
+		"":                                                                                                       shownerror.Text,
+	} {
+		if got := (Request{LastError: &stored}).ShownError(); got == nil || *got != want {
+			t.Errorf("%q is shown as %v, want %q", stored, got, want)
+		}
+	}
+	if got := (Request{}).ShownError(); got != nil {
+		t.Errorf("no error is shown as %q", *got)
+	}
 }

@@ -1,8 +1,8 @@
-import { en } from '@/messages/en'
+import { mainCohorts } from '@/messages/mainCohorts'
 
 import { maxConditions, maxWindowDays, type CohortCondition, type CohortDefinition, type ConditionType } from './types'
 
-const t = en.cohorts
+const t = mainCohorts
 
 // Drafts keep every input as text so the form can hold half-typed values; they
 // become an API definition only through toDefinition, which reports problems.

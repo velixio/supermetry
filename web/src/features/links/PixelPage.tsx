@@ -8,14 +8,14 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { fmt } from '@/lib/format'
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
 import { useSaveTrackingPixel, useTrackingPixels } from './api'
 import { CopyButton } from './CopyButton'
 import { LinksTabs } from './LinksTabs'
 import { PixelDialog } from './PixelDialog'
 
-const t = en.linksUi
+const t = mainLinks
 
 type Props = { org: string; siteSlug: string; siteId: number; canManage: boolean }
 

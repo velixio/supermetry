@@ -8,6 +8,7 @@ import (
 )
 
 func TestGitHubStarsPerOrgMigrationAssignsExistingRepos(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	migrations, err := loadMigrations()
@@ -128,6 +129,7 @@ func TestGitHubStarsPerOrgMigrationAssignsExistingRepos(t *testing.T) {
 }
 
 func TestGitHubStarsPerOrgMigrationWithoutOrgsOrRepos(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	if err := Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)

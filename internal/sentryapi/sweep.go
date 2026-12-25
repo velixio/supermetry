@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,9 @@ import (
 // chunks before the assemble call that references them, so a younger blob may
 // belong to an upload in flight.
 const ChunkGrace = 24 * time.Hour
+
+// sweepLimit is how many uploads are read at once.
+const sweepLimit = 1000
 
 // FailedBundleAge is how long a bundle that could not be assembled is kept. Its chunks and
 // the files that were stored before the failure take space, but no project can use them. An
@@ -40,8 +44,11 @@ type SweepResult struct {
 //     bundles whose assembly failed more than FailedBundleAge ago;
 //  2. debug file uploads whose organization was erased, or whose projects were
 //     all erased, with their raw and cache blobs;
-//  3. chunk blobs that no bundle or debug file row lists and that are older
+//  3. raw and cache blobs of debug files without an upload, older than grace;
+//  4. chunk blobs that no bundle or debug file row lists and that are older
 //     than grace.
+//
+// A step that fails does not hold up the others.
 //
 // A bundle row keeps its chunks referenced from the moment the assemble call
 // creates it, so created and assembling bundles protect their chunks, and the
@@ -52,160 +59,144 @@ func Sweep(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now 
 	if blobs == nil {
 		return res, nil
 	}
-	if err := sweepBundles(ctx, pool, blobs, now, &res); err != nil {
-		return res, err
-	}
-	if err := sweepDIFs(ctx, pool, blobs, &res); err != nil {
-		return res, err
-	}
-	if err := sweepChunks(ctx, pool, blobs, now, grace, &res); err != nil {
-		return res, err
-	}
+	err := errors.Join(
+		sweepUploads(ctx, pool, blobs, now.Add(-FailedBundleAge), &res),
+		sweepLostFiles(ctx, pool, blobs, now, grace),
+		sweepChunks(ctx, pool, blobs, now, grace, &res),
+	)
 	if res.Bundles > 0 || res.DIFs > 0 || res.Chunks > 0 {
 		slog.Info("sentryapi: swept artifact storage", "bundles", res.Bundles, "debug_files", res.DIFs, "chunks", res.Chunks, "chunk_bytes", res.ChunkBytes)
 	}
-	return res, nil
+	return res, err
 }
 
 // unusedBundle is the SQL condition that a finished bundle b belongs to an erased
-// organization or only to erased projects.
+// organization or only to erased projects. It must mean the same as erasedUpload.
 const unusedBundle = `(b.state in ('ok','error') and (
 	exists (select 1 from orgs o where o.id = b.org_id and o.erased_at is not null)
 	or (cardinality(b.site_ids) > 0
 	    and not exists (select 1 from sites s where s.id = any(b.site_ids) and s.erased_at is null and s.erasure_started_at is null))))`
 
-func sweepBundles(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now time.Time, res *SweepResult) error {
-	// created_at of a failed bundle is the time of the failure.
-	const removable = `(` + unusedBundle + ` or (b.state = 'error' and b.created_at < $1))`
-	failedBefore := now.Add(-FailedBundleAge)
-	rows, err := pool.Query(ctx, `
-		select b.id, b.org_id, b.checksum, b.size
-		from app_artifact_bundles b
-		where `+removable+`
-		order by b.id
-		limit 1000`, failedBefore)
-	if err != nil {
-		return fmt.Errorf("list orphan bundles: %w", err)
+// SweepErased removes what erased organizations and projects uploaded, for an erase. The
+// chunks go with the next Sweep.
+func SweepErased(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore) error {
+	if blobs == nil {
+		return nil
 	}
-	type orphan struct {
-		id, org, size int64
-		checksum      string
-	}
-	var orphans []orphan
-	for rows.Next() {
-		var o orphan
-		if err := rows.Scan(&o.id, &o.org, &o.checksum, &o.size); err != nil {
-			rows.Close()
-			return fmt.Errorf("scan orphan bundle: %w", err)
+	return sweepUploads(ctx, pool, blobs, time.Time{}, &SweepResult{})
+}
+
+// sweepUploads removes the uploads of erased organizations and projects, and the bundles
+// that failed before failedBundles. Debug files that failed stay.
+func sweepUploads(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, failedBundles time.Time, res *SweepResult) error {
+	var failed error
+	for _, kind := range []struct {
+		uploads      uploadKind
+		failedBefore time.Time
+		removed      *int
+	}{{bundleUploads, failedBundles, &res.Bundles}, {difUploads, time.Time{}, &res.DIFs}} {
+		for last, more := int64(0), true; more; {
+			ids, err := listIDs(ctx, pool, `select u.id from `+kind.uploads.table+` u where u.id > $1 and `+removableUpload+` order by u.id limit $3`, last, kind.failedBefore, sweepLimit)
+			if err != nil {
+				failed = errors.Join(failed, fmt.Errorf("list orphans of %s: %w", kind.uploads.table, err))
+				break
+			}
+			for _, id := range ids {
+				last = id
+				removed, size, err := kind.uploads.remove(ctx, pool, blobs, id, kind.failedBefore)
+				if err != nil {
+					failed = errors.Join(failed, err)
+					if ctx.Err() != nil {
+						return failed
+					}
+				}
+				if removed {
+					*kind.removed++
+					res.BundleBytes += size
+				}
+			}
+			more = len(ids) == sweepLimit
 		}
-		orphans = append(orphans, o)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("list orphan bundles: %w", err)
+	return failed
+}
+
+// sweepLostFiles removes files of debug file uploads that have no upload any more: an
+// earlier release erased the rows that named the caches, and a delete can fail halfway.
+// Files younger than grace can belong to a delete or an upload that is still running.
+func sweepLostFiles(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now time.Time, grace time.Duration) error {
+	type upload struct {
+		org int64
+		sum string
 	}
-	for _, o := range orphans {
-		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			// An upload can use the bundle again since it was listed. One that comes now waits
-			// for the end.
-			if err := tx.QueryRow(ctx, `select id from app_artifact_bundles b where id=$2 and `+removable+` for update`, failedBefore, o.id).Scan(&o.id); err != nil {
-				return err
+	found := map[upload]bool{} // whether all of its files are old
+	for _, prefix := range []string{"difs/", "difcache/"} {
+		visit := func(b replay.BlobInfo) error {
+			parts := strings.Split(strings.TrimPrefix(b.Key, prefix), "/")
+			if len(parts) < 2 || !validSHA1(parts[1]) {
+				return nil
 			}
-			if _, err := blobs.DeletePrefix(ctx, bundlePrefix(o.org, o.checksum)); err != nil {
-				return fmt.Errorf("files: %w", err)
+			org, err := strconv.ParseInt(parts[0], 10, 64)
+			if err != nil {
+				return nil
 			}
-			_, err := tx.Exec(ctx, `delete from app_artifact_bundles where id=$1`, o.id)
-			return err
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
+			u := upload{org, parts[1]}
+			old, seen := found[u]
+			found[u] = b.Modified.Before(now.Add(-grace)) && (old || !seen)
+			return nil
+		}
+		if err := walk(ctx, blobs, prefix, visit); err != nil {
+			return fmt.Errorf("list files of debug files: %w", err)
+		}
+	}
+	// The uploads are read after the files, so one that came in between is among them.
+	rows, err := pool.Query(ctx, `select org_id, checksum from app_dif_uploads`)
+	if err != nil {
+		return fmt.Errorf("list debug file uploads: %w", err)
+	}
+	var u upload
+	if _, err := pgx.ForEachRow(rows, []any{&u.org, &u.sum}, func() error { delete(found, u); return nil }); err != nil {
+		return fmt.Errorf("list debug file uploads: %w", err)
+	}
+	var failed error
+	for u, old := range found {
+		if !old {
 			continue
 		}
-		if err != nil {
-			return fmt.Errorf("delete bundle %d: %w", o.id, err)
-		}
-		res.Bundles++
-		res.BundleBytes += o.size
-	}
-	return nil
-}
-
-// sweepDIFs removes debug file uploads whose organization was erased or whose
-// projects were all erased: the raw blob, each cache blob no other upload
-// still uses, and the rows (the object rows go by cascade).
-func sweepDIFs(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, res *SweepResult) error {
-	rows, err := pool.Query(ctx, `
-		select u.id, u.org_id, u.checksum, u.size
-		from app_dif_uploads u
-		where u.state in ('ok','error')
-		  and (
-		    exists (select 1 from orgs o where o.id = u.org_id and o.erased_at is not null)
-		    or (cardinality(u.site_ids) > 0
-		        and not exists (select 1 from sites s where s.id = any(u.site_ids) and s.erased_at is null))
-		  )
-		order by u.id
-		limit 1000`)
-	if err != nil {
-		return fmt.Errorf("list orphan debug files: %w", err)
-	}
-	type orphan struct {
-		id, org, size int64
-		checksum      string
-	}
-	var orphans []orphan
-	for rows.Next() {
-		var o orphan
-		if err := rows.Scan(&o.id, &o.org, &o.checksum, &o.size); err != nil {
-			rows.Close()
-			return fmt.Errorf("scan orphan debug file: %w", err)
-		}
-		orphans = append(orphans, o)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("list orphan debug files: %w", err)
-	}
-	for _, o := range orphans {
-		keys, err := difCacheKeys(ctx, pool, o.id)
-		if err != nil {
-			return err
-		}
-		for _, key := range keys {
-			if _, err := blobs.Delete(ctx, key); err != nil {
-				return fmt.Errorf("delete debug file cache %d: %w", o.id, err)
+		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			// Nobody can create the upload until the files are gone.
+			if err := difUploads.lock(ctx, tx, u.org, u.sum); err != nil {
+				return err
+			}
+			var exists bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from app_dif_uploads where org_id=$1 and checksum=$2)`, u.org, u.sum).Scan(&exists); err != nil || exists {
+				return err
+			}
+			return difUploads.deleteFiles(ctx, blobs, u.org, u.sum)
+		}); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("delete files without an upload: %w", err))
+			if ctx.Err() != nil {
+				return failed
 			}
 		}
-		if _, err := blobs.Delete(ctx, fmt.Sprintf("difs/%d/%s", o.org, o.checksum)); err != nil {
-			return fmt.Errorf("delete debug file %d: %w", o.id, err)
-		}
-		if _, err := pool.Exec(ctx, `delete from app_dif_uploads where id=$1`, o.id); err != nil {
-			return fmt.Errorf("delete debug file upload %d: %w", o.id, err)
-		}
-		res.DIFs++
-		res.BundleBytes += o.size
 	}
-	return nil
+	return failed
 }
 
-// difCacheKeys lists the cache blobs only this upload references: two uploads
-// of the same debug id share one blob.
-func difCacheKeys(ctx context.Context, pool *pgxpool.Pool, uploadID int64) ([]string, error) {
-	rows, err := pool.Query(ctx, `
-		select distinct f.cache_key from app_debug_files f
-		where f.upload_id=$1 and f.cache_key is not null
-		  and not exists (select 1 from app_debug_files g where g.cache_key=f.cache_key and g.upload_id<>$1)`, uploadID)
+func walk(ctx context.Context, blobs replay.BlobStore, prefix string, visit func(replay.BlobInfo) error) error {
+	if w, ok := blobs.(replay.BlobWalker); ok {
+		return w.Walk(ctx, prefix, visit)
+	}
+	list, err := blobs.List(ctx, prefix)
 	if err != nil {
-		return nil, fmt.Errorf("list debug file caches: %w", err)
+		return err
 	}
-	defer rows.Close()
-	var keys []string
-	for rows.Next() {
-		var k string
-		if err := rows.Scan(&k); err != nil {
-			return nil, fmt.Errorf("scan debug file cache: %w", err)
+	for _, b := range list {
+		if err := visit(b); err != nil {
+			return err
 		}
-		keys = append(keys, k)
 	}
-	return keys, rows.Err()
+	return nil
 }
 
 func sweepChunks(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now time.Time, grace time.Duration, res *SweepResult) error {
@@ -222,18 +213,8 @@ func sweepChunks(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore
 		}
 		return nil
 	}
-	if w, ok := blobs.(replay.BlobWalker); ok {
-		if err := w.Walk(ctx, "chunks/", visit); err != nil {
-			return fmt.Errorf("walk chunks: %w", err)
-		}
-	} else {
-		list, err := blobs.List(ctx, "chunks/")
-		if err != nil {
-			return fmt.Errorf("list chunks: %w", err)
-		}
-		for _, b := range list {
-			_ = visit(b)
-		}
+	if err := walk(ctx, blobs, "chunks/", visit); err != nil {
+		return fmt.Errorf("list chunks: %w", err)
 	}
 	if len(old) == 0 {
 		return nil

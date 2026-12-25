@@ -12,6 +12,15 @@ Without a template of your own, each alert sends a text that fits what happened.
 
 A template under **Organization settings → Notifications → Message templates** replaces that text for every alert on this type of channel. Links in it get previews as the chat service decides. An email template without a subject gets the subject of the standard message.
 
+A template can contain:
+
+- text and the variables that **Message templates** lists, such as `{{.issue_title}}`;
+- a variable with another text if it is empty: `{{or .release "unknown"}}`;
+- a text only if a variable is not empty: `{{and .release "This release is known."}}`;
+- conditions with `if`, `else if`, `else` and `end`: `{{if eq .severity "critical"}}Critical: {{end}}{{.rule_name}}`. A condition is a variable, a comparison with `eq`, `ne`, `lt`, `le`, `gt` or `ge` of variables and texts in quotes, or `and`, `or` and `not` of these. All values are texts, so `gt .value "100"` compares letters, not numbers.
+
+Anything else, for example `range`, `with`, `printf` or a pipe, cannot be saved. If a template that was saved earlier contains it, alerts send the standard text with a note instead. The same happens when a template gives no text for an alert, or an email template no subject.
+
 A long message is cut at the end instead of refused: after 2,000 characters for Discord, which takes no more, and after 4,096 bytes for a customized template on any channel. It is never cut inside a link. A template that is too long with the example data of the preview cannot be saved.
 
 ## Telegram
@@ -44,9 +53,11 @@ When SMTP is configured, Supermetry sends these emails. Each one is a multipart 
 |---|---|---|
 | Password reset | Reset your Supermetry password | Someone requests a reset. The link works once and expires in 1 hour. |
 | Invitation | You are invited to join {organization} on Supermetry | A member invites an address. Names the organization, who invited, the role, and the 7-day expiry. Once sent, it replaces an open invitation to the same address in that organization. |
-| Welcome | Welcome to Supermetry | Once, after an account is created by signup or by accepting an invitation. Sent in the background; a slow or failing mail server never delays or fails the request. |
+| Welcome | Welcome to Supermetry | Once, after an account is created by signup or by accepting an invitation, also through the sign-in provider. Sent in the background; a slow or failing mail server never delays or fails the request. |
 | Confirm new email | Confirm your new Supermetry email | A user changes their address. Sent to the new address, valid for 1 hour. |
 | Email changed | Your Supermetry email was changed | After the change is confirmed. Sent to the old address. |
+| Single sign-on connected | Single sign-on was connected to your Supermetry account | An account was connected to a person at the sign-in provider. Sent to the account's address. Names the provider and the time, not the person's address there. With `SUPERMETRY_PASSWORD_SIGNIN=false` it says that a password only confirms important actions. |
+| Single sign-on disconnected | Single sign-on was disconnected from your Supermetry account | The person or an administrator disconnected the account. Says so if it was an administrator, and how to sign in from now on. |
 | Deletion notices | {name} is scheduled for deletion on {date} | When a site or organization is deleted, and again 3 days before it is purged. |
 | Scheduled reports | {site} - {cadence} report | On each report subscription's schedule. |
 

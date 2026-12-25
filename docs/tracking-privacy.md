@@ -1,16 +1,133 @@
-# Tracking and privacy enforcement
+# Tracking and privacy
 
-This phase adds collection and read controls to the existing single Go binary,
-embedded React UI and PostgreSQL design. It does not delete existing analytics
-when tracking mode changes. No production instance is changed by this branch.
+What Supermetry stores about your visitors and app users, for how long, and how to turn
+it off. The first part is for anyone who runs or visits a site. The
+[technical reference](#technical-reference) below has the exact rules.
 
-## Installation and changes
+## In short
+
+- No cookies and no fingerprinting script. The browser stores nothing, except one
+  `localStorage` entry when a visitor opts out.
+- An IP address is used while a request is handled: for the country, for limits and
+  exclusions, and to make the visitor ID. It is not stored with visits or app errors. The
+  full User-Agent is not stored either, only the browser, operating system and device type.
+- On a website, a visitor ID is a keyed hash of the project, the IP address and the
+  User-Agent. The key is random, new every day and deleted about 48 hours after that day.
+  The same person gets a new ID the next day. An app is different: its visitor ID is made
+  from the ID of the install and stays the same every day.
+- By default (`identified` mode) page paths, referrers and campaigns are stored, and a site
+  can link visits to a person by calling `identify`. You can turn this off, see
+  [How to store less](#how-to-store-less).
+
+## What is stored, and for how long
+
+**Web analytics**
+
+| Data | Kept |
+|---|---|
+| Each event and visit: time, daily visitor ID, page path and referrer without query string, source and campaign, country, browser, operating system, device type, screen width, language, time on page, scroll depth and event properties. With MaxMind data also region and city. | The project's raw data retention: 30 days for a new project, or 7, 90, 365 days or forever. Whole days are removed, so the last one goes a day or two later |
+| Daily records made from them: one row per visit (daily visitor ID, pages in order, source and campaign, country, browser, operating system, device, and the profile if there is one) and one row per custom event (daily visitor ID, page, source and campaign, country, browser, operating system, device and its properties) | **Until you delete the project, the matching traffic or the profile.** The raw data retention does not remove them. Reports on older periods use them |
+| Totals per day and month | Until the project is deleted |
+| The daily random key for visitor IDs | Until about 48 hours after that day |
+| Profiles, only when your site calls `identify`: the ID and traits it sends | Until you delete the profile or the project |
+| Heatmaps, off by default: number of clicks per spot of a page and device type, not per visitor | 90 days, removed a month at a time |
+| Session replay, off by default. A recording contains the page as the visitor saw it and its address, without the query string. Password, one-time code, hidden and card fields are always masked | 30 days (1 to 365), and at most 5 GiB per project |
+| Short links: number of clicks per day, country, device type and referring site (only its host name), not per visitor | Until you delete the link or the project |
+| Imported daily totals from another analytics tool, with their sources and page paths | Until you undo the import or delete the project |
+| With Stripe connected and profiles on: source, medium, campaign, country and product of a paying customer, under a keyed hash of the customer ID | 400 days after the last payment, or until you disconnect Stripe |
+| With Search Console connected: search terms, pages, countries and device types from Google, not per visitor | Up to 490 days |
+| README pixels: views per day, some by country, not per visitor | The project's raw data retention |
+| Tracking pixels: views per day, not per visitor | Until you delete the pixel or the project. Hourly numbers: 30 days |
+| Open counters, off by default: views per day, not per visitor | 400 days. A counter without views for 365 days is removed |
+| GitHub stars: login name and ID of each person who stars a repository you watch | Until you remove the person or the repository |
+
+**App Monitoring**
+
+| Data | Kept |
+|---|---|
+| Error details and attachments, after personal data is removed | 30 days, removed a month at a time |
+| Error and session rows. User, install and session IDs only as keyed hashes. Unlike a visitor ID, these hashes stay the same from day to day | The project's retention. App projects share monthly tables, so the longest retention of any of them decides |
+| Issues: title, place in the code, comments and activity | Until you delete the project |
+| Daily figures of errors, releases and sessions | The project's retention |
+| User feedback: the text, page path, and keyed hashes of the contact email and user ID | Until you erase the user or delete the project |
+| Spans | 14 days (1 to 14). All app projects share daily tables, so the longest setting decides when a day is removed; a project shows only its own |
+| Logs | 7 days (1 to 30), removed like spans |
+| Metrics | 14 days raw, 90 days per hour |
+| Cron check-ins | 90 days |
+
+[What is removed for privacy](guide/migrate-from-sentry.md#what-is-removed-for-privacy) lists
+what App Monitoring deletes from an error before it is stored.
+
+**People who sign in to your dashboard** are not visitors. Their active sessions hold the IP
+address, country and browser of the sign-in, for at most 90 days, or 14 days without use. See
+[Account session metadata](account-session-metadata.md).
+With single sign-on, the account also holds the web address of the provider and the person's
+ID there, until it is disconnected or deleted. A session through the provider ends after 24
+hours (1 to 720).
+
+When a server refuses an event because its host name is not in the allowed domains of the
+website, it keeps that host name, the time of the last such event and a rough count for
+sorting in memory, so that the people who manage the website can correct their settings. It
+keeps at most five names for each website and stores no page address, IP address or visitor
+data with them. A name is removed 24 hours after its last refused event, or when the server
+restarts.
+
+A database backup contains what the database held at that time, but no session recordings:
+these need a backup of their own. Deleting data does not change the backups you have, and
+does not call back emails, webhooks and exports that were already sent.
+
+## How to store less
+
+| To do this | Set this |
+|---|---|
+| Record visits and events without page paths, sources, referrers, campaigns, properties and profiles | `SUPERMETRY_TRACKING_MODE=anonymous` on the server, then restart. Paths you list in `SUPERMETRY_TRACKING_PUBLIC_PATHS` stay readable. Visits then have no source: reports show them as "Direct or unknown" |
+| The same for one project, but keep page paths | Turn off **Enable profiles** in the project's settings |
+| Wait for consent before anything is sent | Add `data-consent="required"` to the script tag and call `supermetry.consent(true)` when the visitor agrees |
+| Let a visitor opt out | Call `supermetry.optOut()` in their browser |
+| Leave out networks, pages or countries | Add exclusions in the project's **Tracking** settings |
+| Keep heatmaps and replay off | Do nothing, both are off by default. Replay also needs `SUPERMETRY_REPLAY_ENABLED=true` on the server |
+| Hide text and input in replays | Turn on **Mask page content** in the replay settings. It is off by default. Images stay visible, see [What masking covers](#what-masking-covers) |
+
+These settings change what is collected from then on. They do not delete what is stored.
+Some things keep a source also with `anonymous` mode or with profiles off, for example the
+click counts of short links and imported totals: see
+[Sources that stay](#sources-that-stay).
+
+**Do Not Track and Global Privacy Control:** the tracker script sends nothing for a browser
+that asks not to be tracked. The server also drops such requests, unless you turn off
+**Respect browser privacy signals** in the project's Tracking settings. Replay always
+respects both.
+
+## How to delete data
+
+- **One person:** open the profile and choose **Delete profile**. This removes the profile, its
+  events, visits and replays, and rebuilds the reports of those days. Older visits, whose raw
+  events have expired, are found too if this person was the first one identified in them.
+  Some records can stay, for example when two people used one visit: see
+  [Erasure and retained data](#erasure-and-retained-data). Do not put personal data in event
+  properties.
+- **One app user:** see [Erasing a user's data](guide/apps.md#erasing-a-users-data).
+- **Part of the traffic:** **Delete stored traffic** in the project's settings removes visits by
+  date range and source or country. Replays, heatmaps, profiles with their traits, imported
+  totals, the clicks of short links, and data from Stripe and Search Console stay.
+- **A short link and its clicks:** delete the link.
+- **A person in the GitHub stars:** remove them by login name.
+- **Everything of a project:** delete the project. You can restore it for 7 days, then its data
+  is deleted. A few things stay, for example the audit log and your backups: see
+  [What stays after a deletion](#what-stays-after-a-deletion).
+
+## What Supermetry cannot know
+
+Host names, page paths, event names, properties and replays come from your site and can
+contain personal data, for example a user name in a URL. Supermetry cannot recognise that.
+Whether you need consent depends on the law that applies to you.
+
+## Technical reference
+
+### Tracking mode
 
 `SUPERMETRY_TRACKING_MODE` accepts exactly `anonymous` or `identified`. Unknown values,
 case variants, whitespace and an explicitly empty value fail startup validation.
-`config.LoadLookup` preserves absent versus explicit; production
-commands use `os.LookupEnv`. The legacy value-only `config.Load` helper cannot
-distinguish absent from empty and is not the process startup boundary.
 
 The default is `identified`: when the variable is unset the server collects real page
 paths, referrers and campaigns, and new projects are created with profiles on. Replay stays
@@ -29,7 +146,7 @@ upgrade protocol. Do not mix versions/modes. There is no distributed policy
 barrier, durable invalidation epoch, or proof that a downgrade has completed
 across independently running instances.
 
-## Collection controls
+### Collection controls
 
 Explicit identity collection requires **identified instance permission AND
 project profiles opt-in**. Project settings cannot enable profiles in an anonymous
@@ -41,10 +158,11 @@ When the identity gate is closed, intake suppresses profile identifiers/traits
 and identify events, drops custom properties, and removes URL/referrer credentials,
 query parameters and fragments. Queued event writes recheck current cached site
 permission before each flush/retry and remove identity links, traits, properties
-and already-interned referrer/campaign dimensions; session flushes clear campaign
-dimensions too. Unknown/deleted sites fail closed. Policy checks use memory, not
-DB reads on ingestion. A transaction already underway can finish under its prior
-snapshot: use the maintenance boundary for strict downgrade completion.
+and referrer/campaign dimensions; session flushes clear campaign dimensions too. A text that
+the project may not keep is not added to the dictionary of names either. Unknown/deleted
+sites fail closed. Policy checks use memory, not DB reads on ingestion. A transaction
+already underway can finish under its prior snapshot: use the maintenance boundary for
+strict downgrade completion.
 
 **Remaining payload limits:** hostnames and event names may themselves contain
 identity. New paths on an anonymous instance use the explicit substitution contract below.
@@ -55,20 +173,45 @@ The controls therefore do not promise personal-data-free storage. Anonymous
 imports and raw exports are denied; trusted operators remain responsible for
 what application code places in URLs, event names and replay content.
 
-GPC (`Sec-GPC: 1`) and DNT (`DNT: 1`) drop event and heatmap submissions regardless
-of the old project `respect_privacy_signals` flag. Browser collection also honors
-those signals and visitor opt-out. Tracker consent denial/withdrawal gates the
+GPC (`Sec-GPC: 1`) and DNT (`DNT: 1`) drop event and heatmap submissions while the
+project setting `respect_privacy_signals` is on, which is the default. Browser
+collection always honors those signals and visitor opt-out, whatever the setting. Tracker consent denial/withdrawal gates the
 common upload path and heatmap buffers; the base transport must not bypass consent
 through a direct extension upload.
 
-### Strict origin and blocked referrers
+The server stores a referrer without its query string, fragment, user name and password,
+in every mode. Source, search engine and spam are recognised from the full address, before
+it is cut. Referrers stored by older versions are not rewritten and can still have their
+query string.
+
+#### Sources that stay
+
+These keep a source also in `anonymous` mode or with profiles off:
+
+- **Short links** count clicks per day by referring site. Only its host name is stored, for
+  example `news.example.com`, not the page, and the counts are not per visitor.
+- **Imported daily totals** keep the sources and page paths they came with.
+- **Stripe customers** stored while profiles were on keep their source, medium, UTM source
+  and campaign until 400 days after the last payment.
+- **Search Console** keeps the search terms and pages that Google reports, for up to 490 days.
+
+#### Stripe
+
+The row of a paying customer holds source, medium, UTM source, campaign, country and product
+under a keyed hash of the customer ID. It is written only with profiles on. Also with
+profiles off, Supermetry keeps for each refund its amount, currency, time and a keyed hash
+of the charge (400 days), and the IDs of handled Stripe events (30 days). A payment itself
+is stored as an event of the project. It carries the profile ID if your site sends one to
+Stripe.
+
+#### Strict origin and blocked referrers
 
 Two per-site, opt-in controls reduce forged events (Site settings, Tracking):
 
 - **Strict origin** (`strict_origin`, off by default). The normal check trusts the page URL inside the event, so anyone who knows a site ID can post events with an allowed hostname. With strict origin on, the request must also carry an `Origin` header (or, if absent, a `Referer`) whose host is one of the site's allowed hosts. Other requests are dropped with a normal `202` response and counted in `ingest_origin_rejected_total`; no error is returned, so a sender cannot learn what to change. Browsers always send `Origin` on cross-origin POSTs, so the tracker script is unaffected. **Server-side senders and other non-browser clients usually send neither header, so turn this off for sites that use them.** A script can still fake the header, so this raises the cost of spam but is not authentication.
 - **Blocked referrers** (`blocked_referrers`, up to 200 domains). Events whose referrer is on the list, or a subdomain of a listed domain, are dropped as spam-referrer traffic, exactly like the built-in list. See `SUPERMETRY_REFERRER_SPAM_FILE` in the configuration guide for an instance-wide list.
 
-## Replay is independent
+### Replay is independent
 
 Replay requires **instance `SUPERMETRY_REPLAY_ENABLED=true` AND project replay opt-in**.
 Identified mode alone never enables it. Anonymous mode does not automatically
@@ -80,17 +223,18 @@ explicit cap; stricter project choices survive environment configuration. Settin
 responses expose configured/effective values, instance caps and restrictions;
 API updates that exceed instance policy are rejected. A zero sample rate disables
 all recording, including triggers. Triggers do not override the sampling ceiling.
-The previous unsampled trigger ring is consequently inactive in this candidate:
-production admission selects full recording or off, and the UI disables trigger
-controls without rewriting stored values. Restoring trigger-only recording needs
-an explicit mode within the sampled cohort; current browser trigger tests exercise
-client compatibility, not a production trigger mode.
+Trigger-only recording is therefore not active: a visit is recorded in full or not
+at all, and the UI disables the trigger controls without rewriting stored values.
 
 Replay start, chunk and CSS upload admission recheck cached project permission,
 origin, GPC/DNT, required consent assertion and current settings. The recorder
-receives a policy fingerprint and sends it with uploads; missing/stale fingerprints
-are rejected after a settings change. This prevents an older recorder from
+receives a policy fingerprint of the masking, consent and trigger settings and sends
+it with uploads; missing/stale fingerprints are rejected after one of these changes,
+until the visitor loads a page again. This prevents an older recorder from
 continuing under superseded settings. It is not a secret or proof of user consent.
+Other settings do not end a running recording: retention and quota apply to it when
+the cleanup runs, and the sample rate is checked for every upload. A lower rate ends
+only the recordings that it no longer selects; a rate of zero ends all.
 
 **Replay limits:** consent is a client assertion, not a cryptographically verified
 consent receipt. Masking runs in the recorder; the server accepts opaque compressed
@@ -112,9 +256,57 @@ new retention at the next run**; raising the cap later does not bring them back.
 The cleanup logs one line per site per run (`replay retention`) with counts only:
 site id, effective days, the organization cap, sessions deleted for age and sessions
 kept.
-A strict byte admission quota and durable deletion protocol remain separate work.
 
-## Historical reads
+A recording file that has no entry in the list of recordings is not covered by this
+cleanup. A daily job deletes such a file when its day and its last write are older than the
+project's current retention period plus seven days, and it still has no entry 15 minutes
+after the job found it. The job logs only the number of files and their size. It keeps
+files of unknown projects, of deleted projects until these are erased, and of projects
+whose replay settings it cannot read, and files whose visit has an entry on another day. It
+deletes nothing while the storage has the ID of another installation, or has had the one of
+this installation for less than seven days.
+
+#### What masking covers
+
+These fields are masked in every recording: password fields, hidden fields, and fields with
+`autocomplete` for a card (`cc-…`), a password or a one-time code (`one-time-code`). After "show
+password" a field stays masked if the recording saw it as a password field before. A field that a
+page draws itself, or that is not marked as one of these, is not recognised.
+
+With **Mask page content** on, a recording holds stars in place of:
+
+- all texts, also in shadow DOM and in frames of the same site;
+- the values of all fields, buttons, checkboxes and options. The option chosen in a list is not
+  recorded;
+- titles, placeholders, `alt` and `aria-label` texts, and all other attributes except those named
+  below.
+
+These stay, because playback needs them:
+
+- images with their full addresses, including images written into the page, and drawings (SVG);
+- styles, and the names in `id`, `class`, `part` and `slot`;
+- the names of fields, elements and attributes, and whether a box is ticked;
+- attributes of HTML for the layout, such as `width`, `colspan` and `lang`;
+- known states with a known value, for example `data-state="open"` or `aria-expanded="true"`. Any
+  other value is masked.
+
+The number of characters can still be seen. Do not put names or other personal data in these
+places, or do not record such pages.
+
+The address of the page is recorded without its query string and fragment. With masking on this
+also holds for links, forms and frames, and of `mailto:` and `tel:` links only the kind is kept. With
+masking off, links and forms on the page keep their full addresses. A user name and password in the
+address of an image are left out in every recording.
+
+A server with masking on does not accept recordings from an older recorder that a browser still
+has in its cache. Recordings that already exist are not changed; they go when the
+retention of the project is over. To remove them sooner, set the retention in the replay
+settings to 1 day. The cleanup runs once an hour; the next one deletes everything from before
+yesterday, also saved recordings. Those of today go in the second night after that, in the time
+zone of the project. Then set the retention back. There is no
+button to delete a single recording; **Delete profile** removes those of one person.
+
+### Historical reads
 
 Anonymous mode blocks ordinary profiles, session/event detail, raw replay and
 assets, property values, free-form exploration, raw exports and imports. Guards
@@ -135,7 +327,7 @@ filters remain denied, except for the bounded verified page view below.
 Reports omit page/source breakdowns in anonymous mode. Custom report/query paths
 cannot bypass the engine policy through a previously populated cache.
 
-### Verified page paths (bounded v1 slice)
+#### Verified page paths
 
 `SUPERMETRY_TRACKING_PUBLIC_PATHS` is a JSON array of exact public path literals, for
 example `["/", "/pricing", "/docs"]`. Absent or `[]` declares no paths public.
@@ -164,8 +356,8 @@ SHA-256 fingerprint of the version and literal set. Client fields cannot establi
 trust. Queued writes revalidate the version, current fingerprint and cached safe
 label; invalid/unverified buffered paths become ID zero without being promoted.
 Old events and CLI imports default to version zero even when their text happens
-to match a public literal. The maintenance loader can still intern raw import
-text in the dictionary; its events remain unverified and do not enter this view.
+to match a public literal. In anonymous mode the maintenance loader stores no
+paths; its events remain unverified and do not enter this view.
 
 Migration 0027 adds event evidence and separate `verified_page_sessions` and
 `verified_page_day` tables. All keys and aggregation groups carry the version and
@@ -198,8 +390,7 @@ Entry/exit, bounce/duration/engagement/revenue, combined dimensions, page filter
 page time-series, event/property/campaign exploration and raw exports remain
 restricted. Dashboard cards and scheduled reports have not been redesigned for
 this partial-population view; anonymous reports still omit page/source sections.
-This is a bounded API slice, not restoration of all anonymous analytics. No
-session-wide or replay anonymization is claimed.
+No session-wide or replay anonymization is claimed.
 
 Administrative configuration (site names, saved definitions, account information)
 is not analytics payload redaction. This policy does not rewrite every string
@@ -207,17 +398,46 @@ in the application or replace account/security authorization. Maintenance-level
 database access and operator backup commands are outside this HTTP analytics
 read policy; protect their credentials and artifacts separately.
 
-## Erasure and retained data
+### Erasure and retained data
 
-Downgrade retains existing rows/blobs. Ordinary historical identity reads are
-blocked, while the separately authorized profile deletion endpoint remains
-available and checks tenant/site/action permissions. Its current interface needs
-a known profile ID; a purpose-specific erasure lookup/UI is not implemented.
-Tests verify denied reads leave a synthetic profile intact before an explicit
-authorized deletion. Do not infer durable multi-instance erasure guarantees from
-this endpoint's existing process-local tombstones. Verified closed page/session
-links are removed when the existing profile-erasure linkage can identify them;
-aggregate counts retain the existing `aggregates_adjusted=false` contract.
+#### What stays after a deletion
+
+After a project is deleted and the 7 days are over, these remain:
+
+- the entry of the project itself, and the audit log;
+- names in a lookup table that all projects share. Sources, mediums, host names,
+  regions, cities, languages, browsers and operating systems with their versions stay for good. Page paths, referrers, campaigns, UTM content and terms, and event names are
+  removed a day or two after nothing uses them any more. The table does not say which project
+  or visitor a name came from;
+- recordings that stayed in an old storage when you moved recordings to another one;
+- backups, and emails, webhooks and exports that were already sent. The history of sent
+  alerts is kept for 30 days by default, and is deleted with the project.
+
+**Delete profile** does not reach recordings in an old storage either. It also leaves the
+row of a Stripe customer: that row has no name and no link to the profile.
+
+**Delete profile** waits while the storage of the recordings is away: the profile and its
+visits go first, the files last.
+
+While recordings are being moved to another storage, a deletion covers both storages. If the
+old one cannot be reached, the deletion waits until it can be, or until an administrator
+stops using it. What is left there then has to be deleted by hand.
+
+User feedback that has neither the hash of a user ID nor a stored error event cannot be
+found for one person. It stays until you delete the project.
+
+#### How a profile is deleted
+
+Changing to a stricter mode keeps existing rows and recordings. Ordinary historical
+identity reads are blocked, while the separately authorized profile deletion endpoint
+remains available and checks tenant, site and action permissions. It needs a known
+profile ID.
+
+A deletion is stored as a request and runs in the background, in batches. It resumes
+after a restart, and failed requests are tried again. It removes the profile's raw events,
+the visits they belong to, their daily records and verified page links, then the profile
+itself and the files of its replays, and rebuilds the affected days. The profile ID is remembered as a hash
+for 48 hours, so that events still on their way cannot create the profile again.
 Erasure and closing share a database lock. Closed sessions carry the profile that
 was identified first in them, so erasure also finds sessions whose raw events
 have expired.
@@ -248,8 +468,18 @@ left). The session count is a lower bound, because most such sessions cannot be
 recognized after raw expiry. How many sessions of the first person also held
 someone else's part is not known. Both counts are null for requests finished
 before they existed.
+
+While a deletion waits, runs or has failed, the **Data health** page lists it for owners and
+admins, who can start a failed one again. The list and its API
+(`GET /api/private/sites/{site}/erasures`) name the deletion by its number only. They do not
+show the profile's ID or name, a hash of them, or the names of files.
+
 The visit numbers of a finished deletion are kept for 7 days, with the visitor
 numbers and times, so that late data is not stored again.
+The names of its recording files, which contain the visit number, are kept for up to
+14 days, or longer if a file cannot be deleted: during the first 7 the server looks for
+the files again, because another server can upload a part that it still had on its own
+disk.
 
 During an update an old and a new server process can run side by side. A deletion
 that the old process started or finished follows the old rules, at least in part:
@@ -267,23 +497,34 @@ issue counts and charts keep their totals. The person's hashed ID is removed fro
 them, and so are their tags, except `category`, `error_code` and `process`. The
 tag breakdown of an issue no longer counts the removed tags, and the number of
 affected installs or users can go down by one, in the daily figures only on days
-that are still being recalculated. A report counts as this person's only if all of this is true:
+that are still being recalculated.
+
+The app project stores the number of the website with each such report. A report counts
+as this person's if it came from this website and has the hash of the profile ID, also if
+several websites are linked to the app project. The number of the website is not shown and
+not exported. A report from before this number was stored counts only if all of this is
+true:
 
 - it has the hash of the profile ID and arrived after the website was first linked;
 - it has nothing that only an SDK in the app sends (a user, session, trace, SDK
   name, environment, runtime or system version);
 - no other website is or was linked to the same app project, because two websites
-  can use the same ID for different people.
+  can use the same ID for different people;
+- it arrived before the update that added the number, or at most a day after it. If an
+  older version runs beside the new one for longer than that, the reports it stores later
+  keep the hashed ID and are only counted.
 
 An event that an app sent to the app events endpoint itself, with the same ID as
-its install ID and none of these fields, looks the same and is treated the same.
+its install ID and none of these fields, looks the same and is treated the same if it is
+from that time.
 
 Everything else with the same hash stays, because a user ID in the app need not
 mean the same person: `linked_app_records_kept` is the number of these error
-events, sessions, logs and product events, `linked_app_events_anonymized` the
-number of reports cleared. Both are null without a linked app project, and for a
+events, sessions, logs, user feedback and product events, `linked_app_events_anonymized`
+the number of reports cleared. Both are null without a linked app project, and for a
 caller who may not read profiles of that project. To remove what was kept, use
-the app project's own user erasure (`docs/guide/apps.md`).
+the app project's own user erasure, with the ID both as user ID and as install ID
+(`docs/guide/apps.md`).
 
 Rights on the website are enough: whoever may delete its profiles also clears
 these reports in the linked app project. Only organization owners and admins may,
@@ -301,52 +542,12 @@ without the ID, like other events of the website.
 Not covered: visits in which the profile was never identified, exports, backups,
 app projects the website was linked to earlier, and text in a report that names
 the person, such as stack frames.
-Linked replay blobs and index rows are removed before the profile-erasure
-transaction commits. A replay-storage failure rolls back the database erasure,
-clears its process-local tombstone and leaves the same authorized request
-retryable. Blob storage and PostgreSQL cannot share one atomic transaction, so a
-successful blob deletion cannot be rolled back. A later blob or database failure
-can therefore leave an already deleted replay blob while PostgreSQL rolls back;
-the retained replay index makes the request retryable, and supported blob stores
-treat deleting that now-absent blob as success. This is privacy-safe partial
-deletion, not a successful erasure response. Buffered
-anonymous writes, concurrent replay uploads, cross-instance resurrection,
-restart-safe deletion jobs, full retry/ordering guarantees and cross-instance
-tombstone propagation still need design.
 
-## Verification and rollout status
+Replay files and PostgreSQL cannot share one transaction. The request therefore lists the
+files of the recordings, deletes the visits and the profile, and then the files. While their
+storage is away it waits, and it goes on with the files that are left.
 
-Tests cover strict mode parsing, the identified default, retained configuration,
-forged profile/property submissions, buffered downgrades/retries, mandatory privacy
-signals including heatmaps, both replay switches, stricter settings, stale tracker
-policies, consent withdrawal, restricted history, safe canonical breakdowns,
-cache boundaries, MCP/reports/export and continued authorized deletion.
-
-Verification uses isolated synthetic PostgreSQL and real Go/Bun/Chromium tools.
-Existing tests that exercise identified features explicitly select identified
-fixtures; privacy tests exercise the anonymous zero value, which parsing no longer returns by default. Existing backpressure
-20 ms timing and UTM closed-storage failures are reported separately if observed;
-their thresholds and assertions are unchanged. The user approved a specific
-core tracker gzip budget increase for required privacy/consent controls: 1004-byte
-baseline, 1067-byte artifact (+63 bytes, about 6.3%), 1100-byte regression cap.
-The size test remains enabled; replay and heavy features stay separate.
-Optional S3/backup fixture skips are
-not coverage. See the candidate handoff for exact commands/results.
-
-This is a local review candidate, not a deployment or approval to change any
-live mode, delete historical data, or roll out mixed-version instances. Review
-all documented restrictions and remaining payload/replay limitations before
-publication or activation.
-
-
-Verified-path validation additionally covers forged client markers, exclusion
-ordering, literal/fallback collection before interning, queued policy mismatch,
-zero-trust imports, policy-separated close/reclose, actual raw-partition expiry,
-rebuild from durable projections, distinct totals, comparisons/pagination,
-cache policy changes and invalid dictionary/evidence pairs. No production
-migration or configuration change has been run by this work.
-
-## Dashboard and navigation policy
+### Dashboard and navigation policy
 
 The authenticated site bootstrap includes the instance policy separately from
 project profile opt-in. The interface uses the instance policy to gate historical

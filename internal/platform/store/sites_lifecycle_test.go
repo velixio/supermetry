@@ -45,7 +45,7 @@ func TestMarkSiteErased(t *testing.T) {
 	siteID := insertLifecycleSite(t, pool, orgID, "mark-real001", deletedAt, false, nil)
 	erasedAt := deletedAt.Add(lifecycle.DeletionGrace)
 
-	if err := MarkSiteErased(ctx, pool, siteID, erasedAt); err != nil {
+	if err := MarkSiteErased(ctx, pool, siteID, erasedAt, "v1"); err != nil {
 		t.Fatal(err)
 	}
 	var column time.Time
@@ -55,6 +55,29 @@ func TestMarkSiteErased(t *testing.T) {
 	}
 	if !column.Equal(erasedAt) || setting != erasedAt.UTC().Format(time.RFC3339) {
 		t.Fatalf("erasure marks = (%s, %q), want (%s, %q)", column, setting, erasedAt, erasedAt.UTC().Format(time.RFC3339))
+	}
+	// Again with another version: the date and the one entry of the audit log stay.
+	if err := MarkSiteErased(ctx, pool, siteID, erasedAt.Add(time.Hour), "v2"); err != nil {
+		t.Fatal(err)
+	}
+	var row, log string
+	if err := pool.QueryRow(ctx, `select concat_ws(' ',public_id,name,slug,allowed_hosts,settings->>'erase_version',settings-'erased_at'-'erase_version'-'erase_checked_at',erased_at=$2,settings->>'erased_at'=$3),
+		(select string_agg(concat_ws(' ',org_id=s.org_id,actor_user_id,action,target_type,target_id=s.id,metadata),';') from audit_log)
+		from sites s where id=$1`, siteID, erasedAt, erasedAt.UTC().Format(time.RFC3339)).Scan(&row, &log); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("mark-real001 Erased project erased-%d {} v2 {} t t", siteID); row != want {
+		t.Fatalf("project = %q, want %q", row, want)
+	}
+	if want := `t site.erased site t {"erased_at": "2026-10-08T00:00:00Z"}`; log != want {
+		t.Fatalf("audit log = %q, want %q", log, want)
+	}
+	active := insertLifecycleSite(t, pool, orgID, "mark-live001", deletedAt, false, nil)
+	if _, err := pool.Exec(ctx, `update sites set deleted_at=null where id=$1`, active); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkSiteErased(ctx, pool, active, erasedAt, "v1"); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("marking an active project = %v, want ErrNoRows", err)
 	}
 }
 
@@ -221,4 +244,54 @@ func insertLifecycleSite(t *testing.T, pool *pgxpool.Pool, orgID int64, publicID
 		t.Fatal(err)
 	}
 	return siteID
+}
+
+// An organization that is deleted while its project is being erased has a waiting time:
+// the project was there when it was deleted. One that is deleted after that has none.
+func TestProjectErasedAroundTheDeleteOfItsOrganization(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Date(2026, time.October, 11, 12, 0, 0, 0, time.UTC)
+	for name, test := range map[string]struct {
+		deletedAt time.Time
+		marked    bool // before the delete
+		want      bool
+	}{
+		"during the erase": {started.Add(time.Minute), false, true},
+		"before the erase": {started.Add(-time.Minute), false, true},
+		"after the erase":  {started.Add(time.Minute), true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var orgID int64
+			var siteID int32
+			if err := pool.QueryRow(ctx, `insert into orgs(name,slug) values ('O',$1) returning id`, "around-"+name[:3]).Scan(&orgID); err != nil {
+				t.Fatal(err)
+			}
+			if err := pool.QueryRow(ctx, `insert into sites(org_id,public_id,name,timezone,retention_class,deleted_at) values ($1,$2,'S','UTC',30,$3) returning id`, orgID, "around000"+name[:3], started.Add(-8*24*time.Hour)).Scan(&siteID); err != nil {
+				t.Fatal(err)
+			}
+			mark := func() {
+				t.Helper()
+				if err := MarkSiteErased(ctx, pool, siteID, started, "1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.marked {
+				mark()
+			}
+			if _, err := pool.Exec(ctx, `update orgs set deleted_at=$2 where id=$1`, orgID, test.deletedAt); err != nil {
+				t.Fatal(err)
+			}
+			if !test.marked {
+				mark()
+			}
+			var waits bool
+			if err := pool.QueryRow(ctx, `select `+OrgWaits+` from orgs o where id=$1`, orgID).Scan(&waits); err != nil || waits != test.want {
+				t.Fatalf("waiting time = %v, %v, want %v", waits, err, test.want)
+			}
+		})
+	}
 }

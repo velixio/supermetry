@@ -6,6 +6,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
+import { NoPasswordNotice, useProof } from '@/components/NoPasswordNotice'
 import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -13,10 +14,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/features/auth/PasswordInput'
-import { useLoadMore } from '@/lib/useLoadMore'
-import { en } from '@/messages/en'
-import { pagesAdmin } from '@/messages/pagesAdmin'
+import { useInstanceConfig } from '@/lib/instanceConfig'
 import { loadPage } from '@/lib/returnFocus'
+import { resetAfterLogin } from '@/lib/session-lifecycle'
+import { useLoadMore } from '@/lib/useLoadMore'
+import { useReauth } from '@/lib/useReauth'
+import { mainAdmin } from '@/messages/mainAdmin'
+import { pagesAdmin } from '@/messages/pagesAdmin'
+import { sso } from '@/messages/sso'
 import { uiFlows } from '@/messages/uiFlows'
 import {
   useAdminUsers, type AdminSort, useCreateAdminUser, useImpersonateUser, usePasswordLinkState, useUpdateAdminUser,
@@ -113,7 +118,10 @@ function CreateUserDialog({ open, onOpenChange, onCreated }: { open: boolean; on
 }
 
 function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { user: AdminUser | null; adminTotpEnabled: boolean; onClose: () => void; onSignedIn: () => void }) {
-  const impersonate = useImpersonateUser()
+  const { withReauth, reauthDialog } = useReauth()
+  const impersonate = useImpersonateUser(withReauth)
+  const proof = useProof()
+  const hasPassword = proof === 'password'
   const close = () => {
     if (impersonate.isPending) return
     impersonate.reset()
@@ -123,12 +131,12 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { us
     event.preventDefault()
     if (!user) return
     const data = new FormData(event.currentTarget)
-    impersonate.mutate(
+    // Not the onSuccess of mutate: it is not called if the page has changed before the answer.
+    void impersonate.mutateAsync(
       { id: user.id, password: String(data.get('password') ?? ''), totpCode: secondFactorCode(event.currentTarget) || undefined },
-      { onSuccess: onSignedIn },
-    )
+    ).then(onSignedIn, () => undefined)
   }
-  return (
+  return (<>
     <Dialog open={user !== null} onOpenChange={(open) => { if (!open) close() }}>
       <DialogContent>
         <DialogHeader>
@@ -137,26 +145,33 @@ function ImpersonateDialog({ user, adminTotpEnabled, onClose, onSignedIn }: { us
         </DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={submit}>
           <FieldGroup>
-            <Field data-invalid={Boolean(impersonate.error) || undefined}>
+            {hasPassword ? <Field data-invalid={Boolean(impersonate.error) || undefined}>
               <FieldLabel htmlFor="impersonate-password">{uiFlows.admin.yourPassword}</FieldLabel>
               <PasswordInput id="impersonate-password" name="password" autoComplete="current-password" required aria-invalid={Boolean(impersonate.error) || undefined} aria-describedby={impersonate.error ? 'impersonate-error' : undefined} />
-            </Field>
-            {adminTotpEnabled ? <SecondFactorField onSwitch={() => { if (impersonate.isError) impersonate.reset() }} /> : null}
+            </Field> : proof === 'none' ? <NoPasswordNotice /> : null}
+            {hasPassword && adminTotpEnabled ? <SecondFactorField onSwitch={() => { if (impersonate.isError) impersonate.reset() }} /> : null}
             {impersonate.error ? <FieldError id="impersonate-error">{errorText(impersonate.error)}</FieldError> : null}
           </FieldGroup>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={impersonate.isPending} onClick={close}>{uiFlows.common.cancel}</Button>
-            <Button type="submit" disabled={impersonate.isPending}>{impersonate.isPending ? uiFlows.admin.signingIn : uiFlows.admin.signInAs}</Button>
+            {proof !== 'none' ? <Button type="submit" disabled={impersonate.isPending}>{impersonate.isPending ? uiFlows.admin.signingIn : uiFlows.admin.signInAs}</Button> : null}
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
-  )
+    {reauthDialog}
+  </>)
 }
 
 type PendingAction = { user: AdminUser; patch: AdminUserPatch; title: string; body: string } | null
 
-export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search: urlSearch, onSearch, sort: urlSort, onSort, onImpersonated = () => loadPage('/app') }: {
+/** The browser now belongs to the user: all tabs give up the pages of the administrator. */
+function openAsUser() {
+  resetAfterLogin()
+  loadPage('/app')
+}
+
+export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search: urlSearch, onSearch, sort: urlSort, onSort, onImpersonated = openAsUser }: {
   currentUserId?: number
   /** Whether the signed-in admin uses two-factor authentication (their code is then required to sign in as a user). */
   adminTotpEnabled?: boolean
@@ -169,6 +184,9 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
   const [search, setSearch] = useAdminSearch(urlSearch, onSearch)
   const [sort, setSort] = useAdminSort(urlSort, onSort)
   const users = useAdminUsers(search, sort)
+  const config = useInstanceConfig().data
+  // The server refuses new accounts then: nobody could sign in to them.
+  const inviteOnly = config?.password_signin ? config.sso : undefined
   const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLTableSectionElement>(users, users.data?.data.length ?? 0, JSON.stringify([search, sort]))
   const update = useUpdateAdminUser()
   const [pending, setPending] = useState<PendingAction>(null)
@@ -182,19 +200,20 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
   }
 
   return (
-    <AdminPage title={en.admin.users}>
+    <AdminPage title={mainAdmin.users}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <SearchForm onSearch={setSearch} initial={search} />
-        <Button type="button" className="max-sm:min-h-11" onClick={() => setCreating(true)}>{uiFlows.admin.addUser}</Button>
+        {inviteOnly ? null : <Button type="button" className="max-sm:min-h-11" onClick={() => setCreating(true)}>{uiFlows.admin.addUser}</Button>}
       </div>
+      {inviteOnly ? <p className="text-sm text-muted-foreground">{sso.admin.inviteOnly(inviteOnly.name)}</p> : null}
       <ErrorLine error={listError ?? (pending ? null : update.error)} />
       {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
-      {users.isPending ? <p role="status" className="text-sm text-muted-foreground">{en.admin.loading}</p> : null}
-      {users.data && users.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{en.admin.empty}</p> : null}
+      {users.isPending ? <p role="status" className="text-sm text-muted-foreground">{mainAdmin.loading}</p> : null}
+      {users.data && users.data.data.length === 0 ? <p className="text-sm text-muted-foreground">{mainAdmin.empty}</p> : null}
       {users.data && users.data.data.length > 0 ? (
         <div className="relative overflow-x-auto rounded-lg" tabIndex={0}>
           <table className={tableClass}>
-            <caption className="sr-only">{en.admin.users}</caption>
+            <caption className="sr-only">{mainAdmin.users}</caption>
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr><SortHeader field="email" label={pagesAdmin.users.columns.user} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.status}</th><SortHeader field="created_at" label={pagesAdmin.users.columns.created} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.lastSignIn}</th><th scope="col" className={cellClass}>{pagesAdmin.users.columns.actions}</th></tr>
             </thead>
@@ -206,11 +225,11 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
                     <td className={cellClass}><div className="font-medium">{user.name}</div><div className="break-all text-muted-foreground">{user.email}</div></td>
                     <td className={cellClass}>
                       <div className="flex flex-wrap gap-1">
-                        {user.instance_admin ? <Badge variant="secondary">{en.admin.instanceAdmin}</Badge> : null}
-                        {user.disabled ? <Badge variant="destructive">{en.admin.disabled}</Badge> : null}
-                        {user.password_reset_required ? <Badge variant="outline">{en.admin.resetRequired}</Badge> : null}
-                        {user.totp_enabled ? <Badge variant="outline">{en.admin.twoFactorOn}</Badge> : null}
-                        <Link to="/app/admin/users/$userId" params={{ userId: String(user.id) }} className="text-xs underline">{en.admin.details}</Link>
+                        {user.instance_admin ? <Badge variant="secondary">{mainAdmin.instanceAdmin}</Badge> : null}
+                        {user.disabled ? <Badge variant="destructive">{mainAdmin.disabled}</Badge> : null}
+                        {user.password_reset_required ? <Badge variant="outline">{mainAdmin.resetRequired}</Badge> : null}
+                        {user.totp_enabled ? <Badge variant="outline">{mainAdmin.twoFactorOn}</Badge> : null}
+                        <Link to="/app/admin/users/$userId" params={{ userId: String(user.id) }} className="text-xs underline">{mainAdmin.details}</Link>
                       </div>
                     </td>
                     <td className={cellClass}>{formatDate(user.created_at, '')}</td>
@@ -221,19 +240,19 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
                           aria-label={user.disabled ? pagesAdmin.users.enableFor(user.email) : pagesAdmin.users.disableFor(user.email)}
                           onClick={() => user.disabled
                             ? act(user, { disabled: false })
-                            : setPending({ user, patch: { disabled: true }, title: uiFlows.admin.disableTitle(user.email), body: en.admin.confirmDisable })}>
-                          {user.disabled ? en.admin.enable : en.admin.disable}
+                            : setPending({ user, patch: { disabled: true }, title: uiFlows.admin.disableTitle(user.email), body: mainAdmin.confirmDisable })}>
+                          {user.disabled ? mainAdmin.enable : mainAdmin.disable}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || user.password_reset_required}
                           aria-label={pagesAdmin.users.requireResetFor(user.email)} onClick={() => act(user, { password_reset_required: true })}>
-                          {en.admin.requireReset}
+                          {mainAdmin.requireReset}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={update.isPending || (self && user.instance_admin)}
                           aria-label={user.instance_admin ? pagesAdmin.users.demoteFor(user.email) : pagesAdmin.users.promoteFor(user.email)}
                           onClick={() => user.instance_admin
-                            ? setPending({ user, patch: { instance_admin: false }, title: uiFlows.admin.demoteTitle(user.email), body: en.admin.confirmDemote })
+                            ? setPending({ user, patch: { instance_admin: false }, title: uiFlows.admin.demoteTitle(user.email), body: mainAdmin.confirmDemote })
                             : act(user, { instance_admin: true })}>
-                          {user.instance_admin ? en.admin.demote : en.admin.promote}
+                          {user.instance_admin ? mainAdmin.demote : mainAdmin.promote}
                         </Button>
                         <Button size="sm" variant="outline" className="max-sm:min-h-11"
                           disabled={self || user.instance_admin || user.disabled || user.password_reset_required}

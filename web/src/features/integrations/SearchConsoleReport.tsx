@@ -8,11 +8,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { fmt } from '@/lib/format'
-import { en } from '@/messages/en'
+import { mainIntegrations } from '@/messages/mainIntegrations'
 
 import { useSearchConsoleTop, type SearchConsoleDimension, type SearchConsoleRow } from './api'
 
-const t = en.integrationsUi
+const t = mainIntegrations
 
 export type SortKey = 'clicks' | 'impressions' | 'ctr' | 'position'
 export type SortState = { key: SortKey; direction: 'asc' | 'desc' }

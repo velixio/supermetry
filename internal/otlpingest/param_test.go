@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	textattrs "supermetry/internal/otlpingest/attrs"
 )
 
 // The parameterised texts are parts of keys that spans are grouped by. These are
@@ -34,7 +36,7 @@ func plainURL(raw string) (string, bool) {
 	if err != nil || u.Host == "" || u.Scheme == "" {
 		return "", false
 	}
-	return u.Scheme + "://" + u.Host + plainPath(u.EscapedPath()), true
+	return textattrs.CleanText(u.Scheme + "://" + u.Host + plainPath(u.EscapedPath())), true
 }
 
 func plainName(name string) string {
@@ -45,6 +47,8 @@ func plainName(name string) string {
 		} else if strings.Contains(f, "://") {
 			if p, ok := plainURL(f); ok {
 				fields[i] = p
+			} else if strings.Contains(f, "@") {
+				fields[i] = "*"
 			}
 		}
 	}
@@ -54,7 +58,7 @@ func plainName(name string) string {
 func FuzzParameteriseLikePlain(f *testing.F) {
 	for _, s := range []string{
 		"GET /users/42?x=1", " a  b\u00a0c\t", "/a//b/12345678/c d/é", "http://u:p@h/a/1/%2F/é?q#f", "?, ?,?\n, ? ,x ? , ", `in (?,?) "a?,  ?" ?,`,
-		"\xff /\xc3/\x85 ?\u0085,?", "x://", "http://h", "?" + strings.Repeat(" , ?", 9),
+		"\xff /\xc3/\x85 ?\u0085,?", "x://", "http://h", "http://h%FF/a", "GET http://u:p@h:port/a http://{h}/a", "?" + strings.Repeat(" , ?", 9),
 	} {
 		f.Add(s, uint16(1))
 		f.Add(s, uint16(150))
@@ -83,6 +87,22 @@ func FuzzParameteriseLikePlain(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestNamesWithBrokenURLs(t *testing.T) {
+	for in, want := range map[string]string{
+		"GET http://user:pw@db:port/x":  "GET *",
+		"GET http://user:pw@db:5432~/x": "GET *",
+		"url=http://user:pw@db/x":       "*",
+		"GET http://user:pw@db:5432/x":  "GET http://db:5432/x",
+		"GET http://{host}/x":           "GET http://{host}/x",
+		"GET http://db:port/x":          "GET http://db:port/x",
+		"send to me@db":                 "send to me@db",
+	} {
+		if got := parameteriseName(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
 }
 
 // Nothing that a URL hides is seen when it is too long to be parsed.

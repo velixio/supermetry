@@ -26,6 +26,8 @@ export type WizardSearch = { ga4?: 'connected' | 'denied' | 'error'; import?: nu
 type Props = {
   siteId: number
   orgId: number
+  /** Zone of the project. */
+  timezone: string
   search?: WizardSearch
   /** Keeps the active import id in the URL so a reload returns to the run step. */
   onSearchChange?: (patch: WizardSearch) => void
@@ -36,7 +38,7 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
-export function ImportWizard({ siteId, orgId, search, onSearchChange, reviewTarget }: Props) {
+export function ImportWizard({ siteId, orgId, timezone, search, onSearchChange, reviewTarget }: Props) {
   const { withReauth, reauthDialog } = useReauth()
   const [draft, setDraft] = useState<Draft>(() => {
     const base = defaultDraft()
@@ -156,14 +158,14 @@ export function ImportWizard({ siteId, orgId, search, onSearchChange, reviewTarg
       <WizardStepper current={step} />
 
       {step === 'source' ? (
-        <SourceStep siteId={siteId} orgId={orgId} draft={draft} onChange={patch}
+        <SourceStep siteId={siteId} orgId={orgId} timezone={timezone} draft={draft} onChange={patch}
           onConnectGoogle={() => { setConnectError(undefined); connect.mutate() }}
           connecting={connect.isPending} connectError={connectError} ga4Outcome={ga4Outcome} />
       ) : null}
       {step === 'range' ? <RangeStep draft={draft} onChange={patch} /> : null}
       {step === 'preview' ? (
         <PreviewStep
-          preview={previewRun.data} loading={previewRun.isPending}
+          timezone={timezone} preview={previewRun.data} loading={previewRun.isPending}
           error={previewRun.isError ? errorMessage(previewRun.error, t.preview.failed) : undefined}
           partial={draft.mode === 'api' ? partial : undefined}
           starting={start.isPending} startError={start.isError ? errorMessage(start.error, t.preview.startFailed) : undefined}

@@ -2,6 +2,7 @@ package links
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -354,6 +355,21 @@ func TestPixelAlwaysReturnsGIFAndRecordsImpressions(t *testing.T) {
 	}
 	if _, _, ok := f.recorder.Views.Snapshot(1, "unregistered", "2026-10-13", 1); ok {
 		t.Fatal("an unregistered campaign entered the cache")
+	}
+}
+
+func TestPixelKeepsNoReferrerAndNoOtherParameters(t *testing.T) {
+	f := newFixture(t)
+	f.recorder.Views.Register(1, "spring-2026")
+	f.get("/px/pubsite0001.gif?c=spring-2026&utm_source=zzsource&zzquery=1", "Referer", "https://zzreferrer.example/zzpath")
+	_, impressions := f.recorder.snapshot()
+	if len(impressions) != 1 {
+		t.Fatalf("impressions = %v, want one", impressions)
+	}
+	for key := range impressions {
+		if text := fmt.Sprintf("%+v", key); strings.Contains(text, "zz") {
+			t.Fatalf("the pixel keeps %s", text)
+		}
 	}
 }
 

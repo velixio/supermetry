@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Fails if a browser test in web/e2e is run by no job of ci.yml or by more than one step, or a step names one that is gone.
+set -euo pipefail
+export LC_ALL=C # sort and comm must agree on the order
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# Not run in CI:
+not_in_ci=(
+  density-screenshots.spec.ts          # takes pictures for a layout review, if a folder is set for them
+  readme-screenshots.spec.ts           # takes the pictures of the README
+  perf/dashboard-performance.spec.ts   # measures times, which vary too much on shared machines
+)
+# Run twice, the second time in anonymous mode:
+twice=(
+  privacy.spec.ts
+  privacy-navigation.spec.ts
+)
+
+tests="$(cd web/e2e && find . -name '*.spec.ts' | sed 's#^\./##')"
+# ci.yml starts the tracker tests by their configuration.
+named="$({
+  sed 's/#.*//' .github/workflows/ci.yml | grep -oE 'e2e/[A-Za-z0-9_/-]+\.spec\.ts' | sed 's#^e2e/##'
+  if grep -q -- '-c e2e/tracker\.playwright\.config\.ts' .github/workflows/ci.yml; then echo tracker.spec.ts; fi
+  printf '%s\n' "${not_in_ci[@]}"
+})"
+missing="$(comm -23 <(sort -u <<<"$tests") <(sort -u <<<"$named"))"
+gone="$(comm -13 <(sort -u <<<"$tests") <(sort -u <<<"$named"))"
+if [[ -n "$missing" ]]; then
+  printf 'Browser tests that no job runs. Add them to a group in ci.yml, or to the list in %s with the reason:\n%s\n' "$0" "$missing" >&2
+fi
+if [[ -n "$gone" ]]; then
+  printf 'Named in ci.yml or in the list, but not in web/e2e:\n%s\n' "$gone" >&2
+fi
+# Each of the two may be named once more than the others.
+doubled="$(sort <(printf '%s\n' "$named") | uniq -c | while read -r count spec; do
+  allowed=1
+  for name in "${twice[@]}"; do [[ "$name" != "$spec" ]] || allowed=2; done
+  ((count <= allowed)) || echo "$spec ($count times)"
+done)"
+if [[ -n "$doubled" ]]; then
+  printf 'Named more often than needed in ci.yml or in the list:\n%s\n' "$doubled" >&2
+fi
+[[ -z "$missing$gone$doubled" ]]
+echo "ok: $(wc -l <<<"$tests") browser tests, each in a job or on the list"

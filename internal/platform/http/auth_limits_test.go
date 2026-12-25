@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ type authLimitsEnv struct {
 	handler http.Handler
 	auth    *platformauth.Auth
 	mailer  *mail.Fake
+	invites *invites.Invites
 	clock   *stepUpClock
 	cookie  string
 	siteID  int32
@@ -60,9 +62,10 @@ func newAuthLimitsEnv(t *testing.T) *authLimitsEnv {
 	}
 	clock := &stepUpClock{now: time.Now()} // Stands still, so budgets do not refill.
 	e := &authLimitsEnv{clock: clock, lifecycleHTTPFixture: f, mailer: &mail.Fake{}, siteID: f.createSite(t, "Limits")}
-	e.auth = platformauth.New(f.data, e.mailer, box, "https://supermetry.example", platformauth.WithAuditSecret(limitsSecret), platformauth.WithClock(clock))
+	e.auth = platformauth.New(f.data, e.mailer, box, "https://supermetry.example", platformauth.WithAuditSecret(limitsSecret), platformauth.WithClock(clock), platformauth.WithPolicySource(admin.New(f.data)))
 	shareService := shares.New(f.data, limitsSecret)
 	inviteService := invites.New(f.data, users.New(f.data), e.mailer, "https://supermetry.example", invites.WithClock(clock))
+	e.invites = inviteService
 	owner := authz.Principal{UserID: f.ownerID, OrgID: f.orgID, Role: authz.RoleOwner}
 	if e.share, _, err = shareService.Create(ctx, owner, e.siteID, limitsPassword); err != nil {
 		t.Fatal(err)
@@ -77,7 +80,7 @@ func newAuthLimitsEnv(t *testing.T) *authLimitsEnv {
 	}
 	e.invite = parsed.Query().Get("token")
 	e.handler = platformhttp.New(platformhttp.Deps{
-		Now: clock.Now, Version: "v1.2.0", Signup: "open", SecretKey: limitsSecret,
+		BaseURL: "https://supermetry.example", Now: clock.Now, Version: "v1.2.0", Signup: "open", SecretKey: limitsSecret, SSOName: "Example",
 		Auth: e.auth, Authenticator: platformhttp.NewAuthenticator(e.auth, nil, shareService, f.orgs),
 		Store: f.data, Sites: f.registry, Orgs: f.orgs, Shares: shareService, Invites: inviteService,
 		Admin: admin.New(f.data), Mutations: platformhttp.Services{Sites: f.sites, Store: f.data},
@@ -95,6 +98,7 @@ func (e *authLimitsEnv) from(remote, method, path, body string) *httptest.Respon
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Supermetry-Org", itoa64(e.orgID))
 	req.Header.Set("X-CSRF-Token", "token")
+	req.Header.Set("Origin", "https://supermetry.example")
 	req.AddCookie(&http.Cookie{Name: "supermetry_csrf", Value: "token"})
 	if !strings.HasPrefix(path, "/api/private/invitations/") { // Accepted by someone without an account.
 		req.AddCookie(&http.Cookie{Name: platformauth.CookieName, Value: e.cookie})
@@ -365,5 +369,36 @@ func TestPasswordBudgetsAnswer429(t *testing.T) {
 		if got := e.from(tt.remote(tt.allowed), http.MethodPost, tt.path, tt.body); got.Code != http.StatusTooManyRequests || got.Header().Get("Retry-After") == "" {
 			t.Errorf("%s: status=%d body=%s, want 429 with Retry-After", tt.name, got.Code, got.Body)
 		}
+	}
+}
+
+// The answer at the limit of emails is the same for an address with an account and
+// for one without.
+func TestTooManyResetEmailsOfOneClient(t *testing.T) {
+	e := newAuthLimitsEnv(t)
+	const path = "/api/private/auth/password-reset"
+	ask := func(email string) *httptest.ResponseRecorder {
+		return e.from("198.51.100.7:1", http.MethodPost, path, `{"email":"`+email+`"}`)
+	}
+	for i := range 20 {
+		if got := ask(fmt.Sprintf("none%d@example.test", i)); got.Code != http.StatusAccepted {
+			t.Fatalf("request %d: status=%d body=%s", i, got.Code, got.Body)
+		}
+	}
+	e.clock.now = e.clock.now.Add(time.Minute) // for the other limit, of requests per minute
+	var bodies []string
+	for _, email := range []string{limitsOwner, "nobody@example.test"} {
+		got := ask(email)
+		wait, err := strconv.Atoi(got.Header().Get("Retry-After"))
+		if got.Code != http.StatusTooManyRequests || err != nil || wait <= 60 || wait > 480 || !strings.Contains(got.Body.String(), `"rate_limited"`) {
+			t.Errorf("%s: status=%d wait=%d, %v, body=%s", email, got.Code, wait, err, got.Body)
+		}
+		bodies = append(bodies, got.Body.String())
+	}
+	if bodies[0] != bodies[1] {
+		t.Errorf("the answers differ: %s and %s", bodies[0], bodies[1])
+	}
+	if got := e.from("198.51.100.8:1", http.MethodPost, path, `{"email":"nobody@example.test"}`); got.Code != http.StatusAccepted {
+		t.Errorf("another client: status=%d body=%s", got.Code, got.Body)
 	}
 }

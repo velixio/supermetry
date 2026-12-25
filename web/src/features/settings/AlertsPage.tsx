@@ -14,7 +14,7 @@ import { useGoals } from '@/features/goals/api'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 
 import { type AlertInput, type AlertKind, type AlertRule, type WebAlertKind, useAlerts, useDeleteAlert, useSaveAlert } from './alertsApi'
-import { useChannels } from './notificationApi'
+import { availableChannelIds, MissingChannels, useFormChannels } from './MissingChannels'
 
 const blank: AlertInput = { kind: 'traffic_spike', threshold: 25, channel_ids: [], enabled: true }
 const webKinds: WebAlertKind[] = ['traffic_spike', 'traffic_drop', 'goal_reached']
@@ -23,7 +23,7 @@ const thresholdDescriptions: Record<WebAlertKind, string> = t.alerts.thresholdNo
 
 export function AlertsPage({ orgId, orgSlug, siteId }: { orgId: number; orgSlug?: string; siteId: number }) {
   const alerts = useAlerts(siteId, orgId)
-  const channels = useChannels(orgId)
+  const { channels, known: channelsKnown, refresh: refreshChannels } = useFormChannels(orgId)
   const goals = useGoals(siteId)
   const save = useSaveAlert(siteId, orgId)
   const remove = useDeleteAlert(siteId, orgId)
@@ -55,7 +55,7 @@ export function AlertsPage({ orgId, orgSlug, siteId }: { orgId: number; orgSlug?
               <p className="text-sm text-muted-foreground">{t.alerts.threshold(alert.threshold ?? '')} · {alert.enabled ? t.common.enabled : t.common.disabled}</p>
             </div>
             <div className="flex gap-2">
-              <Button variant="secondary" size="sm" className="max-md:min-h-11" aria-label={t.common.editNamed(t.alerts.withThreshold(nameOf(alert), alert.threshold ?? ''))} onClick={() => setEditing(alert)}>{t.common.edit}</Button>
+              <Button variant="secondary" size="sm" className="max-md:min-h-11" aria-label={t.common.editNamed(t.alerts.withThreshold(nameOf(alert), alert.threshold ?? ''))} onClick={() => { refreshChannels(); setEditing(alert) }}>{t.common.edit}</Button>
               <ConfirmDangerDialog
                 trigger={<Button variant="secondary" size="sm" className="max-md:min-h-11" aria-label={t.common.deleteNamed(t.alerts.withThreshold(nameOf(alert), alert.threshold ?? ''))}>{t.common.delete}</Button>}
                 title={t.alerts.deleteTitle(t.alerts.withThreshold(nameOf(alert), alert.threshold ?? ''))}
@@ -72,6 +72,7 @@ export function AlertsPage({ orgId, orgSlug, siteId }: { orgId: number; orgSlug?
         alert={editing}
         orgSlug={orgSlug}
         channels={channels.data?.data ?? []}
+        channelsKnown={channelsKnown}
         goals={goals.data ?? []}
         error={save.error}
         pending={save.isPending}
@@ -85,10 +86,11 @@ export function AlertsPage({ orgId, orgSlug, siteId }: { orgId: number; orgSlug?
   )
 }
 
-function AlertDialog({ alert, orgSlug, channels, goals, error, pending, onClose, onSave }: {
+function AlertDialog({ alert, orgSlug, channels, channelsKnown, goals, error, pending, onClose, onSave }: {
   alert: AlertRule | null | undefined
   orgSlug?: string
   channels: { id: number; name: string; enabled: boolean }[]
+  channelsKnown: boolean
   goals: { id: number; name: string }[]
   error: Error | null
   pending: boolean
@@ -105,10 +107,11 @@ function AlertDialog({ alert, orgSlug, channels, goals, error, pending, onClose,
     enabled: alert.enabled,
   } : blank), [alert])
   if (alert === undefined) return null
+  const channelIds = availableChannelIds(input.channel_ids, channels, channelsKnown)
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    void onSave(input).catch(() => undefined)
+    void onSave({ ...input, channel_ids: channelIds }).catch(() => undefined)
   }
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -146,6 +149,7 @@ function AlertDialog({ alert, orgSlug, channels, goals, error, pending, onClose,
                   {t.alerts.noChannels}{orgSlug ? <> <Link className="underline" to="/app/$org/settings/notifications" params={{ org: orgSlug }}>{t.alerts.createChannelLink}</Link> {t.alerts.createChannelFirst}</> : ` ${t.alerts.createChannelElsewhere}`}
                 </FieldDescription>
               ) : null}
+              <MissingChannels count={input.channel_ids.length - channelIds.length} />
               {channels.map((channel) => (
                 <Field orientation="horizontal" key={channel.id}>
                   <input
@@ -170,11 +174,11 @@ function AlertDialog({ alert, orgSlug, channels, goals, error, pending, onClose,
               <FieldLabel htmlFor="alert-enabled">{t.common.enabled}</FieldLabel>
             </Field>
           </FieldGroup>
-          {input.channel_ids.length === 0 ? <FieldDescription>{t.alerts.pickChannel}</FieldDescription> : null}
+          {channelIds.length === 0 ? <FieldDescription>{t.alerts.pickChannel}</FieldDescription> : null}
           <FieldError>{error?.message}</FieldError>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>{t.common.cancel}</Button>
-            <Button type="submit" disabled={pending || input.channel_ids.length === 0}>{t.alerts.save}</Button>
+            <Button type="submit" disabled={pending || channelIds.length === 0}>{t.alerts.save}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

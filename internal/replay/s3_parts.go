@@ -27,7 +27,10 @@ const (
 	uploadTries = 5
 )
 
-var errStaleObject = errors.New("the storage says that the object has changed, but still returns the same one; does a cache or proxy stand before it?")
+var (
+	errStaleObject = errors.New("the storage says that the object has changed, but still returns the same one; does a cache or proxy stand before it?")
+	errNoSize      = errors.New("read replay S3 object: the storage does not tell its size")
+)
 
 // strongETag returns the ETag as the storage compares it. A proxy that compresses
 // makes it weak: W/"x", of which the client leaves W/"x.
@@ -105,7 +108,7 @@ func (s *S3Store) getObject(ctx context.Context, key string) (body io.ReadCloser
 	}
 	if info.Size < 0 {
 		_ = body.Close()
-		return nil, minio.ObjectInfo{}, false, errors.New("read replay S3 object: the storage does not tell its size")
+		return nil, minio.ObjectInfo{}, false, errNoSize
 	}
 	return body, info, true, nil
 }
@@ -180,7 +183,7 @@ func (s *S3Store) uploadSpill(ctx context.Context, spill *spillFile) error {
 	for range uploadTries {
 		again, err := s.putAfterStored(ctx, spill.key, file, &last)
 		if err != nil {
-			return fmt.Errorf("upload replay spill: %w", err)
+			return fmt.Errorf("upload replay spill: %w", kindError{err})
 		}
 		if !again {
 			return nil

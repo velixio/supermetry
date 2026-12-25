@@ -19,8 +19,11 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/minio/minio-go/v7/pkg/s3utils"
 
+	"supermetry/internal/api"
 	"supermetry/internal/safehttp"
+	"supermetry/internal/shownerror"
 )
 
 // Destination is where exports are written.
@@ -72,7 +75,68 @@ func (d Destination) validate(allowPrivate bool) (*url.URL, error) {
 	if d.Bucket == "" || d.AccessKeyID == "" || d.Secret == "" || d.Region == "" {
 		return nil, fmt.Errorf("%w: region, bucket, access key id and secret are required", ErrInvalidDestination)
 	}
+	if err := s3utils.CheckValidBucketName(d.Bucket); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDestination, err)
+	}
 	return u, nil
+}
+
+// StorageError is a failed test of a destination, or a failed upload.
+type StorageError struct{ Err error }
+
+func (e *StorageError) Error() string { return e.Err.Error() }
+func (e *StorageError) Unwrap() error { return e.Err }
+
+// Answer is what the storage itself said, such as "Access Denied.", or "" if there was no answer.
+// Other errors can name addresses of this network.
+func (e *StorageError) Answer() string {
+	var answer minio.ErrorResponse
+	if !errors.As(e.Err, &answer) {
+		return ""
+	}
+	// minio puts the body of any other page into Message, and a header can replace Code.
+	if answer.XMLName.Local == "Error" {
+		return strings.ToValidUTF8(truncate(answer.Error(), 500), "")
+	}
+	for _, code := range answersByStatus[answer.StatusCode] {
+		if text := (minio.ErrorResponse{Code: code}).Error(); answer.Message == text {
+			return text
+		}
+	}
+	return fmt.Sprintf("the server answered with status %d", answer.StatusCode)
+}
+
+// answersByStatus are the codes whose texts minio uses for an answer that only has a status.
+var answersByStatus = map[int][]string{
+	http.StatusForbidden:          {minio.AccessDenied},
+	http.StatusNotFound:           {minio.NoSuchBucket, minio.NoSuchKey},
+	http.StatusConflict:           {minio.Conflict},
+	http.StatusPreconditionFailed: {minio.PreconditionFailed},
+}
+
+// Unreachable is the text for people when a storage gave no answer.
+const Unreachable = "the storage could not be reached; check the endpoint, the region and the bucket. Private addresses only work if the server allows them"
+
+// shown is the text of err for the run history and the email about a failed export: what the
+// storage or its settings say. Other errors, such as those of the database, are only for the log.
+func shown(err error) string {
+	var storage *StorageError
+	switch {
+	case errors.Is(err, ErrInvalidDestination), errors.Is(err, errUploadStalled), errors.Is(err, api.ErrAnonymousHistory):
+		return err.Error()
+	case errors.As(err, &storage):
+		if answer := storage.Answer(); answer != "" {
+			return answer
+		}
+		return Unreachable
+	}
+	return shownerror.Text
+}
+
+// ofDestination reports whether the storage or its settings are the cause of err.
+func ofDestination(err error) bool {
+	var storage *StorageError
+	return errors.Is(err, ErrInvalidDestination) || errors.Is(err, errUploadStalled) || errors.As(err, &storage)
 }
 
 // S3 uploads exports. Its transport dials only through safehttp.GuardedDial.

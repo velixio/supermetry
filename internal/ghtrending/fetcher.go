@@ -130,6 +130,12 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// connectionError reports that no complete page came. Its cause can name
+// addresses of this network, so it is only for the log.
+type connectionError struct{ error }
+
+func (e connectionError) Unwrap() error { return e.error }
+
 // Fetch implements ListFetcher.
 func (f *Fetcher) Fetch(ctx context.Context, language string, since Since) ([]Entry, error) {
 	target := ListURL(f.base, language, since)
@@ -155,7 +161,7 @@ func (f *Fetcher) Fetch(ctx context.Context, language string, since Since) ([]En
 	req.Header.Set("Accept", "text/html")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("fetch trending: %w", err)
+		return nil, connectionError{fmt.Errorf("fetch trending: %w", err)}
 	}
 	defer resp.Body.Close()
 	switch {
@@ -168,7 +174,7 @@ func (f *Fetcher) Fetch(ctx context.Context, language string, since Since) ([]En
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxBody+1))
 	if err != nil {
-		return nil, fmt.Errorf("fetch trending: %w", err)
+		return nil, connectionError{fmt.Errorf("fetch trending: %w", err)}
 	}
 	if len(body) > MaxBody {
 		return nil, ErrBodyTooLarge

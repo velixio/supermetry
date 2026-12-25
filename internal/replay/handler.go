@@ -2,11 +2,13 @@ package replay
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -42,6 +44,14 @@ const (
 	// the global disk guard while allowing normal uploads to refill over time.
 	DefaultSiteByteBudget int64 = 64 << 20
 	DefaultSiteByteWindow       = time.Minute
+	// maxLooks is how many uploads look for an earlier recording at once, lookWait how
+	// long one waits for that.
+	maxLooks = 8
+	lookWait = 2 * time.Second
+	// maxUnrecorded is how many visits without a recording are remembered, so that their
+	// next parts need no look, and unrecordedKept for how long.
+	maxUnrecorded  = 10_000
+	unrecordedKept = 5 * time.Minute
 )
 
 type saltSource interface {
@@ -55,6 +65,8 @@ type indexAdder interface {
 	Reserve() bool
 	Release()
 	Add(IndexUpdate)
+	// Recorded says whether the visit has an entry for its recording of that day.
+	Recorded(ctx context.Context, siteID int32, sessionID int64, day time.Time) (bool, error)
 }
 
 type handlerClock interface {
@@ -85,6 +97,8 @@ type Handler struct {
 	statesMu   sync.Mutex
 	states     map[uploadKey]*uploadState
 	stateUses  uint64
+	unrecorded map[uploadKey]time.Time // until when, guarded by statesMu
+	looks      chan struct{}
 	byteBudget *siteByteBudget
 }
 
@@ -141,6 +155,8 @@ func NewHandler(deps HandlerDeps, options ...HandlerOption) *Handler {
 		uploads:    intakeshare.New(defaultUploads),
 		grace:      uploadGrace,
 		states:     make(map[uploadKey]*uploadState),
+		unrecorded: make(map[uploadKey]time.Time),
+		looks:      make(chan struct{}, maxLooks),
 		byteBudget: newSiteByteBudget(DefaultSiteByteBudget, DefaultSiteByteWindow),
 	}
 	for _, option := range options {
@@ -213,7 +229,10 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	}
 	settings := ResolveSite(h.deps.Replay, site.Replay)
 	response := startResponse{Mode: "off", Mask: settings.Mask.V, Version: policyVersion(settings), Triggers: wireTriggers(settings.Triggers)}
-	if !settings.Enabled || !collectionAllowed(r, settings, request.Consent) || h.diskGuard() {
+	// A browser can still have an older recorder in its cache, which masks less. Without
+	// this it would record the page although the project asks for masking.
+	outdated := settings.Mask.V && r.URL.Query().Get("r") != recorderVersion
+	if !settings.Enabled || outdated || !collectionAllowed(r, settings, request.Consent) || h.diskGuard() {
 		writeStart(w, response)
 		return
 	}
@@ -274,7 +293,7 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 		h.reject(w, http.StatusBadRequest)
 		return
 	}
-	if !collectionAllowed(r, settings, query.Get("c") == "1") || query.Get("v") != policyVersion(settings) {
+	if !uploadAllowed(r, settings) {
 		h.reject(w, http.StatusForbidden)
 		return
 	}
@@ -333,11 +352,17 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	// Only here, because it can take milliseconds: most parts that are not stored end above.
+	if status := checkPart(body); status != 0 {
+		h.reject(w, status)
+		return
+	}
 	// All parts of a recording go into the file of the day on which the visit began,
 	// however long it goes on after midnight. That day is stored with the visit, so
 	// it stays the same after a restart.
 	day := visit.LocalDay
-	state, acquired := h.acquireUploadState(uploadKey{siteID: site.ID, sessionID: visit.SessionID}, now)
+	key := uploadKey{siteID: site.ID, sessionID: visit.SessionID}
+	state, acquired := h.acquireUploadState(key, now)
 	if acquired {
 		defer func() { <-state.busy }()
 	} else {
@@ -345,15 +370,31 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !chosen(settings, current, previous, visit.VisitorID) {
-		h.reject(w, http.StatusBadRequest)
+		h.reject(w, http.StatusForbidden) // as for other settings, so that the recorder ends
 		return
 	}
 	// A new page starts at any number: a full load restarts the browser's
 	// counter at 0, while a client-side navigation keeps counting. Within a
 	// page the number must grow; gaps (dropped chunks) are fine, repeats and
-	// reordering are not.
+	// reordering are not. Two people with the same browser behind one address are
+	// one visit here, so the parts of one of them can be refused until their
+	// recorder begins a new page or ends.
 	newPage := page == "1"
-	if !newPage && (!state.hasPage || sequence < state.nextSequence) {
+	if !newPage && !state.hasPage {
+		// The page can have begun before this server started. If its recording exists, it
+		// goes on. If not, the recorder begins a new page.
+		recorded, err := h.recorded(r.Context(), key, day, now)
+		if err != nil {
+			h.drop(w)
+			return
+		}
+		if !recorded {
+			h.reject(w, http.StatusBadRequest)
+			return
+		}
+		state.hasPage, state.nextSequence = true, sequence
+	}
+	if !newPage && sequence < state.nextSequence {
 		h.reject(w, http.StatusBadRequest)
 		return
 	}
@@ -361,7 +402,7 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 	// policy immediately before committing the upload.
 	currentSite, currentOK := h.site(query.Get("s"))
 	currentSettings := ResolveSite(h.deps.Replay, currentSite.Replay)
-	if !currentOK || !currentSettings.Enabled || query.Get("v") != policyVersion(currentSettings) || !collectionAllowed(r, currentSettings, query.Get("c") == "1") {
+	if !currentOK || !currentSettings.Enabled || !uploadAllowed(r, currentSettings) || !chosen(currentSettings, current, previous, visit.VisitorID) {
 		h.reject(w, http.StatusForbidden)
 		return
 	}
@@ -572,6 +613,42 @@ func wireTriggers(triggers Triggers) responseTriggers {
 	return responseTriggers{Error: triggers.Error, RageClick: triggers.RageClick, URLPatterns: patterns, Manual: triggers.Manual}
 }
 
+// recorded looks once whether a visit has a recording. Visits without one are remembered
+// for a while, but only a limited number of them, and few looks run at once.
+func (h *Handler) recorded(ctx context.Context, key uploadKey, day, now time.Time) (bool, error) {
+	h.statesMu.Lock()
+	until, known := h.unrecorded[key]
+	h.statesMu.Unlock()
+	if known && now.Before(until) {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookWait)
+	defer cancel()
+	select {
+	case h.looks <- struct{}{}:
+		defer func() { <-h.looks }()
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	found, err := h.deps.Index.Recorded(ctx, key.siteID, key.sessionID, day)
+	if err != nil || found {
+		return found, err
+	}
+	h.statesMu.Lock()
+	defer h.statesMu.Unlock()
+	if len(h.unrecorded) >= maxUnrecorded {
+		maps.DeleteFunc(h.unrecorded, func(_ uploadKey, until time.Time) bool { return !now.Before(until) })
+	}
+	for other := range h.unrecorded { // any, if all are fresh
+		if len(h.unrecorded) < maxUnrecorded {
+			break
+		}
+		delete(h.unrecorded, other)
+	}
+	h.unrecorded[key] = now.Add(unrecordedKept)
+	return false, nil
+}
+
 func (h *Handler) acquireUploadState(key uploadKey, now time.Time) (*uploadState, bool) {
 	h.statesMu.Lock()
 	defer h.statesMu.Unlock()
@@ -643,6 +720,13 @@ func collectionAllowed(r *http.Request, settings SiteSettings, consent bool) boo
 	return r.Header.Get("Sec-GPC") != "1" && r.Header.Get("DNT") != "1" && (settings.Consent != "always" || consent)
 }
 
+// uploadAllowed says whether the settings of now, and the visitor, still allow what the
+// recorder uploads. The recorder ends when they do not.
+func uploadAllowed(r *http.Request, settings SiteSettings) bool {
+	query := r.URL.Query()
+	return settings.SampleRate.V > 0 && collectionAllowed(r, settings, query.Get("c") == "1") && query.Get("v") == policyVersion(settings)
+}
+
 // CollectionGuard applies the same current cached project policy to auxiliary
 // uploads (CSS). Resolve must not perform database work on the request path.
 func CollectionGuard(registry sites.Registry, env config.ReplayEnv, next http.Handler) http.Handler {
@@ -659,7 +743,7 @@ func CollectionGuard(registry sites.Registry, env config.ReplayEnv, next http.Ha
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		if !ok || site.Demo || !settings.Enabled || settings.SampleRate.V <= 0 || !originAllowed(site, r.Header.Get("Origin")) || !collectionAllowed(r, settings, r.URL.Query().Get("c") == "1") || r.URL.Query().Get("v") != policyVersion(settings) {
+		if !ok || site.Demo || !settings.Enabled || !originAllowed(site, r.Header.Get("Origin")) || !uploadAllowed(r, settings) {
 			setCSSCORS(w, r)
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -668,10 +752,37 @@ func CollectionGuard(registry sites.Registry, env config.ReplayEnv, next http.Ha
 	})
 }
 
+// recorderVersion is what static/src/replay.ts sends when it starts. Raise both, and the
+// number in internal/tracker/tracker.replay.js, when a recorder must not run any more.
+const recorderVersion = "2"
+
 // This public fingerprint detects stale recorder settings; it is not a proof
 // of consent or masking. Recompute from cached settings, without database I/O.
+//
+// A running recording ends when it changes. So everything that limits what is recorded, or
+// who, belongs in it, unless the server checks that itself for every upload:
+//
+//	Mask.V             in   only the recorder can mask
+//	Consent            in   the recorder began under the old rule; the consent itself is checked too
+//	Triggers           in   they limit who is recorded, and only the recorder knows them
+//	Enabled            in   and checked for every upload
+//	ConfiguredEnabled  out  Enabled is made of these two
+//	InstanceEnabled    out
+//	Restrictions       out  only says why another value is lower
+//	SampleRate         out  checked for every upload: chosen, and 0 in uploadAllowed
+//	RetentionDays      out  the retention job deletes by the settings of the day
+//	QuotaBytes         out  the same job
+//
+// Of a Value only V counts; the rest says where it comes from. A new field is in it, until
+// somebody leaves it out here and in the test.
 func policyVersion(settings SiteSettings) string {
+	settings.ConfiguredEnabled, settings.InstanceEnabled, settings.Restrictions = false, false, nil
+	settings.SampleRate, settings.RetentionDays, settings.QuotaBytes = Value[int]{}, Value[int]{}, Value[int64]{}
+	settings.Mask = Value[bool]{V: settings.Mask.V}
 	encoded, _ := json.Marshal(settings)
+	if settings.Mask.V {
+		encoded = append(encoded, "recorder "+recorderVersion...) // ends the uploads of older ones
+	}
 	digest := sha256.Sum256(encoded)
 	return hex.EncodeToString(digest[:16])
 }

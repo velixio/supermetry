@@ -33,6 +33,10 @@ const terminalUpdateStates = new Set<AdminUpdateJob['status']>(['complete', 'fai
 
 const base = '/api/private/admin'
 
+/** `withReauth` of useReauth, for an admin without a password: asks for a confirmation and repeats the request. */
+type Confirm = <T>(run: () => Promise<T>) => Promise<T>
+const unconfirmed: Confirm = (run) => run()
+
 export const adminKeys = {
   all: ['admin'] as const,
   organization: (id: number) => ['admin', 'organization', id] as const,
@@ -87,10 +91,10 @@ export function useCreateAdminUser() {
 }
 
 /** Replaces the admin's session cookies with a one-hour session as the user. */
-export function useImpersonateUser() {
+export function useImpersonateUser(confirm: Confirm = unconfirmed) {
   return useMutation({
     mutationFn: ({ id, password, totpCode }: { id: number; password: string; totpCode?: string }) =>
-      privateRequest<void>('POST', `${base}/users/${id}/impersonate`, { body: { password, ...(totpCode ? { totp_code: totpCode } : {}) } }),
+      confirm(() => privateRequest<void>('POST', `${base}/users/${id}/impersonate`, { body: { password, ...(totpCode ? { totp_code: totpCode } : {}) } })),
   })
 }
 
@@ -182,6 +186,7 @@ export function useRemoveExemption() {
   })
 }
 
+/** `from` and `to` are instants in ISO form. */
 export type AuditFilters = { actor?: string; action?: string; org?: string; from?: string; to?: string }
 
 export function useAdminAudit(filters: AuditFilters = {}) {
@@ -190,7 +195,7 @@ export function useAdminAudit(filters: AuditFilters = {}) {
     initialPageParam: '',
     queryFn: ({ pageParam }) => {
       const query = new URLSearchParams({ limit: '50' })
-      for (const [key, value] of Object.entries(filters)) if (value) query.set(key, key === 'from' || key === 'to' ? new Date(value).toISOString() : value)
+      for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
       if (pageParam) query.set('cursor', pageParam)
       return privateRequest<Page<AdminAuditEntry>>('GET', `${base}/audit?${query}`)
     },
@@ -215,10 +220,18 @@ export function useRevokeUserSessions() {
   })
 }
 
-export function useSendPasswordReset() {
+export function useDisconnectUser(confirm: Confirm = unconfirmed) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => confirm(() => privateRequest<void>('DELETE', `${base}/users/${id}/identity`)),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['admin', 'user'] }),
+  })
+}
+
+export function useSendPasswordReset(confirm: Confirm = unconfirmed) {
   return useMutation({
     mutationFn: ({ id, password, totpCode }: { id: number; password: string; totpCode?: string }) =>
-      privateRequest<AdminPasswordReset>('POST', `${base}/users/${id}/password-reset`, { body: { password, ...(totpCode ? { totp_code: totpCode } : {}) } }),
+      confirm(() => privateRequest<AdminPasswordReset>('POST', `${base}/users/${id}/password-reset`, { body: { password, ...(totpCode ? { totp_code: totpCode } : {}) } })),
   })
 }
 
@@ -273,11 +286,11 @@ export function useCheckUpdate() {
   })
 }
 
-export function useApplyUpdate() {
+export function useApplyUpdate(confirm: Confirm = unconfirmed) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (body: AdminApplyUpdateRequest) =>
-      privateRequest<AdminUpdateJob>('POST', `${base}/update/apply`, { body }),
+      confirm(() => privateRequest<AdminUpdateJob>('POST', `${base}/update/apply`, { body })),
     onSuccess: (job) => {
       client.setQueryData<AdminUpdateStatus>(adminKeys.update, (current) => current ? { ...current, job } : current)
       void client.invalidateQueries({ queryKey: adminKeys.update, exact: true })

@@ -363,6 +363,8 @@ type connection struct {
 	recordPaymentIntents bool
 }
 
+// connection finds the project of a webhook address. The address of a deleted project
+// is an unknown one.
 func (s *Service) connection(ctx context.Context, endpointID string) (connection, bool, error) {
 	if !endpointPattern.MatchString(endpointID) {
 		return connection{}, false, nil
@@ -371,7 +373,9 @@ func (s *Service) connection(ctx context.Context, endpointID string) (connection
 		c      connection
 		sealed []byte
 	)
-	err := s.store.Pool.QueryRow(ctx, `select site_id,signing_secret,hash_key,record_payment_intents from stripe_connections where endpoint_id=$1`, endpointID).
+	err := s.store.Pool.QueryRow(ctx, `select c.site_id,c.signing_secret,c.hash_key,c.record_payment_intents
+		from stripe_connections c join sites s on s.id=c.site_id join orgs o on o.id=s.org_id
+		where c.endpoint_id=$1 and s.deleted_at is null and o.deleted_at is null`, endpointID).
 		Scan(&c.siteID, &sealed, &c.hashKey, &c.recordPaymentIntents)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return connection{}, false, nil
@@ -428,7 +432,7 @@ func (s *Service) HandleWebhook(ctx context.Context, endpointID, signature strin
 	}
 	site, ok := s.sites.Site(c.siteID)
 	if !ok || site.Demo || site.TZ == nil {
-		// The site is being deleted; its connection cascades with it.
+		// The project was deleted a moment ago, or the list of projects does not have it yet.
 		return http.StatusBadRequest
 	}
 	return s.process(ctx, c, site, envelope, action, now)

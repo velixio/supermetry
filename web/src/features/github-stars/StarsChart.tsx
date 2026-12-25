@@ -2,7 +2,7 @@ import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveConta
 
 import { fmt } from '@/lib/format'
 import { activeLocale } from '@/lib/i18n/intl'
-import { en } from '@/messages/en'
+import { mainGithubStars } from '@/messages/mainGithubStars'
 import type { StarsAnnotation, StarsGranularity, StarsPoint } from './githubStarsApi'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 
@@ -50,8 +50,8 @@ export function StarsChart({ points, granularity, timeZone, annotations }: Props
   const quiet = points.every((point) => point.gained === 0 && point.lost === 0)
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {quiet ? <p className="text-sm text-muted-foreground">{en.githubStars.noData}</p> : null}
-      <div role="img" aria-label={en.githubStars.chartLabel} className="h-64 w-full min-w-0">
+      {quiet ? <p className="text-sm text-muted-foreground">{mainGithubStars.noData}</p> : null}
+      <div role="img" aria-label={mainGithubStars.chartLabel} className="h-64 w-full min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={rows} margin={{ top: 16, right: 8, bottom: 0, left: 0 }} stackOffset="sign">
             <CartesianGrid yAxisId="change" vertical={false} strokeDasharray="3 3" />
@@ -59,9 +59,9 @@ export function StarsChart({ points, granularity, timeZone, annotations }: Props
             <YAxis yAxisId="change" allowDecimals={false} width={36} fontSize={12} />
             <YAxis yAxisId="total" orientation="right" allowDecimals={false} width={44} fontSize={12} domain={['auto', 'auto']} />
             <Tooltip labelFormatter={(value) => bucketLabel(String(value), granularity, timeZone)} formatter={(value, name) => [fmt.full(Math.abs(Number(value))), name]} />
-            <Bar yAxisId="change" dataKey="gained" name={en.githubStars.gained} stackId="change" fill="var(--chart-3)" />
-            <Bar yAxisId="change" dataKey="lostBelow" name={en.githubStars.lost} stackId="change" fill="var(--destructive)" />
-            <Line yAxisId="total" dataKey="cumulative" name={en.githubStars.cumulative} type="monotone" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
+            <Bar yAxisId="change" dataKey="gained" name={mainGithubStars.gained} stackId="change" fill="var(--chart-3)" />
+            <Bar yAxisId="change" dataKey="lostBelow" name={mainGithubStars.lost} stackId="change" fill="var(--destructive)" />
+            <Line yAxisId="total" dataKey="cumulative" name={mainGithubStars.cumulative} type="monotone" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
             {markers.map((marker) => (
               <ReferenceLine key={marker.id} yAxisId="change" x={marker.bucket} stroke="var(--muted-foreground)" strokeDasharray="4 3" ifOverflow="extendDomain" />
             ))}
@@ -69,19 +69,19 @@ export function StarsChart({ points, granularity, timeZone, annotations }: Props
         </ResponsiveContainer>
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-hidden="true">
-        <li className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--chart-3)' }} />{en.githubStars.gained}</li>
-        <li className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--destructive)' }} />{en.githubStars.lost}</li>
-        <li className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--chart-1)' }} />{en.githubStars.cumulative}</li>
+        <li className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--chart-3)' }} />{mainGithubStars.gained}</li>
+        <li className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--destructive)' }} />{mainGithubStars.lost}</li>
+        <li className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--chart-1)' }} />{mainGithubStars.cumulative}</li>
       </ul>
       <ScreenReaderTable>
-        <caption>{en.githubStars.chartTable}</caption>
-        <thead><tr><th scope="col">{en.githubStars.bucket}</th><th scope="col">{en.githubStars.gained}</th><th scope="col">{en.githubStars.lost}</th><th scope="col">{en.githubStars.cumulative}</th></tr></thead>
+        <caption>{mainGithubStars.chartTable}</caption>
+        <thead><tr><th scope="col">{mainGithubStars.bucket}</th><th scope="col">{mainGithubStars.gained}</th><th scope="col">{mainGithubStars.lost}</th><th scope="col">{mainGithubStars.cumulative}</th></tr></thead>
         <tbody>
           {points.map((point) => {
             const marked = markers.filter((marker) => marker.bucket === point.bucket)
             return (
               <tr key={point.bucket}>
-                <th scope="row">{bucketLabel(point.bucket, granularity, timeZone)}{marked.map((marker) => ` · ${en.githubStars.annotationMarker(marker.label)}`)}</th>
+                <th scope="row">{bucketLabel(point.bucket, granularity, timeZone)}{marked.map((marker) => ` · ${mainGithubStars.annotationMarker(marker.label)}`)}</th>
                 <td>{point.gained}</td><td>{point.lost}</td><td>{point.cumulative}</td>
               </tr>
             )

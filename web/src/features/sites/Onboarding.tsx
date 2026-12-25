@@ -9,6 +9,7 @@ import { createSite as createManagedSite } from '@/features/sites/api'
 import { AppCreateFlow } from '@/features/sites/AppCreateFlow'
 import { KindChoice } from '@/features/sites/KindChoice'
 import { PixelProjectForm } from '@/features/sites/PixelProjectForm'
+import { markCreated } from './justCreated'
 import { SiteForm } from '@/features/sites/SiteForm'
 import type { ManagedSite, SiteInput, SiteKind } from '@/features/sites/types'
 import { en } from '@/messages/en'
@@ -74,6 +75,7 @@ export function Onboarding({ me, createSite, navigate }: {
             requireDomain={config.data?.managed === true}
             onSubmit={async (input) => {
               const site = await (createSite ?? ((value) => createManagedSite(value, membership.org.id)))(input)
+              markCreated(site.id)
               navigate(`/app/${membership.org.slug}/${site.slug ?? site.public_id}/install`, true)
             }}
             secondaryAction={me.demo_prompt_dismissed !== false ? <Button type="button" variant="ghost" onClick={() => navigate(`/app/${membership.org.slug}/sites`)}>{t.skip}</Button> : undefined}

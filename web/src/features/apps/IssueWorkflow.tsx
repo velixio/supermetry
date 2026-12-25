@@ -1,7 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
-import { ActionSelect } from './ActionSelect'
+import { ActionSelect } from '@/components/ActionSelect'
 import { minuteInZone, safeGitHubUrl } from './format'
 import { useAppAssignees, useUpdateIssue, type AppIssueDetailData } from './api'
 

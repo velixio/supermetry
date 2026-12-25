@@ -109,7 +109,8 @@ func (f *fixture) checkin(t *testing.T, at, id, status string, cfg *Config) erro
 
 func (f *fixture) sweep(t *testing.T, at string) (int, int) {
 	t.Helper()
-	m, to, err := f.store.Sweep(context.Background(), ts(at))
+	f.now = ts(at)
+	m, to, err := f.store.Sweep(context.Background(), f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,12 +597,13 @@ func TestAHangingServerDoesNotStopCheckIns(t *testing.T) {
 			t.Errorf("%s: err = %v, want the end of the wait for the lock", slug, err)
 		}
 	}
-	w := NewWriter(f.store, 8, nil)
+	w := NewWriter(f.store, 8, nil, nil)
 	for _, ci := range []CheckIn{checkIn("held", id1), checkIn("new", id2), checkIn("free", id3)} {
 		if !w.Enqueue(ci) {
 			t.Fatal("the queue is full")
 		}
 	}
+	time.AfterFunc(2*time.Second, w.stopWork) // the lock is not released before the end
 	w.Close()
 	var ids []string
 	if err := f.pool.QueryRow(ctx, `select array_agg(checkin_id::text) from app_checkins where checkin_id = any($1::uuid[])`, []string{id1, id2, id3}).Scan(&ids); err != nil {

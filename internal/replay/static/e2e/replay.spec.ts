@@ -4,6 +4,7 @@ type State = {
   uploads: Array<{ text: string; trigger: string | null; page: string | null; sequence: string | null }>;
   starts: number;
   cssPuts: Array<{ hash: string; text: string }>;
+  refused: Array<{ status: number; at: number }>;
 };
 
 async function reset(page: Page) {
@@ -287,3 +288,95 @@ for (const signal of ["globalPrivacyControl", "doNotTrack"] as const) {
     expect((await state(page)).uploads).toHaveLength(0);
   });
 }
+
+// Lets time pass until the server has seen this many parts, stored or not.
+async function pass(page: Page, parts: number) {
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    const { uploads, refused } = await state(page);
+    expect(uploads.length + refused.length).toBeGreaterThanOrEqual(parts);
+  }).toPass({ timeout: 12_000, intervals: [50] });
+}
+
+const types = (text: string) => text.trim().split("\n").map((line) => (JSON.parse(line) as { type: number }).type);
+
+for (const { name, answers, page: startsPage } of [
+  { name: "a refused part", answers: [400], page: "1" },
+  { name: "a server that is away and does not know the recording afterwards", answers: [503, 502, 400], page: "1" },
+  { name: "a server that is away for a while", answers: [503, 503], page: "0" },
+]) {
+  test(`goes on with a new snapshot after ${name}`, async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/full/masked");
+    await page.clock.runFor(1_000);
+    await pass(page, 1);
+    expect((await state(page)).uploads[0].page).toBe("1");
+
+    await page.request.post("/test/answers", { data: answers });
+    await page.evaluate(() => { document.querySelector("#ready")!.textContent = "secret-while-away-551"; });
+    await pass(page, 2 + answers.length);
+    const { uploads, refused } = await state(page);
+    expect(refused.map((part) => part.status)).toEqual(answers);
+    // The next stored part starts with the page itself, masked like the first one.
+    expect(uploads[1].page).toBe(startsPage);
+    expect(types(uploads[1].text).slice(0, 2)).toEqual([4, 2]);
+    expect(uploads[1].text).not.toContain("secret-while-away-551");
+    expect(uploads[1].text).toContain("******");
+
+    await page.evaluate(() => { document.querySelector("#ready")!.textContent = "x"; });
+    await pass(page, 3 + answers.length);
+    expect((await state(page)).uploads[2].page).toBe("0");
+  });
+}
+
+test("a first part that is lost is sent as the start of the page again", async ({ page }) => {
+  await page.request.post("/test/answers", { data: [503] });
+  await page.clock.install();
+  await page.goto("/full");
+  await page.clock.runFor(1_000);
+  await pass(page, 2);
+  const { uploads } = await state(page);
+  expect(uploads[0].page).toBe("1");
+  expect(types(uploads[0].text).slice(0, 2)).toEqual([4, 2]);
+});
+
+test("stops when the server keeps refusing", async ({ page }) => {
+  await page.request.post("/test/answers", { data: Array(20).fill(400) });
+  await page.clock.install();
+  await page.goto("/full");
+  await page.clock.runFor(1_000);
+  await pass(page, 4);
+  await page.locator("#ordinary").fill("more");
+  for (let i = 0; i < 6; i++) await page.clock.runFor(10_000);
+  expect((await state(page)).refused.length).toBe(4);
+});
+
+test("ends at once when the settings no longer allow the recording", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/full");
+  await page.clock.runFor(1_000);
+  await pass(page, 1);
+  await page.request.post("/test/answers", { data: Array(20).fill(403) });
+  await page.locator("#ordinary").fill("first");
+  await pass(page, 2);
+  for (let i = 0; i < 6; i++) {
+    await page.locator("#ordinary").fill(`more ${i}`);
+    await page.clock.runFor(10_000);
+  }
+  await page.evaluate(() => history.pushState({}, "", "/another"));
+  await page.clock.runFor(10_000);
+  const { uploads, refused, starts } = await state(page);
+  expect([uploads.length, refused.length, starts]).toEqual([1, 1, 1]);
+});
+
+test("a withdrawn consent also ends a recording that waits", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/full");
+  await page.clock.runFor(1_000);
+  await page.request.post("/test/answers", { data: [503] });
+  await pass(page, 1);
+  await page.evaluate(() => (window.supermetry as unknown as { _privacy(allowed: boolean): void })._privacy(false));
+  for (let i = 0; i < 6; i++) await page.clock.runFor(10_000);
+  const { uploads, refused } = await state(page);
+  expect([uploads.length, refused.length]).toEqual([0, 1]);
+});

@@ -10,6 +10,7 @@ import (
 )
 
 func TestVerifiedPageSchemaDefaultsFailClosed(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)

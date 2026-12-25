@@ -150,6 +150,14 @@ func Can(p Principal, action Action, siteID int32) bool {
 	return allowsSite(p.SiteIDs, siteID)
 }
 
+// CanOnGrantedSites reports whether p may perform a site action on the sites it can
+// reach. The answer does not depend on a site, so that a handler can refuse before it
+// looks up whose resource a number is.
+func CanOnGrantedSites(p Principal, action Action) bool {
+	p.SiteIDs = []int32{1}
+	return Can(p, action, 1)
+}
+
 func isSiteAction(action Action) bool {
 	switch action {
 	case ActionProfilesRead, ActionReplayRead, ActionDataExport, ActionReleasesWrite, ActionSiteDelete, ActionStatsRead, ActionSiteEdit, ActionGoalsEdit, ActionSegmentsEdit, ActionAnnotationsEdit, ActionLinksManage, ActionSharesManage, ActionReportsManage, ActionAlertsManage:

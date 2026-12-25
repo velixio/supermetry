@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"supermetry/internal/db"
 	platformauth "supermetry/internal/platform/auth"
@@ -92,8 +93,11 @@ func TestAccountSelfServiceHTTP(t *testing.T) {
 			t.Fatalf("wrong password status=%d body=%s", wrong.Code, wrong.Body.String())
 		}
 		got := fixture.request(t, http.MethodPost, "/api/private/me/email", `{"new_email":"new@example.test","password":"pw-123456789"}`, true)
-		if got.Code != http.StatusAccepted || len(fixture.mailer.Sent) != 1 {
-			t.Fatalf("status=%d messages=%d body=%s", got.Code, len(fixture.mailer.Sent), got.Body.String())
+		if got.Code != http.StatusAccepted {
+			t.Fatalf("status=%d body=%s", got.Code, got.Body.String())
+		}
+		if to := sentEmail(t, fixture.mailer).To; to != "new@example.test" {
+			t.Fatalf("sent to %q", to)
 		}
 	})
 
@@ -232,10 +236,10 @@ func (disabledSender) Enabled() bool                            { return false }
 func TestEmailChangeConfirmRequiresSession(t *testing.T) {
 	fixture := newAccountHTTPFixture(t, &mail.Fake{})
 	got := fixture.request(t, http.MethodPost, "/api/private/me/email", `{"new_email":"new@example.test","password":"pw-123456789"}`, true)
-	if got.Code != http.StatusAccepted || len(fixture.mailer.Sent) != 1 {
+	if got.Code != http.StatusAccepted {
 		t.Fatalf("start status=%d body=%s", got.Code, got.Body.String())
 	}
-	text := fixture.mailer.Sent[0].Text
+	text := sentEmail(t, fixture.mailer).Text
 	link := text[strings.Index(text, "/api/private/auth/email-change/confirm"):]
 	link = strings.Fields(link)[0]
 	anonymous := httptest.NewRequest(http.MethodGet, link, nil)
@@ -298,4 +302,19 @@ func TestCreateOrgLimitAppliesToEveryoneExceptInstanceAdmins(t *testing.T) {
 	if got := fixture.request(t, http.MethodPost, "/api/private/orgs", `{"name":"Three"}`, true); got.Code != http.StatusCreated {
 		t.Fatalf("instance admin status=%d body=%s", got.Code, got.Body.String())
 	}
+}
+
+// sentEmail waits for the first email, which is sent in the background.
+func sentEmail(t *testing.T, mailer *mail.Fake) mail.Message {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		mailer.Mu().Lock()
+		sent := append([]mail.Message(nil), mailer.Sent...)
+		mailer.Mu().Unlock()
+		if len(sent) > 0 {
+			return sent[0]
+		}
+	}
+	t.Fatal("no email")
+	return mail.Message{}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -73,7 +74,7 @@ func (e *env) write(t *testing.T, late func(int32, []time.Time), batch ...spans.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
-	if !w.Enqueue(batch) {
+	if !w.Enqueue(slices.Clone(batch)) { // the writer clears what it is given
 		t.Fatal("enqueue refused")
 	}
 	cancel()

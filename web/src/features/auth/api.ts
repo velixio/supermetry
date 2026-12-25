@@ -24,6 +24,10 @@ export type AuthConfig = {
   support_url?: string
   /** True when an operator runs the instance: the in-app instance administration is hidden. */
   managed?: boolean
+  /** The sign-in provider (single sign-on); absent when none is configured. */
+  sso?: { name: string }
+  /** Who can sign in with a password while that is turned off: nobody, or only administrators. Absent when it is on. */
+  password_signin?: 'off' | 'administrators'
 }
 
 async function request(path: string, init: RequestInit, fetcher = globalThis.fetch): Promise<Response> {
@@ -55,6 +59,14 @@ async function responseSignedIn(response: Response): Promise<boolean> {
   }
 }
 
+/** How long a sign-in page waits for the server's settings. A slow or missing answer must not hold a form back. */
+export const settingsPatience = 1_000
+
+/** The answer if it comes soon enough, else undefined. */
+export function inTime<T>(answer: Promise<T>): Promise<T | undefined> {
+  return Promise.race([answer, new Promise<undefined>((resolve) => setTimeout(resolve, settingsPatience))])
+}
+
 export function createAuthConfigApi(fetcher = globalThis.fetch) {
   return async (): Promise<AuthConfig> => {
     const response = await request('/api/private/auth/config', { method: 'GET' }, fetcher)
@@ -84,7 +96,7 @@ export function authProblemMessage(problem?: ApiProblem): string {
   if (problem?.code === 'invitation_invalid') return en.auth.invalidToken
   if (problem?.code === 'origin_not_allowed') return en.auth.originMismatch
   if (/(setup|invite|reset).*(invalid|expired|used)|(invalid|expired|used).*(setup|invite|reset)/.test(type) || /(?:invitation|setup|reset) (?:is )?invalid|token is invalid|token is expired/.test(description)) return en.auth.invalidToken
-  if (problem?.code === 'second_factor_locked') return problem.message
+  if (problem?.code === 'second_factor_locked' || problem?.code === 'rate_limited') return problem.message
   if (problem?.status === 429) return en.auth.rateLimited
   if (problem?.status === 403 && (/origin/.test(type) || /origin/.test(description))) return en.auth.originMismatch
   if (problem?.status && problem.status >= 500) return en.auth.serverError

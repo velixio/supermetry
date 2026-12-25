@@ -8,6 +8,8 @@ const t = importWizard.preview
 const MAX_ERRORS = 5
 
 type Props = {
+  /** Zone of the project. */
+  timezone: string
   preview?: PullPreview
   loading: boolean
   error?: string
@@ -29,7 +31,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   )
 }
 
-export function PreviewStep({ preview, loading, error, partial, starting, startError, onRetry, onStart, onChangeRange }: Props) {
+export function PreviewStep({ timezone, preview, loading, error, partial, starting, startError, onRetry, onStart, onChangeRange }: Props) {
   if (loading) return <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>
   if (error || !preview) {
     return (
@@ -86,7 +88,7 @@ export function PreviewStep({ preview, loading, error, partial, starting, startE
       <section aria-labelledby="preview-overlap" className="flex flex-col gap-2 rounded-lg bg-muted/40 p-4 text-sm">
         <h4 id="preview-overlap" className="font-medium">{t.overlapHeading}</h4>
         {overlap.imported_days === 0 && overlap.live_days === 0 && !overlap.same_file ? <p>{t.overlapNone}</p> : null}
-        {overlap.same_file ? <p>{t.sameFile(overlap.same_file.imported_at.slice(0, 10))}</p> : null}
+        {overlap.same_file ? <p>{t.sameFile(fmt.date(overlap.same_file.imported_at, timezone))}</p> : null}
         {overlap.imported_days > 0 ? <p>{t.overlapImported(overlap.imported_days)}</p> : null}
         {overlap.live_days > 0 ? <p>{t.overlapLive(overlap.live_days)}</p> : null}
       </section>

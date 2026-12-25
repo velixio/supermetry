@@ -91,8 +91,13 @@ type Request struct {
 }
 
 // DecodeProto decodes an ExportTraceServiceRequest (field 1: repeated
-// ResourceSpans) from protobuf. Unknown fields are skipped.
+// ResourceSpans) from protobuf. Unknown fields are skipped. It repairs texts in body
+// itself, see repair.
 func DecodeProto(body []byte) (*Request, error) {
+	nul, err := traceShape.repair(body, 0)
+	if err != nil {
+		return nil, err
+	}
 	req := &Request{}
 	for len(body) > 0 {
 		num, typ, n := protowire.ConsumeTag(body)
@@ -119,6 +124,7 @@ func DecodeProto(body []byte) (*Request, error) {
 		}
 		body = body[n:]
 	}
+	cleanTexts(req.ResourceSpans, nul)
 	return req, nil
 }
 
@@ -281,6 +287,7 @@ func DecodeJSON(body []byte) (*Request, error) {
 		}
 		out.ResourceSpans = append(out.ResourceSpans, res)
 	}
+	cleanJSONTexts(out.ResourceSpans, body)
 	return out, nil
 }
 

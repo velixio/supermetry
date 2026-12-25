@@ -21,3 +21,12 @@ func (w *FeedbackWriter) Waiting() int { return len(w.waiting) }
 
 // MergedSQL is the query of Merged, for a check of its plan.
 const MergedSQL = mergedSQL
+
+// SetStopLimit replaces how long Run may take after its end was asked for.
+func (w *FeedbackWriter) SetStopLimit(d time.Duration) { w.stopLimit = d }
+
+// Places is how many reports are queued or being written.
+func (w *FeedbackWriter) Places() int64 { return w.places.Load() }
+
+// SetFirstAttempt replaces how long the first attempt to write a batch may take.
+func (w *FeedbackWriter) SetFirstAttempt(d time.Duration) { w.first = d }

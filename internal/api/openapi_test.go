@@ -181,7 +181,7 @@ func TestOpenAPIProfileErasureEndpoints(t *testing.T) {
 	if deleteOperation == nil || deleteOperation.Responses["202"] == nil {
 		t.Fatal("private profile deletion must document its 202 response")
 	}
-	for _, path := range []string{"/api/private/erasures/{erasure_id}", "/api/public/v1/erasures/{erasure_id}"} {
+	for _, path := range []string{"/api/private/sites/{site_id}/erasures", "/api/private/erasures/{erasure_id}", "/api/public/v1/erasures/{erasure_id}"} {
 		if document.Paths[path].Get == nil {
 			t.Errorf("GET %s is missing", path)
 		}
@@ -189,7 +189,7 @@ func TestOpenAPIProfileErasureEndpoints(t *testing.T) {
 	if document.Paths["/api/private/erasures/{erasure_id}/retry"].Post == nil {
 		t.Error("private erasure retry endpoint is missing")
 	}
-	for _, schema := range []string{"ErasureAccepted", "ErasureRequest"} {
+	for _, schema := range []string{"ErasureAccepted", "ErasureRequest", "OpenProfileErasureList"} {
 		if _, ok := document.Components.Schemas[schema]; !ok {
 			t.Errorf("schema %s is missing", schema)
 		}

@@ -68,7 +68,7 @@ type pending struct {
 	siteSlug string
 }
 
-// Run sends the due notifications and returns how many mails went out. A
+// Run sends the due notifications, except those of deleted projects, and returns how many mails went out. A
 // failed delivery is left unmarked and retried on the next run.
 func (n *Notifier) Run(ctx context.Context) (int, error) {
 	if n.sender == nil || !n.sender.Enabled() {
@@ -81,7 +81,7 @@ from app_issue_activity a
 join app_issues i on i.id = a.issue_id
 join sites s on s.id = a.site_id
 join orgs o on o.id = s.org_id
-where a.notified_at is null and a.kind in ('assigned', 'status', 'regressed')
+where a.notified_at is null and a.kind in ('assigned', 'status', 'regressed') and s.deleted_at is null and o.deleted_at is null
 order by a.id
 limit $1`, notifyBatch)
 	if err != nil {

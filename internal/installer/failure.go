@@ -41,7 +41,7 @@ If the log shows an error instead, fix the cause and run the installer again.
 		} else {
 			fmt.Fprintf(out, "Previous version: %s\n", a.previous)
 		}
-		fmt.Fprintln(out, "Before going back to an older version, restore a database backup made before this upgrade: an older version must not run on a database that a newer one has changed.")
+		fmt.Fprintln(out, "An older version must not run on a database that a newer one has changed. To go back, restore a database backup made before this upgrade into a new, empty database. Do not restore it over the upgraded database: older versions can delete its data and then fail. The steps: https://github.com/velixio/supermetry/blob/main/deploy/README.md#go-back-to-the-previous-version")
 	}
 }
 

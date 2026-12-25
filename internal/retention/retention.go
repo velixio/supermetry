@@ -3,15 +3,22 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"hash/fnv"
+	"log/slog"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/feedbackcopy"
 )
 
 // HeatmapDays is how long heatmap clicks are kept at least, whatever the site's retention.
@@ -59,9 +66,9 @@ var eraseTables = []string{
 	"metric_hourly",
 	"events",
 	"sessions",
+	"sessions_closed", // before the profiles: their delete would change its rows first
 	"profiles",
 	"profile_tombstones",
-	"sessions_closed",
 	"verified_page_sessions",
 	"verified_page_day",
 	"custom_closed",
@@ -76,6 +83,99 @@ var eraseTables = []string{
 	"day_close",
 	"dirty_day",
 }
+
+// siteRows selects the rows of a table that belong to the projects, or organizations, $1:
+// directly, or by their parent. With set, they are changed and not deleted.
+type siteRows struct{ table, where, set string }
+
+func ofSite(table string) siteRows { return siteRows{table: table, where: `site_id = any($1)`} }
+
+func ofParent(table, key, parent string) siteRows {
+	return siteRows{table: table, where: key + ` in (select id from ` + parent + ` where site_id = any($1))`}
+}
+
+// eraseFirst are the rows that give access to other services or to the project. The
+// server stops using them before anything else is erased. What refers to a row comes
+// before it, so that no delete cascades to many rows.
+var eraseFirst = []siteRows{
+	ofSite("integration_connections"),
+	ofSite("integration_oauth_states"),
+	ofSite("import_ga4_states"),
+	ofParent("import_pulls", "import_id", "imports"),
+	ofSite("app_ingest_keys"),
+	ofSite("shared_links"),
+	ofSite("stripe_webhook_events"),
+	ofSite("stripe_customers"),
+	ofSite("stripe_refunds"),
+	ofSite("stripe_connections"),
+	ofSite("export_runs"),
+	ofSite("export_schedule_progress"),
+	ofSite("export_schedules"),
+}
+
+// eraseLast are the settings of a project and the figures that are not in eraseTables.
+var eraseLast = []siteRows{
+	ofSite("search_console_rows"),
+	ofSite("report_subscriptions"),
+	ofSite("alert_delivery_log"),
+	ofParent("data_purge_sessions", "request_id", "data_purge_requests"),
+	ofSite("data_purge_requests"),
+	ofParent("profile_erasure_sessions", "request_id", "profile_erasure_requests"),
+	ofParent("profile_erasure_blobs", "request_id", "profile_erasure_requests"),
+	ofSite("profile_erasure_requests"),
+	ofSite("imported_day"),
+	ofSite("imported_day_dim"),
+	ofSite("imports"),
+	ofParent("link_clicks_daily", "link_id", "links"),
+	ofSite("links"),
+	ofParent("pixel_views_daily", "pixel_id", "pixels"),
+	ofSite("pixels"),
+	ofSite("tracking_pixels"),
+	ofSite("pixel_impressions_daily"),
+	ofSite("pixel_impressions_hourly"),
+	ofSite("visitors_per_minute"),
+	ofSite("site_last_event"),
+	ofSite("obs_ingest_daily"),
+	ofSite("metric_series"),
+	ofParent("app_alert_fired", "alert_id", "alerts"),
+	ofSite("alert_incidents"),
+	ofSite("alert_silences"),
+	ofSite("alerts"),
+	ofSite("annotations"),
+	ofSite("app_feature_sets"),
+	ofSite("cohorts"),
+	ofSite("dashboards"),
+	ofSite("funnels"),
+	ofSite("goals"),
+	ofSite("segments"),
+	{table: "deletion_notice_sends", where: `target_type = 'site' and target_id = any($1)`},
+}
+
+// eraseData are the figures of a project.
+func eraseData() []siteRows {
+	tables := []siteRows{
+		ofParent("pixel_views_daily", "pixel_id", "pixels"),
+		// By the index of the series. The table has none for projects, so the second look
+		// at it, for points without a series, reads all of it.
+		ofParent("metric_points", "series_id", "metric_series"),
+		// An issue can be merged into one that an earlier batch deletes.
+		{table: "app_issues", where: `site_id = any($1) and merged_into is not null`, set: `merged_into = null`},
+	}
+	for _, table := range eraseTables {
+		tables = append(tables, ofSite(table))
+	}
+	return tables
+}
+
+// EraseVersion names what EraseProjects erases. It changes with the lists of tables, so
+// that projects erased by an earlier release are erased again.
+var EraseVersion = func() string {
+	h := fnv.New64a()
+	for _, rows := range slices.Concat(eraseFirst, eraseData(), eraseLast) {
+		fmt.Fprintln(h, rows.table, rows.where, rows.set)
+	}
+	return strconv.FormatUint(h.Sum64(), 16)
+}()
 
 // HeatmapStart is the first UTC day whose clicks are certain to be kept. Clicks
 // are dropped by whole months, as soon as a month has nothing newer than
@@ -199,6 +299,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 		return nil, err
 	}
 	expired = append(expired, hourlyPartitions...)
+	expired, early := keepForFeedbackCopy(ctx, pool, expired, now)
 	sort.Slice(expired, func(i, j int) bool { return expired[i].Name < expired[j].Name })
 
 	dropped := make([]string, 0, len(expired))
@@ -216,50 +317,103 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 		}
 		dropped = append(dropped, partition.Name)
 	}
+	if early > 0 {
+		slog.WarnContext(ctx, "expired app events were dropped before the users of stored feedback were copied", "partitions", early)
+	}
 	return dropped, nil
 }
 
-// Erase removes a site's analytics rows in bounded batches across every tier.
+// EraseProjects removes everything of deleted projects in bounded batches: their access to
+// other services first, then their data, then their settings. Only the rows of the projects
+// themselves stay, and what the organization keeps (its audit log and who has access). A
+// table that cannot be erased does not hold up the others; the error names it.
+//
+// Not every large table has an index for projects. Give all projects at once, so that
+// these tables are read once.
+func EraseProjects(ctx context.Context, pool *pgxpool.Pool, siteIDs []int32, batch int, pause time.Duration) error {
+	return eraseRows(ctx, pool, slices.Concat(eraseFirst, eraseData(), eraseLast), siteIDs, batch, pause)
+}
+
+// Erase removes a site's analytics rows in bounded batches across every tier. The
+// project keeps its settings: the demo is filled again after it.
 func Erase(ctx context.Context, pool *pgxpool.Pool, siteID int32, batch int, pause time.Duration) error {
+	return eraseRows(ctx, pool, eraseData(), []int32{siteID}, batch, pause)
+}
+
+// eraseRows changes or deletes the rows of each table that belong to ids.
+func eraseRows(ctx context.Context, pool *pgxpool.Pool, tables []siteRows, ids any, batch int, pause time.Duration) error {
 	if batch <= 0 {
 		return fmt.Errorf("erase batch must be positive")
 	}
+	partitions, err := leafTables(ctx, pool, tables)
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, rows := range tables {
+		for _, partition := range partitions[rows.table] {
+			err := eraseFrom(ctx, pool, partition, rows, ids, batch, pause)
+			if ctx.Err() != nil {
+				return errors.Join(failed, fmt.Errorf("erase from %s: %w", rows.table, ctx.Err()))
+			}
+			if err != nil {
+				failed = errors.Join(failed, fmt.Errorf("erase from %s: %w", rows.table, err))
+				break
+			}
+		}
+	}
+	return failed
+}
+
+// eraseFrom works on one table or partition: only there can a batch go straight to its
+// rows, by their place. On a partitioned table it would read all partitions each time.
+func eraseFrom(ctx context.Context, pool *pgxpool.Pool, partition string, rows siteRows, ids any, batch int, pause time.Duration) error {
+	change := "DELETE FROM " + partition
+	if rows.set != "" {
+		change = "UPDATE " + partition + " SET " + rows.set
+	}
+	query := change + " WHERE ctid = ANY (ARRAY(SELECT ctid FROM " + partition + " WHERE " + rows.where + " LIMIT $2))"
 	for {
-		tag, err := pool.Exec(ctx, `delete from pixel_views_daily
-			where ctid in (
-				select v.ctid from pixel_views_daily v join pixels p on p.id=v.pixel_id
-				where p.site_id=$1 limit $2
-			)`, siteID, batch)
+		tag, err := pool.Exec(ctx, query, ids, batch)
+		var gone *pgconn.PgError
+		if errors.As(err, &gone) && gone.Code == "42P01" && partition != rows.table {
+			return nil // the retention dropped the partition
+		}
 		if err != nil {
-			return fmt.Errorf("erase site %d from pixel_views_daily: %w", siteID, err)
+			return err
 		}
 		if tag.RowsAffected() < int64(batch) {
-			break
+			return nil
 		}
 		if err := wait(ctx, pause); err != nil {
 			return err
 		}
 	}
-	for _, table := range eraseTables {
-		identifier := pgx.Identifier{table}.Sanitize()
-		query := fmt.Sprintf(`DELETE FROM %s
-WHERE (tableoid, ctid) IN (
-  SELECT tableoid, ctid FROM %s WHERE site_id = $1 LIMIT $2
-)`, identifier, identifier)
-		for {
-			tag, err := pool.Exec(ctx, query, siteID, batch)
-			if err != nil {
-				return fmt.Errorf("erase site %d from %s: %w", siteID, table, err)
-			}
-			if tag.RowsAffected() < int64(batch) {
-				break
-			}
-			if err := wait(ctx, pause); err != nil {
-				return err
-			}
-		}
+}
+
+// leafTables lists the partitions of each table, or the table itself if it has none. The
+// names are ready for a statement.
+func leafTables(ctx context.Context, pool *pgxpool.Pool, tables []siteRows) (map[string][]string, error) {
+	var names []string
+	for _, rows := range tables {
+		names = append(names, rows.table)
 	}
-	return nil
+	rows, err := pool.Query(ctx, `select t.name, coalesce(p.relid::regclass::text, quote_ident(t.name))
+		from (select distinct unnest($1::text[]) as name) t
+		left join lateral (select relid from pg_partition_tree(t.name::regclass) where isleaf and relid <> t.name::regclass) p on true
+		order by 1, 2`, names)
+	if err != nil {
+		return nil, fmt.Errorf("list partitions for an erase: %w", err)
+	}
+	out := map[string][]string{}
+	var name, partition string
+	if _, err := pgx.ForEachRow(rows, []any{&name, &partition}, func() error {
+		out[name] = append(out[name], partition)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("list partitions for an erase: %w", err)
+	}
+	return out, nil
 }
 
 // pixelSiteZone is a pixel project's id, retention class and time zone.
@@ -489,6 +643,40 @@ func expiredAppEventPartitions(ctx context.Context, pool *pgxpool.Pool, table st
 		}
 	}
 	return expired, nil
+}
+
+// keepForFeedbackCopy takes the partitions of app events out of the list while the server
+// still copies from them, see feedbackcopy.Job. That takes minutes. If it is not done after
+// feedbackcopy.MaxWait, they go all the same: that expired details are deleted counts more
+// than a hash for old feedback. early is how many of the list go before the copy is done.
+// An error only keeps the app events until the next run.
+func keepForFeedbackCopy(ctx context.Context, pool *pgxpool.Pool, expired []db.Partition, now time.Time) (drop []db.Partition, early int) {
+	needed := func(p db.Partition) bool {
+		parent := partitionParent(p.Name)
+		return parent == "app_events" || parent == "app_event_bodies"
+	}
+	waiting := 0
+	for _, partition := range expired {
+		if needed(partition) {
+			waiting++
+		}
+	}
+	if waiting == 0 {
+		return expired, 0
+	}
+	open, started, err := feedbackcopy.Open(ctx, pool, now)
+	if err != nil {
+		slog.ErrorContext(ctx, "expired app events are kept until the next run", "partitions", waiting, "error", err)
+		return slices.DeleteFunc(expired, needed), 0
+	}
+	if !open {
+		return expired, 0
+	}
+	if now.Sub(started) >= feedbackcopy.MaxWait {
+		return expired, waiting
+	}
+	slog.WarnContext(ctx, "expired app events are kept until the users of stored feedback are copied", "partitions", waiting, "until", started.Add(feedbackcopy.MaxWait))
+	return slices.DeleteFunc(expired, needed), 0
 }
 
 // appEventBodyRetentionDays is the fixed life of scrubbed event bodies.

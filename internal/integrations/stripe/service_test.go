@@ -552,3 +552,53 @@ func TestWebhookRevenueReachesEventsTable(t *testing.T) {
 		t.Fatalf("stored event micros=%d currency=%s name=%s product=%s source=%d session=%d", micros, currency, name, product, sourceID, sessionID)
 	}
 }
+
+func TestRestrictedPaymentsAddNoTextAboutTheVisit(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		mode     privacy.Mode
+		profiles bool
+		want     bool
+	}{
+		{"anonymous", privacy.Anonymous, true, false},
+		{"profiles off", privacy.Identified, false, false},
+		{"profiles on", privacy.Identified, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newServiceFixture(t)
+			ctx := context.Background()
+			endpoint := f.connect(t)
+			f.svc.mode = tc.mode
+			site := f.site
+			site.ProfilesEnabled = tc.profiles
+			f.registry[site.PublicID] = site
+			// A customer from before the project was restricted: a renewal would look
+			// these texts up and so store them in the dictionary.
+			c, ok, err := f.svc.connection(ctx, endpoint)
+			if err != nil || !ok {
+				t.Fatalf("connection: %v %v", ok, err)
+			}
+			if _, err := f.pool.Exec(ctx, `insert into stripe_customers(site_id,customer_key,source,utm_source,medium,campaign,country,product,last_seen_at)
+				values($1,$2,'zzsource','zzsource','zzmedium','zzcampaign','DE','Pro',$3)`, site.ID, keyedHash(c.hashKey, "customer", "cus_1"), f.now); err != nil {
+				t.Fatal(err)
+			}
+			renewal := stripeEvent("evt_renewal", "invoice.paid", f.now, map[string]any{
+				"id": "in_2", "object": "invoice", "customer": "cus_1", "amount_paid": 4900, "currency": "eur", "billing_reason": "subscription_cycle",
+				"parent": map[string]any{"subscription_details": map[string]any{"subscription": "sub_1"}},
+			})
+			if code := f.deliver(t, endpoint, renewal); code != http.StatusOK || len(f.sink.events) != 1 {
+				t.Fatalf("renewal: %d events=%d", code, len(f.sink.events))
+			}
+			var texts int
+			if err := f.pool.QueryRow(ctx, `select count(*) from dict where value like 'zz%'`).Scan(&texts); err != nil {
+				t.Fatal(err)
+			}
+			if (texts != 0) != tc.want {
+				t.Errorf("%d texts in the dictionary, want some: %v", texts, tc.want)
+			}
+			if got := f.sink.events[0]; (got.Source != 0 || got.Medium != 0 || got.Campaign != 0) != tc.want {
+				t.Errorf("event keeps source %d, medium %d, campaign %d", got.Source, got.Medium, got.Campaign)
+			}
+		})
+	}
+}

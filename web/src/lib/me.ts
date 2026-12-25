@@ -44,7 +44,7 @@ export function canCreateSites(role: Role): boolean {
 }
 
 export type Me = {
-  user: { id: number; name: string; email: string; totp_enabled?: boolean; instance_admin?: boolean }
+  user: { id: number; name: string; email: string; totp_enabled?: boolean; password_set?: boolean; sso_linked?: boolean; instance_admin?: boolean }
   memberships: Membership[]
   demo_prompt_dismissed?: boolean
   preferences?: UserPreferences

@@ -4,13 +4,13 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { fmt } from '@/lib/format'
 import { resolveRange, type Period } from '@/lib/search'
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
 import { usePixelStats } from './api'
 import { type ChartGranularity, DailyBars, daysBetween } from './DailyBars'
 import { PixelPlaces } from './PixelPlaces'
 
-const t = en.linksUi
+const t = mainLinks
 
 const periods = (): { value: Period; label: string }[] => [
   { value: 'today', label: t.pixelToday },

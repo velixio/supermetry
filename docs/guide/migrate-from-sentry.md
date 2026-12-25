@@ -54,7 +54,7 @@ Keep the release name within 200 characters (fewer with accents or non-Latin let
 because the limit is 200 bytes) and the environment within 32. Longer names are cut,
 and then they no longer match the release you upload source maps for.
 
-Up to version 0.1.38 Supermetry cut release names at 64. Names stored before the update
+Up to version 0.1.39 Supermetry cut release names at 64. Names stored before the update
 stay cut, so a build with a longer name appears twice: its old numbers under the cut
 name, new ones under the full name. An old build does not reopen a resolved issue only
 because its full name is new. If several builds have the same first 64 bytes, a newer
@@ -288,7 +288,7 @@ Supermetry removes personal data before it stores an event. You cannot turn this
 |---|---|
 | User email, username, name | Removed |
 | IP address | Used to find the country, then thrown away |
-| User ID | Stored as a keyed hash. You can search for an ID that you know, but you cannot read the stored one |
+| User ID | Stored as a keyed hash. You can search for an ID that you know, but you cannot read the stored one. If your app sets none, the .NET and Android SDKs send a random ID of the installation, which then counts as one affected user |
 | Custom context and extra data | Removed. Only the standard contexts stay, such as device, system, browser and runtime |
 | Cookies, most request headers, query strings, request bodies | Removed. The path, the method and four harmless headers stay |
 | Local variables in stack frames | Removed. The lines of source code that the SDK sends are kept |
@@ -337,8 +337,8 @@ see [App Monitoring intake](configuration.md#app-monitoring-intake).
 | Size of an attachment | 1 MiB, 5 MiB for one event | Only the name and size are kept | none |
 | Age of an event | 7 days | 200, and the event is dropped | Project settings, **App** |
 
-**Data health** counts what goes over the limits for requests per IP address, for errors and
-for the size of a request.
+**Data health** counts what goes over the limits for requests per IP address, for errors, for
+spans and for the size of a request.
 
 After a 429 the SDK sends no errors for 60 seconds. **Errors from that time are lost.**
 The SDK does not send them later.

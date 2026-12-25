@@ -67,7 +67,8 @@ func TestEraseDeletedSitesRetriesStorageFailureAndLaterWrites(t *testing.T) {
 	if err := eraseDeletedSites(ctx, pool, store, now); !errors.Is(err, wantErr) {
 		t.Fatalf("first erasure error=%v, want storage failure", err)
 	}
-	assertErasureState(t, pool, siteID, false, 1)
+	// The database is erased all the same, but the project is not marked.
+	assertErasureState(t, pool, siteID, false, 0)
 
 	if err := eraseDeletedSites(ctx, pool, store, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)

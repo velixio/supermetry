@@ -8,6 +8,7 @@ import (
 )
 
 func TestProfileErasureCountsMigrationClearsFinishedWorkLists(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	migrations, err := loadMigrations()

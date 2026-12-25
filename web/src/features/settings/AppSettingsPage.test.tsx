@@ -103,6 +103,25 @@ describe('AppSettingsPage', () => {
     })))
   })
 
+  it('counts the user id in bytes, as the server does', async () => {
+    privateRequest.mockImplementation((_: string, path: string) => Promise.resolve(path.endsWith('/app-settings') ? base : { keys: [] }))
+    renderPage()
+    const erase = await screen.findByRole('button', { name: 'Erase data' })
+    const field = screen.getByLabelText('User id')
+    // Nothing is cut off on its own: the rest could be the id of another user.
+    expect(field).not.toHaveAttribute('maxlength')
+    fireEvent.change(field, { target: { value: 'я'.repeat(256) } })
+    expect(field).toBeValid()
+    expect(erase).toBeEnabled()
+    fireEvent.change(field, { target: { value: 'я'.repeat(257) } })
+    expect(field).toBeInvalid()
+    expect(field).toHaveAccessibleDescription(/The user id is too long: 514 bytes, and at most 512 are allowed. A letter outside the English alphabet takes 2 or more bytes./)
+    expect(erase).toBeDisabled()
+    fireEvent.change(field, { target: { value: ` ${'a'.repeat(512)} ` } })
+    expect(field).toBeValid()
+    expect(erase).toBeEnabled()
+  })
+
   it('queues an erasure after confirmation, then shows pending progress and the final counts', async () => {
     let polls = 0
     privateRequest.mockImplementation((method: string, path: string) => {
@@ -124,6 +143,7 @@ describe('AppSettingsPage', () => {
     fireEvent.change(screen.getByLabelText('User id'), { target: { value: ' user-9 ' } })
     fireEvent.click(erase)
     expect(privateRequest).not.toHaveBeenCalledWith('POST', expect.anything(), expect.anything())
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('An install with the same ID loses its ID there too, so counts of affected installs can change. If an install has the same ID, enter it now: its error events cannot be found later. Without an install ID, screens, custom events, visits and profile stay.')
     fireEvent.click(await screen.findByRole('button', { name: 'Erase' }))
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/app/users/erase', { orgId: 3, body: { user_id: 'user-9' } }))
     expect(await screen.findByRole('status')).toHaveTextContent('Erasing in the background.')
@@ -146,6 +166,65 @@ describe('AppSettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Erase data' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Erase' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Erasure failed: boom')
+  })
+
+  it('sends both IDs and is done only when both erasures are', async () => {
+    let polls = 0
+    privateRequest.mockImplementation((method: string, path: string) => {
+      if (method === 'POST' && path.endsWith('/app/users/erase')) {
+        return Promise.resolve({ id: 42, status: 'done', bodies_deleted: 0, events_anonymized: 2, last_error: null, install_status_url: '/api/private/erasures/42' })
+      }
+      if (path.endsWith('/app/users/erasures/42')) {
+        return Promise.resolve({ id: 42, status: 'done', bodies_deleted: 0, events_anonymized: 2, last_error: null })
+      }
+      if (path === '/api/private/erasures/42') {
+        polls += 1
+        return Promise.resolve({ id: 42, status: polls < 2 ? 'settling' : 'done', last_error: null })
+      }
+      if (path.endsWith('/app-settings')) return Promise.resolve(base)
+      return Promise.resolve({ keys: [] })
+    })
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('User id'), { target: { value: 'u' } })
+    fireEvent.change(screen.getByLabelText('Install ID'), { target: { value: ' install-1 ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Erase data' }))
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent("feedback and logs, the screens, custom events, visits and profile of the install, and the event bodies, attachments and feedback of the install's error events.")
+    fireEvent.click(screen.getByRole('button', { name: 'Erase' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/app/users/erase', { orgId: 3, body: { user_id: 'u', install_id: 'install-1' } }))
+    expect(await screen.findByRole('status')).toHaveTextContent("Erasing the install's data in the background.")
+    await waitFor(() => expect(polls).toBe(1))
+    expect(screen.queryByText(/Erased/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Erase data' })).toBeDisabled()
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent("Erased 0 stored event bodies and anonymized 2 events. Erased the install's data."), { timeout: 6000 })
+    expect(screen.getByRole('button', { name: 'Erase data' })).toBeEnabled()
+  })
+
+  it('erases an install without a user and follows its own status', async () => {
+    let polls = 0
+    privateRequest.mockImplementation((method: string, path: string) => {
+      if (method === 'POST' && path.endsWith('/app/users/erase')) {
+        return Promise.resolve({ id: 41, status: 'pending', status_url: '/api/private/erasures/41', install_active_days_deleted: 2 })
+      }
+      if (path === '/api/private/erasures/41') {
+        polls += 1
+        return Promise.resolve({ id: 41, status: polls < 2 ? 'settling' : 'done', last_error: null })
+      }
+      if (path.endsWith('/app-settings')) return Promise.resolve(base)
+      return Promise.resolve({ keys: [] })
+    })
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('Install ID'), { target: { value: ' install-1 ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Erase data' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent("Erase this install's data?")
+    expect(dialog).toHaveTextContent("Without a user ID, logs and the user's ID on error events stay.")
+    fireEvent.click(screen.getByRole('button', { name: 'Erase' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/app/users/erase', { orgId: 3, body: { install_id: 'install-1' } }))
+    expect(await screen.findByRole('status')).toHaveTextContent("Erasing the install's data in the background.")
+    await waitFor(() => expect(polls).toBe(1))
+    expect(screen.getByRole('button', { name: 'Erase data' })).toBeDisabled()
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent("Erased the install's data."), { timeout: 6000 })
+    expect(screen.getByRole('button', { name: 'Erase data' })).toBeEnabled()
   })
 
   it('hides erasure from viewers', async () => {

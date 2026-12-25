@@ -10,6 +10,7 @@ import (
 
 	"supermetry/internal/imports"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/reqlog"
 )
 
 // ImportPullService is the transport-facing subset of imports.PullService:
@@ -153,37 +154,9 @@ func (h *handler) createPullImport(w http.ResponseWriter, r *http.Request) {
 
 // getImport returns one import, including pull progress.
 func (h *handler) getImport(w http.ResponseWriter, r *http.Request) {
-	principal, ok := h.principal(w, r)
-	if !ok {
-		return
+	if _, item, ok := h.importPrincipal(w, r); ok {
+		writeJSON(w, http.StatusOK, item)
 	}
-	if h.deps.Imports == nil {
-		unavailable(w, "import")
-		return
-	}
-	id, err := parseInt64(r.PathValue("import"))
-	if err != nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "import not found")
-		return
-	}
-	item, err := h.deps.Imports.Get(r.Context(), id)
-	if errors.Is(err, imports.ErrNotFound) {
-		writeProblem(w, http.StatusNotFound, "Not found", "import not found")
-		return
-	}
-	if err != nil {
-		serviceError(w, err)
-		return
-	}
-	principal, _, ok = h.visibleSite(w, principal, item.SiteID)
-	if !ok {
-		return
-	}
-	if !roleAllowed(principal.Role, []authz.Role{authz.RoleOwner, authz.RoleAdmin}) || !authz.Can(principal, authz.ActionSiteEdit, item.SiteID) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return
-	}
-	writeJSON(w, http.StatusOK, item)
 }
 
 // connectGA4 starts the Google consent flow and returns its URL.
@@ -315,6 +288,7 @@ func (h *handler) deleteGA4Connection(w http.ResponseWriter, r *http.Request) {
 // carry a credential-free message the wizard can show.
 func pullError(w http.ResponseWriter, err error) {
 	var remote *imports.RemoteError
+	var connection *imports.ConnectionError
 	switch {
 	case errors.Is(err, imports.ErrGA4NotConfigured):
 		writeProblem(w, http.StatusConflict, "Not configured", err.Error())
@@ -326,6 +300,9 @@ func pullError(w http.ResponseWriter, err error) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", strings.TrimPrefix(err.Error(), imports.ErrPullInvalid.Error()+": "))
 	case errors.Is(err, context.DeadlineExceeded):
 		writeProblem(w, http.StatusGatewayTimeout, "Timeout", "the remote service did not answer in time; try a shorter date range")
+	case errors.As(err, &connection):
+		reqlog.Failure(w, requestOf(w), "import source could not be reached", connection.Cause)
+		writeProblem(w, http.StatusBadGateway, "Remote service error", connection.Error())
 	case errors.As(err, &remote) && errors.Is(err, imports.ErrRemoteAuth):
 		writeProblem(w, http.StatusUnprocessableEntity, "Credentials rejected", remote.Error())
 	case errors.As(err, &remote):

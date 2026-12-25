@@ -3,7 +3,6 @@ import { createFileRoute } from '@tanstack/react-router'
 import { DatePicker } from '@/components/DatePicker'
 import { FilterBar } from '@/components/FilterBar'
 import { EventsPage } from '@/features/events/EventsPage'
-import { countryName } from '@/lib/country'
 import {
   addFilter,
   currentCursor,
@@ -21,7 +20,6 @@ import {
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
-import { interpolate } from '@/lib/i18n'
 
 function parseEventsSearch(value: unknown) {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -59,11 +57,9 @@ function EventsRoute() {
         canEdit={membership.role !== 'viewer'}
         dateRange={dateRange}
         dropped={dropped}
-        filterLabel={(filter) => `${filter.dimension} ${filter.operator} ${filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ')}`}
         filters={filters}
         invalidNotice={en.dashboard.invalidFilter}
         orgId={membership.org.id}
-        removeLabel={(filter) => interpolate(en.dashboard.filterLabel, { dimension: filter.dimension, value: filter.values.map((value) => filter.dimension === 'country' ? countryName(value) : value).join(', ') })}
         siteId={site.id}
         onAdd={(filter) => void navigate({ search: firstPage({ ...search, f: addFilter(search, filter).f }) })}
         onApply={(next) => void navigate({ search: firstPage({ ...search, f: replaceFilters(search, next).f }) })}
@@ -84,6 +80,7 @@ function EventsRoute() {
         toolbar={toolbar}
         cursor={currentCursor(search)}
         dateRange={dateRange}
+        timeZone={site.timezone || 'UTC'}
         filters={filters}
         name={search.name}
         orgId={membership.org.id}

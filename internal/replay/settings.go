@@ -204,15 +204,15 @@ func OpenStoredStorage(masterKey, raw []byte) (StoredStorage, error) {
 	}
 	sealed, err := base64.StdEncoding.Strict().DecodeString(wire.S3.SecretKey)
 	if err != nil {
-		return StoredStorage{}, errors.New("decode sealed replay S3 secret")
+		return result, errors.New("decode sealed replay S3 secret")
 	}
 	box, err := platformcrypto.NewSecretBox(masterKey, replayS3SecretInfo)
 	if err != nil {
-		return StoredStorage{}, fmt.Errorf("create replay S3 secret box: %w", err)
+		return result, fmt.Errorf("create replay S3 secret box: %w", err)
 	}
 	plain, err := box.Open(sealed)
 	if err != nil {
-		return StoredStorage{}, fmt.Errorf("open replay S3 secret: %w", err)
+		return result, fmt.Errorf("open replay S3 secret: %w", err)
 	}
 	result.S3.SecretKey = string(plain)
 	return result, nil

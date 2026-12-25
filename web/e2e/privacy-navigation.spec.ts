@@ -59,24 +59,26 @@ function syntheticSQL(owner: Owner, sql: string) {
 const legacyMarker = 'legacy-private-person-927'
 function seedLegacyAndVerifiedRows(owner: Owner) {
   const policy = createHash('sha256').update('supermetry/path-sanitizer/v1\n').digest('hex')
+  // The retention class of the site, as the server would write it.
+  const retention = `(select retention_class from sites where id=${owner.siteId})`
   syntheticSQL(owner, `
     insert into dict(kind,value) values (0,'/${legacyMarker}'),(0,'/[redacted]'),(9,'Chrome') on conflict do nothing;
     insert into profiles(site_id,external_id,traits,first_seen_at,last_seen_at)
       values (${owner.siteId},'${legacyMarker}','{"private":"${legacyMarker}"}',now(),now());
     insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,
       entry_path,exit_path,country,browser_id,device,pageviews,events,bounce)
-      values (${owner.siteId},30,92701,92701,now()-interval '10 minutes',now(),(now() at time zone 'America/New_York')::date,
+      values (${owner.siteId},${retention},92701,92701,now()-interval '10 minutes',now(),(now() at time zone 'America/New_York')::date,
       (select id from dict where kind=0 and value='/${legacyMarker}'),(select id from dict where kind=0 and value='/${legacyMarker}'),
       'US',(select id from dict where kind=9 and value='Chrome'),1,1,0,true),
-      (${owner.siteId},30,92702,92702,now()-interval '5 minutes',now(),(now() at time zone 'America/New_York')::date,
+      (${owner.siteId},${retention},92702,92702,now()-interval '5 minutes',now(),(now() at time zone 'America/New_York')::date,
       (select id from dict where kind=0 and value='/[redacted]'),(select id from dict where kind=0 and value='/[redacted]'),
       'US',(select id from dict where kind=9 and value='Chrome'),1,1,0,true);
     insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id,country,browser_id,device,props,profile_id)
-      values (${owner.siteId},30,(now() at time zone 'America/New_York')::date,now(),92701,92701,0,
+      values (${owner.siteId},${retention},(now() at time zone 'America/New_York')::date,now(),92701,92701,0,
       (select id from dict where kind=0 and value='/${legacyMarker}'),'US',(select id from dict where kind=9 and value='Chrome'),1,
       '{"private":"${legacyMarker}"}',(select id from profiles where site_id=${owner.siteId} and external_id='${legacyMarker}'));
     insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id,country,browser_id,device,path_sanitizer_version,path_policy_id)
-      values (${owner.siteId},30,(now() at time zone 'America/New_York')::date,now(),92702,92702,0,
+      values (${owner.siteId},${retention},(now() at time zone 'America/New_York')::date,now(),92702,92702,0,
       (select id from dict where kind=0 and value='/[redacted]'),'US',(select id from dict where kind=9 and value='Chrome'),1,1,'${policy}');
   `)
 }

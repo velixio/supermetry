@@ -14,6 +14,7 @@ import (
 
 	"supermetry/internal/appproduct"
 	"supermetry/internal/apprelease"
+	"supermetry/internal/scrub"
 )
 
 const (
@@ -106,6 +107,10 @@ type Event struct {
 	OwnerUserID   int64  // the user ownership rules route a new issue to; 0 for none
 	Title         string // issue title when the normaliser derived one; else built from kind, type and frames
 
+	// SourceSiteID is the website that passed the report on to its linked app project,
+	// or 0. Only the website intake sets it; it is not shown and not exported.
+	SourceSiteID int32
+
 	// ClockChecked: the request said when it was sent, so TS is right within a few
 	// minutes even if the clock of the sender is wrong. In memory only.
 	ClockChecked bool
@@ -130,8 +135,8 @@ func decodeObject(raw []byte) (map[string]any, error) {
 }
 
 // ParseEvent validates one decoded event against the wire format. A wrong
-// type, an over-long value or an unknown enum value is an error. Frames are
-// scrubbed and the fingerprint is final.
+// type, an over-long value or an unknown enum value is an error. Frames and tags
+// are scrubbed and the fingerprint is final.
 func ParseEvent(m map[string]any) (Event, error) {
 	var e Event
 	var err error
@@ -269,6 +274,8 @@ func integer(v any) (int64, error) {
 	return i, nil
 }
 
+// tags checks the tags of an event and scrubs their values. A tag with a name such
+// as api_token keeps the name only.
 func tags(v any) (map[string]string, error) {
 	out := map[string]string{}
 	if v == nil {
@@ -296,7 +303,7 @@ func tags(v any) (map[string]string, error) {
 		if len(value) > maxTagValueBytes || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
 			return nil, invalid("tags")
 		}
-		out[key] = value
+		out[key] = scrub.Tag(key, value, maxTagValueBytes)
 	}
 	return out, nil
 }

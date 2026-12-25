@@ -102,6 +102,8 @@ type protoField struct {
 	wire  protowire.Type // of the field, or of one element of a list
 	cost  int64          // for one occurrence
 	list  bool           // a message that repeats
+	utf8  bool           // a text, not bytes
+	key   bool           // the key of an attribute
 	child *protoShape
 }
 
@@ -128,7 +130,7 @@ var (
 func rootShape(m proto.Message) *protoShape {
 	s := &protoShape{root: true}
 	desc := m.ProtoReflect().Type()
-	s.fields[1] = protoField{protoMessage, protowire.BytesType, messageSize(desc) + pointerCost, true, shapeOf(desc, map[protoreflect.FullName]*protoShape{})}
+	s.fields[1] = protoField{kind: protoMessage, wire: protowire.BytesType, cost: messageSize(desc) + pointerCost, list: true, child: shapeOf(desc, map[protoreflect.FullName]*protoShape{})}
 	return s
 }
 
@@ -171,7 +173,8 @@ func shapeOf(t protoreflect.MessageType, seen map[protoreflect.FullName]*protoSh
 			}
 			f.child = shapeOf(child, seen)
 		case fd.Kind() == protoreflect.StringKind, fd.Kind() == protoreflect.BytesKind:
-			f.kind = protoText
+			f.kind, f.utf8 = protoText, fd.Kind() == protoreflect.StringKind
+			f.key = desc.FullName() == keyValueName && fd.Name() == "key"
 			if fd.IsList() {
 				f.cost = 3 * 24
 			}
@@ -244,6 +247,9 @@ func (s *protoShape) weigh(b []byte, depth int, segments *int, w *scale) error {
 			cost = 24
 		case f.kind == protoText:
 			cost += block(int64(len(value)))
+			if f.utf8 && bytes.IndexByte(value, 0) >= 0 { // copied when it is cleaned
+				cost += block(int64(len(value)))
+			}
 		}
 		if err := w.add(cost); err != nil {
 			return err

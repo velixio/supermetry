@@ -7,7 +7,8 @@ None has been reviewed by a native speaker yet (`reviewed: false` in `lib/i18n/m
 User-facing docs: `reference/localization` on the website.
 
 ## Where text lives
-- `messages/en.ts` is the main English catalogue; `messages/<name>.ts` are catalogues loaded with their feature.
+- `messages/en.ts` is the main English catalogue. Every page loads it before it shows anything, so keep text that only one
+  area uses out of it (`mainAdmin.ts`, `mainLinks.ts` and so on came from there); `messages/<name>.ts` are catalogues loaded with their feature.
   Each exports an object named after the file and calls `registerCatalogue`. Components read from it when they
   render (`const t = appsCore.attachments`), never at module scope.
 - Translations: one file per language, `messages/locales/<code>.json`. It is flat: the key is

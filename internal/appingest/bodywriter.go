@@ -14,13 +14,18 @@ import (
 
 	"supermetry/internal/appattach"
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
+	"supermetry/internal/lateerase"
+	"supermetry/internal/outage"
 	"supermetry/internal/rowbatch"
 )
 
 const (
 	defaultBodyQueue       = 4096
 	defaultAttachmentBytes = 64 << 20
+	defaultBodyBytes       = 64 << 20
 )
 
 // BodyWriterConfig tunes a BodyWriter. Zero values use the defaults.
@@ -31,12 +36,20 @@ type BodyWriterConfig struct {
 	// AttachmentBytes caps the attachment content held in memory by queued
 	// and in-flight bodies. Zero uses 64 MiB.
 	AttachmentBytes int64
+	// BodyBytes caps the bodies themselves in the same way. Zero uses 64 MiB.
+	BodyBytes int64
+	// Drop, when set, counts a body that is not stored in the statistics of its project, and
+	// an attachment that finds no room. A body that Enqueue refuses is counted by its caller.
+	Drop func(siteID int32, at time.Time, reason dropstats.Reason)
 }
 
 // BodyWriter stores scrubbed event bodies in app_event_bodies. Enqueue never
 // blocks and never touches the database: a full queue drops the body and
 // counts it. One goroutine (Run) copies batches, flushing on size, on an
 // interval and on shutdown.
+//
+// While the database is away, the batch being written is tried again until it is stored.
+// Its bodies keep their places in the queue, so memory does not grow.
 type BodyWriter struct {
 	pool       *pgxpool.Pool
 	ch         chan *bodyRow
@@ -44,15 +57,21 @@ type BodyWriter struct {
 	closeMu    sync.RWMutex
 	batchSize  int
 	flushEvery time.Duration
-	retryDelay time.Duration
+	stopLimit  time.Duration
+	drop       func(siteID int32, at time.Time, reason dropstats.Reason)
+
+	places atomic.Int64 // bodies that are queued or being written
 
 	// queuedBytes is the attachment content of rows that are queued or being
 	// written; attachmentBytes caps it.
 	queuedBytes     atomic.Int64
 	attachmentBytes int64
+	jsonBytes       atomic.Int64 // the same for the bodies themselves
+	bodyBytes       int64
 
 	// copyRows writes a batch; tests replace it.
 	copyRows func(ctx context.Context, rows []bodyRow) error
+	again    bool // of Run: some of the batch may be stored already
 
 	mu         sync.Mutex
 	partitions map[time.Time]struct{}
@@ -64,6 +83,10 @@ type bodyRow struct {
 	eventID string
 	json    []byte
 	files   []appattach.File
+
+	received  time.Time // when the event arrived
+	user      []byte    // the event's, as those below
+	installID string    // only in memory
 }
 
 // fileBytes is the attachment content a row holds in memory.
@@ -89,10 +112,13 @@ func NewBodyWriter(pool *pgxpool.Pool, cfg BodyWriterConfig) *BodyWriter {
 	if cfg.AttachmentBytes <= 0 {
 		cfg.AttachmentBytes = defaultAttachmentBytes
 	}
+	if cfg.BodyBytes <= 0 {
+		cfg.BodyBytes = defaultBodyBytes
+	}
 	w := &BodyWriter{
-		attachmentBytes: cfg.AttachmentBytes,
-		pool:            pool, ch: make(chan *bodyRow, cfg.QueueSize), batchSize: cfg.BatchSize,
-		flushEvery: cfg.FlushEvery, retryDelay: defaultRetryDelay, partitions: map[time.Time]struct{}{},
+		attachmentBytes: cfg.AttachmentBytes, bodyBytes: cfg.BodyBytes, drop: cfg.Drop,
+		pool: pool, ch: make(chan *bodyRow, cfg.QueueSize), batchSize: cfg.BatchSize,
+		flushEvery: cfg.FlushEvery, stopLimit: shutdownTimeout, partitions: map[time.Time]struct{}{},
 	}
 	w.copyRows = w.copy
 	return w
@@ -115,6 +141,11 @@ func (w *BodyWriter) Enqueue(b Body) bool {
 		w.queuedBytes.Add(-reserved)
 		reserved = 0
 		health.AppAttachmentDropped.Add(uint64(len(b.Files)))
+		if w.drop != nil {
+			for range b.Files {
+				w.drop(b.SiteID, time.Now(), dropstats.AppNotStored)
+			}
+		}
 		b.Files = nil
 		kept := make([]AttachmentMeta, len(b.Attachments))
 		copy(kept, b.Attachments)
@@ -122,6 +153,9 @@ func (w *BodyWriter) Enqueue(b Body) bool {
 			kept[i].Stored = false
 		}
 		b.Attachments = kept
+	}
+	if b.ReceivedAt.IsZero() {
+		b.ReceivedAt = time.Now()
 	}
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -135,14 +169,18 @@ func (w *BodyWriter) Enqueue(b Body) bool {
 		health.AppBodyQueueFull.Add(1)
 		return false
 	}
-	select {
-	case w.ch <- &bodyRow{siteID: b.SiteID, ts: b.TS, eventID: b.EventID, json: raw, files: b.Files}:
-		return true
-	default:
+	size := int64(len(raw))
+	placed, fits := w.places.Add(1) <= int64(cap(w.ch)), w.jsonBytes.Add(size) <= w.bodyBytes
+	if !placed || !fits {
+		w.places.Add(-1)
+		w.jsonBytes.Add(-size)
 		w.queuedBytes.Add(-reserved)
 		health.AppBodyQueueFull.Add(1)
 		return false
 	}
+	w.ch <- &bodyRow{siteID: b.SiteID, ts: b.TS, eventID: b.EventID, json: raw, files: b.Files,
+		received: b.ReceivedAt, user: b.Row.UserHash, installID: b.InstallID} // there is room: it has a place
+	return true
 }
 
 func (w *BodyWriter) close() {
@@ -151,14 +189,24 @@ func (w *BodyWriter) close() {
 	w.closeMu.Unlock()
 }
 
-// Run flushes until ctx ends, then drains the queue and flushes the rest.
+// Run flushes until ctx ends, then drains the queue and flushes the rest. It returns
+// within the shutdown limit; bodies it could not store by then are lost and counted.
 func (w *BodyWriter) Run(ctx context.Context) error {
+	work, stop := context.WithCancel(context.WithoutCancel(ctx))
+	defer stop()
+	defer context.AfterFunc(ctx, func() {
+		w.close()
+		time.AfterFunc(w.stopLimit, stop)
+	})()
+	keep := &dbretry.Keeper{Stopping: ctx.Done(), Growing: true, Log: outage.Log{
+		Start: "app event details cannot be stored; they wait and are tried again", Still: "app event details still cannot be stored",
+		End: "app event details can be stored again"}}
 	ticker := time.NewTicker(w.flushEvery)
 	defer ticker.Stop()
 	var batch []bodyRow // grows with traffic, up to batchSize
-	flush := func(c context.Context) {
+	flush := func() {
 		if len(batch) > 0 {
-			w.flushRetry(c, batch)
+			w.store(work, keep, batch)
 			clear(batch) // do not keep written bodies and attachments alive
 			batch = batch[:0]
 		} else {
@@ -170,52 +218,86 @@ func (w *BodyWriter) Run(ctx context.Context) error {
 		case r := <-w.ch:
 			batch = append(batch, *r)
 			if len(batch) >= w.batchSize {
-				flush(ctx)
+				flush()
 			}
 		case <-ticker.C:
-			flush(ctx)
+			flush()
 		case <-ctx.Done():
 			w.close()
-			final, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-			defer cancel()
 			for {
 				select {
 				case r := <-w.ch:
 					batch = append(batch, *r)
 					if len(batch) >= w.batchSize {
-						flush(final)
+						flush()
 					}
 					continue
 				default:
 				}
 				break
 			}
-			flush(final)
+			flush()
 			return nil
 		}
 	}
 }
 
-// flushRetry writes a batch, retrying once after a failure; a second failure
-// drops the batch and counts it.
-func (w *BodyWriter) flushRetry(ctx context.Context, batch []bodyRow) {
+// store writes a batch, for as long as it takes while the database is away. What the
+// database refuses, or what is left when work ends, is dropped and counted.
+func (w *BodyWriter) store(work context.Context, keep *dbretry.Keeper, batch []bodyRow) {
 	defer func() {
-		var n int64
+		var files, bodies int64
 		for _, r := range batch {
-			n += r.fileBytes()
+			files += r.fileBytes()
+			bodies += int64(len(r.json))
 		}
-		w.queuedBytes.Add(-n)
+		w.queuedBytes.Add(-files)
+		w.jsonBytes.Add(-bodies)
+		w.places.Add(-int64(len(batch)))
 	}()
+	w.again = false
 	lost, err := rowbatch.Batch[bodyRow]{
-		Site: func(r *bodyRow) int32 { return r.siteID }, Write: w.copyRows, RetryDelay: w.retryDelay,
-		Retrying: func(bodies int, err error) {
-			slog.Warn("app body write failed, retrying once", "bodies", bodies, "error", err)
+		Site: func(r *bodyRow) int32 { return r.siteID }, Keeper: keep,
+		Write: func(ctx context.Context, rows []bodyRow) error {
+			err := w.copyRows(ctx, rows)
+			w.again = w.again || err != nil
+			return err
 		},
-	}.Store(ctx, batch)
+		Lost: func(rows []bodyRow) {
+			for _, r := range rows {
+				if w.drop != nil {
+					w.drop(r.siteID, r.received, dropstats.AppNotStored)
+				}
+			}
+		},
+	}.Store(work, batch)
 	if err != nil {
 		health.AppBodyWriteFailed.Add(uint64(lost))
-		slog.Error("app body write failed", "bodies", lost, "error", err)
+		slog.Error("app event details are lost, their events are stored", "events", lost, "error", dbretry.Describe(err))
 	}
+}
+
+// withoutStored leaves out the bodies that are stored already. The answer to the commit of
+// an earlier attempt can have been lost.
+func withoutStored(ctx context.Context, tx pgx.Tx, bodies []bodyRow) ([]bodyRow, error) {
+	sites, ids, times := make([]int32, len(bodies)), make([]string, len(bodies)), make([]time.Time, len(bodies))
+	for i, b := range bodies {
+		sites[i], ids[i], times[i] = b.siteID, b.eventID, b.ts
+	}
+	rows, err := tx.Query(ctx, `select b.n from unnest($1::int[],$2::text[],$3::timestamptz[]) with ordinality as b(site_id,event_id,ts,n)
+where not exists (select 1 from app_event_bodies s where s.site_id=b.site_id and s.event_id=b.event_id and s.ts=b.ts) order by b.n`, sites, ids, times)
+	if err != nil {
+		return nil, fmt.Errorf("look for stored bodies: %w", err)
+	}
+	left := make([]bodyRow, 0, len(bodies))
+	var n int
+	if _, err := pgx.ForEachRow(rows, []any{&n}, func() error {
+		left = append(left, bodies[n-1])
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("look for stored bodies: %w", err)
+	}
+	return left, nil
 }
 
 // copy writes the rows of sites that still exist; bodies of deleted sites are
@@ -233,7 +315,7 @@ func (w *BodyWriter) copy(ctx context.Context, batch []bodyRow) error {
 		months[time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)] = struct{}{}
 	}
 	existing := map[int32]struct{}{}
-	rows, err := w.pool.Query(ctx, `select id from sites where id = any($1)`, ids)
+	rows, err := w.pool.Query(ctx, `select id from sites where id = any($1) and deleted_at is null`, ids)
 	if err != nil {
 		return fmt.Errorf("check body sites: %w", err)
 	}
@@ -263,31 +345,49 @@ func (w *BodyWriter) copy(ctx context.Context, batch []bodyRow) error {
 		w.partitions[month] = struct{}{}
 		w.mu.Unlock()
 	}
-	out := make([][]any, 0, len(batch))
-	var files [][]any
+	live := make([]bodyRow, 0, len(batch))
 	for _, r := range batch {
-		if _, ok := existing[r.siteID]; !ok {
-			continue
-		}
-		out = append(out, []any{r.siteID, r.ts, r.eventID, r.json, int32(len(r.json))})
-		for _, f := range r.files {
-			files = append(files, []any{r.siteID, r.ts, r.eventID, f.Idx, f.Name, f.ContentType, int32(len(f.Data)), f.Data})
+		if _, ok := existing[r.siteID]; ok {
+			live = append(live, r)
 		}
 	}
-	if len(out) == 0 {
+	if len(live) == 0 {
 		return nil
 	}
 	// One transaction, so a retry after a failure cannot duplicate bodies
 	// whose attachments failed.
-	err = pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginTxFunc(ctx, w.pool, lateerase.TxOptions, func(tx pgx.Tx) error {
+		if err := db.LimitSilence(ctx, tx); err != nil {
+			return err
+		}
+		if err := lateerase.Lock(ctx, tx); err != nil {
+			return err
+		}
+		live, err := withoutErasedBodies(ctx, tx, live)
+		if err != nil || len(live) == 0 {
+			return err
+		}
+		if w.again {
+			if live, err = withoutStored(ctx, tx, live); err != nil || len(live) == 0 {
+				return err
+			}
+		}
+		out := make([][]any, 0, len(live))
+		var files [][]any
+		for _, r := range live {
+			out = append(out, []any{r.siteID, r.ts, r.eventID, r.json, int32(len(r.json)), r.received})
+			for _, f := range r.files {
+				files = append(files, []any{r.siteID, r.ts, r.eventID, f.Idx, f.Name, f.ContentType, int32(len(f.Data)), f.Data})
+			}
+		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"app_event_bodies"},
-			[]string{"site_id", "ts", "event_id", "body", "size"}, pgx.CopyFromRows(out)); err != nil {
+			[]string{"site_id", "ts", "event_id", "body", "size", "received_at"}, pgx.CopyFromRows(out)); err != nil {
 			return err
 		}
 		if len(files) == 0 {
 			return nil
 		}
-		_, err := tx.CopyFrom(ctx, pgx.Identifier{"app_event_attachments"},
+		_, err = tx.CopyFrom(ctx, pgx.Identifier{"app_event_attachments"},
 			[]string{"site_id", "ts", "event_id", "idx", "name", "content_type", "size", "data"}, pgx.CopyFromRows(files))
 		return err
 	})

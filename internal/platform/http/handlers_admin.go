@@ -180,6 +180,10 @@ func (h *handler) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusConflict, "Conflict", "a user with this email already exists")
 			return
 		}
+		if errors.Is(err, admin.ErrInvitationOnly) {
+			writeProblemCode(w, http.StatusConflict, "Conflict", err.Error(), passwordSignInOffCode)
+			return
+		}
 		adminError(w, err)
 		return
 	}
@@ -623,8 +627,7 @@ func (h *handler) adminImpersonateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.setCookie(w, r, platformauth.CookieName, token, platformauth.ImpersonationLifetime)
-	http.SetCookie(w, &http.Cookie{Name: "supermetry_csrf", Value: csrfToken, Path: "/", MaxAge: int(platformauth.ImpersonationLifetime.Seconds()), Secure: h.cookieSecure(r), SameSite: http.SameSiteLaxMode})
+	h.setAuthCookiesFor(w, r, token, csrfToken, platformauth.ImpersonationLifetime)
 	w.WriteHeader(http.StatusNoContent)
 }
 

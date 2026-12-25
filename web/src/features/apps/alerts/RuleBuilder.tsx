@@ -5,12 +5,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import type { AlertInput, AlertRule } from '@/features/settings/alertsApi'
+import { availableChannelIds } from '@/features/settings/MissingChannels'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 
 import { ActionFields } from './ActionFields'
 import { CheckField, NumberField } from './fieldBits'
 import { FilterFields } from './FilterFields'
-import { blankRule, errorAt, isIncidental, parseFieldError, type RuleDoc, type TriggerType } from './ruleTypes'
+import { blankRule, errorAt, isIncidental, parseFieldError, selectableChannels, type RuleDoc, type TriggerType } from './ruleTypes'
 import { TriggerFields } from './TriggerFields'
 
 type Channel = { id: number; name: string; kind: string; enabled: boolean }
@@ -27,6 +28,21 @@ export function cleanRule(rule: RuleDoc): RuleDoc {
   if (tags.length) filters.tags = tags
   else delete filters.tags
   return { ...rule, filters }
+}
+
+/** The rule without the selected channels that are gone. */
+function dropMissingChannels(rule: RuleDoc, channels: Channel[], known: boolean): RuleDoc {
+  return {
+    ...rule,
+    actions: rule.actions.map((action) => {
+      const available = (ids: number[]) => availableChannelIds(ids, selectableChannels(action.type, channels), known)
+      return {
+        ...action,
+        ...(action.channel_ids ? { channel_ids: available(action.channel_ids) } : {}),
+        ...(action.fallback_channel_ids ? { fallback_channel_ids: available(action.fallback_channel_ids) } : {}),
+      }
+    }),
+  }
 }
 
 /** Switching to a metric or monitor trigger drops what only an issue can use. */
@@ -47,10 +63,12 @@ function changeTrigger(rule: RuleDoc, trigger: RuleDoc['trigger']): RuleDoc {
   return next
 }
 
-export function RuleBuilder({ alert, channels, assignees, monitorSlugs, orgSlug, error, pending, onClose, onSave }: {
+export function RuleBuilder({ alert, channels, channelsKnown = false, assignees, monitorSlugs, orgSlug, error, pending, onClose, onSave }: {
   /** undefined: closed; null: a new rule. */
   alert: AlertRule | null | undefined
   channels: Channel[]
+  /** The channels are loaded: a selected one that is not among them is gone. */
+  channelsKnown?: boolean
   assignees: { user_id: number; name: string }[]
   monitorSlugs: string[]
   orgSlug?: string
@@ -77,7 +95,7 @@ export function RuleBuilder({ alert, channels, assignees, monitorSlugs, orgSlug,
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    void onSave({ kind: 'app_rule', name: name.trim(), enabled, rule: cleanRule(rule), channel_ids: [] }).catch(() => undefined)
+    void onSave({ kind: 'app_rule', name: name.trim(), enabled, rule: cleanRule(dropMissingChannels(rule, channels, channelsKnown)), channel_ids: [] }).catch(() => undefined)
   }
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -102,7 +120,7 @@ export function RuleBuilder({ alert, channels, assignees, monitorSlugs, orgSlug,
               <CheckField id="rule-notify-resolve" label={t.rules.notifyResolve} checked={rule.notify_on_resolve ?? true} onChange={(checked) => setRule((r) => ({ ...r, notify_on_resolve: checked }))} />
             ) : null}
             <FilterFields filters={rule.filters} incidental={incidental} error={message} assignees={assignees} onChange={(filters) => setRule((r) => ({ ...r, filters }))} />
-            <ActionFields actions={rule.actions} incidental={incidental} error={message} channels={channels} assignees={assignees} orgSlug={orgSlug} onChange={(actions) => setRule((r) => ({ ...r, actions }))} />
+            <ActionFields actions={rule.actions} incidental={incidental} error={message} channels={channels} channelsKnown={channelsKnown} assignees={assignees} orgSlug={orgSlug} onChange={(actions) => setRule((r) => ({ ...r, actions }))} />
             <CheckField id="rule-enabled" label={t.rules.enabled} checked={enabled} onChange={setEnabled} />
           </FieldGroup>
           {unhandled ? <FieldError>{message}</FieldError> : null}

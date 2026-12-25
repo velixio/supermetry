@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatInZone, localInstant, nextOccurrences, zonedInstant } from './maintenance'
-
-describe('localInstant', () => {
-  it('reads the value of a date field as time in the given zone', () => {
-    expect(localInstant('2026-11-15T08:30', 'Asia/Kathmandu')).toBe('2026-11-15T02:45:00.000Z')
-    expect(localInstant('2026-07-15T08:30', 'Europe/Berlin')).toBe('2026-07-15T06:30:00.000Z')
-    expect(localInstant('', 'UTC')).toBeUndefined()
-  })
-})
+import { formatInZone, nextOccurrences, zonedInstant } from './maintenance'
 
 describe('formatInZone', () => {
   it('shows the time in the zone, or in UTC and says so when the browser does not know the zone', () => {

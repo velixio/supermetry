@@ -29,7 +29,8 @@ func TestClipDiscord(t *testing.T) {
 	}
 }
 
-// The longest names still leave room for the link in every default message.
+// The longest names, all of characters that need escaping, still leave room for
+// the link in every default message.
 func TestLongValuesKeepTheLink(t *testing.T) {
 	long := strings.Repeat("*", 5000)
 	rule := &RuleNotification{Name: long, Severity: severityCritical, Status: ruleStatusFiring}
@@ -183,7 +184,7 @@ func TestSendTestMatchesThePreview(t *testing.T) {
 			sent := r.json(t, "/webhook")
 			message := "traffic_spike alert for site 0: value 0.00, threshold 0.00"
 			if body != "" {
-				message = "  "
+				message = want
 			}
 			if _, ok := sent["fired_at"]; !ok {
 				t.Error("fired_at is missing")

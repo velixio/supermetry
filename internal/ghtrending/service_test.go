@@ -524,3 +524,76 @@ func TestMigrationSchema(t *testing.T) {
 		t.Fatal("sightings must cascade with the repository")
 	}
 }
+
+// A deleted organization is not watched: nothing is written and nobody is told. If it is
+// restored, its open episode goes on.
+func TestDeletedOrganizationsWait(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	live, gone := h.addRepoIn(t, h.orgs[0], "a/a", "", true), h.addRepoIn(t, h.orgs[1], "a/a", "", true)
+	// Of the deleted organization alone is the language Go.
+	alone := h.addRepoIn(t, h.orgs[1], "b/b", "Go", true)
+	run := func(answer result) {
+		t.Helper()
+		h.f.answers = map[listKey][]result{{"", Daily}: {answer}, {"", Weekly}: {ok(page("x/x"))}, {"go", Daily}: {ok(pageAt("b/b", 1))}, {"go", Weekly}: {ok(page("x/x"))}}
+		if err := h.svc.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func() (out string) {
+		t.Helper()
+		if err := h.pool.QueryRow(ctx, `select concat((select string_agg(s::text,';' order by id) from github_trending_sightings s where repo_id = any($1)),(select count(*) from github_star_annotations where repo_id = any($1)))`, []int64{gone, alone}).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	set := func(value string) {
+		t.Helper()
+		if _, err := h.pool.Exec(ctx, `update orgs set deleted_at=`+value+` where id=$1`, h.orgs[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(ok(pageAt("a/a", 7)))
+	set("now()")
+	before, events, calls := state(), len(h.rec.kinds()), h.f.callCount()
+	for range MissesToClose + 1 {
+		run(ok(page("x/x")))
+	}
+	if state() != before {
+		t.Fatal("the episodes of a deleted organization changed")
+	}
+	if got := len(h.rec.kinds()) - events; got != 1 {
+		t.Fatalf("%d notices, want one for the live organization", got)
+	}
+	for _, call := range h.f.calls[calls:] {
+		if call.language == "go" {
+			t.Fatal("a list is fetched for a deleted organization alone")
+		}
+	}
+	set("null")
+	run(ok(pageAt("a/a", 2)))
+	if e := h.episodes(t, gone); len(e) != 1 || e[0].LeftAt != nil || e[0].BestRank != 2 {
+		t.Fatalf("episodes after a restore = %+v", e)
+	}
+	if e := h.episodes(t, live); len(e) != 2 {
+		t.Fatalf("episodes of the live organization = %+v", e)
+	}
+}
+
+func TestTrendingWithoutConnection(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.addRepo(t, "a/a", "", true)
+	down := result{err: connectionError{errors.New("fetch trending: dial tcp 192.0.2.7:443: refused")}}
+	h.f.answers = map[listKey][]result{{"", Daily}: {down}, {"", Weekly}: {down}}
+	if err := h.svc.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var shown string
+	if err := h.pool.QueryRow(ctx, `select last_error from github_trending_list_state where list_language='' and since='daily'`).Scan(&shown); err != nil {
+		t.Fatal(err)
+	}
+	if want := "GitHub could not be reached or did not answer completely"; shown != want {
+		t.Fatalf("last error = %q, want %q", shown, want)
+	}
+}

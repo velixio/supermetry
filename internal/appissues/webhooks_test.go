@@ -67,6 +67,40 @@ func TestWebhookSettingsValidation(t *testing.T) {
 	}
 }
 
+// A channel that is deleted while the setting that names it is being saved must
+// wait, or the setting keeps a channel that does not exist.
+func TestWebhookSettingsHoldTheirChannels(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ch := f.channel(t, 1)
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err := f.svc.SetWebhookSettingsTx(ctx, tx, 1, 7, appissues.WebhookSettings{ChannelIDs: []int64{ch}, Kinds: []string{"created"}}); err != nil {
+		t.Fatal(err)
+	}
+	var free int
+	const unlocked = `select count(*) from (select 1 from notification_channels where id = $1 for update skip locked) c`
+	if err := f.pool.QueryRow(ctx, unlocked, ch).Scan(&free); err != nil {
+		t.Fatal(err)
+	}
+	if free != 0 {
+		t.Error("the channel can be deleted while the setting is being saved")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.pool.QueryRow(ctx, unlocked, ch).Scan(&free); err != nil {
+		t.Fatal(err)
+	}
+	if free != 1 {
+		t.Error("the channel is still held after the setting was saved")
+	}
+}
+
 // A setting with a channel that is gone can be opened and saved again.
 func TestWebhookSettingsLeaveOutDeletedChannels(t *testing.T) {
 	f := newFixture(t)

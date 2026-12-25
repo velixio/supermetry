@@ -9,6 +9,7 @@ import (
 )
 
 func TestProjectCurrencyMigrationClassifiesLegacySitesWithoutRewritingRevenue(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	migrations, err := loadMigrations()
@@ -91,6 +92,7 @@ func TestProjectCurrencyMigrationClassifiesLegacySitesWithoutRewritingRevenue(t 
 }
 
 func TestProjectCurrencyMigrationMakesSelectionImmutable(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := Migrate(ctx, pool); err != nil {
@@ -105,6 +107,7 @@ func TestProjectCurrencyMigrationMakesSelectionImmutable(t *testing.T) {
 }
 
 func TestProjectCurrencyMigrationAllowsExplicitConflictResolution(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := Migrate(ctx, pool); err != nil {

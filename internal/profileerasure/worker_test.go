@@ -1,9 +1,15 @@
 package profileerasure
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +21,11 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	platformstore "supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
 	"supermetry/internal/query"
 	"supermetry/internal/replay"
+	"supermetry/internal/shownerror"
 	"supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
@@ -37,10 +45,11 @@ func (r workerRegistry) All() []sites.Site                { return []sites.Site{
 type failingBlobStore struct {
 	replay.BlobStore
 	fail error
+	only string // fail for this key only, if set
 }
 
 func (s *failingBlobStore) Delete(ctx context.Context, key string) (int64, error) {
-	if s.fail != nil {
+	if s.fail != nil && (s.only == "" || s.only == key) {
 		err := s.fail
 		s.fail = nil
 		return 0, err
@@ -338,6 +347,10 @@ func TestWorkerRetriesBlobDeletionWithoutLosingWork(t *testing.T) {
 	fixture := newWorkerFixture(t)
 	ctx := context.Background()
 	fault := &failingBlobStore{BlobStore: fixture.blobs, fail: errors.New("blob storage unavailable")}
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	worker := NewWorker(fixture.pool, fixture.store, fault, fakeWorkerClock{now: fixture.now})
 
 	if err := worker.RunOnce(ctx); err != nil {
@@ -347,10 +360,13 @@ func TestWorkerRetriesBlobDeletionWithoutLosingWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if request.Status != StatusPending || request.Attempts != 1 {
+	if !strings.Contains(log.String(), "delete replay blob: unknown error") {
+		t.Fatalf("log = %q, want the cause", log.String())
+	}
+	if request.Status != StatusPending || request.Attempts != 1 || errorText(request.LastError) != shownerror.Text {
 		t.Fatalf("failed request=%+v last_error=%v", request, errorText(request.LastError))
 	}
-	pending, err := fixture.store.PendingBlobs(ctx, request.ID, 10)
+	pending, err := fixture.store.PendingBlobs(ctx, request.ID, time.Now().Add(time.Minute), 10)
 	if err != nil || len(pending) != 1 || pending[0].BlobKey != fixture.blobKey {
 		t.Fatalf("pending blobs=%+v err=%v", pending, err)
 	}
@@ -373,9 +389,193 @@ func TestWorkerRetriesBlobDeletionWithoutLosingWork(t *testing.T) {
 	if request.Status != StatusSettling {
 		t.Fatalf("retried request=%+v", request)
 	}
-	pending, err = fixture.store.PendingBlobs(ctx, request.ID, 10)
+	pending, err = fixture.store.PendingBlobs(ctx, request.ID, time.Now().Add(time.Minute), 10)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("pending after retry=%+v err=%v", pending, err)
+	}
+}
+
+// An upload that was under way in the first pass can write the same recording
+// again. The settling pass deletes it once more, and its key stays for the later looks.
+func TestWorkerDeletesARecordingWrittenAgain(t *testing.T) {
+	f := newWorkerFixture(t)
+	ctx := context.Background()
+	fault := &failingBlobStore{BlobStore: f.blobs}
+	worker := NewWorker(f.pool, f.store, fault, fakeWorkerClock{now: f.now})
+	run := func(want Status, wantKeys int) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set settle_after=null,updated_at=now()-interval '1 hour'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.store.Get(ctx, f.request.ID)
+		if err != nil || got.Status != want {
+			t.Fatalf("request = %+v (%s) %v, want %s", got, errorText(got.LastError), err, want)
+		}
+		var keys int
+		if err := f.pool.QueryRow(ctx, `select count(*) from profile_erasure_blobs`).Scan(&keys); err != nil || keys != wantKeys {
+			t.Fatalf("%d recording keys %v, want %d", keys, err, wantKeys)
+		}
+	}
+	run(StatusSettling, 1)
+	if _, err := f.blobs.Append(ctx, f.blobKey, strings.NewReader("late")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into replay_sessions(site_id,session_id,started_at,last_seen_at,day,bytes,pages,blob_key)
+		values ($1,100,$2::timestamptz,$2::timestamptz,$2::date,4,1,$3)`, f.siteID, f.now, f.blobKey); err != nil {
+		t.Fatal(err)
+	}
+	// A failed attempt keeps the key, and the next one finds the recording by it.
+	fault.fail = errors.New("blob storage unavailable")
+	run(StatusPending, 1)
+	run(StatusSettling, 1)
+	run(StatusDone, 1)
+	if reader, err := f.blobs.Open(ctx, f.blobKey); err == nil {
+		_ = reader.Close()
+		t.Error("the recording is still there")
+	}
+}
+
+// While the recordings move to another storage, an erasure is not done before both
+// storages were cleaned.
+func TestWorkerErasesInTheOldStorageToo(t *testing.T) {
+	fixture := newWorkerFixture(t)
+	ctx := context.Background()
+	old, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	notMounted, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{fixture.blobKey, "storage-move/marker"} {
+		if _, err := old.PutIfAbsent(ctx, key, strings.NewReader("old")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := fixture.pool.Exec(ctx, `update instance_settings set settings=jsonb_set(settings, '{replay_migration}', '{"id":"marker","started":true}')`); err != nil {
+		t.Fatal(err)
+	}
+	run := func(from replay.BlobStore) Request {
+		t.Helper()
+		blobs := replay.NewMovingStore(fixture.pool, &replay.MoveRequest{}, fixture.blobs, func() (replay.BlobStore, error) { return from, nil })
+		if err := NewWorker(fixture.pool, fixture.store, blobs, fakeWorkerClock{now: fixture.now}).RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		request, err := fixture.store.Get(ctx, fixture.request.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	if request := run(notMounted); request.Status != StatusPending || !strings.Contains(errorText(request.LastError), replay.OldStorageFailure) {
+		t.Fatalf("request=%+v last_error=%v, want one that says why", request, errorText(request.LastError))
+	}
+	if _, err := fixture.pool.Exec(ctx, `update profile_erasure_requests set settle_after=now()-interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	if request := run(old); request.Status != StatusSettling {
+		t.Fatalf("request=%+v last_error=%v, want settling", request, errorText(request.LastError))
+	}
+	for name, store := range map[string]replay.BlobStore{"old": old, "new": fixture.blobs} {
+		if _, err := store.Open(ctx, fixture.blobKey); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the recording in the %s storage: %v", name, err)
+		}
+	}
+}
+
+// An erasure that waits for the old storage goes on right after the end of its use.
+func TestWorkerGoesOnWithoutTheOldStorage(t *testing.T) {
+	fixture := newWorkerFixture(t)
+	ctx := context.Background()
+	gone, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err := fixture.pool.QueryRow(ctx, `
+		update instance_settings set settings=jsonb_set(settings, '{replay_migration}',
+			'{"from":{"backend":"disk","dir":"/a"},"to":{"backend":"disk","dir":"/b"},"id":"marker","started":true}')
+		returning settings->'replay_migration'`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	move, err := replay.OpenMoveRequest(nil, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs := replay.NewMovingStore(fixture.pool, move, fixture.blobs, func() (replay.BlobStore, error) { return gone, nil })
+	run := func(want Status) Request {
+		t.Helper()
+		if err := NewWorker(fixture.pool, fixture.store, blobs, fakeWorkerClock{now: fixture.now}).RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		request, err := fixture.store.Get(ctx, fixture.request.ID)
+		if err != nil || request.Status != want {
+			t.Fatalf("request=%+v last_error=%v, %v; want %s", request, errorText(request.LastError), err, want)
+		}
+		return request
+	}
+	run(StatusPending) // deletes the rows, and progress starts the count of the attempts again
+	if _, err := fixture.pool.Exec(ctx, `update profile_erasure_requests set attempts=$1, settle_after=null`, maxAttempts-1); err != nil {
+		t.Fatal(err)
+	}
+	if text := errorText(run(StatusPending).LastError); !strings.Contains(text, "Stop using the old storage") {
+		t.Fatalf("last error %q, want one with the way out", text)
+	}
+	if err := platformstore.StopOldReplayStorage(ctx, &platformstore.Store{Pool: fixture.pool}, 0, replay.OldStorageFailure, func([]byte) (map[string]any, error) {
+		return map[string]any{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run(StatusSettling)
+	if _, err := fixture.blobs.Open(ctx, fixture.blobKey); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the recording: %v", err)
+	}
+}
+
+// However long the storage is away, the request goes on trying, and is done once it is back.
+func TestWorkerWaitsForTheStorage(t *testing.T) {
+	f := newWorkerFixture(t)
+	ctx := context.Background()
+	fault := &failingBlobStore{BlobStore: f.blobs}
+	worker := NewWorker(f.pool, f.store, fault, fakeWorkerClock{now: f.now})
+	run := func(want Status) (got Request) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set settle_after=null,updated_at=now()-interval '1 hour'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.store.Get(ctx, f.request.ID)
+		if err != nil || got.Status != want {
+			t.Fatalf("request=%+v last_error=%v, %v; want %s", got, errorText(got.LastError), err, want)
+		}
+		return got
+	}
+	var last Request
+	for range 2 * maxAttempts {
+		fault.fail = errors.New("no answer")
+		last = run(StatusPending)
+		if errorText(last.LastError) == "" || last.SettleAfter == nil {
+			t.Fatalf("request=%+v, want one with an error and the time of the next attempt", last)
+		}
+	}
+	if pause := last.SettleAfter.Sub(last.UpdatedAt); pause != time.Hour || last.Attempts != waitingAttempts {
+		t.Errorf("the next attempt is after %s, and %d are counted; want an hour and %d", pause, last.Attempts, waitingAttempts)
+	}
+	// The waiting has not used up the attempts for other errors.
+	if err := f.store.MarkFailure(ctx, f.request.ID, errors.New("another error")); err != nil {
+		t.Fatal(err)
+	}
+	fault.fail = nil
+	run(StatusSettling)
+	run(StatusDone)
+	if _, err := f.blobs.Open(ctx, f.blobKey); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the recording: %v", err)
 	}
 }
 
@@ -394,7 +594,7 @@ func TestWorkerRecoversStaleRunningClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	request, err := fixture.store.Get(ctx, fixture.request.ID)
-	if err != nil || request.Status != StatusSettling || request.Attempts != 1 {
+	if err != nil || request.Status != StatusSettling || request.Attempts != 0 {
 		t.Fatalf("recovered request=%+v last_error=%v err=%v", request, errorText(request.LastError), err)
 	}
 }
@@ -504,9 +704,7 @@ func TestWorkerContinuesWhenFailureAuditFails(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixture.pool.Exec(ctx, `update profile_erasure_requests set attempts=19 where id=$1`, fixture.request.ID); err != nil {
-		t.Fatal(err)
-	}
+	fixture.leaveOneAttemptAndOneFile(t)
 	if _, err := fixture.pool.Exec(ctx, fmt.Sprintf(`
 		create function reject_first_erasure_audit() returns trigger language plpgsql as $$
 		begin
@@ -531,14 +729,85 @@ func TestWorkerContinuesWhenFailureAuditFails(t *testing.T) {
 	}
 }
 
+// refuseRecordings has the database refuse to note that a recording is deleted. Unlike an
+// error of the storage, that ends a request after its last attempt.
+func (f workerFixture) refuseRecordings(t *testing.T) {
+	t.Helper()
+	if _, err := f.pool.Exec(context.Background(), `
+		create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$;
+		create trigger refuse before update on profile_erasure_blobs for each row execute function refuse()`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// leaveOneAttemptAndOneFile leaves the request with one attempt and only the
+// replay file to delete.
+func (f workerFixture) leaveOneAttemptAndOneFile(t *testing.T) {
+	t.Helper()
+	for _, q := range []string{
+		`delete from events where profile_id=(select profile_id from profile_erasure_requests where id=$1)`,
+		`delete from sessions where site_id=(select site_id from profile_erasure_requests where id=$1)`,
+		`insert into profile_erasure_blobs(request_id,blob_key) select $1,blob_key from replay_sessions`,
+		`delete from replay_sessions where site_id=(select site_id from profile_erasure_requests where id=$1)`,
+		`update profile_erasure_requests set attempts=19 where id=$1`,
+	} {
+		if _, err := f.pool.Exec(context.Background(), q, f.request.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A long deletion that is interrupted often fails only when it gets nowhere.
+func TestWorkerCountsAttemptsFromTheLastProgress(t *testing.T) {
+	outage := errors.New("blob storage unavailable")
+	for name, prepare := range map[string]func(*testing.T, workerFixture){
+		"rows": func(t *testing.T, f workerFixture) {
+			if _, err := f.pool.Exec(context.Background(), `update profile_erasure_requests set attempts=19 where id=$1`, f.request.ID); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"files": func(t *testing.T, f workerFixture) {
+			f.leaveOneAttemptAndOneFile(t)
+			if _, err := f.pool.Exec(context.Background(), `insert into profile_erasure_blobs(request_id,blob_key) values ($1,'zz-later')`, f.request.ID); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newWorkerFixture(t)
+			ctx := context.Background()
+			prepare(t, f)
+			fault := &failingBlobStore{BlobStore: f.blobs, fail: outage, only: map[string]string{"files": "zz-later"}[name]}
+			worker := NewWorker(f.pool, f.store, fault, fakeWorkerClock{now: f.now})
+			if err := worker.RunOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got, err := f.store.Get(ctx, f.request.ID)
+			if err != nil || got.Status != StatusPending || got.Attempts != 1 {
+				t.Fatalf("after progress: %+v (%s) %v, want pending with 1 attempt", got, errorText(got.LastError), err)
+			}
+			// The next run finds nothing new before it fails.
+			fault.fail = nil
+			f.refuseRecordings(t)
+			if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set attempts=19,settle_after=null where id=$1`, f.request.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := worker.RunOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got, err = f.store.Get(ctx, f.request.ID); err != nil || got.Status != StatusFailed || got.Attempts != 20 {
+				t.Fatalf("without progress: %+v %v, want failed", got, err)
+			}
+		})
+	}
+}
+
 func TestWorkerAuditsTerminalFailure(t *testing.T) {
 	fixture := newWorkerFixture(t)
 	ctx := context.Background()
-	if _, err := fixture.pool.Exec(ctx, `update profile_erasure_requests set attempts=19 where id=$1`, fixture.request.ID); err != nil {
-		t.Fatal(err)
-	}
-	fault := &failingBlobStore{BlobStore: fixture.blobs, fail: errors.New("blob storage unavailable")}
-	worker := NewWorker(fixture.pool, fixture.store, fault, fakeWorkerClock{now: fixture.now})
+	fixture.leaveOneAttemptAndOneFile(t)
+	fixture.refuseRecordings(t)
+	worker := NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now})
 	if err := worker.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -658,6 +927,148 @@ func assertErasedCounts(t *testing.T, pool *pgxpool.Pool, siteID int32, profileI
 		}
 		if got != query.want {
 			t.Fatalf("%s: got %d, want %d", query.query, got, query.want)
+		}
+	}
+}
+
+// The key of a recording names the session of a person, whichever step fails.
+func TestWorkerNamesNoRecording(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fail        func(t *testing.T, f workerFixture) replay.BlobStore
+		step, cause string
+		waits       bool // an error of the storage ends no request
+	}{
+		"the deletion cannot be recorded": {step: "complete replay blob work", cause: "refused", fail: func(t *testing.T, f workerFixture) replay.BlobStore {
+			f.refuseRecordings(t)
+			return f.blobs
+		}},
+		"a local file of the S3 store cannot be deleted": {step: "delete replay blob", cause: "not a directory", waits: true, fail: func(t *testing.T, f workerFixture) replay.BlobStore {
+			dir := filepath.Join(t.TempDir(), "spills")
+			store, err := replay.NewS3Store(replay.S3Settings{Endpoint: "http://127.0.0.1:1", Bucket: "recordings", Region: "local", AccessKey: "a", SecretKey: "b"}, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Append(context.Background(), f.blobKey, strings.NewReader("x")); err != nil {
+				t.Fatal(err)
+			}
+			// A file in place of the directory makes the operating system name the path.
+			if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			return store
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newWorkerFixture(t)
+			ctx := context.Background()
+			var log bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			worker := NewWorker(f.pool, f.store, tc.fail(t, f), fakeWorkerClock{now: f.now})
+			// The second failure is the last one and also goes to the audit log, unless the
+			// request waits for the storage.
+			for range 2 {
+				if err := worker.RunOnce(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set attempts=$1,settle_after=null where status='pending'`, maxAttempts-1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			texts := map[string]string{"log": log.String()}
+			status, wantAudit := StatusFailed, shownerror.Text
+			if tc.waits {
+				status, wantAudit = StatusPending, ""
+			}
+			var stored, audited string
+			if err := f.pool.QueryRow(ctx, `select last_error,coalesce((select metadata->>'error' from audit_log where action='profile.erasure_failed'),'')
+				from profile_erasure_requests where status=$1`, status).Scan(&stored, &audited); err != nil {
+				t.Fatal(err)
+			}
+			texts["request"], texts["audit entry"] = stored, audited
+			if !strings.Contains(log.String(), tc.step) || !strings.Contains(log.String(), tc.cause) {
+				t.Errorf("log: %q does not have the step %q and the cause %q", log.String(), tc.step, tc.cause)
+			}
+			if stored != shownerror.Text || audited != wantAudit {
+				t.Errorf("request %q, audit entry %q; want %q and %q", stored, audited, shownerror.Text, wantAudit)
+			}
+			for place, text := range texts {
+				for _, key := range []string{f.blobKey, base64.RawURLEncoding.EncodeToString([]byte(f.blobKey))} {
+					if strings.Contains(text, key) {
+						t.Errorf("%s: %q names the recording %q", place, text, key)
+					}
+				}
+			}
+		})
+	}
+}
+
+// While something new to delete keeps arriving, a request never fails for good.
+// The log and the number of requests that need attention show it nevertheless.
+func TestWorkerShowsARequestThatKeepsFailing(t *testing.T) {
+	f := newWorkerFixture(t)
+	ctx := context.Background()
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	attention := func(want int64) {
+		t.Helper()
+		if got, err := f.store.NeedAttention(ctx); err != nil || got != want {
+			t.Errorf("%d requests need attention, %v; want %d", got, err, want)
+		}
+	}
+
+	fault := &failingBlobStore{BlobStore: f.blobs}
+	worker := NewWorker(f.pool, f.store, fault, fakeWorkerClock{now: f.now})
+	const runs = 3
+	for range runs {
+		fault.fail = &fs.PathError{Op: "unlinkat", Path: f.blobKey, Err: fs.ErrPermission}
+		if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set settle_after=null where id=$1`, f.request.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values ($1,30,$2::date,$3,10,100,1)`, f.siteID, f.now, f.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := f.store.Get(ctx, f.request.ID); err != nil || got.Status != StatusPending || got.Attempts != 1 {
+		t.Fatalf("request = %+v %v, want pending with 1 attempt", got, err)
+	}
+	if got := strings.Count(log.String(), `msg="profile erasure attempt failed" erasure_id=1 error="delete replay blob`); got != runs {
+		t.Errorf("%d of %d failed attempts are in the log %q", got, runs, log.String())
+	}
+	if !strings.Contains(log.String(), "permission denied") || strings.Contains(log.String(), f.blobKey) {
+		t.Errorf("log %q, want the reason without the name of the recording", log.String())
+	}
+
+	attention(0)
+	set := func(assignment string) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, `update profile_erasure_requests set `+assignment+` where id=$1`, f.request.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`created_at=now()-interval '25 hours'`)
+	attention(1)
+	set(`status='done',completed_at=now()`)
+	attention(0)
+	set(`status='failed',completed_at=null,created_at=now()`)
+	attention(1)
+
+	app := NewAppStore(f.pool)
+	for assignment, want := range map[string]int64{"'pending',now(),null": 0, "'running',now()-interval '25 hours',null": 1, "'failed',now(),null": 1, "'done',now()-interval '25 hours',now()": 0} {
+		if _, err := f.pool.Exec(ctx, `delete from app_erasure_requests`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Exec(ctx, `insert into app_erasure_requests(site_id,user_hash,requested_by,status,created_at,completed_at) values ($1,sha256('x'),'user:1',`+assignment+`)`, f.siteID); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := app.NeedAttention(ctx); err != nil || got != want {
+			t.Errorf("app user erasure %s: %d need attention, %v; want %d", assignment, got, err, want)
 		}
 	}
 }

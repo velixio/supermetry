@@ -7,10 +7,13 @@ import (
 	"log/slog"
 	"net"
 	"runtime"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+const pingTimeout = 3 * time.Second
 
 // Open creates and verifies a PostgreSQL connection pool. When nobody chose its
 // size, it has one connection for each CPU, but at least 4.
@@ -75,6 +78,11 @@ func poolConfig(dsn string, cpus int) (*pgxpool.Config, error) {
 		config.MaxConns = smallMaxConns(cpus)
 	}
 	config.ConnConfig.RuntimeParams["application_name"] = "supermetry"
+	// The pool asks a connection that was idle for a second whether it still works. Without
+	// a limit, one that has gone silent uses up all the time of the caller.
+	if config.PingTimeout == 0 {
+		config.PingTimeout = pingTimeout
+	}
 	// pgx reserves a 512-entry description cache for each connection, but uses it
 	// only in the cache_describe mode, which a DSN may select.
 	if config.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeCacheDescribe {

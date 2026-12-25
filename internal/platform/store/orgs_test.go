@@ -22,7 +22,7 @@ func TestCreateOrgNeverUsesReservedApplicationSlug(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"Admin", "Account", "Signup"} {
+	for _, name := range []string{"Admin", "Account", "Signup", "GitHub Stars"} {
 		t.Run(name, func(t *testing.T) {
 			var orgID int64
 			if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
@@ -36,7 +36,7 @@ func TestCreateOrgNeverUsesReservedApplicationSlug(t *testing.T) {
 			if err := pool.QueryRow(ctx, `select slug from orgs where id=$1`, orgID).Scan(&slug); err != nil {
 				t.Fatal(err)
 			}
-			if slug == "admin" || slug == "account" || slug == "signup" || !strings.HasPrefix(slug, OrganizationSlug(name)+"-") {
+			if slug == "admin" || slug == "account" || slug == "signup" || slug == "github-stars" || !strings.HasPrefix(slug, OrganizationSlug(name)+"-") {
 				t.Fatalf("CreateOrg(%q) slug = %q", name, slug)
 			}
 		})

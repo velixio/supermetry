@@ -70,7 +70,7 @@ Anything broader is rejected with **403**. Every create and revoke is recorded i
 
 Existing role names and keys remain valid, but `stats:read` no longer implicitly permits profiles, recordings or exports. Existing keys are **not** backfilled with sensitive scopes. Historical persisted keys with unknown or wildcard scopes fail closed; the separately configured instance administrator key keeps its existing explicit authority. Create a replacement with only the explicit scopes the integration needs, then revoke the old key. Editor/Viewer memberships similarly need explicit profile/replay/export grants; Owner/Admin presets include them. Shared dashboards stay aggregate-only and cannot export.
 
-Site restrictions are precise: `site_ids: null` means all sites in the organization, and `site_ids: []` means no sites. Billing Admin is a separate member assignment and never grants integration or analytics access.
+Site restrictions are precise: `site_ids: null` means all sites in the organization, and `site_ids: []` means no sites. A new key cannot have an empty list: the request is refused with **400**, so name at least one site or leave the field out. An older key with an empty list has no site and cannot be rolled. Billing Admin is a separate member assignment and never grants integration or analytics access.
 
 ## Errors
 

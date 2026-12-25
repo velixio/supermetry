@@ -15,6 +15,7 @@ import { loginRedirect } from './app.$org'
 import { LoginForm } from '@/features/auth/LoginForm'
 import { authResultMessage, createAuthApi } from '@/features/auth/api'
 import { en } from '@/messages/en'
+import { routePagesAuth } from '@/messages/routePagesAuth'
 import { queryClient } from '@/lib/queryClient'
 import { routeTree } from '@/routeTree.gen'
 
@@ -264,5 +265,90 @@ describe('login form', () => {
     )
 
     expect(screen.queryByRole('link', { name: 'Create an account' })).toBeNull()
+  })
+})
+
+describe('a failed visit to the provider', () => {
+  const open = async (path: string, me: object | null) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      if (pathname === '/api/private/me') return me ? Response.json(me) : new Response('{}', { status: 401 })
+      return Response.json({ signup: 'invite', setup_required: false, homepage_url: '/', sso: { name: 'Example ID' }, password_signin: undefined })
+    }))
+    const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) })
+    render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
+    return router
+  }
+  const anna = { user: { id: 1, name: 'Anna', email: 'anna@example.test' }, memberships: [{ org: { slug: 'acme' } }] }
+
+  it('says why, and who is still signed in', async () => {
+    const router = await open('/login?sso_error=denied&next=%2Fapp%2Facme%2Fblog', anna)
+    const message = await screen.findByRole('alert')
+    expect(message).toHaveTextContent('Example ID refused the sign-in, or you cancelled it.')
+    expect(message).toHaveTextContent('you are signed in to Supermetry as anna@example.test')
+    expect(message).toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('You are still signed in')
+    expect(screen.getByRole('link', { name: 'Open Supermetry' })).toHaveAttribute('href', '/app/acme/blog')
+    expect(screen.getByRole('link', { name: 'Continue with Example ID' })).toHaveAttribute('href', '/api/private/auth/oidc/start?next=%2Fapp%2Facme%2Fblog')
+    expect(screen.queryByLabelText('Password')).toBeNull()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it('opens the page the visit began at, also after a reload', async () => {
+    sessionStorage.setItem('supermetry-sso-next', '/app/acme/blog')
+    await open('/login?sso_error=denied', anna)
+    expect(await screen.findByRole('link', { name: 'Open Supermetry' })).toHaveAttribute('href', '/app/acme/blog')
+    cleanup()
+    await open('/login?sso_error=denied', anna)
+    expect(await screen.findByRole('link', { name: 'Open Supermetry' })).toHaveAttribute('href', '/app/acme/blog')
+    sessionStorage.clear()
+  })
+
+  it('offers no page of an organization that this person does not belong to', async () => {
+    sessionStorage.setItem('supermetry-sso-next', '/app/other/private')
+    await open('/login?sso_error=no_account', anna)
+    expect(await screen.findByRole('link', { name: 'Open Supermetry' })).toHaveAttribute('href', '/app')
+    expect(sessionStorage.getItem('supermetry-sso-next')).toBeNull()
+  })
+
+  it('shows the sign-in form when nobody is signed in', async () => {
+    await open('/login?sso_error=denied', null)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Example ID refused the sign-in')
+    expect(screen.getByLabelText('Password')).toBeInTheDocument()
+    expect(screen.queryByText('You are still signed in')).toBeNull()
+  })
+})
+
+describe('sign-in page and the settings of the server', () => {
+  const show = (config: Promise<Response>) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL((input instanceof Request ? input : new Request(input, init)).url).pathname
+      return path === '/api/private/auth/config' ? config : new Response('{}', { status: 401 })
+    }))
+    const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/login'] }) })
+    render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
+  }
+  const answer = (config: object) => new Response(JSON.stringify({ signup: 'invite', setup_required: false, homepage_url: '/', ...config }), { headers: { 'Content-Type': 'application/json' } })
+
+  it.each([undefined, 'off', 'administrators'])('shows the form without them, and adds the provider below it (passwords %s)', async (password_signin) => {
+    let arrive!: (response: Response) => void
+    show(new Promise((resolve) => { arrive = resolve }))
+    const email = await screen.findByLabelText('Email', {}, { timeout: 3_000 })
+    fireEvent.change(email, { target: { value: 'typed@example.test' } })
+    email.focus()
+    arrive(answer({ sso: { name: 'Example ID' }, password_signin }))
+    const link = await screen.findByRole('link', { name: 'Continue with Example ID' })
+    expect(email.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(email).toBeInTheDocument()
+    expect(email).toHaveValue('typed@example.test')
+    expect(email).toHaveFocus()
+  })
+
+  it('announces a server without an account in a live region that was empty before', async () => {
+    show(Promise.resolve(answer({ setup_required: true })))
+    await screen.findByRole('heading', { level: 1 })
+    const region = screen.getAllByRole('status').find((element) => element.classList.contains('sr-only') && element.parentElement?.closest('section') === null)!
+    expect(region).toBeEmptyDOMElement()
+    await waitFor(() => expect(region).toHaveTextContent(routePagesAuth.setupHelp.title))
   })
 })

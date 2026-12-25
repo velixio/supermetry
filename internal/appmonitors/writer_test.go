@@ -3,13 +3,14 @@ package appmonitors
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/dropstats"
 )
@@ -53,7 +54,7 @@ func (c *countStats) get(k string) uint64 {
 
 func TestWriterDrainsOnClose(t *testing.T) {
 	rec := &fakeRecorder{}
-	w := NewWriter(rec, 16, nil)
+	w := NewWriter(rec, 16, nil, nil)
 	for i := 0; i < 5; i++ {
 		if !w.Enqueue(CheckIn{Slug: "a"}) {
 			t.Fatal("enqueue refused")
@@ -72,7 +73,7 @@ func TestWriterDrainsOnClose(t *testing.T) {
 func TestWriterQueueFullDropsAndCounts(t *testing.T) {
 	rec := &fakeRecorder{release: make(chan struct{})}
 	stats := &countStats{}
-	w := NewWriter(rec, 2, stats)
+	w := NewWriter(rec, 2, stats, nil)
 	w.Enqueue(CheckIn{}) // taken by the loop, which then blocks in Record
 	deadline := time.Now().Add(2 * time.Second)
 	for len(w.ch) != 0 && time.Now().Before(deadline) {
@@ -97,7 +98,7 @@ func TestWriterCountsPermanentFailuresWithoutRetry(t *testing.T) {
 	} {
 		rec := &fakeRecorder{err: err}
 		stats := &countStats{}
-		w := NewWriter(rec, 4, stats)
+		w := NewWriter(rec, 4, stats, nil)
 		w.Enqueue(CheckIn{})
 		w.Close()
 		if stats.get(category) != 1 || len(rec.got) != 1 {
@@ -111,7 +112,7 @@ func TestWriterLogsRefusedSettingsOnceAMinute(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
 	defer slog.SetDefault(previous)
-	w := NewWriter(&fakeRecorder{err: fmt.Errorf("%w: %s", ErrInvalidConfig, strings.Repeat("x", 5000))}, 4, nil)
+	w := NewWriter(&fakeRecorder{err: fmt.Errorf("%w: %s", ErrInvalidConfig, strings.Repeat("x", 5000))}, 4, nil, nil)
 	w.Enqueue(CheckIn{SiteID: 7, Slug: "nightly"})
 	w.Enqueue(CheckIn{SiteID: 7, Slug: "nightly"})
 	w.Close()
@@ -120,36 +121,23 @@ func TestWriterLogsRefusedSettingsOnceAMinute(t *testing.T) {
 	}
 }
 
-func TestWriterRetriesOnceThenCountsWriteFailed(t *testing.T) {
-	rec := &fakeRecorder{err: errors.New("db down")}
-	stats := &countStats{}
-	w := NewWriter(rec, 4, stats)
-	w.retry = time.Millisecond
-	w.Enqueue(CheckIn{})
-	w.Close()
-	if len(rec.got) != 2 || stats.get("checkin_write_failed") != 1 {
-		t.Fatalf("attempts=%d failed=%d, want 2 and 1", len(rec.got), stats.get("checkin_write_failed"))
-	}
-}
-
-func TestCountRejectedReportsEachRefusedCheckInOnce(t *testing.T) {
+func TestWriterReportsEachRefusedCheckInOnce(t *testing.T) {
 	at := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	for err, want := range map[error]string{
-		ErrUnknownMonitor:     "[7 app_checkin_no_schedule]",
-		ErrInvalidConfig:      "[7 app_checkin_invalid]",
-		ErrMonitorLimit:       "[7 app_checkin_invalid]",
-		ErrSettingsRefused:    "[]", // the check-in is stored
-		errors.New("db down"): "[]", // retried, not refused
-		nil:                   "[]",
+		ErrUnknownMonitor:              "[7 app_checkin_no_schedule]",
+		ErrInvalidConfig:               "[7 app_checkin_invalid]",
+		ErrMonitorLimit:                "[7 app_checkin_invalid]",
+		ErrSettingsRefused:             "[]", // the check-in is stored
+		&pgconn.PgError{Code: "23514"}: "[7 app_not_stored]",
+		nil:                            "[]",
 	} {
 		got := []any{}
-		w := NewWriter(CountRejected(&fakeRecorder{err: err}, func(siteID int32, when time.Time, reason dropstats.Reason) {
+		w := NewWriter(&fakeRecorder{err: err}, 4, nil, func(siteID int32, when time.Time, reason dropstats.Reason) {
 			if !when.Equal(at) {
 				t.Errorf("at = %v", when)
 			}
 			got = append(got, siteID, reason)
-		}), 4, nil)
-		w.retry = time.Millisecond
+		})
 		w.Enqueue(CheckIn{SiteID: 7, At: at})
 		w.Close()
 		if fmt.Sprint(got) != want {

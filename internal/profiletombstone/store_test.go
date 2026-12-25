@@ -438,3 +438,40 @@ func TestStoreRunHonorsConfiguredIntervalAndCancellation(t *testing.T) {
 		t.Fatal("poll loop did not stop after cancellation")
 	}
 }
+
+// A person can be deleted again: only the last request says whether that is done. Both
+// have the same time here, so the ID decides.
+func TestStoreCompletionIsThatOfTheLastRequest(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	clock := &fakeClock{now: time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)}
+	if _, err := pool.Exec(ctx, `with o as (insert into orgs(name,slug) values ('Again','again') returning id)
+		insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding system value select 7,id,'tombagain001','Again','UTC',30 from o`); err != nil {
+		t.Fatal(err)
+	}
+	store := New(pool, clock)
+	for identity, last := range map[string]string{"open again": "running", "done twice": "done"} {
+		if err := store.Remember(ctx, 7, identity); err != nil {
+			t.Fatal(err)
+		}
+		hash := sha256.Sum256([]byte(identity))
+		if _, err := pool.Exec(ctx, `insert into profile_erasure_requests(site_id,profile_id,external_hash,requested_by,status,completed_at)
+			values (7,1,$1,'user:1','done',$3::timestamptz-interval '1 minute'),(7,2,$1,'user:1',$2::text,case when $2::text='done' then $3::timestamptz end)`, hash[:], last, clock.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.pollCompletions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for identity, want := range map[string]time.Time{"open again": {}, "done twice": clock.now} {
+		store.mu.RLock()
+		got := store.items[identityKey(7, identity)].completedAt
+		store.mu.RUnlock()
+		if !got.Equal(want) {
+			t.Errorf("%s: completed at %s, want %s", identity, got, want)
+		}
+	}
+}

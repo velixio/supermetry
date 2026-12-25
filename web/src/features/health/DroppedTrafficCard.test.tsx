@@ -40,7 +40,8 @@ it("labels the app report drops", () => {
 it("labels and explains every reason the API can return", () => {
   const spec = readFileSync("../internal/api/openapi.yaml", "utf8");
   const reasons = /enum: \[(bot_user_agent[^\]]*)\]/.exec(spec)?.[1].split(", ") ?? [];
-  expect(reasons).toContain("app_request_too_large");
+  expect(reasons).toContain("app_spans_rate_limited");
+  expect(reasons).toContain("app_not_stored");
   expect(Object.keys(pagesReportHealth.reasons).sort()).toEqual([...reasons].sort());
   expect(Object.keys(pagesReportHealth.explanations).sort()).toEqual([...reasons].sort());
 });

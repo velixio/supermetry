@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/testpg"
 )
 
@@ -92,7 +93,7 @@ func TestWriterCopiesSpans(t *testing.T) {
 	if !w.Enqueue(batch) {
 		t.Fatal("enqueue refused")
 	}
-	w.flushAll(context.Background())
+	w.flushAll(context.Background(), newKeeper(nil))
 	if n := count(t, pool); n != 1000 {
 		t.Fatalf("rows = %d", n)
 	}
@@ -137,7 +138,7 @@ func TestWriterQueueFullAllOrNothing(t *testing.T) {
 	if got := st.get("span_queue_full"); got != 11 {
 		t.Fatalf("span_queue_full = %d", got)
 	}
-	w.flushAll(context.Background())
+	w.flushAll(context.Background(), newKeeper(nil))
 	if n := count(t, pool); n != 0 {
 		t.Fatalf("rows = %d", n)
 	}
@@ -146,7 +147,12 @@ func TestWriterQueueFullAllOrNothing(t *testing.T) {
 func TestWriterNoPartitionDrops(t *testing.T) {
 	pool := fixture(t, "UTC")
 	st := &countStats{}
-	w := newTestWriter(pool, WriterConfig{}, st, nil)
+	lost := 0
+	w := newTestWriter(pool, WriterConfig{Drop: func(site int32, _ time.Time, reason dropstats.Reason) {
+		if site == 7 && reason == dropstats.AppNotStored {
+			lost++
+		}
+	}}, st, nil)
 	var before int
 	if err := pool.QueryRow(context.Background(), `select count(*) from pg_partition_tree('spans') where isleaf`).Scan(&before); err != nil {
 		t.Fatal(err)
@@ -154,12 +160,12 @@ func TestWriterNoPartitionDrops(t *testing.T) {
 	old := mkSpan(1, testNow.AddDate(0, 0, -10)) // no partition for this day
 	ok := mkSpan(2, testNow)
 	w.Enqueue([]Span{old, ok})
-	w.flushAll(context.Background())
+	w.flushAll(context.Background(), newKeeper(nil))
 	if n := count(t, pool); n != 1 {
 		t.Fatalf("rows = %d, want only the span with a partition", n)
 	}
-	if got := st.get("span_no_partition"); got != 1 {
-		t.Fatalf("span_no_partition = %d", got)
+	if got := st.get("span_no_partition"); got != 1 || lost != 1 {
+		t.Fatalf("span_no_partition = %d, %d counted for the project", got, lost)
 	}
 	var parts int
 	if err := pool.QueryRow(context.Background(), `select count(*) from pg_partition_tree('spans') where isleaf`).Scan(&parts); err != nil || parts != before {
@@ -177,7 +183,7 @@ func TestWriterOnLate(t *testing.T) {
 	recent := mkSpan(2, time.Date(2026, 11, 18, 11, 40, 0, 0, time.UTC)) // 17:10 IST, current hour
 	prev := mkSpan(3, time.Date(2026, 11, 18, 10, 40, 0, 0, time.UTC))   // 16:10 IST, previous hour
 	w.Enqueue([]Span{late, recent, prev})
-	w.flushAll(context.Background())
+	w.flushAll(context.Background(), newKeeper(nil))
 	want := time.Date(2026, 11, 18, 12, 0, 0, 0, kolkata)
 	if len(got[7]) != 1 || !got[7][0].Equal(want) {
 		t.Fatalf("onLate = %v, want [%v]", got[7], want)
@@ -212,7 +218,7 @@ func TestWriterDeletedSiteSkipped(t *testing.T) {
 	gone := mkSpan(1, testNow)
 	gone.SiteID = 99
 	w.Enqueue([]Span{gone, mkSpan(2, testNow)})
-	w.flushAll(context.Background())
+	w.flushAll(context.Background(), newKeeper(nil))
 	if n := count(t, pool); n != 1 {
 		t.Fatalf("rows = %d", n)
 	}
@@ -225,7 +231,7 @@ func TestWriterDropsRepeatedSpansInABatch(t *testing.T) {
 	a, b := mkSpan(1, testNow), mkSpan(2, testNow)
 	w.Enqueue([]Span{a, b})
 	w.Enqueue([]Span{a, b, a})
-	w.flushAll(context.Background())
+	w.flushAll(context.Background(), newKeeper(nil))
 	if n := count(t, pool); n != 2 {
 		t.Fatalf("rows = %d, want 2", n)
 	}
@@ -240,7 +246,7 @@ func TestWriterKeepsOtherSpansWhenOneIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &countStats{}
-	w := newTestWriter(pool, WriterConfig{RetryDelay: time.Millisecond}, st, nil)
+	w := newTestWriter(pool, WriterConfig{}, st, nil)
 	batch := make([]Span, 1000)
 	for i := range batch {
 		batch[i] = mkSpan(i, testNow)
@@ -250,8 +256,70 @@ func TestWriterKeepsOtherSpansWhenOneIsRefused(t *testing.T) {
 	if !w.Enqueue(batch) {
 		t.Fatal("enqueue refused")
 	}
-	w.flushAll(context.Background())
+	w.flushAll(context.Background(), newKeeper(nil))
 	if n := count(t, pool); n != 999 || st.get("span_write_failed") != 1 {
 		t.Fatalf("stored %d, failed %d", n, st.get("span_write_failed"))
+	}
+}
+
+// Rows that wait during the deletion of their project are not written after it.
+func TestSpansOfADeletedProjectAreNotStored(t *testing.T) {
+	pool := fixture(t, "UTC")
+	if _, err := pool.Exec(t.Context(), `update sites set deleted_at=now()`); err != nil {
+		t.Fatal(err)
+	}
+	w := newTestWriter(pool, WriterConfig{}, &countStats{}, nil)
+	w.Enqueue([]Span{mkSpan(1, testNow)})
+	w.flushAll(t.Context(), newKeeper(nil))
+	if n := count(t, pool); n != 0 {
+		t.Errorf("%d stored", n)
+	}
+}
+
+// The limit of the attempt that stored the spans does not end the write of their groups.
+func TestGroupsAreStoredAfterASlowCopy(t *testing.T) {
+	pool := fixture(t, "UTC")
+	if _, err := pool.Exec(t.Context(), `create function slow() returns trigger language plpgsql as $$ begin perform pg_sleep(0.6); return new; end $$;
+create trigger slow before insert on span_groups for each row execute function slow()`); err != nil {
+		t.Fatal(err)
+	}
+	keep := newKeeper(nil)
+	keep.First = 400 * time.Millisecond
+	w := newTestWriter(pool, WriterConfig{}, &countStats{}, nil)
+	w.Enqueue([]Span{mkSpan(1, testNow)}) // not a segment
+	w.flushAll(t.Context(), keep)
+	var groups int
+	if err := pool.QueryRow(t.Context(), `select count(*) from span_groups`).Scan(&groups); err != nil || groups != 1 || count(t, pool) != 1 {
+		t.Errorf("%d groups, %d spans, %v", groups, count(t, pool), err)
+	}
+}
+
+// Retention can drop a day between the look at the partitions and the write.
+func TestOnlySpansOfADroppedDayAreLost(t *testing.T) {
+	pool := fixture(t, "UTC")
+	lost := 0
+	w := newTestWriter(pool, WriterConfig{Drop: func(int32, time.Time, dropstats.Reason) { lost++ }}, &countStats{}, nil)
+	yesterday := testNow.AddDate(0, 0, -1)
+	w.Enqueue([]Span{mkSpan(0, yesterday)}) // now the writer knows the days
+	w.flushAll(t.Context(), newKeeper(nil))
+	var day string
+	if err := pool.QueryRow(t.Context(), `select tableoid::regclass::text from spans`).Scan(&day); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `drop table `+day); err != nil {
+		t.Fatal(err)
+	}
+	var batch []Span
+	for i := range 200 {
+		start := testNow
+		if i%40 == 1 {
+			start = yesterday
+		}
+		batch = append(batch, mkSpan(i, start))
+	}
+	w.Enqueue(batch)
+	w.flushAll(t.Context(), newKeeper(nil))
+	if n := count(t, pool); n != 195 || lost != 5 {
+		t.Errorf("%d stored, %d lost; want 195 and 5", n, lost)
 	}
 }

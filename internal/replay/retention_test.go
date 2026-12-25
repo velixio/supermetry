@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -289,4 +290,42 @@ func assertRetainedBlobMissing(t *testing.T, store BlobStore, key string) {
 		_ = reader.Close()
 		t.Fatalf("Open(%q) succeeded, want missing blob", key)
 	}
+}
+
+type failingDelete struct {
+	BlobStore
+	site string
+}
+
+func (s failingDelete) Delete(ctx context.Context, key string) (int64, error) {
+	if strings.HasPrefix(key, s.site) {
+		return 0, errors.New("no answer")
+	}
+	return s.BlobStore.Delete(ctx, key)
+}
+
+func (s failingDelete) DeletePrefix(ctx context.Context, prefix string) (int64, error) {
+	if strings.HasPrefix(prefix, s.site) {
+		return 0, errors.New("no answer")
+	}
+	return s.BlobStore.DeletePrefix(ctx, prefix)
+}
+
+func TestRetentionGoesOnAfterAProjectWithAnError(t *testing.T) {
+	ctx := context.Background()
+	pool, store, first, now := newRetentionFixture(t, 30, 1<<20)
+	var second int32
+	if err := pool.QueryRow(ctx, `
+		insert into sites(org_id, public_id, name, timezone, retention_class, settings)
+		select org_id, 'secondsite01', 'Second', timezone, retention_class, settings from sites where id = $1 returning id`, first).Scan(&second); err != nil {
+		t.Fatal(err)
+	}
+	old := now.AddDate(0, 0, -31)
+	kept := addReplaySession(t, pool, store, first, 1, old, 10, nil)
+	deleted := addReplaySession(t, pool, store, second, 1, old, 10, nil)
+	if err := RunRetention(ctx, pool, failingDelete{store, fmt.Sprintf("replay/%d/", first)}, now); err == nil || !strings.Contains(err.Error(), "no answer") {
+		t.Fatalf("error = %v, want the one of the storage", err)
+	}
+	assertBlob(t, ctx, store, kept, strings.Repeat("x", 10))
+	assertBlobMissing(t, ctx, store, deleted)
 }

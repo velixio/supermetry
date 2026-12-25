@@ -30,6 +30,7 @@ func TestAuthShutdownWaitsForInFlightLoginAudit(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	a := &Auth{
+		mailQueue:   newMailQueue(),
 		auditSecret: []byte("test-secret"),
 		writeLoginFailureAudit: func(context.Context, int64, string) error {
 			close(started)

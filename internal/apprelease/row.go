@@ -6,9 +6,9 @@ import "fmt"
 // projects gets a release of its own if it may not use the one that exists. The
 // functions here are the only place that decides which row counts.
 
-// siteOrder puts the row of a project first: one that names the project before one
+// SiteOrder puts the row of a project first: one that names the project before one
 // for the whole organization, then the one with the fewest projects, then the oldest.
-const siteOrder = `site_ids = '{}', cardinality(site_ids), id`
+const SiteOrder = `site_ids = '{}', cardinality(site_ids), id`
 
 // SiteRow is an SQL expression with the id of the release row that a project uses
 // for a version, or null. The arguments are SQL expressions, not values; columns
@@ -16,7 +16,7 @@ const siteOrder = `site_ids = '{}', cardinality(site_ids), id`
 func SiteRow(org, version, site string) string {
 	return fmt.Sprintf(`(select id from app_releases
 where org_id = %s and version = %s and (site_ids = '{}' or %s = any(site_ids))
-order by `+siteOrder+` limit 1)`, org, version, site)
+order by `+SiteOrder+` limit 1)`, org, version, site)
 }
 
 // DeployApplies is the SQL condition that a deploy d of the release row r applies
@@ -44,6 +44,6 @@ func KeyRow(keySites, projects string, shared bool) (where, order string) {
 	where = fmt.Sprintf(`(%[1]s is null or (site_ids <> '{}' and site_ids %[3]s %[1]s))
 and (%[2]s is null or site_ids = '{}' or site_ids && %[2]s)`, keySites, projects, covers)
 	order = own + fmt.Sprintf(`case when %[1]s is null then site_ids <> '{}' else not site_ids @> %[1]s end,
-case when %[1]s is null then -cardinality(site_ids) end, `, projects) + siteOrder
+case when %[1]s is null then -cardinality(site_ids) end, `, projects) + SiteOrder
 	return where, order
 }

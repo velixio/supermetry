@@ -54,6 +54,22 @@ func TestAdminCreateUserNoOrg(t *testing.T) {
 	}
 }
 
+func TestAdminCreatedUserHasNoPassword(t *testing.T) {
+	service, data, actorID, _ := newFixture(t)
+	ctx := context.Background()
+	user, err := service.CreateUser(ctx, actorID, CreateUserInput{Email: "solo@x.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := data.UserByID(ctx, user.ID)
+	if err != nil || created.PasswordSet {
+		t.Fatalf("password_set=%v err=%v", created.PasswordSet, err)
+	}
+	if admin, err := data.UserByID(ctx, actorID); err != nil || !admin.PasswordSet {
+		t.Fatalf("admin: password_set=%v err=%v", admin.PasswordSet, err)
+	}
+}
+
 func TestAdminCreateUserSendResetWithoutStarter(t *testing.T) {
 	service, _, actorID, _ := newFixture(t)
 	if _, err := service.CreateUser(context.Background(), actorID, CreateUserInput{Email: "a@x.test", SendReset: true}); err != nil {

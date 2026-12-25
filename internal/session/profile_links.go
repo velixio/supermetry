@@ -106,3 +106,15 @@ func (m *Memory) dropProfileSession(siteID int32, sessionID int64) {
 	delete(m.profiles.blocked, key)
 	m.profiles.mu.Unlock()
 }
+
+// copyProfileSession gives the links and blocks of one session to another, too.
+func (m *Memory) copyProfileSession(siteID int32, from, to int64) {
+	source, target := profileSessionKey{siteID: siteID, sessionID: from}, profileSessionKey{siteID: siteID, sessionID: to}
+	m.profiles.mu.Lock()
+	for _, index := range []map[profileSessionKey]map[[sha256.Size]byte]struct{}{m.profiles.links, m.profiles.blocked} {
+		for hash := range index[source] {
+			addProfileHash(index, target, hash)
+		}
+	}
+	m.profiles.mu.Unlock()
+}

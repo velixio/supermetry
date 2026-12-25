@@ -140,6 +140,8 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 		"open counters": func(in backgroundInput, _ int) { in.counters.View("some/key", today) },
 		// These read, or run jobs that report their own errors.
 		"pixel registry": nil, "scheduler": nil, "profile tombstones": nil, "imports": nil,
+		// This works in memory only and never uses the database.
+		"refused hosts": nil,
 	}
 
 	address := make(chan string, 1)

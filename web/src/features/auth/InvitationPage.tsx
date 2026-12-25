@@ -7,11 +7,14 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input'
 import { activeLocale } from '@/lib/i18n/intl'
 import { en } from '@/messages/en'
+import { sso as ssoTexts } from '@/messages/sso'
 import { uiFlows } from '@/messages/uiFlows'
 
 import { AuthScreen } from './AuthScreen'
 import { PasswordInput } from './PasswordInput'
-import { authProblemMessage, type LoginResult } from './api'
+import { authProblemMessage, type AuthConfig, type LoginResult } from './api'
+import { providerName, ssoProblemText } from './sso'
+import { OrSeparator, wrapButton } from './SSOParts'
 
 export type InvitationPreview = {
   org_name: string
@@ -30,12 +33,19 @@ function formatExpiry(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString(activeLocale(), { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-export function InvitationPage({ token, preview, previewFailed, loading, user, accept, signIn, onJoined, onNeedsSignIn, onSignOut }: {
+export function InvitationPage({ token, preview, previewFailed, loading, user, sso, passwordOff = false, settingsLate = false, acceptAtProvider, accept, signIn, onJoined, onNeedsSignIn, onSignOut }: {
   token: string
   preview: InvitationPreview | null | undefined
   previewFailed: boolean
   loading: boolean
   user: SignedInUser
+  /** The sign-in provider, if the server has one. */
+  sso?: AuthConfig['sso']
+  /** New accounts sign in through the provider only. */
+  passwordOff?: boolean
+  /** The form was there before these settings: it stays as it is, and what they add goes below it. */
+  settingsLate?: boolean
+  acceptAtProvider?: () => Promise<void>
   accept: (body: Record<string, string>) => Promise<LoginResult>
   signIn: (email: string, password: string) => Promise<LoginResult>
   onJoined: (orgSlug?: string) => void
@@ -44,6 +54,7 @@ export function InvitationPage({ token, preview, previewFailed, loading, user, a
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [providerError, setProviderError] = useState('')
 
   if (loading) {
     return <AuthScreen title={en.auth.invitationHeading} description={uiFlows.auth.loadingInvitation}><p role="status" className="text-sm text-muted-foreground">{uiFlows.auth.loadingInvitation}</p></AuthScreen>
@@ -79,6 +90,7 @@ export function InvitationPage({ token, preview, previewFailed, loading, user, a
     if (pending) return
     setPending(true)
     setError('')
+    setProviderError('')
     try {
       await operation()
     } catch {
@@ -89,7 +101,8 @@ export function InvitationPage({ token, preview, previewFailed, loading, user, a
   }
 
   const failed = (result: LoginResult) =>
-    setError(result.type?.endsWith('password-policy') ? en.auth.passwordPolicy : authProblemMessage(result.problem))
+    setError(result.problem?.code === 'password_signin_off' ? ssoTexts.passwordOff(providerName({ sso }))
+      : result.type?.endsWith('password-policy') ? en.auth.passwordPolicy : authProblemMessage(result.problem))
 
   if (user) {
     if (user.email.toLowerCase() !== invited) {
@@ -158,10 +171,27 @@ export function InvitationPage({ token, preview, previewFailed, loading, user, a
     })
   }
 
+  const showForm = !passwordOff || settingsLate
+  const atProvider = sso && acceptAtProvider ? <>
+        <p id="invite-provider-hint" className="text-sm">{ssoTexts.invitedAddress(sso.name, preview.email)}</p>
+        {providerError ? <FieldError>{providerError}</FieldError> : null}
+        <Button
+          type="button"
+          variant={showForm ? 'outline' : 'default'}
+          className={wrapButton}
+          disabled={pending}
+          aria-describedby="invite-provider-hint"
+          onClick={() => void run(() => acceptAtProvider().catch((reason: unknown) => setProviderError(ssoProblemText(reason, sso.name))))}
+        >
+          {ssoTexts.continueWith(sso.name)}
+        </Button>
+      </> : null
+
   return (
-    <AuthScreen title={uiFlows.auth.joinHeading(preview.org_name)} description={description}>
+    <AuthScreen keepPlace={settingsLate} title={uiFlows.auth.joinHeading(preview.org_name)} description={description}>
       {details}
-      <form onSubmit={(event) => void submit(event)}>
+      {atProvider && !settingsLate ? <>{atProvider}{showForm ? <OrSeparator /> : null}</> : null}
+      {showForm ? <form onSubmit={(event) => void submit(event)}>
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="name">{en.auth.name}</FieldLabel>
@@ -186,7 +216,11 @@ export function InvitationPage({ token, preview, previewFailed, loading, user, a
             {pending ? uiFlows.auth.accepting : en.auth.acceptInvitation}
           </Button>
         </FieldGroup>
-      </form>
+      </form> : null}
+      {atProvider && settingsLate ? <>
+        {passwordOff && sso ? <p className="text-sm text-muted-foreground">{ssoTexts.passwordOff(sso.name)}</p> : <OrSeparator />}
+        {atProvider}
+      </> : null}
     </AuthScreen>
   )
 }

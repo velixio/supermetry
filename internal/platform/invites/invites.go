@@ -33,8 +33,12 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	ErrInvalid   = errors.New("invalid invitation")
 	ErrNotFound  = errors.New("invitation not found")
+	// ErrNotSent means that the invitation was created, but its email could not be sent.
+	ErrNotSent = errors.New("send invitation")
 	// ErrRateLimited means the invitation was tried too often with a new password.
 	ErrRateLimited = errors.New("too many attempts to accept the invitation")
+	// ErrProviderOnly means that a new account must come from the sign-in provider.
+	ErrProviderOnly = errors.New("accept the invitation through the sign-in provider")
 )
 
 type Clock interface {
@@ -58,7 +62,13 @@ type Invites struct {
 	baseURL string
 	clock   Clock
 	accepts *platformcrypto.Budget
+	// providerOnly refuses new accounts with a password.
+	providerOnly bool
 }
+
+// RequireProvider makes Accept refuse to create accounts with a password. Call
+// it before serving.
+func (i *Invites) RequireProvider() { i.providerOnly = true }
 
 func New(data *store.Store, accounts *users.Users, sender mail.Sender, baseURL string, options ...Option) *Invites {
 	service := &Invites{
@@ -165,7 +175,7 @@ func (i *Invites) Create(ctx context.Context, principal authz.Principal, email s
 	sendCtx, cancel := context.WithTimeout(ctx, mail.RequestTimeout)
 	defer cancel()
 	if err := i.mail.Send(sendCtx, message); err != nil {
-		return "", fmt.Errorf("send invitation: %w", err)
+		return "", fmt.Errorf("%w: %w", ErrNotSent, err)
 	}
 	i.replaceOlder(ctx, principal, invitationID, email)
 	return link, nil
@@ -219,6 +229,9 @@ func (i *Invites) Accept(ctx context.Context, token string, userID int64, name, 
 	now := i.clock.Now()
 	var passwordHash string
 	if userID == 0 {
+		if i.providerOnly {
+			return 0, ErrProviderOnly
+		}
 		var err error
 		if passwordHash, err = i.hashNewPassword(ctx, tokenHash, name, password, now); err != nil {
 			return 0, err
@@ -226,74 +239,19 @@ func (i *Invites) Accept(ctx context.Context, token string, userID int64, name, 
 	}
 	var createdEmail, createdName string
 	err := i.store.Tx(ctx, func(tx pgx.Tx) error {
-		// Every invite/member mutation locks the organization first. Looking up its
-		// ID does not consume the token or expose invitation details to callers.
-		var orgID int64
-		if err := tx.QueryRow(ctx, `select org_id from invitations where token_hash=$1`, tokenHash).Scan(&orgID); errors.Is(err, pgx.ErrNoRows) {
-			return ErrInvalid
-		} else if err != nil {
-			return err
-		}
-		if err := lockInvitationOrg(ctx, tx, orgID); err != nil {
-			return err
-		}
-		invitation, err := store.ConsumeInvitation(ctx, tx, tokenHash, now)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrInvalid
-		}
-		if err != nil {
-			return err
-		}
-
-		role, err := currentInvitationManager(ctx, tx, invitation.OrgID, invitation.InvitedBy)
-		if errors.Is(err, ErrForbidden) {
-			return ErrInvalid
-		}
-		if err != nil {
-			return err
-		}
-		if !validInvitationRole(authz.Role(invitation.Role)) || !authz.ValidCapabilities(invitation.Capabilities) || (invitation.BillingAdmin && role != authz.RoleOwner) {
-			return ErrInvalid
-		}
-		if len(invitation.SiteIDs) > 0 {
-			valid, err := store.InvitationSitesBelongToOrg(ctx, tx, invitation.OrgID, invitation.SiteIDs)
-			if err != nil {
-				return err
+		var acceptErr error
+		userID, acceptErr = i.accept(ctx, tx, tokenHash, now, func(email string) (int64, error) {
+			if userID == 0 {
+				createdEmail, createdName = email, name
+				return i.users.CreateWithHash(ctx, tx, email, name, passwordHash, now)
 			}
-			if !valid {
-				return ErrInvalid
+			existingEmail, err := store.InvitationUserEmail(ctx, tx, userID)
+			if errors.Is(err, pgx.ErrNoRows) || err == nil && users.NormalizeEmail(existingEmail) != email {
+				return 0, ErrInvalid
 			}
-		}
-		if userID == 0 {
-			userID, err = i.users.CreateWithHash(ctx, tx, invitation.Email, name, passwordHash, now)
-			if err != nil {
-				return err
-			}
-			createdEmail, createdName = invitation.Email, name
-		} else {
-			var existingEmail string
-			existingEmail, err = store.InvitationUserEmail(ctx, tx, userID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrInvalid
-			}
-			if err != nil {
-				return err
-			}
-			if users.NormalizeEmail(existingEmail) != invitation.Email {
-				return ErrInvalid
-			}
-		}
-		if err := store.CreateInvitationMembership(ctx, tx, invitation, userID); err != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-				return ErrInvalid
-			}
-			return err
-		}
-		return audit.Write(ctx, tx, authz.Principal{UserID: userID, OrgID: invitation.OrgID}, "invitation.accepted", "invitation", invitation.ID, map[string]any{
-			"role": invitation.Role, "site_ids": invitation.SiteIDs,
-			"capabilities": invitation.Capabilities, "billing_admin": invitation.BillingAdmin,
+			return userID, err
 		})
+		return acceptErr
 	})
 	if err != nil {
 		return 0, err
@@ -302,6 +260,73 @@ func (i *Invites) Accept(ctx context.Context, token string, userID int64, name, 
 		mail.SendWelcomeAsync(i.mail, i.baseURL, createdEmail, createdName)
 	}
 	return userID, nil
+}
+
+// AcceptTx accepts an invitation in the caller's transaction for the user that
+// person returns. person gets the invited address and decides who that is: it
+// must not return an existing account without proof that it belongs to the
+// caller. Its error is returned as it is and nothing is accepted then.
+func (i *Invites) AcceptTx(ctx context.Context, tx pgx.Tx, token string, person func(email string) (int64, error)) (int64, error) {
+	if token == "" {
+		return 0, ErrInvalid
+	}
+	return i.accept(ctx, tx, platformcrypto.HashToken(token), i.clock.Now(), person)
+}
+
+func (i *Invites) accept(ctx context.Context, tx pgx.Tx, tokenHash []byte, now time.Time, person func(email string) (int64, error)) (int64, error) {
+	// Every invite/member mutation locks the organization first. Looking up its
+	// ID does not consume the token or expose invitation details to callers.
+	var orgID int64
+	if err := tx.QueryRow(ctx, `select org_id from invitations where token_hash=$1`, tokenHash).Scan(&orgID); errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrInvalid
+	} else if err != nil {
+		return 0, err
+	}
+	if err := lockInvitationOrg(ctx, tx, orgID); err != nil {
+		return 0, err
+	}
+	invitation, err := store.ConsumeInvitation(ctx, tx, tokenHash, now)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrInvalid
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	role, err := currentInvitationManager(ctx, tx, invitation.OrgID, invitation.InvitedBy)
+	if errors.Is(err, ErrForbidden) {
+		return 0, ErrInvalid
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !validInvitationRole(authz.Role(invitation.Role)) || !authz.ValidCapabilities(invitation.Capabilities) || (invitation.BillingAdmin && role != authz.RoleOwner) {
+		return 0, ErrInvalid
+	}
+	if len(invitation.SiteIDs) > 0 {
+		valid, err := store.InvitationSitesBelongToOrg(ctx, tx, invitation.OrgID, invitation.SiteIDs)
+		if err != nil {
+			return 0, err
+		}
+		if !valid {
+			return 0, ErrInvalid
+		}
+	}
+	userID, err := person(invitation.Email)
+	if err != nil {
+		return 0, err
+	}
+	if err := store.CreateInvitationMembership(ctx, tx, invitation, userID); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return 0, ErrInvalid
+		}
+		return 0, err
+	}
+	return userID, audit.Write(ctx, tx, authz.Principal{UserID: userID, OrgID: invitation.OrgID}, "invitation.accepted", "invitation", invitation.ID, map[string]any{
+		"role": invitation.Role, "site_ids": invitation.SiteIDs,
+		"capabilities": invitation.Capabilities, "billing_admin": invitation.BillingAdmin,
+	})
 }
 
 // hashNewPassword hashes the password of an invited person without an account.

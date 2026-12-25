@@ -9,9 +9,11 @@ import { router } from './router'
 import { initI18n, isRightToLeft, syncAccountLocale } from './lib/i18n'
 import { preloadPage } from './lib/preloadPage'
 import { installSessionLifecycle } from './lib/session-lifecycle'
+import { forgetNext } from './features/auth/ssoSearch'
 import './index.css'
 
 installSessionLifecycle()
+if (window.location.pathname !== '/login') forgetNext()
 
 // Follow the account's language once the profile loads.
 queryClient.getQueryCache().subscribe((event) => {

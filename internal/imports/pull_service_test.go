@@ -377,7 +377,8 @@ func TestPullRejectsPrivateBaseURLs(t *testing.T) {
 	local := newPlausibleFake(t, "k")
 	client := newPullClient(PullHTTPOptions{})
 	_, _, err := client.do(ctx, "", func() (*http.Request, error) { return http.NewRequest(http.MethodGet, local.URL, nil) })
-	if err == nil || !strings.Contains(err.Error(), "blocked address") {
+	var connection *ConnectionError
+	if !errors.As(err, &connection) || !strings.Contains(connection.Cause.Error(), "blocked address") || strings.Contains(err.Error(), "127.0.0.1") {
 		t.Fatalf("guarded dial err = %v", err)
 	}
 	if len(local.recorded()) != 0 {

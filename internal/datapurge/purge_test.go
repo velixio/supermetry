@@ -1,8 +1,11 @@
 package datapurge
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +13,7 @@ import (
 
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/shownerror"
 	"supermetry/internal/testpg"
 )
 
@@ -93,6 +97,23 @@ func TestWorkerDeletesMatchingSessionsOnly(t *testing.T) {
 			t.Errorf("after %v: %d known visits, %v", passed, known, err)
 		}
 	}
+	// Those of a purge that failed for good stay for 30 days, see correctFailedPurges.
+	if _, err := pool.Exec(ctx, `
+		with failed as (
+			insert into data_purge_requests(site_id,from_day,to_day,country,status,requested_by,updated_at)
+			select 1,current_date,current_date,'US','failed','user:1',now()-age*interval '1 hour' from unnest(array[719,721]) age returning id)
+		insert into data_purge_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts) select id,id,1,current_date,now(),now() from failed`); err != nil {
+		t.Fatal(err)
+	}
+	worker.now = time.Now
+	worker.forgotten = time.Time{}
+	if err := worker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var known int
+	if err := pool.QueryRow(ctx, `select count(*) from data_purge_sessions`).Scan(&known); err != nil || known != 1 {
+		t.Errorf("%d known visits of failed purges, %v; want 1", known, err)
+	}
 }
 
 func TestWorkerCountryFilterAndUnknownSource(t *testing.T) {
@@ -159,6 +180,166 @@ func TestWorkerKeepsVisitorTotalsAfterRawExpiry(t *testing.T) {
 	if visitors != 1 || visits != 1 || pathVisitors != 1 {
 		t.Fatalf("visitors=%d visits=%d path visitors=%d, want 1/1/1", visitors, visits, pathVisitors)
 	}
+}
+
+func TestFailedPurgeText(t *testing.T) {
+	pool, siteID, _ := newFixture(t)
+	ctx := context.Background()
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	day := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	request, err := Create(ctx, pool, Input{SiteID: siteID, From: day, To: day, Country: "US", RequestedBy: "user:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `alter table data_purge_sessions rename to data_purge_sessions_away`); err != nil {
+		t.Fatal(err)
+	}
+	worker := NewWorker(pool, nil)
+	worker.forgotten = time.Now() // the hourly clean-up uses the table too
+	if err := worker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var shown string
+	if err := pool.QueryRow(ctx, `select last_error from data_purge_requests where id=$1`, request.ID).Scan(&shown); err != nil {
+		t.Fatal(err)
+	}
+	if shown != shownerror.Text || !strings.Contains(log.String(), "data_purge_sessions") {
+		t.Fatalf("last error %q, log %q; want the cause only in the log", shown, log.String())
+	}
+}
+
+// Another transaction updates the rows while a batch waits for them. The
+// statement then finds them and skips them, so the next batch has to get them.
+func TestWorkerDeletesRowsChangedUnderIt(t *testing.T) {
+	for table, column := range map[string]string{"events": "scroll_pct", "sessions": "engagement_ms", "sessions_closed": "engagement_ms",
+		"custom_closed": "path_id", "verified_page_sessions": "pageviews"} {
+		t.Run(table, func(t *testing.T) {
+			pool, siteID, _ := newFixture(t)
+			ctx := context.Background()
+			day := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+			request, err := Create(ctx, pool, Input{SiteID: siteID, From: day, To: day, Source: "spam.test", RequestedBy: "user:1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if tag, err := tx.Exec(ctx, `update `+table+` set `+column+`=coalesce(`+column+`,0)+1 where session_id=1`); err != nil || tag.RowsAffected() != 1 {
+				t.Fatalf("change %s: %v %v", table, tag, err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- NewWorker(pool, nil).RunOnce(ctx) }()
+			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				var waiting bool
+				if err := pool.QueryRow(ctx, `select exists(select 1 from pg_stat_activity where $1::integer=any(pg_blocking_pids(pid)))`, tx.Conn().PgConn().PID()).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if waiting {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the purge never waited for the other transaction")
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			var purged, kept int
+			if err := pool.QueryRow(ctx, `select count(*) filter (where session_id=1),count(*) filter (where session_id=2) from `+table).Scan(&purged, &kept); err != nil {
+				t.Fatal(err)
+			}
+			if status := statusOf(t, pool, request.ID); status != statusSettle || purged != 0 || kept != 1 {
+				t.Fatalf("status %s, %d rows of the purged and %d of the other session, want none and 1", status, purged, kept)
+			}
+		})
+	}
+}
+
+// Rows that stay locked cost one attempt at a time, each after a longer pause.
+func TestWorkerWaitsLongerAfterEachFailedAttempt(t *testing.T) {
+	pool, siteID, _ := newFixture(t)
+	ctx := context.Background()
+	day := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	request, err := Create(ctx, pool, Input{SiteID: siteID, From: day, To: day, Source: "spam.test", RequestedBy: "user:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := NewWorker(pool, nil)
+	worker.lockTimeout = 50 * time.Millisecond
+	run := func() {
+		t.Helper()
+		if err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock := func() (release func()) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tx.Rollback(ctx) })
+		if _, err := tx.Exec(ctx, `select 1 from events where session_id=1 for update`); err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = tx.Rollback(ctx) }
+	}
+	expect := func(status string, attempts int, pause float64) {
+		t.Helper()
+		var got string
+		var n int
+		var wait float64
+		if err := pool.QueryRow(ctx, `select status,attempts,coalesce(extract(epoch from settle_after-updated_at),0)::float8 from data_purge_requests where id=$1`, request.ID).Scan(&got, &n, &wait); err != nil {
+			t.Fatal(err)
+		}
+		if got != status || n != attempts || wait != pause {
+			t.Fatalf("status %s after %d attempts, next in %g s; want %s, %d, %g s", got, n, wait, status, attempts, pause)
+		}
+	}
+	due := func() {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `update data_purge_requests set settle_after=now()-interval '1 second' where id=$1`, request.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	release := lock()
+	run()
+	expect(statusPending, 1, 5)
+	run() // not due yet
+	expect(statusPending, 1, 5)
+	due()
+	run()
+	expect(statusPending, 2, 10)
+	release()
+	due()
+	run()
+	if got := statusOf(t, pool, request.ID); got != statusSettle {
+		t.Fatalf("status %s once the rows are free, want settling", got)
+	}
+
+	// The second pass keeps its place, and the last attempt ends the request.
+	insertSession(t, pool, siteID, 1, 10, day.Add(10*time.Hour), 0, "US")
+	lock()
+	due()
+	run()
+	expect(statusSettle, 3, 20) // the pass that worked is no attempt
+	run()
+	expect(statusSettle, 3, 20)
+	due()
+	run()
+	expect(statusSettle, 4, 40)
+	due()
+	run()
+	expect(statusFailed, 5, 0)
 }
 
 func runToDone(t *testing.T, pool *pgxpool.Pool, worker *Worker, id int64) {

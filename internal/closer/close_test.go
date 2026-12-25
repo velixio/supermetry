@@ -1,12 +1,16 @@
 package closer_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/closer"
@@ -773,5 +777,175 @@ func TestCloseDayKeepsVisitWhoseLaterEventsExpired(t *testing.T) {
 		if _, err := retention.Run(ctx, pool, time.Date(2026, 10, 9, 10, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A visit whose site changed its retention, and that was picked up again after a
+// crash, has a raw session in both classes. It is one visit, and its day stays
+// one that can be closed again, also if an older version closed it.
+func TestCloseDayWithOneVisitInTwoRetentionClasses(t *testing.T) {
+	for name, second := range map[string]string{
+		"second row has everything":           `'2026-09-30 13:58Z', '2026-09-30 14:01Z', '2026-09-30', 1, 2, 2, 1, 5`,
+		"second row has its own class's part": `'2026-09-30 14:00Z', '2026-09-30 14:01Z', '2026-09-30', 2, 2, 1, 1, 6`,
+	} {
+		t.Run(name, func(t *testing.T) { testCloseDayWithSplitVisit(t, second) })
+	}
+}
+
+// rowsWhileClosing runs a statement on another connection right before each
+// statement that stores the sessions of the day.
+type rowsWhileClosing struct {
+	t    *testing.T
+	pool *pgxpool.Pool
+	sql  []string
+}
+
+func (r *rowsWhileClosing) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if len(r.sql) > 0 && strings.Contains(data.SQL, "insert into sessions_closed") {
+		if _, err := r.pool.Exec(context.Background(), r.sql[0]); err != nil {
+			r.t.Error(err)
+		}
+		r.sql = r.sql[1:]
+	}
+	return ctx
+}
+
+func (*rowsWhileClosing) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// The server writes raw sessions while a day is closed. Each visit is stored once,
+// whenever its second row arrives.
+func TestCloseDayStoresAVisitOnceIfItsSecondRowArrivesMeanwhile(t *testing.T) {
+	const second = `insert into sessions (site_id, retention_class, session_id, visitor_id, start, last, local_day, entry_path, exit_path, pageviews)
+		select site_id, 30, session_id, visitor_id, start+interval '1 minute', last, local_day, entry_path, exit_path, pageviews from sessions where retention_class=90 and session_id=`
+	const visits = `insert into sessions (site_id, retention_class, session_id, visitor_id, start, last, local_day, entry_path, exit_path, pageviews)
+		select 1, 90, n, n, '2026-09-30 10:00Z', '2026-09-30 10:05Z', '2026-09-30', 1, 1, 1 from generate_series(1,3) n`
+	for name, tc := range map[string]struct {
+		before    string
+		meanwhile []string
+	}{
+		"before the first statement":            {visits, []string{second + "1"}},
+		"before each statement":                 {visits, []string{second + "1", second + "2"}},
+		"between the statements":                {visits + ";" + second + "1", []string{"select 1", second + "2"}},
+		"with the first visits of an empty day": {"select 1", []string{"select 1", visits + ";" + second + "1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			ctx := context.Background()
+			if err := db.Migrate(ctx, pool); err != nil {
+				t.Fatal(err)
+			}
+			day := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+			if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `insert into events (site_id, retention_class, local_day, ts, visitor_id, session_id, kind, path_id)
+				select 1, 90, '2026-09-30', '2026-09-30 10:00Z', n, n, 0, 1 from generate_series(1,3) n;`+tc.before); err != nil {
+				t.Fatal(err)
+			}
+			config := pool.Config()
+			tracer := &rowsWhileClosing{t: t, pool: pool, sql: tc.meanwhile}
+			config.ConnConfig.Tracer = tracer
+			closing, err := pgxpool.NewWithConfig(ctx, config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closing.Close()
+			if _, err := closer.CloseDay(ctx, closing, []int32{1}, day); err != nil {
+				t.Fatal(err)
+			}
+			var rows, sessions, total int
+			if err := pool.QueryRow(ctx, `select count(*), count(distinct session_id), (select sum(visits) from rollup_day) from sessions_closed`).Scan(&rows, &sessions, &total); err != nil {
+				t.Fatal(err)
+			}
+			if rows != 3 || sessions != 3 || total != 3 || len(tracer.sql) > 0 {
+				t.Errorf("%d rows of %d visits, day total %d, %d statements not run; want 3, 3, 3, 0", rows, sessions, total, len(tracer.sql))
+			}
+		})
+	}
+}
+
+func testCloseDayWithSplitVisit(t *testing.T, second string) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into events (site_id, retention_class, local_day, ts, visitor_id, session_id, kind, path_id, name_id)
+		values (1, 90, '2026-09-30', '2026-09-30 13:58Z', 1, 1, 0, 1, 0), (1, 30, '2026-09-30', '2026-09-30 14:00Z', 1, 1, 0, 2, 0),
+		       (1, 30, '2026-09-30', '2026-09-30 14:01Z', 1, 1, 1, 2, 7), (1, 30, '2026-09-30', '2026-09-30 15:00Z', 2, 2, 0, 1, 0)`)
+	// The time on both pages together is more than an integer holds.
+	exec(`insert into events (site_id, retention_class, local_day, ts, visitor_id, session_id, kind, path_id, engagement_ms)
+		values (1, 90, '2026-09-30', '2026-09-30 13:59Z', 1, 1, 2, 1, 2147483647), (1, 30, '2026-09-30', '2026-09-30 14:00:30Z', 1, 1, 2, 2, 2147483647)`)
+	exec(`insert into sessions (site_id, retention_class, session_id, visitor_id, start, last, local_day, entry_path, exit_path, pageviews, events, source_id)
+		values (1, 90, 1, 1, '2026-09-30 13:58Z', '2026-09-30 13:58Z', '2026-09-30', 1, 1, 1, 0, 5),
+		       (1, 30, 1, 1, ` + second + `),
+		       (1, 30, 2, 2, '2026-09-30 15:00Z', '2026-09-30 15:00Z', '2026-09-30', 1, 1, 1, 0, 0)`)
+	expect := func(when, want string) {
+		t.Helper()
+		var got string
+		if err := pool.QueryRow(ctx, `select concat_ws(' ', (select string_agg(session_id||':'||pageviews||'+'||custom||'/'||cardinality(seq)||' '||entry_path||'>'||exit_path||' '||duration_ms||' s'||source_id,',' order by session_id) from sessions_closed),
+			(select count(*) from custom_closed), (select visitors||'/'||visits||'/'||pageviews from rollup_day), (select sum(pageviews) from rollup_day_dim where dim=1))`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: closed %s, want %s", when, got, want)
+		}
+	}
+	const once = "1:2+1/3 1>2 180000 s5,2:1+0/1 1>1 0 s0 1 2/2/3 3"
+	check := func(when string) {
+		t.Helper()
+		if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+			t.Fatal(err)
+		}
+		expect(when, once)
+	}
+	check("first close")
+	// What an older version made of the visit: two copies with every event twice.
+	exec(`update sessions_closed set seq=seq||seq, seq_engage=seq_engage||seq_engage, seq_scroll=seq_scroll||seq_scroll, seq_at=seq_at||seq_at where session_id=1`)
+	exec(`insert into sessions_closed select * from sessions_closed where session_id=1`)
+	check("closed twice before")
+
+	// Rebuilding the rollups changes nothing, and the day can still be closed
+	// from its raw data afterwards.
+	storeRollupLayout(t, pool, closer.NewRollupLayout(currentRollupDimensions, closer.RollupCounterColumns()), 0)
+	if _, err := closer.NewRollupBackfill(pool, currentLayout, nil).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	expect("rollup backfill", once)
+	exec(`insert into events (site_id, retention_class, local_day, ts, visitor_id, session_id, kind, path_id, name_id)
+		values (1, 30, '2026-09-30', '2026-09-30 15:01Z', 2, 2, 1, 1, 7)`)
+	exec(`update sessions set events=1, last='2026-09-30 15:01Z' where session_id=2`)
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	expect("late event after the backfill", "1:2+1/3 1>2 180000 s5,2:1+1/2 1>1 60000 s0 2 2/2/3 3")
+
+	// Of such a day, a missing event is still noticed.
+	exec(`update sessions_closed set seq=seq||seq, seq_engage=seq_engage||seq_engage, seq_scroll=seq_scroll||seq_scroll, seq_at=seq_at||seq_at where session_id=1`)
+	exec(`insert into sessions_closed select * from sessions_closed where session_id=1`)
+	exec(`delete from events where retention_class=90`)
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(previous)
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	var steps int
+	if err := pool.QueryRow(ctx, `select sum(cardinality(seq)) from sessions_closed where session_id=1`).Scan(&steps); err != nil || steps != 12 {
+		t.Errorf("%d steps kept, %v; want 12", steps, err)
+	}
+	if line := log.String(); !strings.Contains(line, "site_id=1") || !strings.Contains(line, "day=2026-09-30") {
+		t.Errorf("log %q does not name the site and the day", line)
 	}
 }

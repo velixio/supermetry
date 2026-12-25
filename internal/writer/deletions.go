@@ -2,17 +2,20 @@ package writer
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/deletedvisits"
 	"supermetry/internal/dict"
 )
 
@@ -43,12 +46,31 @@ type lateRow struct {
 	country          string
 }
 
+// endVisits keeps the next hits of deleted visits from storing them again.
+func (w *Writer) endVisits(rows []deletedRow) {
+	memory, ok := w.sess.(deletedvisits.Sessions)
+	if !ok {
+		return
+	}
+	bySite := make(map[int32][]int64)
+	for _, row := range rows {
+		if row.table != "" {
+			bySite[row.site] = append(bySite[row.site], row.session)
+		}
+	}
+	for site, visits := range bySite {
+		memory.EndVisits(site, visits)
+	}
+}
+
 // deletedRow is a row that a deletion covers.
 type deletedRow struct {
 	lateRow
 	table   string // of the visits of the deletion; "" for a whole site
 	request int64
-	known   bool // the deletion knows the visit already
+	erased  []byte // the hash of the deleted profile
+	known   bool   // the deletion knows the visit already
+	shared  bool   // stored events name someone else in the visit
 }
 
 // lateRows says how rows are compared with the deletions.
@@ -59,6 +81,9 @@ type lateRows[T any] struct {
 	// sharedBy finds the visits that are someone else's too because of rows that are not
 	// stored yet; nil if there are none.
 	sharedBy func([]deletedRow) map[int]bool
+	// end takes the visits of the deletions out of memory. It does not get those that are
+	// someone else's too: their last update may still wait there.
+	end func([]deletedRow)
 }
 
 // storeUndeleted stores rows with write in one transaction, without those that a
@@ -115,6 +140,7 @@ func storeUndeleted[T any](ctx context.Context, pool *pgxpool.Pool, lockWait tim
 			if err != nil || len(found) == 0 {
 				return err
 			}
+			late.end(ownVisits(found, late.sharedBy))
 			deleted = append(deleted, found...)
 			return errDeleted
 		})
@@ -136,6 +162,21 @@ func storeUndeleted[T any](ctx context.Context, pool *pgxpool.Pool, lockWait tim
 		}
 		rows = left
 	}
+}
+
+// ownVisits returns the rows without those of visits that are someone else's too.
+func ownVisits(rows []deletedRow, sharedBy func([]deletedRow) map[int]bool) []deletedRow {
+	var waiting map[int]bool
+	if sharedBy != nil {
+		waiting = sharedBy(rows)
+	}
+	own := make([]deletedRow, 0, len(rows))
+	for i, row := range rows {
+		if !row.shared && !waiting[i] {
+			own = append(own, row)
+		}
+	}
+	return own
 }
 
 // lockDayClose keeps a day from being closed until the transaction ends. Take it
@@ -163,49 +204,50 @@ func lockWithin(ctx context.Context, tx pgx.Tx, wait time.Duration, lock string,
 	return err
 }
 
-// A deletion covers what arrived before it ended. The visits it knows count with
-// all their events. A purge selects by the source and the country of the visit, so
-// an event alone does not tell. The deletion of a profile leaves the events that name
-// someone else, and knows its visits for deletedvisits.Kept after its end. The visits are
-// joined, not looked up for each row and deletion: after an outage there can be
-// thousands of both.
+// A deletion covers what arrived before it ended, and everything of the visits it
+// knows: the ID of an ended visit is not used again. Those are kept for 48 hours after a
+// purge, and for deletedvisits.Kept after the deletion of a profile. A purge selects by
+// the source and the country of the visit, so an event alone does not tell. The deletion
+// of a profile leaves the events that name someone else. The visits are joined, not
+// looked up for each row and deletion: after an outage there can be thousands of both.
 const findDeletedSQL = `
 with late as materialized (
   select * from unnest($1::int[], $2::bigint[], $3::date[], $4::timestamptz[], $5::timestamptz[], $6::bytea[], $7::bool[], $8::int[], $9::text[])
     with ordinality as late(site_id, session_id, day, at, received, profile, visit, source_id, country, n)
 ), purges as materialized (
   select * from data_purge_requests
-  where site_id=any($1) and status<>'failed' and coalesce(completed_at,now())>=(select min(received) from late)
+  where site_id=any($1) and status<>'failed' and coalesce(completed_at,now())>=(select min(received) from late)-interval '48 hours'
 ), erasures as materialized (
   select * from profile_erasure_requests
-  where site_id=any($1) and status<>'failed' and coalesce(completed_at,now())>=(select min(received) from late)
+  where site_id=any($1) and status<>'failed' and coalesce(completed_at,now())>=(select min(received) from late)-$12::bigint*interval '1 second'
 ), known as materialized (
-  select late.n, 'data_purge_sessions' as visits, k.request_id
+  select late.n, 'data_purge_sessions' as visits, k.request_id, null::bytea as erased
   from data_purge_sessions k
   join late on late.session_id=k.session_id and late.at between k.first_ts-interval '1 day' and k.last_ts+interval '1 day'
-  join purges r on r.id=k.request_id and r.site_id=late.site_id and late.received<=coalesce(r.completed_at,now())
+  join purges r on r.id=k.request_id and r.site_id=late.site_id
   where k.request_id=any(array(select id from purges))
   union
-  select late.n, 'profile_erasure_sessions', k.request_id
+  select late.n, 'profile_erasure_sessions', k.request_id, r.external_hash
   from profile_erasure_sessions k
   join late on late.session_id=k.session_id and late.at between k.first_ts-interval '1 day' and k.last_ts+interval '1 day'
-  join erasures r on r.id=k.request_id and r.site_id=late.site_id and late.received<=coalesce(r.completed_at,now())
+  join erasures r on r.id=k.request_id and r.site_id=late.site_id
   where k.request_id=any(array(select id from erasures)) and (late.profile is null or late.profile=r.external_hash)
 )
-select n, visits, request_id as request, true as known from known
+select n, visits, request_id as request, erased, true as known from known
 union all
-select late.n, '', 0::bigint, true
+select late.n, '', 0::bigint, null, true
 from late join sites on sites.id=late.site_id
 where sites.erasure_started_at is not null or sites.erased_at is not null
 union all
-select late.n, 'data_purge_sessions', r.id, false
+select late.n, 'data_purge_sessions', r.id, null, false
 from late join purges r on r.site_id=late.site_id
-where late.visit and late.received<=coalesce(r.completed_at,now()) and late.day between r.from_day and r.to_day
+where late.visit and late.received<=coalesce(r.completed_at,now()) and late.at<=r.created_at+$11::bigint*interval '1 second'
+  and late.day between r.from_day and r.to_day
   and (r.country='' or r.country=late.country)
   and (r.source='' or exists (select 1 from dict d where d.kind=$10 and d.id=late.source_id and lower(d.value)=lower(r.source)))
   and (late.n,'data_purge_sessions',r.id) not in (select n,visits,request_id from known)
 union all
-select late.n, 'profile_erasure_sessions', r.id, false
+select late.n, 'profile_erasure_sessions', r.id, r.external_hash, false
 from late join erasures r on r.site_id=late.site_id and r.external_hash=late.profile
 where late.received<=coalesce(r.completed_at,now())
   and (late.n,'profile_erasure_sessions',r.id) not in (select n,visits,request_id from known)`
@@ -228,7 +270,7 @@ func findDeleted(ctx context.Context, tx pgx.Tx, rows []lateRow, covered func(in
 		days, at, received = append(days, row.day), append(at, row.first), append(received, row.received)
 		profiles, isVisit, countries = append(profiles, row.profile), append(isVisit, row.visit), append(countries, row.country)
 	}
-	found, err := tx.Query(ctx, findDeletedSQL, sites, visits, days, at, received, profiles, isVisit, sources, countries, int16(dict.Source))
+	found, err := tx.Query(ctx, findDeletedSQL, sites, visits, days, at, received, profiles, isVisit, sources, countries, int16(dict.Source), int64(deletedvisits.ClockAhead/time.Second), int64(deletedvisits.Kept/time.Second))
 	if err != nil {
 		return nil, fmt.Errorf("compare late rows with deletions: %w", err)
 	}
@@ -236,7 +278,7 @@ func findDeleted(ctx context.Context, tx pgx.Tx, rows []lateRow, covered func(in
 	var index []int
 	var n int
 	var row deletedRow
-	_, err = pgx.ForEachRow(found, []any{&n, &row.table, &row.request, &row.known}, func() error {
+	_, err = pgx.ForEachRow(found, []any{&n, &row.table, &row.request, &row.erased, &row.known}, func() error {
 		row.lateRow = rows[n-1]
 		hits, index = append(hits, row), append(index, n-1)
 		return nil
@@ -245,13 +287,14 @@ func findDeleted(ctx context.Context, tx pgx.Tx, rows []lateRow, covered func(in
 		return nil, fmt.Errorf("compare late rows with deletions: %w", err)
 	}
 	// The events of these visits are stored already, see eventsFirst.
-	shared, err := sharedVisits(ctx, tx, hits, func(row deletedRow) bool { return row.visit })
+	shared, err := sharedVisits(ctx, tx, hits)
 	if err != nil {
 		return nil, err
 	}
 	var deleted []deletedRow
 	for i, row := range hits {
-		if shared[i] {
+		row.shared = shared[i]
+		if row.visit && row.shared {
 			continue
 		}
 		deleted = append(deleted, row)
@@ -260,58 +303,45 @@ func findDeleted(ctx context.Context, tx pgx.Tx, rows []lateRow, covered func(in
 	return deleted, nil
 }
 
-// erasedVisits has the visits of deleted profiles.
-const erasedVisits = "profile_erasure_sessions"
+var requestTables = map[string]string{"data_purge_sessions": "data_purge_requests", "profile_erasure_sessions": "profile_erasure_requests"}
 
-// sharedVisits finds those of the rows whose visit has stored events that name another
-// profile than the deleted one. Such a visit stays, as that person's. It is one
-// query for all, because events have no index on the visit.
-func sharedVisits(ctx context.Context, tx pgx.Tx, rows []deletedRow, asked func(deletedRow) bool) (map[int]bool, error) {
-	var (
-		index, sites     []int32
-		visits, requests []int64
-		first, last      []time.Time
-		from, to         time.Time
-	)
+// sharedVisits finds those of the rows whose visit is someone else's, too: the deletion
+// of a profile leaves it.
+func sharedVisits(ctx context.Context, tx pgx.Tx, rows []deletedRow) (map[int]bool, error) {
+	var index []int
+	var sites []int32
+	var visits []deletedvisits.Visit
 	for i, row := range rows {
-		if row.table != erasedVisits || !asked(row) {
-			continue
+		if row.table == erasedVisits {
+			index, sites, visits = append(index, i), append(sites, row.site), append(visits, row.deleted())
 		}
-		start, end := row.first.AddDate(0, 0, -1), row.last.AddDate(0, 0, 1)
-		if len(index) == 0 || start.Before(from) {
-			from = start
-		}
-		if len(index) == 0 || end.After(to) {
-			to = end
-		}
-		index, sites = append(index, int32(i)), append(sites, row.site)
-		visits, requests = append(visits, row.session), append(requests, row.request)
-		first, last = append(first, start), append(last, end)
 	}
-	if len(index) == 0 {
+	if len(visits) == 0 {
 		return nil, nil
 	}
 	if err := planForValues(ctx, tx); err != nil {
 		return nil, err
 	}
-	found, err := tx.Query(ctx, `
-select distinct late.i
-from unnest($1::int[], $2::int[], $3::bigint[], $4::bigint[], $5::timestamptz[], $6::timestamptz[]) as late(i, site_id, session_id, request, first, last)
-join profile_erasure_requests r on r.id=late.request
-join events e on e.site_id=late.site_id and e.session_id=late.session_id and e.ts between late.first and late.last and e.profile_id<>r.profile_id
-where e.site_id=any($2) and e.ts between $7 and $8`, index, sites, visits, requests, first, last, from, to)
+	found, err := deletedvisits.Shared(ctx, tx, sites, visits)
 	if err != nil {
-		return nil, fmt.Errorf("look for someone else in late visits: %w", err)
+		return nil, err
 	}
-	shared := map[int]bool{}
-	var i int
-	if _, err := pgx.ForEachRow(found, []any{&i}, func() error {
-		shared[i] = true
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("look for someone else in late visits: %w", err)
+	shared := make(map[int]bool, len(found))
+	for i := range found {
+		shared[index[i]] = true
 	}
 	return shared, nil
+}
+
+// erasedVisits has the visits of deleted profiles.
+const erasedVisits = "profile_erasure_sessions"
+
+func (row deletedRow) deleted() deletedvisits.Visit {
+	visit := deletedvisits.Visit{ID: row.session, Day: row.day, First: row.first, Last: row.last}
+	if row.table == erasedVisits {
+		visit.Erasure = row.request
+	}
+	return visit
 }
 
 // sharedByWaiting finds those of the visits of deleted profiles from which an event that
@@ -342,7 +372,7 @@ func (w *Writer) sharedByWaiting(rows []deletedRow) map[int]bool {
 			}
 			hash := sha256.Sum256([]byte(events[i].ProfileExternalID))
 			for _, visit := range visits {
-				if !bytes.Equal(rows[visit].profile, hash[:]) {
+				if !bytes.Equal(rows[visit].erased, hash[:]) {
 					shared[visit] = true
 				}
 			}
@@ -387,14 +417,16 @@ func deleteVisits(ctx context.Context, tx pgx.Tx, rows []deletedRow, sharedBy fu
 	if err := planForValues(ctx, tx); err != nil {
 		return err
 	}
-	shared, err := sharedVisits(ctx, tx, unknown, func(deletedRow) bool { return true })
-	if err != nil {
-		return err
-	}
-	var waiting map[int]bool
+	// The workers add visits in this order, too, so that nobody waits in a circle.
+	slices.SortFunc(unknown, func(a, b deletedRow) int {
+		return cmp.Or(cmp.Compare(a.table, b.table), cmp.Compare(a.request, b.request), cmp.Compare(a.session, b.session), a.day.Compare(b.day))
+	})
+	var shared map[int]bool
 	if sharedBy != nil {
-		waiting = sharedBy(unknown)
+		shared = sharedBy(unknown)
 	}
+	bySite := map[int32][]deletedvisits.Visit{}
+	var order []int32
 	for i, row := range unknown {
 		// first_ts and last_ts can only grow, so the same visit may come again.
 		if _, err := tx.Exec(ctx, `
@@ -405,35 +437,19 @@ set first_ts=least(known.first_ts,excluded.first_ts), last_ts=greatest(known.las
 			row.request, row.session, row.visitor, row.day, row.first, row.last); err != nil {
 			return fmt.Errorf("add a late visit to its deletion: %w", err)
 		}
-		from, to := row.first.AddDate(0, 0, -1), row.last.AddDate(0, 0, 1)
-		days := []siteDay{{row.site, row.day.AddDate(0, 0, -1)}, {row.site, row.day}, {row.site, row.day.AddDate(0, 0, 1)}}
-		if shared[i] || waiting[i] {
-			if _, err := tx.Exec(ctx, `delete from events where site_id=$1 and session_id=$2 and ts between $3 and $4
-				and (profile_id is null or profile_id=(select profile_id from profile_erasure_requests where id=$5))`,
-				row.site, row.session, from, to, row.request); err != nil {
-				return fmt.Errorf("delete the stored events of a shared visit: %w", err)
-			}
-			if err := markClosedDays(ctx, tx, days); err != nil {
-				return err
-			}
-			continue
+		// So that every server looks at the visits again and ends this one.
+		if _, err := tx.Exec(ctx, `update `+requestTables[row.table]+` set updated_at=now() where id=$1 and status='done'`, row.request); err != nil {
+			return fmt.Errorf("mark a deletion with a late visit: %w", err)
 		}
-		for _, sql := range []string{
-			`delete from events where site_id=$1 and session_id=$2 and ts between $3 and $4`,
-			`delete from sessions where site_id=$1 and session_id=$2 and start between $3 and $4`,
-		} {
-			if _, err := tx.Exec(ctx, sql, row.site, row.session, from, to); err != nil {
-				return fmt.Errorf("delete the stored rows of a late visit: %w", err)
-			}
+		if _, ok := bySite[row.site]; !ok {
+			order = append(order, row.site)
 		}
-		// A day without other raw events keeps its closed rows when it is closed again.
-		for _, table := range []string{"sessions_closed", "verified_page_sessions", "custom_closed"} {
-			if _, err := tx.Exec(ctx, `delete from `+table+` where site_id=$1 and session_id=$2 and day between $3::date-1 and $3::date+1`,
-				row.site, row.session, row.day); err != nil {
-				return fmt.Errorf("delete the closed rows of a late visit: %w", err)
-			}
-		}
-		if err := markClosedDays(ctx, tx, days); err != nil {
+		visit := row.deleted()
+		visit.Shared = shared[i]
+		bySite[row.site] = append(bySite[row.site], visit)
+	}
+	for _, site := range order {
+		if err := deletedvisits.DeleteRows(ctx, tx, site, bySite[site]); err != nil {
 			return err
 		}
 	}

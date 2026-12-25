@@ -20,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { countryName } from '@/lib/country'
 import { fmt } from '@/lib/format'
+import { useSourcesKept } from '@/lib/sources-kept'
 import { useTimeseries } from '@/lib/stats'
 import { en } from '@/messages/en'
 
@@ -112,6 +113,7 @@ function DeviceIcon({ device }: { device: string }) {
 type ActivityItem = NonNullable<ReturnType<typeof useRealtimePage>['data']>['recent_activity'][number]
 
 function ActivityFeed({ items }: { items: ActivityItem[] }) {
+  const sourcesAreKept = useSourcesKept()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1_000)
@@ -149,7 +151,7 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
                   {item.kind === 'custom' ? <MousePointerClickIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> : null}
                   <span className="truncate text-sm font-medium">{item.kind === 'custom' ? item.event_name : item.page}</span>
                 </span>
-                <span className="block truncate text-xs text-muted-foreground">{pagesReportRealtime.activity.browserOnDevice(item.browser, item.device)} · {item.source || pagesReportRealtime.activity.directSource}{item.kind === 'custom' && item.page ? ` · ${item.page}` : ''}</span>
+                <span className="block truncate text-xs text-muted-foreground">{pagesReportRealtime.activity.browserOnDevice(item.browser, item.device)}{sourcesAreKept ? ` · ${item.source || pagesReportRealtime.activity.directSource}` : ''}{item.kind === 'custom' && item.page ? ` · ${item.page}` : ''}</span>
               </span>
               <time className="text-xs tabular-nums text-muted-foreground" dateTime={item.timestamp}>{relativeTime(item.timestamp, now)}</time>
             </li>
@@ -181,6 +183,7 @@ function BreakdownCard({ title, description, className, children }: { title: str
 export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps) {
   const [chartInterval, setChartInterval] = useState<VisitorChartInterval>('minute')
   const realtime = useRealtimePage(siteId)
+  const sourcesAreKept = useSourcesKept()
   const historicalInterval = chartInterval === 'day' ? 'day' : 'hour'
   const historicalRange = chartInterval === 'day'
     ? { from: shiftDays(dateRange.to, -29), to: dateRange.to }
@@ -312,9 +315,10 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
       <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <BreakdownCard className="xl:col-span-2" title={pagesReportRealtime.cards.topPages}><RankedList items={data.top_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
         <BreakdownCard title={pagesReportRealtime.cards.entryPages}><RankedList items={data.top_entry_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
-        <BreakdownCard title={pagesReportRealtime.cards.sources}><RankedList items={data.top_sources.map((item) => ({ label: item.source, value: item.visitors }))} /></BreakdownCard>
+        {/* Without sources the card would say "No activity yet" for ever. */}
+        {sourcesAreKept ? <BreakdownCard title={pagesReportRealtime.cards.sources}><RankedList items={data.top_sources.map((item) => ({ label: item.source, value: item.visitors }))} /></BreakdownCard> : null}
         <BreakdownCard title={pagesReportRealtime.cards.countries}><RankedList items={data.countries.map((item) => ({ label: countryName(item.country_code), countryCode: item.country_code, value: item.visitors }))} /></BreakdownCard>
-        <BreakdownCard title={pagesReportRealtime.cards.locations}>
+        <BreakdownCard className={sourcesAreKept ? undefined : 'xl:col-span-2'} title={pagesReportRealtime.cards.locations}>
           <div className="grid gap-5 sm:grid-cols-2">
             <RankedPanel title={pagesReportRealtime.cards.regions}><RankedList items={data.regions.map((item) => ({ label: item.label, countryCode: item.country_code, value: item.visitors }))} /></RankedPanel>
             <RankedPanel title={pagesReportRealtime.cards.cities}><RankedList items={data.cities.map((item) => ({ label: item.label, countryCode: item.country_code, value: item.visitors }))} /></RankedPanel>

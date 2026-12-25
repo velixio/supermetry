@@ -11,6 +11,7 @@ import (
 // TestAppSentryMigrationsKeepV1DataAndEnforceConstraints applies the
 // migrations before 0274 with v1 app data in place, then the rest.
 func TestAppSentryMigrationsKeepV1DataAndEnforceConstraints(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	migrations, err := loadMigrations()

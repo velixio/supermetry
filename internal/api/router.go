@@ -60,8 +60,8 @@ type dictionaryResolver interface {
 // RollupBackfillProgressFunc loads cluster-wide progress from PostgreSQL.
 type RollupBackfillProgressFunc func(context.Context) (running bool, daysDone, totalDays int, err error)
 
-// FailedErasuresFunc reports durable erasure requests that exhausted
-// their retries and need an administrator's attention.
+// FailedErasuresFunc reports durable erasure requests that exhausted their
+// retries, or are unfinished after a day, and need an administrator's attention.
 type FailedErasuresFunc func(context.Context) (int64, error)
 
 type DropStatsReader interface {
@@ -425,6 +425,7 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"GET " + privatePrefix + "/admin/users/{user}",
 		"POST " + privatePrefix + "/admin/users/{user}/sessions/revoke",
 		"POST " + privatePrefix + "/admin/users/{user}/password-reset",
+		"DELETE " + privatePrefix + "/admin/users/{user}/identity",
 		"GET " + privatePrefix + "/admin/users/{user}/password-reset/{reset}",
 		"GET " + privatePrefix + "/admin/system",
 		"GET " + privatePrefix + "/admin/organizations",
@@ -459,6 +460,14 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"POST " + privatePrefix + "/auth/signup",
 		"POST " + privatePrefix + "/auth/logout",
 		"POST " + privatePrefix + "/auth/reauth",
+		"GET " + privatePrefix + "/auth/oidc/start",
+		"GET " + privatePrefix + "/auth/oidc/callback",
+		"POST " + privatePrefix + "/auth/oidc/begin",
+		"POST " + privatePrefix + "/auth/oidc/invite",
+		"POST " + privatePrefix + "/auth/oidc/code",
+		"POST " + privatePrefix + "/auth/oidc/connected",
+		"POST " + privatePrefix + "/me/identity",
+		"DELETE " + privatePrefix + "/me/identity",
 		"POST " + privatePrefix + "/auth/password-reset",
 		"POST " + privatePrefix + "/auth/password-reset/confirm",
 		"GET " + privatePrefix + "/auth/email-change/confirm",
@@ -571,6 +580,7 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"POST " + privatePrefix + "/sites",
 		"GET " + privatePrefix + "/sites/{site}",
 		"GET " + privatePrefix + "/sites/{site}/snippet",
+		"GET " + privatePrefix + "/sites/{site}/refused-hosts",
 		"POST " + privatePrefix + "/sites/{site}/icon/refetch",
 		"PATCH " + privatePrefix + "/sites/{site}",
 		"DELETE " + privatePrefix + "/sites/{site}",
@@ -716,6 +726,7 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"GET " + privatePrefix + "/sites/{site}/profiles",
 		"GET " + privatePrefix + "/profiles/{profile}",
 		"DELETE " + privatePrefix + "/profiles/{profile}",
+		"GET " + privatePrefix + "/sites/{site}/erasures",
 		"GET " + privatePrefix + "/erasures/{erasure}",
 		"POST " + privatePrefix + "/erasures/{erasure}/retry",
 		"GET " + privatePrefix + "/sites/{site}/replays",
@@ -724,6 +735,7 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"PUT " + privatePrefix + "/sites/{site}/replay-settings",
 		"GET " + privatePrefix + "/instance/replay-storage",
 		"PUT " + privatePrefix + "/instance/replay-storage",
+		"DELETE " + privatePrefix + "/instance/replay-storage/old",
 	} {
 		mux.Handle(pattern, platform)
 	}

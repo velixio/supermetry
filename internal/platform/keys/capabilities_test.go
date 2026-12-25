@@ -101,3 +101,41 @@ func TestHistoricalUnknownKeyScopesFailClosed(t *testing.T) {
 		t.Fatal("historical wildcard scope became authority")
 	}
 }
+
+// A list of projects that is empty is refused, also from a key that is limited itself: it
+// means no project, and only no list at all means every project.
+func TestKeyWithAnEmptyProjectListIsRefused(t *testing.T) {
+	service, owner, pool := newKeys(t)
+	ctx := context.Background()
+	plain, _, err := service.Create(ctx, owner, "manager", []string{"keys:manage", "releases:write"}, []int32{10}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, ok, err := service.Verify(ctx, plain)
+	if err != nil || !ok {
+		t.Fatalf("Verify() = %v, %v", ok, err)
+	}
+	for name, principal := range map[string]authz.Principal{"owner": owner, "limited key": manager} {
+		if _, _, err := service.Create(ctx, principal, "nothing", []string{"releases:write"}, []int32{}, nil); !errors.Is(err, ErrInvalid) {
+			t.Errorf("Create() by %s = %v, want ErrInvalid", name, err)
+		}
+		if _, _, err := service.CreateDefaultExpiry(ctx, principal, "nothing", []string{"releases:write"}, []int32{}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("CreateDefaultExpiry() by %s = %v, want ErrInvalid", name, err)
+		}
+	}
+	// One that an earlier version stored works for no project and cannot be rolled.
+	plain, info, err := service.Create(ctx, owner, "old", []string{"stats:read"}, []int32{10}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update api_keys set site_ids='{}' where id=$1`, info.ID); err != nil {
+		t.Fatal(err)
+	}
+	old, ok, err := service.Verify(ctx, plain)
+	if err != nil || !ok || old.SiteIDs == nil || len(old.SiteIDs) != 0 || authz.Can(old, authz.ActionStatsRead, 10) {
+		t.Errorf("an old key with an empty list = %+v, %v, %v", old, ok, err)
+	}
+	if _, _, err := service.Roll(ctx, owner, info.ID, 24); !errors.Is(err, ErrInvalid) {
+		t.Errorf("Roll() = %v, want ErrInvalid", err)
+	}
+}

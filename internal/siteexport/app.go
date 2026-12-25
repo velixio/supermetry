@@ -100,6 +100,7 @@ order by v.id`
 		return err
 	}
 
+	// Without source_site_id: it names another project.
 	events := `
 select v.event_id,` + utc("v.ts") + `,coalesce(v.issue_id::text,''),v.kind,v.level,v.release,v.dist,v.environment,
  v.platform,v.sdk_name,v.sdk_version,v.os_version,v.arch,v.device_class,v.runtime,v.symbolication,v.occurrences
@@ -141,6 +142,7 @@ order by r.id`
 
 	// User content. The reporter's email is stored only as a hash and is not
 	// exported; has_contact says whether one was given.
+	// The hashes of the email and of the user are left out.
 	feedback := `
 select f.id,coalesce(f.issue_id::text,''),coalesce(f.event_id,''),` + utc("f.at") + `,(f.email_hash is not null)::text,f.message,coalesce(f.url,'')
 from app_feedback f

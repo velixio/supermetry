@@ -149,6 +149,20 @@ describe('ExportsPage', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith('PATCH', '/api/private/orgs/1/export-schedules/5', expect.objectContaining({ body: expect.not.objectContaining({ secret: expect.anything() }) })))
   })
 
+  it('shows a failed test in the language of the user when the answer has a code', async () => {
+    request.mockImplementation(async (method, path) => {
+      if (method === 'GET') return { schedules: [schedule] } as never
+      if (String(path).endsWith('/test')) return { ok: false, error: 'English text', code: 'export_storage_unreachable' } as never
+      return {} as never
+    })
+    wrap(<ExportsPage orgId={1} role="admin" sites={[]} />)
+    await screen.findByRole('table')
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Nightly' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit scheduled export' })).getByRole('button', { name: 'Test connection' }))
+    expect(await screen.findByText('Connection failed: The storage could not be reached. Check the endpoint, the region and the bucket. Private addresses only work if the server allows them.')).toBeVisible()
+  })
+
   it('create form requires a secret and disables the connection test until saved', async () => {
     request.mockResolvedValue({ schedules: [] } as never)
     wrap(<ExportsPage orgId={1} role="owner" sites={[]} />)

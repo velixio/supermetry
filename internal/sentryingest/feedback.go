@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"supermetry/internal/appissues"
+	"supermetry/internal/appproduct"
 	"supermetry/internal/sites"
 	"supermetry/internal/textcut"
 )
@@ -29,13 +30,15 @@ type FeedbackSink interface {
 // captureFeedback payload) or a legacy "user_report" item into a scrubbed
 // report. The message goes through ScrubText, the URL is reduced to its path,
 // and the contact email is kept only as a keyed hash (never raw) when the
-// project already has its secret. The reporter's name is read by neither
+// project already has its secret. So is the user ID, which SDKs send when the app
+// has set a user, in the form that events have. The reporter's name is read by neither
 // format: names are not kept until the opt-in exists.
 func ParseFeedback(itemType string, payload []byte, site sites.Site, now time.Time) (appissues.FeedbackItem, error) {
 	var in struct {
 		EventID  string `json:"event_id"`
 		Email    string `json:"email"`
 		Comments string `json:"comments"`
+		User     any    `json:"user"` // of any type: it must not cost the message
 		Contexts struct {
 			Feedback struct {
 				Message           string `json:"message"`
@@ -48,7 +51,7 @@ func ParseFeedback(itemType string, payload []byte, site sites.Site, now time.Ti
 	if len(payload) > MaxFeedbackBytes {
 		return appissues.FeedbackItem{}, ErrInvalid
 	}
-	if err := json.Unmarshal(payload, &in); err != nil {
+	if !json.Valid(payload) || decodeUseNumber(payload, &in) != nil { // the decoder alone takes more after the document
 		return appissues.FeedbackItem{}, ErrInvalid
 	}
 	var message, email, eventID, link string
@@ -69,6 +72,9 @@ func ParseFeedback(itemType string, payload []byte, site sites.Site, now time.Ti
 	if email = strings.ToLower(strings.TrimSpace(clip(email, 254))); email != "" && site.App != nil {
 		// The "email:" prefix keeps the MAC apart from user-id hashes.
 		it.EmailHash = HashUser(site.App.HashSecret, "email:"+email)
+	}
+	if site.App != nil {
+		it.UserHash = HashUser(site.App.HashSecret, appproduct.UserID(userIDString(asMap(in.User)["id"])))
 	}
 	return it, nil
 }

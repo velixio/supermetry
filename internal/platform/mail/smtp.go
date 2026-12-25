@@ -212,6 +212,17 @@ func MaybeSent(err error) bool {
 	return ErrorStep(err) == "finish SMTP message" && !errors.As(err, &answer)
 }
 
+// Refused reports whether another try is no use: the mail server refused the email for
+// good, or it cannot be sent as it is.
+func Refused(err error) bool {
+	switch ErrorStep(err) {
+	case "SMTP is not configured", "SMTP authentication requires", "parse SMTP from address", "parse SMTP recipient":
+		return true
+	}
+	var answer *textproto.Error
+	return errors.As(err, &answer) && answer.Code >= 500
+}
+
 // ErrorStep returns the step an SMTP send error names ("connect SMTP",
 // "authenticate SMTP", ...) without the detail after it, or "unknown step".
 // Server replies can echo a recipient address, so callers that keep personal

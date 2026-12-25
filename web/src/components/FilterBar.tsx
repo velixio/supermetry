@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { ChevronDownIcon, PencilIcon, Trash2Icon } from 'lucide-react'
+import { useMemo, useState, type FocusEvent, type FormEvent } from 'react'
+import { ChevronDownIcon, LayersIcon, PencilIcon, Trash2Icon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -36,10 +36,13 @@ import { CohortMenuItems, isCohortFilter, useCohortFilterName } from '@/features
 import { useDeleteSegment, useSaveSegment, useSegments } from '@/features/segments/api'
 import type { Segment } from '@/features/segments/types'
 import { useCapability } from '@/lib/authorization'
+import { filterText, removeFilterText } from '@/lib/filterText'
+import { cn } from '@/lib/utils'
 import { serializeFilters, type Filter } from '@/lib/search'
 
 import { Flag } from './Flag'
 import { AddFilterPicker } from './AddFilterPicker'
+import { HeaderControlTip, headerIconButton, headerIconLabel } from './HeaderControlTip'
 import { ui } from '@/messages/ui'
 import { interpolate } from '@/lib/i18n'
 import { shellFilters } from '@/messages/shellFilters'
@@ -51,12 +54,12 @@ type FilterBarProps = {
   filters: Filter[]
   dropped: string[]
   invalidNotice: string
-  filterLabel: (filter: Filter) => string
-  removeLabel: (filter: Filter) => string
   onApply: (filters: Filter[]) => void
   onRemove: (index: number) => void
   dateRange?: { from: string; to: string }
   onAdd?: (filter: Filter) => void
+  /** The page shows the active filters and the notice itself (FilterChips, InvalidFilterNotice). */
+  controlsOnly?: boolean
 }
 
 function sameFilters(left: Filter[], right: Filter[]): boolean {
@@ -72,6 +75,80 @@ function sameFilters(left: Filter[], right: Filter[]): boolean {
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right))
 }
 
+/** Says that a filter in the address was dropped. */
+export function InvalidFilterNotice({ children }: { children: string }) {
+  return (
+    <p
+      aria-live="polite"
+      className="fixed inset-e-4 bottom-4 rounded-md border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
+      role="status"
+    >
+      {children}
+    </p>
+  )
+}
+
+/** A country filter shows at most this many flags, so that its text and the sign to remove it always have room. */
+const maxFlags = 4
+
+type FilterChipProps = {
+  filter: Filter
+  text: string
+  /** The spoken label, with the whole text. */
+  label: string
+  onRemove: () => void
+  size?: 'sm'
+  variant: 'secondary' | 'outline'
+  /** The chip stands in a row of controls that scrolls sideways, so the row does not limit its width. */
+  inRow?: boolean
+}
+
+/** Browsers leave a chip that is partly in sight where it is. Not for the mouse: the chip would move away under it. */
+function showWhole({ currentTarget }: FocusEvent<HTMLElement>) {
+  if (currentTarget.matches(':focus-visible')) currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+
+/**
+ * One active filter; pressing it removes it. It is never wider than the page, or than a part of its row. A longer text is
+ * cut off and in the tooltip on wide screens; below 1024px, where a finger cannot open the tooltip, it takes more lines.
+ */
+export function FilterChip({ filter, text, label, onRemove, size, variant, inRow = false }: FilterChipProps) {
+  return (
+    <HeaderControlTip label={text}>
+      <Button aria-label={label} className={cn('max-[1024px]:h-auto max-[1024px]:min-h-9 max-[1024px]:py-2', inRow ? 'max-w-[min(18rem,80vw)]' : 'max-w-full')} size={size} type="button" variant={variant} onClick={onRemove} onFocus={showWhole}>
+        {filter.dimension === 'country' ? (
+          <span aria-hidden="true" className="flex shrink-0 items-center gap-1">
+            {filter.values.slice(0, maxFlags).map((code) => <Flag key={code} code={code} />)}
+          </span>
+        ) : null}
+        {/* Pixels, as for HEADER_TOOLBAR_MIN_WIDTH: lg grows with the text size of the browser, and the header bar has one line. The filter sheet has room for the whole text. */}
+        <span className="min-w-0 text-start wrap-anywhere max-[1024px]:line-clamp-6 max-[1024px]:whitespace-normal max-[1024px]:in-data-[slot=overlay-body]:line-clamp-none min-[1024px]:truncate" data-control-label>{text}</span>
+        <span aria-hidden="true" className="shrink-0 text-muted-foreground">×</span>
+      </Button>
+    </HeaderControlTip>
+  )
+}
+
+/** The active filters; pressing one removes it. */
+export function FilterChips({ siteId, filters, onRemove, inRow }: Pick<FilterBarProps, 'siteId' | 'filters' | 'onRemove'> & Pick<FilterChipProps, 'inRow'>) {
+  const t = shellFilters.bar
+  const cohortName = useCohortFilterName(siteId, filters)
+  return filters.map((filter, index) => {
+    const cohort = isCohortFilter(filter) ? { name: cohortName(filter) } : undefined
+    return (
+      <FilterChip
+        key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
+        filter={filter}
+        inRow={inRow}
+        label={cohort ? interpolate(t.removeCohortFilter, cohort) : removeFilterText(filter)}
+        text={cohort ? interpolate(t.cohortFilter, cohort) : filterText(filter)}
+        variant="secondary"
+        onRemove={() => onRemove(index)}
+      />
+    )
+  })
+}
+
 export function FilterBar({
   siteId,
   orgId,
@@ -79,17 +156,15 @@ export function FilterBar({
   filters,
   dropped,
   invalidNotice,
-  filterLabel,
-  removeLabel,
   onApply,
   onRemove,
   dateRange,
   onAdd,
+  controlsOnly = false,
 }: FilterBarProps) {
   const t = shellFilters.bar
   const segments = useSegments(siteId)
   const canReadProfiles = useCapability('profiles.read')
-  const cohortName = useCohortFilterName(siteId, filters)
   const saveSegment = useSaveSegment(siteId)
   const deleteSegment = useDeleteSegment(siteId)
   const [editorOpen, setEditorOpen] = useState(false)
@@ -140,29 +215,24 @@ export function FilterBar({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {dropped.length > 0 ? (
-        <p
-          aria-live="polite"
-          className="fixed inset-e-4 bottom-4 rounded-md border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-md"
-          role="status"
-        >
-          {invalidNotice}
-        </p>
-      ) : null}
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {dropped.length > 0 && !controlsOnly ? <InvalidFilterNotice>{invalidNotice}</InvalidFilterNotice> : null}
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            aria-label={activeSegment ? interpolate(t.activeSegment, { name: activeSegment.name }) : t.segments}
-            className={activeSegment ? 'bg-accent' : 'text-muted-foreground hover:text-foreground'}
-            type="button"
-            size="sm"
-            variant="ghost"
-          >
-            {activeSegment?.name ?? t.segments}
-            <ChevronDownIcon data-icon="inline-end" />
-          </Button>
-        </DropdownMenuTrigger>
+        <HeaderControlTip label={activeSegment ? interpolate(t.activeSegment, { name: activeSegment.name }) : t.segments}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              aria-label={activeSegment ? interpolate(t.activeSegment, { name: activeSegment.name }) : t.segments}
+              className={cn(activeSegment ? 'bg-accent' : 'text-muted-foreground hover:text-foreground', headerIconButton)}
+              type="button"
+              size="sm"
+              variant="ghost"
+            >
+              <LayersIcon aria-hidden="true" className="hidden @max-[55rem]/filters:block" />
+              <span className={cn('max-w-48 truncate', headerIconLabel)} data-control-label>{activeSegment?.name ?? t.segments}</span>
+              <ChevronDownIcon data-icon="inline-end" className={headerIconLabel} />
+            </Button>
+          </DropdownMenuTrigger>
+        </HeaderControlTip>
         <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">
           <DropdownMenuLabel>{ui.segments.saved}</DropdownMenuLabel>
           <DropdownMenuGroup>
@@ -210,23 +280,7 @@ export function FilterBar({
         </DropdownMenuContent>
       </DropdownMenu>
       {dateRange && onAdd && orgId !== undefined ? <AddFilterPicker dateRange={dateRange} orgId={orgId} siteId={siteId} onAdd={onAdd} /> : null}
-      {filters.map((filter, index) => (
-        <Button
-          key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
-          aria-label={isCohortFilter(filter) ? interpolate(t.removeCohortFilter, { name: cohortName(filter) }) : removeLabel(filter)}
-          type="button"
-          variant="secondary"
-          onClick={() => onRemove(index)}
-        >
-          {filter.dimension === 'country' ? (
-            <span aria-hidden="true" className="flex items-center gap-1">
-              {filter.values.map((code) => <Flag key={code} code={code} />)}
-            </span>
-          ) : null}
-          {isCohortFilter(filter) ? interpolate(t.cohortFilter, { name: cohortName(filter) }) : filterLabel(filter)}
-          <span aria-hidden="true" className="text-muted-foreground">×</span>
-        </Button>
-      ))}
+      {controlsOnly ? null : <FilterChips filters={filters} inRow siteId={siteId} onRemove={onRemove} />}
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent>
           <form className="contents" onSubmit={submit}>

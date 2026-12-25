@@ -58,6 +58,10 @@ func TestAuthCookiesHaveMatchedLifetimeAndAttributes(t *testing.T) {
 	if len(cookies) != 2 {
 		t.Fatalf("cookie count = %d, want 2", len(cookies))
 	}
+	// With the session first, a page of the previous person could for a moment send its old token along with it.
+	if cookies[0].Name != "supermetry_csrf" || cookies[1].Name != platformauth.CookieName {
+		t.Errorf("cookie order = %s, %s, want the CSRF cookie before the session", cookies[0].Name, cookies[1].Name)
+	}
 	for _, cookie := range cookies {
 		if cookie.Path != "/" || cookie.MaxAge != 90*24*60*60 || cookie.SameSite != http.SameSiteLaxMode {
 			t.Errorf("cookie %s attributes = %+v", cookie.Name, cookie)

@@ -1,7 +1,7 @@
 package platformhttp
 
 import (
-	"errors"
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -181,32 +181,17 @@ func (h *handler) annotationPrincipal(w http.ResponseWriter, r *http.Request) (a
 	if !ok {
 		return authz.Principal{}, annotationResponse{}, false
 	}
-	id, err := parseInt64(r.PathValue("annotation"))
-	if err != nil || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "annotation not found")
-		return authz.Principal{}, annotationResponse{}, false
-	}
-	var annotation annotationResponse
-	err = h.deps.Store.Pool.QueryRow(r.Context(), `
-		select id,site_id,day::text,text,created_by,created_at
-		from annotations where id=$1`, id).
-		Scan(&annotation.ID, &annotation.SiteID, &annotation.Day, &annotation.Text, &annotation.CreatedBy, &annotation.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeProblem(w, http.StatusNotFound, "Not found", "annotation not found")
-		return authz.Principal{}, annotationResponse{}, false
-	}
-	if err != nil {
-		serviceError(w, err)
-		return authz.Principal{}, annotationResponse{}, false
-	}
-	if _, _, ok := h.visibleSite(w, principal, annotation.SiteID); !ok {
-		return authz.Principal{}, annotationResponse{}, false
-	}
-	if !roleAllowed(principal.Role, h.resourceRoles(r)) || !authz.Can(principal, authz.ActionAnnotationsEdit, annotation.SiteID) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, annotationResponse{}, false
-	}
-	return principal, annotation, true
+	_, annotation, ok := findNumbered(h, w, r, principal, numbered[annotationResponse]{
+		name: "annotation", param: "annotation", action: authz.ActionAnnotationsEdit, roles: h.resourceRoles(r), ready: h.deps.Store != nil, missing: pgx.ErrNoRows,
+		get: func(ctx context.Context, id int64) (annotation annotationResponse, siteID int32, err error) {
+			err = h.deps.Store.Pool.QueryRow(ctx, `
+				select id,site_id,day::text,text,created_by,created_at
+				from annotations where id=$1`, id).
+				Scan(&annotation.ID, &annotation.SiteID, &annotation.Day, &annotation.Text, &annotation.CreatedBy, &annotation.CreatedAt)
+			return annotation, annotation.SiteID, err
+		},
+	})
+	return principal, annotation, ok
 }
 
 func annotationRange(w http.ResponseWriter, r *http.Request) (string, string, bool) {

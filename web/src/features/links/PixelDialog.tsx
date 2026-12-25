@@ -6,11 +6,11 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
 import type { TrackingPixel, TrackingPixelInput } from './types'
 
-const t = en.linksUi
+const t = mainLinks
 const tagPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/
 
 type Props = {

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"supermetry/internal/replay"
 	"supermetry/internal/retention"
 )
 
@@ -236,9 +237,16 @@ func TestSweepRemovesFailedBundles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	e.mustExec(t, `insert into app_dif_uploads(org_id,site_ids,checksum,state,created_at) values ($1,'{10}',$2,'error',now()-interval '80 days')`, e.owner.OrgID, strings.Repeat("a", 40))
+	if err := SweepErased(ctx, e.deps.Pool, e.blobs); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.countOf(t, `select count(*) from app_artifact_bundles`); n != 4 {
+		t.Fatalf("%d bundles after the sweep of an erase, want all 4", n)
+	}
 	for run, want := range []int{1, 0} {
-		if res, err := Sweep(ctx, e.deps.Pool, e.blobs, time.Now(), ChunkGrace); err != nil || res.Bundles != want {
-			t.Fatalf("sweep %d = %+v, %v, want %d bundles", run, res, err, want)
+		if res, err := Sweep(ctx, e.deps.Pool, e.blobs, time.Now(), ChunkGrace); err != nil || res.Bundles != want || res.DIFs != 0 {
+			t.Fatalf("sweep %d = %+v, %v, want %d bundles and no debug files", run, res, err, want)
 		}
 	}
 	if n := e.countOf(t, `select count(*) from app_artifact_bundles where checksum like 'a%'`); n != 0 || e.hasBlob(t, key("a")) {
@@ -247,6 +255,57 @@ func TestSweepRemovesFailedBundles(t *testing.T) {
 	for _, sum := range []string{"b", "c", "d"} {
 		if !e.hasBlob(t, key(sum)) {
 			t.Errorf("the file of %s is gone", sum)
+		}
+	}
+}
+
+// The files of an erased project go from both storages while they are being moved.
+func TestSweepDuringAMove(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	pool := e.h.deps.Pool
+	old, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checksum := strings.Repeat("c", 40)
+	org := strconv.FormatInt(e.owner.OrgID, 10)
+	keys := []string{"bundles/" + org + "/" + checksum + "/a.js.map", "difs/" + org + "/" + checksum, chunkKey(checksum)}
+	for _, key := range keys {
+		for _, store := range []replay.BlobStore{old, e.blobs} {
+			if _, err := store.PutIfAbsent(ctx, key, strings.NewReader("text")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, statement := range []string{
+		`insert into app_artifact_bundles(org_id, checksum, chunks, state, site_ids) values ($1, $2, array[$2], 'ok', '{10}')`,
+		`insert into app_dif_uploads(org_id, checksum, name, state, site_ids) values ($1, $2, 'app', 'ok', '{10}')`,
+	} {
+		if _, err := pool.Exec(ctx, statement, e.owner.OrgID, checksum); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `update sites set deleted_at=now(), erased_at=now() where id=10`); err != nil {
+		t.Fatal(err)
+	}
+	blobs := replay.NewMovingStore(pool, &replay.MoveRequest{}, e.blobs, func() (replay.BlobStore, error) { return old, nil })
+	later := time.Now().Add(ChunkGrace + time.Hour)
+	if res, err := Sweep(ctx, pool, blobs, later, ChunkGrace); err == nil || res.Bundles != 0 {
+		t.Fatalf("sweep before the move = %+v, %v; want an error", res, err)
+	}
+	if _, err := old.PutIfAbsent(ctx, "storage-move/marker", strings.NewReader("text")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update instance_settings set settings=jsonb_set(settings, '{replay_migration}', '{"id":"marker","started":true}')`); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := Sweep(ctx, pool, blobs, later, ChunkGrace); err != nil || res.Bundles != 1 || res.DIFs != 1 {
+		t.Fatalf("sweep during the move = %+v, %v", res, err)
+	}
+	for _, folder := range []string{"bundles", "difs"} {
+		if left, err := old.List(ctx, folder); err != nil || len(left) != 0 {
+			t.Errorf("the old storage has %v, %v", left, err)
 		}
 	}
 }

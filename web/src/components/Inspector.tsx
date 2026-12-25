@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { hourLabel, orderedWeekdays, type TrafficMetric } from '@/features/map/trafficGrid'
 import { breakdownLabel } from '@/lib/breakdown-labels'
+import { useSourcesKept } from '@/lib/sources-kept'
 import { metricLabel } from '@/lib/breakdown-metrics'
 import { countryLabel } from '@/lib/country'
 import { fmt } from '@/lib/format'
@@ -32,13 +33,13 @@ export function inspectorDimensionLabel(dimension: string): string {
   return ui.inspector.dimensions[dimension] ?? dimension
 }
 
-export function inspectorTitle(target: InspectTarget): string {
+export function inspectorTitle(target: InspectTarget, sourcesKept = true): string {
   if (target.dimension === 'weekday_hour') {
     const weekday = orderedWeekdays().find((day) => day.index === Number(target.values[0]))?.name ?? target.values[0]
     return `${weekday} ${hourLabel(Number(target.values[1]))}`
   }
   const [value, country] = target.values
-  const label = breakdownLabel(target.dimension, value)
+  const label = breakdownLabel(target.dimension, value, sourcesKept)
   return country === undefined ? label : `${label}, ${countryLabel(country)}`
 }
 
@@ -135,6 +136,7 @@ function ValueBody({ target, query, anonymous, onFilter, applied, filter }: Insp
 }
 
 function CrossBreakdown({ dimension, query }: { dimension: string; query: StatsQuery }) {
+  const sourcesAreKept = useSourcesKept()
   const result = useBreakdown({ ...query, metrics: ['visitors'], dimensions: [dimension], limit: 5, compare: undefined })
   const title = ui.inspector.topBy(inspectorDimensionLabel(dimension))
   if (result.isError) return <ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} />
@@ -147,7 +149,7 @@ function CrossBreakdown({ dimension, query }: { dimension: string; query: StatsQ
       <ol className="mt-2 flex flex-col gap-1">
         {rows.map((row, index) => (
           <li key={`${String(row[dimension] ?? '')}:${index}`} className="flex min-w-0 items-center justify-between gap-2 text-sm">
-            <span className="min-w-0 break-words text-muted-foreground">{breakdownLabel(dimension, String(row[dimension] ?? ''))}</span>
+            <span className="min-w-0 break-words text-muted-foreground">{breakdownLabel(dimension, String(row[dimension] ?? ''), sourcesAreKept)}</span>
             <span className="tabular-nums">{fmt.number(Number(row.visitors ?? 0))}</span>
           </li>
         ))}

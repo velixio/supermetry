@@ -35,6 +35,7 @@ function CohortsRoute() {
         orgSlug={org}
         policy={policy}
         siteId={site.id}
+        timeZone={timezone}
         siteSlug={siteSlug}
       />
     </div>

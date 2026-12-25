@@ -120,7 +120,8 @@ func (k *Keys) create(ctx context.Context, principal authz.Principal, name strin
 	if !authz.Can(principal, authz.ActionKeysManage, 0) || principal.Role != authz.RoleKey && principal.UserID == 0 {
 		return "", KeyInfo{}, ErrForbidden
 	}
-	if !authz.ValidScopes(scopes) {
+	// No list means every project. An empty one would be a key for nothing.
+	if !authz.ValidScopes(scopes) || siteIDs != nil && len(siteIDs) == 0 {
 		return "", KeyInfo{}, ErrInvalid
 	}
 	plain, prefix, err := newPlainKey(scopes)

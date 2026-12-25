@@ -30,6 +30,11 @@ const partitionLockTimeout = "2s"
 
 const partitionAttempts = 6
 
+// partitionTry is how long one attempt may take in all. An attempt waits for each lock for
+// partitionLockTimeout at most and then creates empty tables, so only a connection that has
+// fallen silent needs this long. PostgreSQL ends its transaction earlier, see SilenceSettings.
+const partitionTry = time.Minute
+
 // stepwise runs each statement in its own transaction under the partition
 // advisory lock, so partition creation never holds a lock on one parent while
 // waiting for another. Lock timeouts and deadlocks are retried with backoff;
@@ -44,7 +49,7 @@ func (s stepwise) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 func (s stepwise) Exec(ctx context.Context, sql string, args ...any) (tag pgconn.CommandTag, err error) {
-	err = underPartitionLock(ctx, s.pool, cmp.Or(s.attempts, partitionAttempts), func(tx pgx.Tx) error {
+	err = underPartitionLock(ctx, s.pool, cmp.Or(s.attempts, partitionAttempts), func(ctx context.Context, tx pgx.Tx) error {
 		tag, err = tx.Exec(ctx, sql, args...)
 		return err
 	})
@@ -53,23 +58,34 @@ func (s stepwise) Exec(ctx context.Context, sql string, args ...any) (tag pgconn
 
 // createPartitions runs create in one transaction under the partition advisory
 // lock.
-func createPartitions(ctx context.Context, pool *pgxpool.Pool, create func(pgx.Tx) error) error {
+func createPartitions(ctx context.Context, pool *pgxpool.Pool, create func(context.Context, pgx.Tx) error) error {
 	return underPartitionLock(ctx, pool, partitionAttempts, create)
 }
 
-// underPartitionLock tries create again after a lock timeout or a deadlock.
-func underPartitionLock(ctx context.Context, pool *pgxpool.Pool, attempts int, create func(pgx.Tx) error) error {
+// underPartitionLock runs create in a transaction. Every creation of a partition outside the
+// migrations goes through it. It tries again after a lock timeout, a deadlock or a connection
+// that has fallen silent.
+//
+// The transaction holds locks that stop every reader and writer of the parent tables, so it
+// must not outlive its client: the database ends it 10 seconds after the last statement. The
+// first statement also limits the wait for a lock, the partition lock included. Who waits for
+// that one has no lock on a table yet. Who waits for a parent table makes others queue behind
+// it, for the 2 seconds of partitionLockTimeout, and then gives up all its locks.
+func underPartitionLock(ctx context.Context, pool *pgxpool.Pool, attempts int, create func(context.Context, pgx.Tx) error) error {
 	for attempt := 1; ; attempt++ {
-		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true)`, partitionLockTimeout); err != nil {
-				return fmt.Errorf("set partition lock timeout: %w", err)
+		try, cancel := context.WithTimeout(ctx, partitionTry)
+		err := pgx.BeginFunc(try, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(try, `select set_config('lock_timeout', $1, true), `+SilenceSettings, partitionLockTimeout); err != nil {
+				return fmt.Errorf("limit partition creation: %w", err)
 			}
-			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
+			if _, err := tx.Exec(try, `select pg_advisory_xact_lock(hashtext('supermetry:partitions:' || current_schema()))`); err != nil {
 				return fmt.Errorf("lock partition creation: %w", err)
 			}
-			return create(tx)
+			return create(try, tx)
 		})
-		if err == nil || !IsLockError(err) || attempt >= attempts {
+		silent := try.Err() != nil && ctx.Err() == nil
+		cancel()
+		if err == nil || !IsLockError(err) && !silent || attempt >= attempts {
 			return err
 		}
 		select {
@@ -281,7 +297,7 @@ func EnsureDailyPartitions(ctx context.Context, pool *pgxpool.Pool, table string
 	if !from.Before(to) {
 		return nil
 	}
-	return createPartitions(ctx, pool, func(tx pgx.Tx) error {
+	return createPartitions(ctx, pool, func(ctx context.Context, tx pgx.Tx) error {
 		return ensureDailyTimestampPartitions(ctx, tx, table, from, to)
 	})
 }
@@ -294,7 +310,7 @@ func EnsureMonthlyPartitions(ctx context.Context, pool *pgxpool.Pool, table stri
 	if !from.Before(to) {
 		return nil
 	}
-	return createPartitions(ctx, pool, func(tx pgx.Tx) error {
+	return createPartitions(ctx, pool, func(ctx context.Context, tx pgx.Tx) error {
 		return ensureMonthlyDayPartitions(ctx, tx, table, from, to)
 	})
 }
@@ -336,7 +352,7 @@ func EnsureAppEventPartitions(ctx context.Context, pool *pgxpool.Pool, from, to 
 	if !from.Before(to) {
 		return nil
 	}
-	return underPartitionLock(ctx, pool, math.MaxInt, func(tx pgx.Tx) error {
+	return underPartitionLock(ctx, pool, math.MaxInt, func(ctx context.Context, tx pgx.Tx) error {
 		if err := ensureMonthlyTimestampPartitions(ctx, tx, "app_events", from, to); err != nil {
 			return err
 		}
@@ -354,7 +370,7 @@ func EnsureAppActiveDayPartitions(ctx context.Context, pool *pgxpool.Pool, from,
 	if !from.Before(to) {
 		return nil
 	}
-	return createPartitions(ctx, pool, func(tx pgx.Tx) error {
+	return createPartitions(ctx, pool, func(ctx context.Context, tx pgx.Tx) error {
 		return ensureMonthlyDayPartitions(ctx, tx, "app_active_day", from, to)
 	})
 }

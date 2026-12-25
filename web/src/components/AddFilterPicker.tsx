@@ -16,9 +16,14 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { useSuggestions } from '@/features/events/api'
 import { CHANNELS } from '@/lib/channels'
+import { countryName } from '@/lib/country'
+import { countryOptions } from '@/lib/countryOptions'
 import type { Filter, FilterOperator } from '@/lib/search'
 import { interpolate } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 import { shellFilters } from '@/messages/shellFilters'
+
+import { HeaderControlTip, headerIconButton, headerIconLabel } from './HeaderControlTip'
 
 // Labels come from the shellFilters catalogue at render time, keyed by these values.
 const dimensions = [
@@ -42,6 +47,22 @@ function useDebounced<T>(value: T, delayMs: number): T {
 }
 
 const operators: FilterOperator[] = ['is', 'is_not', 'contains', 'starts_with']
+// Countries are stored as codes, so a part of the name would match nothing.
+const countryOperators: FilterOperator[] = ['is', 'is_not']
+
+function CountrySelect({ id, value, countries, onChange }: {
+  id: string
+  value: string
+  countries: { code: string; name: string }[]
+  onChange: (code: string) => void
+}) {
+  return (
+    <select id={id} className="h-9 min-w-0 rounded-lg border bg-background px-3 text-sm" required value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">{shellFilters.picker.chooseCountry}</option>
+      {countries.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+    </select>
+  )
+}
 
 export function AddFilterPicker({
   siteId,
@@ -65,10 +86,10 @@ export function AddFilterPicker({
     ? propertyKey.trim() === '' ? '' : `prop:${propertyKey.trim()}`
     : dimension
   const placeNeedsCountry = actualDimension === 'region' || actualDimension === 'city'
-  const normalizedCountry = countryCode.trim().toUpperCase()
-  const validCountry = /^[A-Z]{2}$/.test(normalizedCountry)
+  const isCountry = actualDimension === 'country'
+  const countries = placeNeedsCountry || isCountry ? countryOptions() : []
   const suggestionDimension = useDebounced(actualDimension, suggestionDelayMs)
-  const suggestionQuery = useDebounced(value, suggestionDelayMs)
+  const suggestionQuery = useDebounced(isCountry ? '' : value, suggestionDelayMs)
   const suggestions = useSuggestions(
     siteId,
     orgId,
@@ -96,11 +117,11 @@ export function AddFilterPicker({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const trimmed = value.trim()
-    if (trimmed === '' || actualDimension === '' || (placeNeedsCountry && !validCountry)) return
+    if (trimmed === '' || actualDimension === '' || (placeNeedsCountry && countryCode === '')) return
     onAdd({
       dimension: actualDimension,
       operator,
-      values: placeNeedsCountry ? [trimmed, normalizedCountry] : [trimmed],
+      values: placeNeedsCountry ? [trimmed, countryCode] : [trimmed],
     })
     setOpen(false)
     setValue('')
@@ -108,12 +129,14 @@ export function AddFilterPicker({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button className="text-muted-foreground hover:text-foreground" type="button" variant="ghost">
-          <PlusIcon data-icon="inline-start" />
-          {t.addFilter}
-        </Button>
-      </DialogTrigger>
+      <HeaderControlTip label={t.addFilter}>
+        <DialogTrigger asChild>
+          <Button aria-label={t.addFilter} className={cn('text-muted-foreground hover:text-foreground', headerIconButton)} type="button" variant="ghost">
+            <PlusIcon data-icon="inline-start" />
+            <span className={headerIconLabel} data-control-label>{t.addFilter}</span>
+          </Button>
+        </DialogTrigger>
+      </HeaderControlTip>
       <DialogContent>
         <form className="contents" onSubmit={submit}>
           <DialogHeader>
@@ -131,6 +154,7 @@ export function AddFilterPicker({
                   setDimension(event.target.value)
                   setPropertyKey('')
                   setCountryCode('')
+                  setOperator('is')
                   setValue('')
                 }}
               >
@@ -152,17 +176,8 @@ export function AddFilterPicker({
             ) : null}
             {placeNeedsCountry ? (
               <Field>
-                <FieldLabel htmlFor="filter-country-code">{t.countryCode}</FieldLabel>
-                <Input
-                  id="filter-country-code"
-                  autoComplete="off"
-                  maxLength={2}
-                  pattern="[A-Za-z]{2}"
-                  placeholder="US"
-                  required
-                  value={countryCode}
-                  onChange={(event) => setCountryCode(event.target.value)}
-                />
+                <FieldLabel htmlFor="filter-country">{shellFilters.dimensions.country}</FieldLabel>
+                <CountrySelect countries={countries} id="filter-country" value={countryCode} onChange={setCountryCode} />
               </Field>
             ) : null}
             <Field>
@@ -173,12 +188,14 @@ export function AddFilterPicker({
                 value={operator}
                 onChange={(event) => setOperator(event.target.value as FilterOperator)}
               >
-                {operators.map((item) => <option key={item} value={item}>{shellFilters.operators[item]}</option>)}
+                {(isCountry ? countryOperators : operators).map((item) => <option key={item} value={item}>{shellFilters.operators[item]}</option>)}
               </select>
             </Field>
             <Field>
               <FieldLabel htmlFor="filter-value">{t.value}</FieldLabel>
-              <Input id="filter-value" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />
+              {isCountry
+                ? <CountrySelect countries={countries} id="filter-value" value={value} onChange={setValue} />
+                : <Input id="filter-value" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} />}
               {actualDimension === 'channel' ? (
                 <div className="flex flex-wrap gap-2" role="group" aria-label={t.suggestedValues}>
                   {channelSuggestions.map((channel) => (
@@ -211,25 +228,29 @@ export function AddFilterPicker({
                 </div>
               ) : suggestions.data && suggestions.data.length > 0 ? (
                 <div className="flex flex-wrap gap-2" role="group" aria-label={t.suggestedValues}>
-                  {suggestions.data.map((suggestion) => (
-                    <Button
-                      key={suggestion.value}
-                      aria-label={interpolate(t.suggestionCount, { value: suggestion.value, count: suggestion.count })}
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                      onClick={() => setValue(suggestion.value)}
-                    >
-                      {suggestion.value}
-                    </Button>
-                  ))}
+                  {suggestions.data.filter((suggestion) => !isCountry || suggestion.value !== '').map((suggestion) => {
+                    const country = placeNeedsCountry ? suggestion.country : undefined
+                    const label = isCountry ? countryName(suggestion.value) : country ? `${suggestion.value} (${countryName(country)})` : suggestion.value
+                    return (
+                      <Button
+                        key={`${suggestion.value}|${country ?? ''}`}
+                        aria-label={interpolate(t.suggestionCount, { value: label, count: suggestion.count })}
+                        size="sm"
+                        type="button"
+                        variant="secondary"
+                        onClick={() => { setValue(suggestion.value); if (country) setCountryCode(country) }}
+                      >
+                        {label}
+                      </Button>
+                    )
+                  })}
                 </div>
               ) : null}
             </Field>
           </FieldGroup>
           <DialogFooter>
             <DialogClose asChild><Button type="button" variant="outline">{t.cancel}</Button></DialogClose>
-            <Button disabled={value.trim() === '' || actualDimension === '' || (placeNeedsCountry && !validCountry)} type="submit">{t.apply}</Button>
+            <Button disabled={value.trim() === '' || actualDimension === '' || (placeNeedsCountry && countryCode === '')} type="submit">{t.apply}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

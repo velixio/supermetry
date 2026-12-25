@@ -1,5 +1,6 @@
 import { countryLabel } from '@/lib/country'
 import { dashboardView } from '@/messages/dashboardView'
+import { en } from '@/messages/en'
 import { ui } from '@/messages/ui'
 
 function screenSizeLabel(value: string): string | undefined {
@@ -10,8 +11,12 @@ function screenSizeLabel(value: string): string | undefined {
   return labels[value]
 }
 
-/** The label a breakdown row shows for a raw dimension value. */
-export function breakdownLabel(dimension: string, value: string): string {
+/**
+ * The label a breakdown row shows for a raw dimension value. Where the project does not keep sources
+ * (see useSourcesKept), an empty source and the channel made from it are not known to be direct visits.
+ */
+export function breakdownLabel(dimension: string, value: string, sourcesKept = true): string {
+  if (!sourcesKept && ((dimension === 'source' && value === '') || (dimension === 'channel' && value === 'Direct'))) return en.revenueReport.direct
   if (value === '' && dimension === 'source') return dashboardView.directNone
   if (value === '') return ui.breakdown.unknown
   if (dimension === 'country') return countryLabel(value)

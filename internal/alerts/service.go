@@ -151,7 +151,8 @@ func (s *Service) DeleteChannel(ctx context.Context, principal authz.Principal, 
 		return ErrForbidden
 	}
 	return s.store.Tx(ctx, func(tx pgx.Tx) error {
-		// The lock makes issue webhooks that are being saved with this channel wait.
+		// The lock waits for alerts and issue webhooks that are being saved with
+		// this channel, so that the check below sees them.
 		if err := tx.QueryRow(ctx, `select id from notification_channels where id=$1 and org_id=$2 for update`, id, principal.OrgID).Scan(&id); err != nil {
 			return fmt.Errorf("lock notification channel: %w", err)
 		}
@@ -172,12 +173,8 @@ func (s *Service) DeleteChannel(ctx context.Context, principal authz.Principal, 
 		case issues:
 			return ErrChannelInUseByIssues
 		}
-		command, err := tx.Exec(ctx, `delete from notification_channels where id=$1 and org_id=$2`, id, principal.OrgID)
-		if err != nil {
+		if _, err := tx.Exec(ctx, `delete from notification_channels where id=$1 and org_id=$2`, id, principal.OrgID); err != nil {
 			return fmt.Errorf("delete notification channel: %w", err)
-		}
-		if command.RowsAffected() == 0 {
-			return pgx.ErrNoRows
 		}
 		return audit.Write(ctx, tx, principal, "notification_channel.deleted", "notification_channel", id, nil)
 	})
@@ -204,7 +201,8 @@ func (s *Service) TestChannel(ctx context.Context, principal authz.Principal, id
 	case ChannelPagerDuty:
 		test.Rule.Severity = "" // an error, not critical
 	case ChannelWebhook:
-		// Receivers know the test by this format.
+		// Receivers know the test by this format. With a template, the text in it is that of
+		// the preview.
 		test = Notification{Kind: AlertTrafficSpike, FiredAt: now, Test: true}
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, platformmail.RequestTimeout)
@@ -793,6 +791,19 @@ func decodeAlertConfig(raw []byte) (*AlertConfig, error) {
 	return &config, nil
 }
 
+// LockChannels returns the channels of the organisation among ids, only those of
+// kind when it is not empty. It holds them until the transaction ends, so that
+// none is deleted before the alert that names it is saved.
+func LockChannels(ctx context.Context, tx pgx.Tx, orgID int64, ids []int64, kind ChannelKind) ([]int64, error) {
+	rows, err := tx.Query(ctx, `select id from notification_channels
+		where org_id=$1 and id=any($2) and ($3='' or kind=$3)
+		order by id for key share`, orgID, ids, string(kind))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
 func validateAlertRelations(ctx context.Context, tx pgx.Tx, orgID int64, siteID int32, input AlertInput) error {
 	var siteKind string
 	if err := tx.QueryRow(ctx, `select kind from sites where id=$1 and org_id=$2 and deleted_at is null`, siteID, orgID).Scan(&siteKind); err != nil {
@@ -801,11 +812,11 @@ func validateAlertRelations(ctx context.Context, tx pgx.Tx, orgID int64, siteID 
 	if !input.Kind.AllowedOnSiteKind(siteKind) {
 		return ErrInvalid
 	}
-	var channelCount int
-	if err := tx.QueryRow(ctx, `select count(*) from notification_channels where org_id=$1 and id=any($2)`, orgID, input.ChannelIDs).Scan(&channelCount); err != nil {
+	held, err := LockChannels(ctx, tx, orgID, input.ChannelIDs, "")
+	if err != nil {
 		return err
 	}
-	if channelCount != len(input.ChannelIDs) {
+	if len(held) != len(input.ChannelIDs) {
 		return ErrInvalid
 	}
 	if input.Rule != nil {
@@ -822,21 +833,21 @@ func validateAlertRelations(ctx context.Context, tx pgx.Tx, orgID int64, siteID 
 				}
 			case ActionNotifyOwner:
 				fallbacks := uniqueIDs(action.FallbackChannelIDs)
-				var found int
-				if err := tx.QueryRow(ctx, `select count(*) from notification_channels where org_id=$1 and id=any($2)`, orgID, fallbacks).Scan(&found); err != nil {
+				found, err := LockChannels(ctx, tx, orgID, fallbacks, "")
+				if err != nil {
 					return err
 				}
-				if found != len(fallbacks) {
+				if len(found) != len(fallbacks) {
 					return invalidField(path+".fallback_channel_ids", "has a channel that does not exist")
 				}
 			}
 		}
 		if hooks := input.Rule.WebhookChannelIDs(); len(hooks) > 0 {
-			var webhookCount int
-			if err := tx.QueryRow(ctx, `select count(*) from notification_channels where org_id=$1 and kind='webhook' and id=any($2)`, orgID, hooks).Scan(&webhookCount); err != nil {
+			webhooks, err := LockChannels(ctx, tx, orgID, hooks, ChannelWebhook)
+			if err != nil {
 				return err
 			}
-			if webhookCount != len(uniqueIDs(hooks)) {
+			if len(webhooks) != len(uniqueIDs(hooks)) {
 				return invalidField("actions", "a webhook action needs channels of kind webhook")
 			}
 		}

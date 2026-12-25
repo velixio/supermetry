@@ -1,11 +1,11 @@
 import { fmt } from '@/lib/format'
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
 import { bucketKey, type Granularity } from '../pixels/buckets'
 import type { DayCount, HourCount } from './types'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 
-const t = en.linksUi
+const t = mainLinks
 
 /** Inclusive list of calendar days (YYYY-MM-DD) between two dates. */
 export function daysBetween(from: string, to: string): string[] {

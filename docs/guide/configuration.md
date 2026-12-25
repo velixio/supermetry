@@ -71,7 +71,7 @@ proxy_set_header X-Forwarded-Host $host;
 
 A full example is in the nginx example in `deploy/nginx/`. Its header comment suggests `SUPERMETRY_LISTEN=127.0.0.1:8787` and `SUPERMETRY_TRUSTED_PROXIES=<nginx source IP>/32`. If a CDN or another proxy sits in front of nginx, `$remote_addr` is that proxy's address; see source (`internal/ingest/`) for which headers are read.
 
-The proxy should talk HTTP/1.1 or newer to Supermetry. Supermetry breaks off the connection when a download fails partway, and over HTTP/1.0 a proxy cannot tell that from the regular end: a CSV export can then look complete although rows are missing. nginx uses HTTP/1.0 by default before version 1.29.7, and older files from `supermetry install` do not set the version. If your nginx file (for example `/etc/nginx/conf.d/supermetry.conf`) has no such line, add it next to `proxy_pass`, then run `nginx -t` and reload nginx:
+The proxy should talk HTTP/1.1 or newer to Supermetry. Supermetry breaks off the connection when a download fails partway, and over HTTP/1.0 a proxy cannot tell that from the regular end: a CSV export can then look complete although rows are missing, and a session replay although its end is missing. nginx uses HTTP/1.0 by default before version 1.29.7, and older files from `supermetry install` do not set the version. If your nginx file (for example `/etc/nginx/conf.d/supermetry.conf`) has no such line, add it next to `proxy_pass`, then run `nginx -t` and reload nginx:
 
 ```nginx
 proxy_http_version 1.1;
@@ -105,6 +105,14 @@ Each site also has its own intake paths under `/e/<site public ID>`. None of the
 A site's script (`/js/<site>.js`) uses the neutral paths when it is loaded straight from `SUPERMETRY_BASE_URL`. When it is loaded from any other origin, such as a first-party proxy that forwards only the classic paths, it keeps the classic paths, so existing proxies keep working. The script names its lazily loaded modules by short code (`?m=v,h,r`), so its URL never contains `replay` or `heatmap`. The server rejects a request whose body or `?s=` names a site other than the one in the path. The classic paths stay available.
 
 Neutral paths do not help when a filter list blocks the Supermetry host itself. A first-party proxy on your own domain, or server-side events, avoids that: see [Ad blockers](ad-blockers.md).
+
+### Refused hosts
+
+A project counts only events from its allowed domains. When the server refuses events from another host, **Settings, Installation** and the page after creating a project show its name for 24 hours after the last refused event, with a button to allow it. Only people who may change the project see this.
+
+- Anybody can send events with any host name. Allow only names of your own site.
+- The server keeps at most five names for each project, the most frequent ones, for up to 1,000 projects. A host with few events may therefore not appear. It leaves out IP addresses, `localhost` and names of local networks.
+- The names are only in the memory of the server that refused the events. They are gone after a restart, and with several servers each one shows only its own.
 
 ### Referrer spam list
 
@@ -185,7 +193,7 @@ Alert emails and the emails of issue webhooks have up to 1 minute for each recip
 
 Other channels of the same alert go on meanwhile. An alert whose email waits sends nothing new until that email is sent or given up. While the mail server works, however slowly, each email gets its turn. When Supermetry tried for an hour and the server got as far as no recipient, an alert email that waited that long is given up. Time in which the server was not tried, such as a downtime of Supermetry, does not count. An issue webhook that waits holds up no other one, and is given up in the same way after 24 hours. The notification history shows what was given up; for alerts, **Retry delivery** sends it to those who do not have it.
 
-Password resets, invitations, changes of the email address and test notifications wait up to 45 seconds for the mail server. Keep `SUPERMETRY_HTTP_WRITE_TIMEOUT` (60 seconds by default) above that, otherwise the browser gets no answer when the mail server is slow.
+Invitations, password links that an administrator sends and test notifications wait up to 45 seconds for the mail server. Password resets from the sign-in page and changes of the email address are sent in the background, with three tries; when the server stops, it finishes them for up to 3 seconds. One client address can ask for 20 of these emails in 8 minutes; after that it gets the answer 429, and the server log says `email not queued` with the reason `too many of one client`: if this happens to people who have nothing to do with each other, a proxy is probably missing from [`SUPERMETRY_TRUSTED_PROXIES`](#how-supermetry_trusted_proxies-works), so that all of them seem to have its address. For one signed-in account the same number counts, but the page does not say so: the only sign is the log line with the reason `too many of one user`. Keep `SUPERMETRY_HTTP_WRITE_TIMEOUT` (60 seconds by default) above that, otherwise the browser gets no answer when the mail server is slow.
 
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
@@ -197,6 +205,21 @@ Password resets, invitations, changes of the email address and test notification
 | `SUPERMETRY_SMTP_TLS` | Connection security: `starttls` (upgrade a plain connection, port 587), `implicit` (TLS from the first byte, SMTPS, port 465) or `none` (plain; only for a trusted local relay, and a username is then refused). When unset, `SUPERMETRY_SMTP_STARTTLS` applies, and port `465` with neither set means `implicit`. Certificates are always verified (TLS 1.2 or later). Setting both variables to conflicting values is a startup error. | `starttls` | `implicit` |
 | `SUPERMETRY_SMTP_STARTTLS` | Boolean; use STARTTLS. Older switch, kept for compatibility; prefer `SUPERMETRY_SMTP_TLS`. | `true` | `true` |
 | `SUPERMETRY_SMTP_HELO` | Host name announced in the SMTP greeting (EHLO). Use a real, resolvable name. Default: the host of `SUPERMETRY_BASE_URL`, else the domain of `SUPERMETRY_SMTP_FROM`, else `localhost`. Some mail providers hold mail from a client that says `localhost` for a minute or more. | derived | `app.example.com` |
+
+## Single sign-on
+
+People sign in through an OpenID Connect provider. The guide [Single sign-on](single-sign-on.md) explains the setup, provider by provider. Everything is off while the first three are empty; they must be set together.
+
+| Variable | Meaning | Default | Example |
+|---|---|---|---|
+| `SUPERMETRY_OIDC_ISSUER` | The provider's issuer, exactly as in its discovery document. | empty | `https://id.example.com/realms/example` |
+| `SUPERMETRY_OIDC_CLIENT_ID` | Client ID at the provider. | empty | `supermetry` |
+| `SUPERMETRY_OIDC_CLIENT_SECRET` | Client secret. Treat as a secret. | empty | `CHANGE_ME` |
+| `SUPERMETRY_OIDC_NAME` | Name of the provider in the dashboard and in emails, at most 40 characters. | `SSO` | `Example ID` |
+| `SUPERMETRY_OIDC_MFA` | Who asks for the second factor: `local` (Supermetry, from everyone who turned it on) or `provider` (Supermetry asks for no code after a sign-in through the provider). Use `provider` only if the provider requires a second factor from everyone. | `local` | `provider` |
+| `SUPERMETRY_OIDC_SESSION_HOURS` | When a session opened through the provider ends, in hours, 1 to 720. | `24` | `12` |
+| `SUPERMETRY_ALLOW_PRIVATE_OIDC` | Boolean. Allow a provider in a private network or on this host, there also over plain `http`. | `false` | `true` |
+| `SUPERMETRY_PASSWORD_SIGNIN` | Boolean. `false` leaves the provider as the only way to sign in, and needs a configured provider. All servers on one database need the same value; restart every one after a change. Read [Only single sign-on](single-sign-on.md#only-single-sign-on) first. | `true` | `false` |
 
 ## Development and benchmark only
 

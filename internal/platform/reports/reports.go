@@ -132,10 +132,13 @@ func (r *Reports) Due(now time.Time) ([]Subscription, error) {
 	return due, nil
 }
 
+// MailEnabled tells whether this server can send email. Without it no report is sent.
+func (r *Reports) MailEnabled() bool { return r.mailer != nil && r.mailer.Enabled() }
+
 // Job returns the scheduler job that delivers due reports.
 func (r *Reports) Job() scheduler.Job {
 	return scheduler.Job{Name: "email-reports", Every: 15 * time.Minute, Run: func(ctx context.Context) error {
-		if r.mailer == nil || !r.mailer.Enabled() {
+		if !r.MailEnabled() {
 			return nil
 		}
 		ctx = querylimit.Background(ctx)

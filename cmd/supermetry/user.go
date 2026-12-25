@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"supermetry/internal/config"
 	"supermetry/internal/db"
+	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
 	platformcrypto "supermetry/internal/platform/crypto"
 	"supermetry/internal/platform/mail"
@@ -57,6 +59,9 @@ func createUser(ctx context.Context, args []string, output io.Writer) error {
 		return err
 	}
 	defer closeServices()
+	if cfg.OIDC != nil && cfg.OIDC.PasswordSignInOff {
+		return admin.ErrInvitationOnly
+	}
 	accounts := users.New(data)
 	organizations := orgs.New(data)
 	temporaryPassword, _ := platformcrypto.NewToken("")
@@ -77,7 +82,7 @@ func createUser(ctx context.Context, args []string, output io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("create user: %w", err)
 	}
-	link, err := authService.StartReset(ctx, *email)
+	link, err := authService.OperatorReset(ctx, *email, false)
 	if err != nil {
 		return resetError(err)
 	}
@@ -95,10 +100,26 @@ func resetError(err error) error {
 	return errors.New("start password reset: " + mail.ErrorDetail(err))
 }
 
+const resetPasswordHelp = `Usage: supermetry user reset-password --email EMAIL [--print]
+
+Sends a link to set a new password. Without a mail server, or with --print, the
+link is printed instead. It works once and expires after 1 hour, or after 24
+hours for an account that has never signed in.
+
+Whoever has the link can set the password. Printed output can stay in the
+history of your terminal or in the logs of a CI job.
+
+`
+
 func resetUserPassword(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("user reset-password", flag.ContinueOnError)
 	flags.SetOutput(output)
 	email := flags.String("email", "", "user email")
+	printLink := flags.Bool("print", false, "print the link instead of sending it by email")
+	flags.Usage = func() {
+		fmt.Fprint(output, resetPasswordHelp)
+		flags.PrintDefaults()
+	}
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -110,9 +131,15 @@ func resetUserPassword(ctx context.Context, args []string, output io.Writer) err
 		return err
 	}
 	defer closeServices()
-	link, err := authService.StartReset(ctx, *email)
+	link, err := authService.OperatorReset(ctx, *email, *printLink)
 	if err != nil {
 		return resetError(err)
+	}
+	if *printLink && link == "" {
+		return errors.New("no user with that email")
+	}
+	if cfg.OIDC != nil && cfg.OIDC.PasswordSignInOff {
+		slog.Warn("Password sign-in is off, so the new password may only confirm actions. To let everyone sign in with one, set SUPERMETRY_PASSWORD_SIGNIN=true and restart the server")
 	}
 	if link != "" {
 		fmt.Fprintln(output, link)

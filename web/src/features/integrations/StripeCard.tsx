@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
+import { TimesIn } from '@/components/TimesIn'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -9,14 +10,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { copyText } from '@/lib/clipboard'
-import { formatCurrency, formatDateTime, formatNumber } from '@/lib/i18n/intl'
-import { en } from '@/messages/en'
+import { fmt } from '@/lib/format'
+import { formatCurrency, formatNumber } from '@/lib/i18n/intl'
+import { mainIntegrations } from '@/messages/mainIntegrations'
 
 import {
   useConfigureStripe, useDisconnectStripe, useEnableStripe, useStripe, type StripeIntegration,
 } from './api'
 
-const t = en.integrationsUi
+const t = mainIntegrations
 const s = t.stripe
 
 export type StripeState = 'off' | 'pending' | 'active' | 'error'
@@ -160,15 +162,16 @@ function EventList({ events }: { events: string[] }) {
   )
 }
 
-function StatusDetails({ status }: { status: StripeIntegration }) {
+function StatusDetails({ status, timezone }: { status: StripeIntegration; timezone: string }) {
   return (
     <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
       <div>
         <dt className="text-muted-foreground">{s.lastEvent}</dt>
         <dd className="break-words font-medium">
           {status.last_event_at
-            ? `${formatDateTime(status.last_event_at, { dateStyle: 'medium', timeStyle: 'short' })}${status.last_event_type ? ` · ${status.last_event_type}` : ''}`
+            ? `${fmt.dateTime(status.last_event_at, timezone)}${status.last_event_type ? ` · ${status.last_event_type}` : ''}`
             : s.never}
+          {status.last_event_at ? <TimesIn className="font-normal" timeZone={timezone} /> : null}
         </dd>
       </div>
       <div>
@@ -189,7 +192,7 @@ function StatusDetails({ status }: { status: StripeIntegration }) {
   )
 }
 
-export function StripeCard({ siteId, orgId, canManage }: { siteId: number; orgId: number; canManage: boolean }) {
+export function StripeCard({ siteId, orgId, timezone, canManage }: { siteId: number; orgId: number; timezone: string; canManage: boolean }) {
   const stripe = useStripe(siteId, orgId)
   const enable = useEnableStripe(siteId, orgId)
   const disconnect = useDisconnectStripe(siteId, orgId)
@@ -233,7 +236,7 @@ export function StripeCard({ siteId, orgId, canManage }: { siteId: number; orgId
             : <p className="text-sm text-destructive" role="alert">{s.currencyMissing}</p>}
           {state === 'error' && status.last_error ? <p className="text-sm text-destructive" role="status">{s.lastError(status.last_error)}</p> : null}
           {status.last_event_livemode === false ? <p className="text-sm" role="status">{s.testMode}</p> : null}
-          <StatusDetails status={status} />
+          <StatusDetails timezone={timezone} status={status} />
 
           {canManage ? (
             <ol className="flex list-decimal flex-col gap-4 ps-5 text-sm">

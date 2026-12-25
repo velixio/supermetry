@@ -59,6 +59,13 @@ describe('AppHeader outside an organization', () => {
     expect(onOpenPalette).toHaveBeenCalledOnce()
   })
 
+  it('does not animate the width of the search field, which pushes the controls of the page about', async () => {
+    const header = await show('/app/account/profile')
+    const trigger = within(header).getByRole('button', { name: 'Search or jump to…' })
+    expect(trigger).not.toHaveClass('transition-all')
+    expect(trigger).toHaveClass('transition-[color,background-color,box-shadow]')
+  })
+
   it('shows no breadcrumbs for an organization the user has no membership in', async () => {
     const header = await show('/app/missing')
     expect(within(header).queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
@@ -75,6 +82,13 @@ describe('AppHeader live badge', () => {
     useLiveSummary.mockClear()
     await show('/app/acme/desk', vi.fn(), '', false, { membership, site: { id: 8, name: 'Desk', kind: 'app' }, requestedSite: 'desk' })
     expect(useLiveSummary).not.toHaveBeenCalled()
+  })
+
+  it('keeps room for three digits before the number is known', async () => {
+    useLiveSummary.mockReturnValue({ data: undefined, isPending: true })
+    const header = await show('/app/acme/docs', vi.fn(), '', false, { membership, site: { id: 7, name: 'Docs', kind: 'web' }, requestedSite: 'docs' })
+    const label = within(header).getByText('— live')
+    expect(label.getAttribute('data-room')).toBe('888 live')
   })
 })
 

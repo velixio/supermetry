@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,7 @@ import (
 	"supermetry/internal/appissues"
 	"supermetry/internal/apprelease"
 	"supermetry/internal/db"
+	"supermetry/internal/lateerase"
 )
 
 const (
@@ -27,7 +29,6 @@ const (
 	defaultFlushEvery = time.Second
 	shutdownTimeout   = 15 * time.Second
 	silenceTimeout    = 10 * time.Second // below shutdownTimeout, so a stop can still learn the outcome
-	defaultRetryDelay = time.Second
 	fkViolation       = "23503"
 )
 
@@ -64,6 +65,8 @@ type Writer struct {
 	// When the database last took events, and events of an issue among them.
 	storedAt, issueStoredAt time.Time
 
+	oldest atomic.Pointer[time.Time] // see noteOldest
+
 	mu         sync.Mutex
 	secrets    map[int32][]byte
 	partitions map[time.Time]struct{}
@@ -86,7 +89,9 @@ func NewWriter(pool *pgxpool.Pool, in *Intake, cfg WriterConfig) *Writer {
 		secrets: map[int32][]byte{}, partitions: map[time.Time]struct{}{},
 		oldBuilds: newOldBuilds(),
 	}
-	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error { return pgx.BeginFunc(ctx, w.pool, fn) }
+	w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+		return pgx.BeginTxFunc(ctx, w.pool, lateerase.TxOptions, fn)
+	}
 	return w
 }
 
@@ -140,8 +145,9 @@ func (g *issueGroup) scanUpsert(row pgx.Row) error {
 // limitSilence makes the database end a transaction whose client has vanished
 // behind a dead network path. Until then its rows stay locked and the outcome of
 // its commit unknown, which without this takes as long as TCP does: hours.
-const limitSilence = `select set_config('idle_in_transaction_session_timeout', $1, true),
-set_config('tcp_keepalives_idle', '10', true), set_config('tcp_keepalives_interval', '5', true), set_config('tcp_keepalives_count', '3', true)`
+//
+// It also takes the lock that erasures wait for, see lateerase.Lock.
+var limitSilence = `select ` + db.SilenceSettings + `, set_config('idle_in_transaction_session_timeout', $1, true), ` + lateerase.LockSQL
 
 // errRehearsed ends a write that was only a test of the database.
 var errRehearsed = errors.New("rolled back on purpose")
@@ -223,8 +229,16 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 
 	var xid string // set once everything but the commit has succeeded
 	var looked []oldBuild
-	err := w.runTx(ctx, func(tx pgx.Tx) error {
+	waited := 0
+	if rehearsal {
+		waited = len(live)
+	}
+	store := func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, limitSilence, strconv.FormatInt(w.silenceLimit.Milliseconds(), 10)); err != nil {
+			return err
+		}
+		live, err := withoutErased(ctx, tx, live, secrets, &waited)
+		if err != nil {
 			return err
 		}
 		if len(order) > 0 {
@@ -278,6 +292,10 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 					e.Fingerprint, e.GroupingVersion = g.fingerprint, g.groupingVersion
 				}
 			}
+			var sourceSite any
+			if e.SourceSiteID != 0 {
+				sourceSite = e.SourceSiteID
+			}
 			secret := secrets[q.SiteID]
 			rows = append(rows, []any{
 				q.SiteID, e.TS, q.ReceivedAt, e.ID, issueID, e.Kind, e.Level, e.Handled,
@@ -285,12 +303,12 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 				e.ErrorType, e.ExitReason, e.Signal, e.ExitCode, e.Frames, e.Fingerprint, int32(e.Occurrences),
 				mac(secret, e.InstallID), mac(secret, e.SessionID), e.Tags,
 				e.MessageHash, e.Culprit, e.Transaction, e.TraceID, e.SpanID, e.UserHash, e.SDKName, e.SDKVersion, e.Dist, e.Symbolication, groupingVersion(e),
+				sourceSite,
 			})
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"app_events"}, eventColumns, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
-		var err error
 		if looked, err = regress(ctx, tx, order, live, w.oldBuilds.known(order)); err != nil {
 			return err
 		}
@@ -298,7 +316,15 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 			return errRehearsed
 		}
 		return tx.QueryRow(ctx, `select pg_current_xact_id()::text`).Scan(&xid)
-	})
+	}
+	err := w.runTx(ctx, store)
+	for errors.Is(err, errErasedFirst) {
+		if err = lateerase.Wait(ctx, w.pool); err != nil {
+			err = &uncheckedError{err}
+			break
+		}
+		err = w.runTx(ctx, store)
+	}
 	if err != nil && xid != "" {
 		err = &unclearCommit{xid: xid, sample: live[0], cause: err}
 	}
@@ -342,6 +368,7 @@ var eventColumns = []string{
 	"error_type", "exit_reason", "signal", "exit_code", "frames", "fingerprint", "occurrences",
 	"install_hash", "session_hash", "tags",
 	"message_hash", "culprit", "transaction", "trace_id", "span_id", "user_hash", "sdk_name", "sdk_version", "dist", "symbolication", "grouping_version",
+	"source_site_id",
 }
 
 // issueTitle prefers the normaliser's title.

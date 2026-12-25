@@ -482,10 +482,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out := h.process(site, key, env, cspEvents, req, places, now)
+	// A report can have files, which are not stored.
+	if out.reports == 0 && out.reportsFull > 0 && !slices.ContainsFunc(env.Items, func(it Item) bool { return !isFeedbackItem(it.Type) && it.Type != "attachment" }) {
+		out.queueFull++ // nothing else is in the envelope, so none of it is accepted
+	}
+	refused := out.accepted == 0 && out.queueFull > 0
+	if !refused { // the sender will not send these again
+		for range out.unstored {
+			h.intake.Drop(site, now, dropstats.AppNotStored)
+		}
+	}
 	switch {
-	case out.accepted == 0 && out.queueFull > 0:
+	case refused:
 		h.countBusy(site, now, out)
 		hdr.Set("Retry-After", "5")
+		if limits := out.fullLimits(); limits != "" {
+			hdr.Set("X-Sentry-Rate-Limits", limits)
+		}
 		h.fail(w, http.StatusServiceUnavailable, "ingest queue full")
 	case out.accepted == 0 && out.rateLimited > 0:
 		hdr.Set("Retry-After", "60")
@@ -581,6 +594,9 @@ type outcome struct {
 	dropped                          int // items refused by a full queue that count as drops already
 	spanLimited                      int // items over the span budget (also counted in rateLimited when nothing fit)
 	logLimited                       int // log items over the daily quota
+	reports, reportsFull             int // feedback that was queued, and that found its queue full
+	eventsFull, logsFull, spansFull  int // items that found their queue full (also counted in queueFull)
+	unstored                         int // log records, spans, feedback and sessions that found their queue full
 	eventID                          string
 }
 
@@ -606,6 +622,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 		switch {
 		case res.QueueFull:
 			out.queueFull++
+			out.eventsFull++
 			out.dropped++
 		case res.Reason == appingest.ReasonRateLimited:
 			out.rateLimited++
@@ -628,18 +645,24 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 	// The first minidump that fits travels with the event to symbolication; it
 	// is processed in memory and never stored.
 	var dump []byte
+	largeDump := false
 	for _, it := range env.Items {
 		if it.Type == "attachment" && it.AttachmentType == "event.minidump" {
 			ctx.HasMinidump = true
 			switch {
 			case len(it.Payload) > MaxMinidump:
 				h.stats.Add("minidump_too_large", 1)
+				largeDump = true
 			case dump == nil && h.symb != nil:
 				dump = it.Payload
 			case h.symb == nil:
 				h.stats.Add("minidump_unprocessed", 1)
 			}
 		}
+	}
+	if ctx.HasMinidump && !slices.ContainsFunc(env.Items, func(it Item) bool { return it.Type == "event" }) {
+		h.stats.Add("minidump_without_event", 1)
+		h.intake.Drop(site, now, dropstats.AppInvalid)
 	}
 	prep := h.prepareAttachments(env.Items)
 	perf := h.perfOn(site)
@@ -695,9 +718,13 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 				out.eventID = ev.ID
 			}
 			applyRow(&ev, body.Row)
+			body.ReceivedAt, body.InstallID = now, ev.InstallID
+			unreadable := largeDump && dump == nil // no other dump of the request took its place
+			largeDump = false
 			if dump != nil {
 				body.Minidump, dump = dump, nil
 			}
+			skipped := false
 			if h.symb != nil && (h.symb.wants(body) || len(body.Minidump) > 0) {
 				// The queued event is accepted later, so answer an exhausted
 				// budget now: the sender must see 429, not a silent 200.
@@ -710,20 +737,19 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 				place := places.Split() // the sender gets its answer now, so the room must last
 				if h.symb.SubmitWith(ev, body, body.Row.SDKFingerprint, func(ev appingest.Event, body appingest.Body) {
 					defer place.Release()
-					if place.Accept(site, budgetKey, now, ev).Reason == "" && h.bodies != nil && !h.bodies.Enqueue(body) {
-						h.stats.Add("body_queue_full", 1)
+					if place.Accept(site, budgetKey, now, ev).Reason == "" {
+						h.storeBody(site, now, body, incomplete{unreadable || body.BadMinidump, body.Unfinished, req.EventLost})
 					}
 				}) {
 					continue
 				}
 				places.Join(place)
+				skipped = true
 			}
 			body.Minidump = nil // not processed: the dump is dropped, never stored
-			if count(places.Accept(site, budgetKey, now, ev)) && h.bodies != nil {
+			if count(places.Accept(site, budgetKey, now, ev)) {
 				body.Attachments, body.Files = prep.Metas, prep.Files
-				if !h.bodies.Enqueue(body) {
-					h.stats.Add("body_queue_full", 1)
-				}
+				h.storeBody(site, now, body, incomplete{unreadable, skipped, req.EventLost})
 			}
 		case "session", "sessions":
 			events, updates, start, err := parseSession(it.Payload, ctx, site, now)
@@ -750,8 +776,8 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 					count(res)
 					continue
 				}
-				if h.sessions != nil {
-					h.sessions.Enqueue(u) // a full queue counts itself
+				if h.sessions != nil && !h.sessions.Enqueue(u) {
+					out.unstored++
 				}
 			}
 		case "check_in":
@@ -776,12 +802,16 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 			switch {
 			case err != nil:
 				h.stats.Add("feedback_invalid", 1)
+				h.intake.Drop(site, now, dropstats.AppInvalid)
 			case h.feedback == nil:
 				h.stats.Add("feedback_discarded", 1)
 			case h.feedback.Add(item):
 				h.stats.Add("feedback_stored", 1)
+				out.reports++
 			default:
 				h.stats.Add("feedback_dropped", 1)
+				out.reportsFull++
+				out.unstored++
 			}
 		case "client_report":
 			if counts, err := ParseClientReport(it.Payload); err == nil {
@@ -811,6 +841,32 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 		}
 	}
 	return out
+}
+
+// incomplete is what an accepted event is stored without.
+type incomplete struct {
+	unreadable bool // a crash dump that could not be used
+	skipped    bool // symbolication had no room for it, or failed
+	eventLost  bool // see RequestMeta.EventLost
+}
+
+// storeBody queues the details of an accepted event and counts what the event is
+// stored without. Skipped symbolication and lost details count once together; the
+// other two reasons are independent of them.
+func (h *Handler) storeBody(site sites.Site, now time.Time, body appingest.Body, without incomplete) {
+	if without.eventLost {
+		h.intake.Drop(site, now, dropstats.AppMinidumpEventLost)
+	}
+	if without.unreadable {
+		h.intake.Drop(site, now, dropstats.AppMinidumpUnreadable)
+	}
+	if h.bodies != nil && !h.bodies.Enqueue(body) {
+		h.stats.Add("body_queue_full", 1)
+		without.skipped = true
+	}
+	if without.skipped {
+		h.intake.Drop(site, now, dropstats.AppDetailsSkipped)
+	}
 }
 
 func isFeedbackItem(t string) bool { return t == "feedback" || t == "user_report" }

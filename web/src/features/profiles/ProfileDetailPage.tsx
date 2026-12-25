@@ -5,6 +5,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
 import { ListPager } from '@/components/ListPager'
+import { TimesIn } from '@/components/TimesIn'
 import { ReplayLink } from '@/components/replay/ReplayLink'
 import { ReplayOverlay, type ReplayOverlayRow } from '@/components/replay/ReplayOverlay'
 import {
@@ -25,6 +26,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { Role } from '@/components/Sidebar'
+import { fmt } from '@/lib/format'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 import { useDeleteProfile, useProfile, useProfileErasure, useRetryProfileErasure, type ErasureRequest, type ErasureStatus } from './api'
@@ -64,7 +66,7 @@ function ProfileErasureState({
         <Badge variant={failed ? 'destructive' : done ? 'outline' : 'secondary'}>
           {failed ? t.failed : done ? t.done : t.inProgress}
         </Badge>
-        {failed && lastError ? <p className="text-sm text-muted-foreground">{lastError}</p> : null}
+        {!done && lastError ? <p className="text-sm text-muted-foreground">{lastError}</p> : null}
         {failed ? <Button disabled={retrying} onClick={() => onRetry(erasureId)}>{t.retry}</Button> : null}
         {done ? (
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">
@@ -83,7 +85,9 @@ function ProfileErasureState({
 
 function ProfileDetailPageContent({
   profileId,
+  timeZone,
   siteId,
+  app,
   orgId,
   role,
   onDeleted,
@@ -98,7 +102,10 @@ function ProfileDetailPageContent({
   onReplayChange,
 }: {
   profileId: number
+  /** Zone of the project. */
+  timeZone: string
   siteId: number
+  app: boolean
   orgId: number
   role: Role
   onDeleted: () => void
@@ -121,16 +128,13 @@ function ProfileDetailPageContent({
   const retryErasure = useRetryProfileErasure(orgId)
   const canDelete = role === 'owner' || role === 'admin'
 
-  if (profile.isError) return <ErrorState level="page" detail={profile.error?.message} onRetry={() => void profile.refetch?.()} />
-  if (profile.isPending || !profile.data) return <Skeleton className="h-72 w-full" />
-  if (profile.data.site_id !== siteId) return <AccessDenied subject={t.deniedOtherProjectSubject} />
-  const data = profile.data as Paged<typeof profile.data>
+  // First, because the profile is gone before its recordings are.
   const erasureStatus = erasure.data?.status ?? remove.data?.status
 
   if (erasureId && erasureStatus) {
     return (
       <PageContainer>
-        <PageHeader title={profile.data.external_id} description={t.kind} />
+        <PageHeader title={profile.data?.site_id === siteId ? profile.data.external_id : t.erasure.title} description={t.kind} />
         <ProfileErasureState
           erasureId={erasureId}
           result={erasure.data}
@@ -144,6 +148,10 @@ function ProfileDetailPageContent({
     )
   }
 
+  if (profile.isError) return <ErrorState level="page" detail={profile.error?.message} onRetry={() => void profile.refetch?.()} />
+  if (profile.isPending || !profile.data) return <Skeleton className="h-72 w-full" />
+  if (profile.data.site_id !== siteId) return <AccessDenied subject={t.deniedOtherProjectSubject} />
+  const data = profile.data as Paged<typeof profile.data>
   const replayRows: ReplayOverlayRow[] = []
   const replayIDs = new Set<string>()
   for (const event of profile.data.timeline) {
@@ -167,7 +175,7 @@ function ProfileDetailPageContent({
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>{t.deleteTitle(profile.data.external_id)}</AlertDialogTitle>
-                  <AlertDialogDescription>{t.deleteDescription}</AlertDialogDescription>
+                  <AlertDialogDescription>{app ? `${t.deleteDescriptionApp} ` : null}{t.deleteDescription}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
@@ -202,6 +210,7 @@ function ProfileDetailPageContent({
         <header className="flex flex-col gap-1">
           <h2 className="text-lg font-semibold">{t.recentEvents}</h2>
           <p className="text-sm text-muted-foreground">{t.recentEventsDescription}</p>
+          <TimesIn timeZone={timeZone} />
         </header>
         {profile.data.timeline.length === 0 ? (
           <Empty><EmptyHeader><EmptyTitle>{t.noEventsTitle}</EmptyTitle><EmptyDescription>{t.noEventsDescription}</EmptyDescription></EmptyHeader></Empty>
@@ -212,8 +221,8 @@ function ProfileDetailPageContent({
               <TableBody>
                 {profile.data.timeline.map((event, index) => (
                   <TableRow key={`${event.ts}-${event.name}-${index}`}>
-                    <TableCell>{new Date(event.ts).toLocaleString()}</TableCell>
-                    <TableCell className="font-medium">{event.name || event.kind}</TableCell>
+                    <TableCell>{fmt.dateTime(event.ts, timeZone)}</TableCell>
+                    <TableCell className="font-medium">{event.name || (event.kind === 0 ? pagesSiteProfiles.events.kinds.pageview : pagesSiteProfiles.events.timeOnPage)}</TableCell>
                     <TableCell>{event.path || '—'}</TableCell>
                     {canReplay ? <TableCell>{org && site ? <ReplayLink hasReplay={event.has_replay} org={org} site={site} sessionId={event.session_id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}</TableCell> : null}
                   </TableRow>
@@ -243,6 +252,7 @@ function ProfileDetailPageContent({
           sessionId={replayId}
           site={site}
           siteId={siteId}
+          timeZone={timeZone}
           onOpenChange={(open) => !open && onReplayChange(undefined, { replace: true })}
           onSessionChange={(id) => onReplayChange(id, { replace: true })}
         />

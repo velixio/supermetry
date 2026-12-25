@@ -1,5 +1,7 @@
 import { record, type eventWithTime } from "rrweb";
 
+import { isSecretField, maskEvent, plainAddress } from "./mask";
+
 type ReplayConfig = {
   s: string;
   o: string;
@@ -40,10 +42,10 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
   if (!allowed(supermetry)) return;
   let response: Response;
   try {
-    response = await fetch(endpoint("/api/replay/start", "/s"), {
+    response = await fetch(endpoint("/api/replay/start", "/s") + "?r=2", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ s: config.s, u: location.href, c: !!supermetry._replayConsent }),
+      body: JSON.stringify({ s: config.s, u: plainAddress(location.href), c: !!supermetry._replayConsent }),
     });
   } catch {
     supermetry._replay = undefined;
@@ -81,18 +83,21 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
   let lastActivity = recordedAt;
   let eventChain = Promise.resolve();
   const sentCSS = new Set<string>();
+  // After a failed upload, what follows cannot be played without the lost part. So nothing
+  // is kept until a new snapshot, which is taken after a pause.
+  let paused = false;
+  let failures = 0;
+  let refusals = 0;
+  let lostTrigger: string | undefined;
 
-  const maskInputFn = (text: string, element: HTMLElement) => {
-    const input = element as HTMLInputElement;
-    const sensitive = input.type === "password" || input.type === "hidden" ||
-      (input.autocomplete || "").toLowerCase().startsWith("cc-");
-    return startConfig.mask || sensitive ? "*".repeat(text.length) : text;
-  };
+  const maskInputFn = (text: string, element: HTMLElement) =>
+    startConfig.mask || isSecretField(element) ? "*".repeat(text.length) : text;
 
   let stop: ReturnType<typeof record>;
   stop = record({
     emit(event) {
       if (stopped || !allowed(supermetry)) return;
+      maskEvent(event, startConfig.mask);
       eventChain = eventChain.then(async () => {
         if (cancelUploads || !allowed(supermetry)) return;
         await deduplicateSnapshotCSS(event, sentCSS, config, supermetry, () => !cancelUploads && allowed(supermetry));
@@ -105,7 +110,7 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
     inlineImages: false,
     collectFonts: false,
     checkoutEveryNms: 300_000,
-    maskAllInputs: startConfig.mask,
+    // Not maskAllInputs: rrweb then takes its own list of types, which has no hidden fields.
     maskTextSelector: startConfig.mask ? "*" : undefined,
     maskInputOptions: {
       color: true, date: true, "datetime-local": true, email: true, hidden: true,
@@ -153,6 +158,7 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
       return;
     }
 
+    if (paused) return;
     pending.push(event);
     pendingBytes += size;
     if (pendingBytes >= 64 * 1024) queueFlush(false);
@@ -164,10 +170,15 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
   }
 
   function queueFlush(keepalive: boolean, trigger?: string, events?: eventWithTime[]) {
+    if (paused) return;
     const readyEvents = eventChain;
     const startsPage = firstChunk;
     firstChunk = false;
     flushChain = Promise.all([flushChain, readyEvents]).then(async () => {
+      if (paused) {
+        firstChunk ||= startsPage;
+        return;
+      }
       const batch = events ?? pending;
       if (!events) {
         pending = [];
@@ -190,13 +201,48 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
       });
       if (trigger) query.set("t", trigger);
       totalBytes += compressed.byteLength;
-      await fetch(endpoint("/api/replay/chunk", "/c") + "?" + query, {
+      const response = await fetch(endpoint("/api/replay/chunk", "/c") + "?" + query, {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
         body: compressed,
         keepalive,
       }).catch(() => undefined);
+      // 403 means that the settings are others now: only a new page load asks for them.
+      if (response?.status === 403) {
+        halt(false, true);
+        return;
+      }
+      if (response?.ok) {
+        failures = 0;
+        return;
+      }
+      pause(startsPage, trigger, response?.status);
     });
+  }
+
+  function pause(startsPage: boolean, trigger?: string, status?: number) {
+    if (stopped) return;
+    // The server is there, but does not take the part. A new page helps if it does not
+    // know the recording.
+    const refused = status !== undefined && status < 500 && status !== 429;
+    if (refused && ++refusals > 3) {
+      halt(false, true);
+      return;
+    }
+    paused = true;
+    pending = [];
+    pendingBytes = 0;
+    firstChunk ||= startsPage || refused;
+    lostTrigger ??= trigger;
+    // At random, because after a restart of the server all visitors come back at once.
+    const wait = Math.min(5_000 * 2 ** failures++, 60_000) * (0.5 + Math.random());
+    setTimeout(() => {
+      if (stopped || !allowed(supermetry)) return;
+      paused = false;
+      record.takeFullSnapshot();
+      queueFlush(false, lostTrigger);
+      lostTrigger = undefined;
+    }, wait);
   }
 
   function queueBatches(events: eventWithTime[], keepalive: boolean, trigger?: string) {

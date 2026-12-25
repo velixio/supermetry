@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,10 +178,23 @@ func shapes() []shape {
 	js("metrics summary points", pathMetrics42, metric+`"summary":{"dataPoints":[`, `{}`, `]}}]}]}]}`)
 	js("metrics exponential points", pathMetrics42, metric+`"exponentialHistogram":{"dataPoints":[`, `{}`, `]}}]}]}]}`)
 
+	// Many small fields and one NUL, for which all of them are looked at again.
+	for _, s := range slices.Clone(out) {
+		if s.json || !slices.Contains([]string{"traces valid spans", "traces attributes", "traces events", "logs valid records", "logs attributes", "logs map body", "metrics valid points", "metrics point attributes"}, s.name) {
+			continue
+		}
+		wrap := s.wrap
+		s.name += " and a NUL"
+		s.wrap = func(b []byte) []byte { return append(wrap(b), msg(1, msg(3, []byte{0}))...) } // a schema URL
+		out = append(out, s)
+	}
+	js("traces attributes and a NUL", path42, span+`"name":"\u0000","attributes":[`, `{}`, `]}]}]}]}`)
+	js("logs attributes and a NUL", pathLogs42, log+`"severityText":"\u0000","attributes":[`, `{"value":{"boolValue":true}}`, `]}]}]}]}`)
+
 	// Long texts that are split, encoded or decoded.
 	n := len(out)
 	kv := func(num int, k string, v []byte) []byte { return msg(num, msg(1, []byte(k)), msg(2, v)) }
-	for _, unit := range []string{"/", "a ", "<", "\x01", "\xff", "x"} {
+	for _, unit := range []string{"/", "a ", "<", "\x00", "\x01", "\xff", "x"} {
 		text := func(name, path string, field func([]byte) []byte) {
 			out = append(out, shape{name: fmt.Sprintf("text %s of %q", name, unit), path: path, unit: []byte(unit), wrap: func(b []byte) []byte { return msg(1, msg(2, msg(2, field(b)))) }})
 		}
@@ -211,6 +225,7 @@ func shapes() []shape {
 	text := func(name, path, before, unit, after string) { js("text "+name, path, before, unit, after) }
 	text("name", path42, span+`"name":"`+`\u00e9`, `\u00e9`, `"}]}]}]}`)
 	text("broken name", path42, span+`"name":"`, "\xff", `"}]}]}]}`)
+	text("name of NUL", path42, span+`"name":"`, `\u0000`, `"}]}]}]}`)
 	text("long number", path42, span+`"kind":"1`, `1`, `"}]}]}]}`)
 	for _, unit := range []string{"k", "\xff", `\n`, `\u00e9`, "é"} {
 		text("key of "+unit, path42, `{"`, unit, `":1}`)

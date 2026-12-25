@@ -16,7 +16,10 @@ func (w *Writer) SetTrackingPolicy(mode privacy.Mode, registry sites.Registry) {
 	w.trackingMu.Unlock()
 }
 
-func (w *Writer) identityAllowed(siteID int32) bool {
+// IdentityAllowed reports whether a site may store what can point to a person:
+// profiles, properties, and where a visit came from (referrer, source, campaign).
+// Code that looks up dictionary ids asks first, because a lookup stores the text.
+func (w *Writer) IdentityAllowed(siteID int32) bool {
 	w.trackingMu.RLock()
 	mode, registry := w.trackingMode, w.trackingSites
 	w.trackingMu.RUnlock()
@@ -33,10 +36,10 @@ func (w *Writer) identityAllowed(siteID int32) bool {
 	return mode == privacy.Identified && site.ProfilesEnabled
 }
 
-// pathsAllowed reports whether real paths may be stored for a site: the
+// PathsAllowed reports whether real paths may be stored for a site: the
 // instance is in identified mode and the site is known. A site's profile
 // setting does not matter; unknown or deleted sites fail closed.
-func (w *Writer) pathsAllowed(siteID int32) bool {
+func (w *Writer) PathsAllowed(siteID int32) bool {
 	w.trackingMu.RLock()
 	mode, registry := w.trackingMode, w.trackingSites
 	w.trackingMu.RUnlock()
@@ -60,8 +63,8 @@ func (w *Writer) suppressRestrictedIdentity(events []Event) {
 	for i := range events {
 		e := &events[i]
 		w.enforceRevenueCurrency(e)
-		identityAllowed := w.identityAllowed(e.SiteID)
-		w.validatePathProvenance(e, w.pathsAllowed(e.SiteID))
+		identityAllowed := w.IdentityAllowed(e.SiteID)
+		w.validatePathProvenance(e, w.PathsAllowed(e.SiteID))
 		if identityAllowed {
 			continue
 		}
@@ -96,7 +99,7 @@ func (w *Writer) enforceRevenueCurrency(event *Event) {
 func (w *Writer) suppressRestrictedSessions(snapshots []session.Snapshot) {
 	for i := range snapshots {
 		s := &snapshots[i]
-		if w.identityAllowed(s.SiteID) {
+		if w.IdentityAllowed(s.SiteID) {
 			continue
 		}
 		s.Source, s.UTMSource, s.UTMMedium, s.Medium, s.Campaign = 0, 0, 0, 0, 0

@@ -1,10 +1,10 @@
 import { countryName } from '@/lib/country'
 import { fmt } from '@/lib/format'
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
 import type { PixelStats } from './types'
 
-const t = en.linksUi
+const t = mainLinks
 
 function Rows({ title, rows }: { title: string; rows: { key: string; label: string; count: number }[] }) {
   return (

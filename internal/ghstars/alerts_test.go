@@ -412,6 +412,32 @@ func TestTrendingAlertsUseTheSameSettingsAndDedup(t *testing.T) {
 	}
 }
 
+func TestADeletedOrganizationGetsNoTrendingAlertsAndNoSync(t *testing.T) {
+	e := newAlertEnv(t)
+	org := newOrg(t, e.svc, "gone")
+	id := e.repo(t, org, "acme/hot", 50, []int64{e.channel(t, org, "ops")}, AlertTrendingEntered)
+	ctx := context.Background()
+	set := func(value string) {
+		t.Helper()
+		if _, err := e.svc.pool.Exec(ctx, `update orgs set deleted_at=`+value+` where id=$1`, org); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("now()")
+	e.svc.TrendingEntered(ctx, id, TrendingDetails{Period: "daily", Rank: 4})
+	if got := e.fake.messages(); len(got) != 0 {
+		t.Fatalf("messages = %+v", got)
+	}
+	if err := e.svc.ReconcileRepo(ctx, id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("sync = %v, want ErrNotFound", err)
+	}
+	set("null") // restored
+	e.svc.TrendingEntered(ctx, id, TrendingDetails{Period: "daily", Rank: 4})
+	if got := e.fake.messages(); len(got) != 1 {
+		t.Fatalf("messages after a restore = %+v", got)
+	}
+}
+
 func TestHighestCrossedAndFormatCount(t *testing.T) {
 	for _, c := range []struct{ prev, cur, want int }{
 		{0, 99, 0}, {99, 100, 100}, {100, 100, 0}, {100, 249, 0}, {100, 250, 250},

@@ -107,6 +107,23 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 		twoFactorSetupRequired = status.SetupRequired
 		twoFactorGraceUntil = status.GraceUntil
 	}
+	if cookie, err := r.Cookie(platformauth.CookieName); err == nil && twoFactorSetupRequired && h.deps.Auth != nil {
+		done, err := h.deps.Auth.SecondFactorByProvider(r.Context(), cookie.Value)
+		if err != nil {
+			serviceError(w, err)
+			return
+		}
+		if done {
+			twoFactorSetupRequired, twoFactorGraceUntil = false, nil
+		}
+	}
+	var ssoLinked *bool // nil without a sign-in provider
+	if h.deps.Auth != nil {
+		if ssoLinked, err = h.deps.Auth.SSOConnected(r.Context(), user.ID); err != nil {
+			serviceError(w, err)
+			return
+		}
+	}
 	var impersonatedByEmail *string
 	var impersonationExpiresAt *time.Time
 	if principal.ImpersonatedBy != 0 {
@@ -134,6 +151,8 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 			Email                  string     `json:"email"`
 			Name                   string     `json:"name"`
 			TOTPEnabled            bool       `json:"totp_enabled"`
+			PasswordSet            bool       `json:"password_set"`
+			SSOLinked              *bool      `json:"sso_linked,omitempty"`
 			CreatedAt              time.Time  `json:"created_at"`
 			LastLoginAt            *time.Time `json:"last_login_at,omitempty"`
 			InstanceAdmin          bool       `json:"instance_admin"`
@@ -153,12 +172,14 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 			Email                  string     `json:"email"`
 			Name                   string     `json:"name"`
 			TOTPEnabled            bool       `json:"totp_enabled"`
+			PasswordSet            bool       `json:"password_set"`
+			SSOLinked              *bool      `json:"sso_linked,omitempty"`
 			CreatedAt              time.Time  `json:"created_at"`
 			LastLoginAt            *time.Time `json:"last_login_at,omitempty"`
 			InstanceAdmin          bool       `json:"instance_admin"`
 			TwoFactorSetupRequired bool       `json:"two_factor_setup_required"`
 			TwoFactorGraceUntil    *time.Time `json:"two_factor_grace_until,omitempty"`
-		}{user.ID, user.Email, user.Name, user.TOTPEnabled, user.CreatedAt, user.LastLoginAt, user.IsAdmin, twoFactorSetupRequired, twoFactorGraceUntil},
+		}{user.ID, user.Email, user.Name, user.TOTPEnabled, user.PasswordSet, ssoLinked, user.CreatedAt, user.LastLoginAt, user.IsAdmin, twoFactorSetupRequired, twoFactorGraceUntil},
 		Preferences:            preferences,
 		Memberships:            items,
 		DemoPromptDismissed:    demoPromptDismissed,
@@ -322,7 +343,7 @@ func (h *handler) confirmTOTP(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, "authentication")
 		return
 	}
-	if err := h.deps.Auth.ConfirmTOTP(r.Context(), principal.UserID, request.Code); err != nil {
+	if err := h.deps.Auth.ConfirmTOTP(h.clientContext(r), principal.UserID, request.Code); err != nil {
 		writeAuthError(w, err, http.StatusBadRequest, "Bad request", "verification code is invalid")
 		return
 	}

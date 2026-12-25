@@ -9,6 +9,7 @@ import (
 )
 
 func TestEnsureDailyPartitionsIsIdempotentAndDaily(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := Migrate(ctx, pool); err != nil {

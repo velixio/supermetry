@@ -100,6 +100,11 @@ func MembershipsFor(ctx context.Context, db *Store, userID int64) ([]Membership,
 	return memberships, nil
 }
 
+// OrgWaits is true for a deleted organization o that has a waiting time: it had a project
+// that was not a demo and not erased yet. The project can be erased since, if it was
+// deleted earlier on its own. The erase, a restore and the answers all use this.
+const OrgWaits = `exists(select 1 from sites w where w.org_id=o.id and not w.is_demo and (w.erased_at is null or w.erased_at >= o.deleted_at))`
+
 func DeletedOrgsForOwner(ctx context.Context, q orgRowsQuerier, userID int64, now time.Time) ([]DeletedOrg, error) {
 	rows, err := q.Query(ctx, `
 		select o.id,o.name,o.slug,o.deleted_at,
@@ -111,12 +116,7 @@ func DeletedOrgsForOwner(ctx context.Context, q orgRowsQuerier, userID int64, no
 		  and o.deleted_at is not null and o.deleted_at > $2
 		  and o.erased_at is null
 		  and coalesce(o.deleted_by_kind, 'owner') <> 'instance_admin'
-		  and coalesce(
-			(select (a.metadata->>'scheduled')::boolean from audit_log a
-			 where a.org_id=o.id and a.action='organization.deleted' and a.target_id=o.id
-			 order by a.id desc limit 1),
-			exists(select 1 from sites scheduled_site where scheduled_site.org_id=o.id and scheduled_site.deleted_with_org)
-		  )
+		  and `+OrgWaits+`
 		group by o.id,o.name,o.slug,o.deleted_at
 		order by o.name,o.id`, userID, now.Add(-lifecycle.DeletionGrace))
 	if err != nil {
@@ -165,7 +165,7 @@ func OrganizationSlug(name string) string {
 // first path segment that organizations must never claim.
 func IsReservedOrganizationSlug(slug string) bool {
 	switch strings.ToLower(strings.TrimSpace(slug)) {
-	case "account", "admin", "api", "auth", "invite", "login", "logout", "password-reset", "reset", "setup", "share", "signup":
+	case "account", "admin", "api", "auth", "github-stars", "invite", "login", "logout", "password-reset", "reset", "setup", "share", "signup":
 		return true
 	default:
 		return false
@@ -178,4 +178,60 @@ func randomSlugSuffix() (string, error) {
 		return "", fmt.Errorf("generate organization slug: %w", err)
 	}
 	return hex.EncodeToString(value[:]), nil
+}
+
+// OrgsDueForErasure lists the deleted organizations whose waiting time is over and whose
+// projects are all erased. From then on they cannot be restored: a restore refuses an
+// organization whose erase was requested, and both lock its row.
+func OrgsDueForErasure(ctx context.Context, q orgRowsQuerier, now time.Time) ([]int64, error) {
+	rows, err := q.Query(ctx, `
+		update orgs o
+		set erase_requested_at=coalesce(o.erase_requested_at,$1)
+		where o.deleted_at is not null and o.erased_at is null
+		  and not exists(select 1 from sites s where s.org_id=o.id and s.erased_at is null)
+		  and (
+		    o.erase_requested_at is not null
+		    or o.deleted_at <= $2
+		    or not `+OrgWaits+`
+		  )
+		returning o.id`, now, now.Add(-lifecycle.DeletionGrace))
+	if err != nil {
+		return nil, fmt.Errorf("claim organizations for erasure: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("claim organizations for erasure: %w", err)
+	}
+	return ids, nil
+}
+
+// MarkOrgErased ends the erase of a deleted organization: its name and its slug go, and
+// the audit log says once that it was erased. For one that was already erased it does the
+// same again, but keeps the date. The request stays only if an instance admin made it: a
+// restore answers differently then.
+func MarkOrgErased(ctx context.Context, q DBTX, id int64, at time.Time) error {
+	var marked bool
+	err := q.QueryRow(ctx, `
+		with done as (
+			update orgs o
+			set erased_at=coalesce(o.erased_at,$2),
+			    erase_requested_at=case when exists(select 1 from audit_log a where a.org_id is null and a.action='instance.organization.erase_now' and a.target_id=o.id) then o.erase_requested_at end,
+			    name='Erased organization',
+			    slug='erased-'||o.id||case when exists(select 1 from orgs x where x.id<>o.id and x.slug='erased-'||o.id)
+			      then '-'||replace(gen_random_uuid()::text,'-','') else '' end
+			where o.id=$1 and o.deleted_at is not null
+			returning o.id,o.erased_at
+		), entry as (
+			insert into audit_log(org_id,action,target_type,target_id,metadata)
+			select id,'organization.erased','organization',id,jsonb_build_object('erased_at',to_char(erased_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')) from done
+			where not exists(select 1 from audit_log a where a.org_id=done.id and a.action='organization.erased' and a.target_id=done.id)
+		)
+		select exists(select 1 from done)`, id, at).Scan(&marked)
+	if err != nil {
+		return fmt.Errorf("mark organization %d erased: %w", id, err)
+	}
+	if !marked {
+		return pgx.ErrNoRows
+	}
+	return nil
 }

@@ -71,7 +71,7 @@ describe('RetentionPage', () => {
     )
 
     expect(screen.getByRole('option', { name: 'Identity profile' })).toBeVisible()
-    expect(screen.getByText(/identity window: profile/i)).toBeVisible()
+    expect(screen.getByText(/identified users returning across days/i)).toBeVisible()
     expect(useRetentionReport).toHaveBeenCalledWith(7, { from: '2026-10-01', to: '2026-10-08' }, [], 'day', 'profile')
     fireEvent.change(screen.getByLabelText('Identify visitors by'), { target: { value: 'anonymous' } })
     expect(onIdentityChange).toHaveBeenCalledWith('anonymous')

@@ -230,3 +230,9 @@ select:not([multiple]):focus-visible {
     animation: none;
   }
 }
+
+/* While a tab asks who signed in (SessionCover.tsx): a page saved as PDF would hold the covered text under the cover. */
+@media print {
+  body:has(> [data-slot='session-cover']) > [inert],
+  body:has(> [data-slot='session-cover']) > [inert] * { visibility: hidden !important; }
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/testpg"
 )
@@ -129,7 +130,12 @@ func TestWriterByteBudget(t *testing.T) {
 func TestWriterOutOfRange(t *testing.T) {
 	pool := fixture(t)
 	st := &counts{}
-	w := obslogs.NewWriter(pool, obslogs.WriterConfig{Flush: time.Hour, Now: func() time.Time { return now }}, st)
+	lost := 0
+	w := obslogs.NewWriter(pool, obslogs.WriterConfig{Flush: time.Hour, Now: func() time.Time { return now }, Drop: func(site int32, _ time.Time, reason dropstats.Reason) {
+		if site == 1 && reason == dropstats.AppNotStored {
+			lost++
+		}
+	}}, st)
 	future := rec(0, "far ahead")
 	future.TS = now.AddDate(0, 0, 10)
 	if got := w.Enqueue([]obslogs.Record{future, rec(1, "today")}); got != 2 {
@@ -142,8 +148,8 @@ func TestWriterOutOfRange(t *testing.T) {
 	if err := pool.QueryRow(ctx, `select count(*) from logs`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows = %d %v", n, err)
 	}
-	if st.get("log_out_of_range") != 1 {
-		t.Fatalf("log_out_of_range = %d", st.get("log_out_of_range"))
+	if st.get("log_out_of_range") != 1 || lost != 1 {
+		t.Fatalf("log_out_of_range = %d, %d counted for the project", st.get("log_out_of_range"), lost)
 	}
 	// 5 daily partitions (yesterday..+3 days) from the fixture; the write path created none.
 	if err := pool.QueryRow(ctx, `select count(*) from pg_inherits where inhparent = 'logs'::regclass`).Scan(&parts); err != nil || parts != 5 {
@@ -195,5 +201,20 @@ func TestWriterKeepsOtherRecordsWhenOneIsRefused(t *testing.T) {
 	}
 	if st.get("log_write_failed") != 1 {
 		t.Fatalf("failed %d", st.get("log_write_failed"))
+	}
+}
+
+// Rows that wait during the deletion of their project are not written after it.
+func TestRecordsOfADeletedProjectAreNotStored(t *testing.T) {
+	pool := fixture(t)
+	if _, err := pool.Exec(t.Context(), `update sites set deleted_at=now()`); err != nil {
+		t.Fatal(err)
+	}
+	w := obslogs.NewWriter(pool, obslogs.WriterConfig{Flush: time.Hour, Now: func() time.Time { return now }}, &counts{})
+	w.Enqueue([]obslogs.Record{rec(1, "gone")})
+	w.Close()
+	var n int
+	if err := pool.QueryRow(t.Context(), `select count(*) from logs`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d stored, %v", n, err)
 	}
 }

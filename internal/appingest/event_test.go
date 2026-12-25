@@ -1,6 +1,7 @@
 package appingest
 
 import (
+	"maps"
 	"strings"
 	"testing"
 )
@@ -43,6 +44,36 @@ func TestParseEventAcceptsFullEvent(t *testing.T) {
 		if e.Tags[k] != v {
 			t.Errorf("tag %s = %q, want %q", k, e.Tags[k], v)
 		}
+	}
+}
+
+func TestParseEventScrubsTags(t *testing.T) {
+	e, err := ParseEvent(decode(t, `{"id":"x","kind":"error","tags":{"api_token":"plainword","dbPassword":42,"has_token":true,"token_type":"jwt","note":"from ann@example.com","author":"ann","error_code":-2147024891}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"api_token": "[token]", "dbPassword": "[token]", "has_token": "true", "token_type": "jwt", "note": "from [email]", "author": "ann", "error_code": "-2147024891"}
+	if !maps.Equal(e.Tags, want) {
+		t.Errorf("tags %v, want %v", e.Tags, want)
+	}
+	d, err := MapDiagnostic(DiagnosticInput{ID: "x", Props: map[string]string{"category": "app_crash", "error_code": "0x80070005", "private_key": "plainword", "note": "from ann@example.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = map[string]string{"category": "app_crash", "error_code": "0x80070005", "private_key": "[token]", "note": "from [email]"}
+	if !maps.Equal(d.Tags, want) {
+		t.Errorf("tags of a diagnostic report %v, want %v", d.Tags, want)
+	}
+}
+
+func TestParseEventKeepsVersionTags(t *testing.T) {
+	e, err := ParseEvent(decode(t, `{"id":"x","kind":"error","tags":{"java.version":"21.0.5.1","peer":"21.0.5.2","app_version":"21.0.5.1 4111 1111 1111 1111","os.version":"21.0.5.1-4111-1111-1111-1111","token":"21.0.5.1","package":"my-app@1.0.5","note":"my-app@1.0.5 4111 1111 1111 1111, java.version=21.0.5.1 4111-1111-1111-1111"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"java.version": "21.0.5.1", "peer": "[ip]", "app_version": "[ip] [card]", "os.version": "[ip]-[card]", "token": "[token]", "package": "my-app@1.0.5", "note": "[email] [card], java.version=[ip] [card]"}
+	if !maps.Equal(e.Tags, want) {
+		t.Errorf("tags %v, want %v", e.Tags, want)
 	}
 }
 

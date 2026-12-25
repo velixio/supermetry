@@ -13,6 +13,7 @@ export const uiAlerts = {
     deleteNamed: fmt('Delete {name}', (name: string) => ({ name })),
     cancel: 'Cancel',
     history: 'History',
+    missingChannels: fmt('{count, plural, one {# selected channel is no longer available. It is removed when you save.} other {# selected channels are no longer available. They are removed when you save.}}', (count: number) => ({ count })),
     channelKind: { email: 'Email', slack: 'Slack', discord: 'Discord', telegram: 'Telegram', pagerduty: 'PagerDuty', webhook: 'Webhook', none: 'Suppressed' },
   },
   channels: {

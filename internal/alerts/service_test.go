@@ -218,7 +218,7 @@ func TestServiceAlertChannelsRequiredOnlyWhenEnabled(t *testing.T) {
 	}
 }
 
-func TestServiceEnabledAlertsExcludesDeletedOrganizations(t *testing.T) {
+func TestServiceEnabledAlertsExcludesDeletedProjectsAndOrganizations(t *testing.T) {
 	service, pool, principal, siteID, _ := newServiceTest(t)
 	ctx := context.Background()
 	channel, err := service.CreateChannel(ctx, principal, ChannelInput{
@@ -236,16 +236,20 @@ func TestServiceEnabledAlertsExcludesDeletedOrganizations(t *testing.T) {
 	if alerts, err := service.EnabledAlerts(ctx); err != nil || len(alerts) != 1 || alerts[0].ID != alert.ID {
 		t.Fatalf("EnabledAlerts() before organization deletion = %+v, %v", alerts, err)
 	}
-	if _, err := pool.Exec(ctx, `update orgs set deleted_at=now() where id=$1`, principal.OrgID); err != nil {
-		t.Fatal(err)
-	}
-
-	alerts, err := service.EnabledAlerts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(alerts) != 0 {
-		t.Fatalf("EnabledAlerts() after organization deletion = %+v, want empty", alerts)
+	for _, step := range []struct {
+		set  string
+		want int
+	}{
+		{`update sites set deleted_at=now()`, 0},
+		{`update sites set deleted_at=null`, 1},
+		{`update orgs set deleted_at=now()`, 0},
+	} {
+		if _, err := pool.Exec(ctx, step.set); err != nil {
+			t.Fatal(err)
+		}
+		if alerts, err := service.EnabledAlerts(ctx); err != nil || len(alerts) != step.want {
+			t.Fatalf("%s: EnabledAlerts() = %+v, %v, want %d", step.set, alerts, err, step.want)
+		}
 	}
 }
 
@@ -416,6 +420,48 @@ func TestServiceDeleteChannelRejectsChannelInUse(t *testing.T) {
 	}
 }
 
+// A channel that is deleted while an alert that names it is being saved must not
+// leave the alert with a channel that does not exist.
+func TestServiceDeleteChannelWaitsForAlertBeingSaved(t *testing.T) {
+	service, pool, principal, siteID, _ := newServiceTest(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	channel, err := service.CreateChannel(ctx, principal, ChannelInput{Kind: ChannelEmail, Name: "Owners", Recipients: []string{"owner@example.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := AlertInput{Kind: AlertTrafficSpike, Threshold: 5, ChannelIDs: []int64{channel.ID}}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err := validateAlertRelations(ctx, tx, principal.OrgID, siteID, input); err != nil {
+		t.Fatal(err)
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- service.DeleteChannel(ctx, principal, channel.ID) }()
+	for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
+		select {
+		case err := <-deleted:
+			t.Fatalf("DeleteChannel() = %v before the alert was saved, want it to wait", err)
+		default:
+		}
+		if err := tx.QueryRow(ctx, `select exists(select 1 from pg_locks where not granted and pg_backend_pid()=any(pg_blocking_pids(pid)))`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `insert into alerts(site_id,kind,threshold,channel_ids,enabled) values ($1,$2,$3,$4,true)`, siteID, input.Kind, input.Threshold, input.ChannelIDs); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-deleted; !errors.Is(err, ErrChannelInUse) {
+		t.Fatalf("DeleteChannel() = %v after the alert was saved, want ErrChannelInUse", err)
+	}
+}
+
 func TestServiceDeleteChannelRejectsOtherUses(t *testing.T) {
 	service, pool, principal, siteID, _ := newServiceTest(t)
 	ctx := context.Background()
@@ -483,6 +529,16 @@ func TestServiceRetryDeliveryTransitionsFailedToSucceeded(t *testing.T) {
 	}
 	var id int64
 	if err := pool.QueryRow(ctx, `select id from alert_delivery_log where alert_id=44`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	// An error of the database is not one of the request.
+	if _, err := pool.Exec(ctx, `alter table alert_delivery_log add constraint no_retry check (status<>'pending') not valid`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RetryDelivery(ctx, principal, siteID, id); err == nil || errors.Is(err, ErrInvalid) {
+		t.Fatalf("retry with a failing database: %v, want an error that is not ErrInvalid", err)
+	}
+	if _, err := pool.Exec(ctx, `alter table alert_delivery_log drop constraint no_retry`); err != nil {
 		t.Fatal(err)
 	}
 	got, err := service.RetryDelivery(ctx, principal, siteID, id)

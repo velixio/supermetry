@@ -224,7 +224,11 @@ func (p *Prepared) Resolve(ctx context.Context) {
 	if p.outcome.Dropped || p.outcome.QueueFull {
 		return
 	}
-	ids, err := p.a.dimensions(ctx, p.site.ID, p.hit, p.path)
+	path := p.path
+	if !p.a.w.PathsAllowed(p.site.ID) {
+		path = "" // the writer would not store it, and a lookup keeps the text
+	}
+	ids, err := p.a.dimensions(ctx, p.site.ID, p.hit, path)
 	if err != nil {
 		p.outcome = Outcome{QueueFull: true}
 		return

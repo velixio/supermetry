@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	platformcrypto "supermetry/internal/platform/crypto"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/platform/users"
 )
@@ -19,6 +18,10 @@ import (
 // ErrEmailTaken is returned when the email (compared case-insensitively) already
 // belongs to an account, including the hidden admin API key system user.
 var ErrEmailTaken = errors.New("email is already registered")
+
+// ErrInvitationOnly refuses to create an account that nobody could sign in to,
+// because only connected or invited people can.
+var ErrInvitationOnly = errors.New("signing in with a password is turned off; invite the person to an organization instead")
 
 const (
 	maxEmailLength   = 254
@@ -49,11 +52,18 @@ type ResetStarter func(ctx context.Context, email string) (string, error)
 // during startup, before serving requests.
 func (s *Service) SetResetStarter(start ResetStarter) { s.resetStarter = start }
 
+// RequireInvitations makes CreateUser return ErrInvitationOnly. Call it during
+// startup, before serving requests.
+func (s *Service) RequireInvitations() { s.invitationOnly = true }
+
 // CreateUser creates a user with a password hash nothing matches, optionally with
 // an organization they own, and audits it in the same transaction. With
 // SendReset it then emails a password-set link; creation does not depend on that
 // succeeding (the password stays unusable until a reset is completed).
 func (s *Service) CreateUser(ctx context.Context, actorUserID int64, in CreateUserInput) (CreatedUser, error) {
+	if s.invitationOnly {
+		return CreatedUser{}, ErrInvitationOnly
+	}
 	email := users.NormalizeEmail(in.Email)
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email || len(email) > maxEmailLength || !strings.Contains(email, "@") {
@@ -72,7 +82,7 @@ func (s *Service) CreateUser(ctx context.Context, actorUserID int64, in CreateUs
 		if err := requireAdmin(ctx, tx, actorUserID); err != nil {
 			return err
 		}
-		userID, err := users.New(s.store).CreateWithHash(ctx, tx, email, name, platformcrypto.UnusablePasswordHash(), time.Now().UTC())
+		userID, err := users.New(s.store).CreateWithoutPassword(ctx, tx, email, name, time.Now().UTC())
 		if err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" && strings.HasPrefix(pgErr.ConstraintName, "users_email") {

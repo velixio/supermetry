@@ -3,10 +3,13 @@ package orgbundle
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
@@ -15,14 +18,19 @@ import (
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
+	"supermetry/internal/shownerror"
+	coresites "supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
 
-type fakeInviter struct{ calls []string }
+type fakeInviter struct {
+	calls []string
+	err   error
+}
 
 func (f *fakeInviter) Create(_ context.Context, _ authz.Principal, email string, role authz.Role, siteIDs []int32, _ ...invites.Access) (string, error) {
 	f.calls = append(f.calls, email+"/"+string(role)+"/"+strings.Join(idsText(siteIDs), ","))
-	return "link", nil
+	return "link", f.err
 }
 
 func idsText(ids []int32) []string {
@@ -204,6 +212,145 @@ func TestRoundTripIntoNewOrganization(t *testing.T) {
 	}
 }
 
+// losesChannel creates projects, and deletes a channel after the import has made its plan.
+type losesChannel struct {
+	SiteCreator
+	pool *pgxpool.Pool
+	id   int64
+}
+
+func (l losesChannel) Create(ctx context.Context, principal authz.Principal, input any, legacy ...any) (coresites.Site, error) {
+	if _, err := l.pool.Exec(ctx, `delete from notification_channels where id=$1`, l.id); err != nil {
+		return coresites.Site{}, err
+	}
+	return l.SiteCreator.Create(ctx, principal, input, legacy...)
+}
+
+func TestImportLeavesOutChannelDeletedMeanwhile(t *testing.T) {
+	r := newRig(t)
+	b, err := r.svc.Export(r.ctx, r.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.svc.sites = losesChannel{SiteCreator: r.svc.sites, pool: r.pool, id: 3}
+	rep, err := r.svc.Import(r.ctx, r.other, b, ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Sites[0].Action != "created" || rep.Sites[0].AlertsDisabled != 3 {
+		t.Fatalf("site = %+v, want it created with 3 disabled alerts", rep.Sites[0])
+	}
+	if !strings.Contains(strings.Join(rep.Warnings, "\n"), "was deleted during the import") {
+		t.Errorf("warnings = %q do not name the deleted channel", rep.Warnings)
+	}
+	var named int
+	if err := r.pool.QueryRow(r.ctx, `select count(*) from alerts a join sites s on s.id=a.site_id
+		where s.org_id=2 and (a.channel_ids <> '{}' or a.enabled)`).Scan(&named); err != nil {
+		t.Fatal(err)
+	}
+	if named != 0 {
+		t.Errorf("%d alerts name the deleted channel or are enabled without one", named)
+	}
+}
+
+// createsProject calls after for each project that the import has created.
+type createsProject struct {
+	SiteCreator
+	after func() error
+}
+
+func (c createsProject) Create(ctx context.Context, principal authz.Principal, input any, legacy ...any) (coresites.Site, error) {
+	site, err := c.SiteCreator.Create(ctx, principal, input, legacy...)
+	if err != nil {
+		return site, err
+	}
+	return site, c.after()
+}
+
+func TestImportWaitsForOpenChannelDeletion(t *testing.T) {
+	for name, tt := range map[string]struct {
+		commit   bool
+		disabled int
+		channels string
+	}{
+		// The drop alert has no matching channel and is always disabled.
+		"committed":   {true, 3, "{}"},
+		"rolled back": {false, 1, "{3}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)
+			defer cancel()
+			b, err := r.svc.Export(ctx, r.owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.Sites = b.Sites[:1]
+			var deletion pgx.Tx
+			defer func() {
+				if deletion != nil {
+					_ = deletion.Rollback(context.Background())
+				}
+			}()
+			opened := make(chan struct{})
+			r.svc.sites = createsProject{r.svc.sites, func() error {
+				var err error
+				if deletion, err = r.pool.Begin(ctx); err != nil {
+					return err
+				}
+				_, err = deletion.Exec(ctx, `delete from notification_channels where id=3`)
+				close(opened)
+				return err
+			}}
+			type result struct {
+				report Report
+				err    error
+			}
+			imported := make(chan result, 1)
+			go func() {
+				report, err := r.svc.Import(ctx, r.other, b, ImportOptions{})
+				imported <- result{report, err}
+			}()
+			select {
+			case <-opened:
+			case got := <-imported:
+				t.Fatalf("Import() = %+v before the deletion was open", got)
+			}
+			for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
+				select {
+				case got := <-imported:
+					t.Fatalf("Import() = %+v during the deletion, want it to wait", got)
+				default:
+				}
+				if err := deletion.QueryRow(ctx, `select exists(select 1 from pg_locks where not granted and pg_backend_pid()=any(pg_blocking_pids(pid)))`).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+			}
+			end := deletion.Rollback
+			if tt.commit {
+				end = deletion.Commit
+			}
+			if err := end(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := <-imported
+			if got.err != nil {
+				t.Fatal(got.err)
+			}
+			if site := got.report.Sites[0]; site.Action != "created" || site.AlertsDisabled != tt.disabled {
+				t.Errorf("site = %+v, want it created with %d disabled alerts", site, tt.disabled)
+			}
+			var channels string
+			if err := r.pool.QueryRow(ctx, `select a.channel_ids::text from alerts a join sites s on s.id=a.site_id where s.org_id=2 and a.name='Spike'`).Scan(&channels); err != nil {
+				t.Fatal(err)
+			}
+			if channels != tt.channels {
+				t.Errorf("channels of the alert = %s, want %s", channels, tt.channels)
+			}
+		})
+	}
+}
+
 func TestInviteMembersOnRequest(t *testing.T) {
 	r := newRig(t)
 	b, _ := r.svc.Export(r.ctx, r.owner)
@@ -219,6 +366,61 @@ func TestInviteMembersOnRequest(t *testing.T) {
 	want[0] += itoa(int64(docs))
 	if r.inv.calls[0] != want[0] || r.inv.calls[1] != want[1] {
 		t.Fatalf("invites = %v, want %v", r.inv.calls, want)
+	}
+}
+
+func TestImportReportErrorTexts(t *testing.T) {
+	r := newRig(t)
+	b, _ := r.svc.Export(r.ctx, r.owner)
+	const internal = "relation no_such_table does not exist"
+	for cause, want := range map[error]string{
+		errors.New(internal): shownerror.Text,
+		invites.ErrInvalid:   invites.ErrInvalid.Error(),
+		fmt.Errorf("%w: %w", invites.ErrNotSent, errors.New("connect SMTP: refused")): "the invitation was created, but the invitation email could not be sent",
+	} {
+		r.inv.err = cause
+		report, err := r.svc.Import(r.ctx, r.other, b, ImportOptions{InviteMembers: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		failed := 0
+		for _, member := range report.Members {
+			if member.Action != "failed" {
+				continue
+			}
+			failed++
+			if member.Note != want {
+				t.Errorf("%v: note = %q, want %q", cause, member.Note, want)
+			}
+		}
+		if failed != 2 {
+			t.Errorf("%v: %d failed invitations, want 2", cause, failed)
+		}
+	}
+	if got := shown(r.ctx, "create site", errors.New(internal)); strings.Contains(got, "no_such_table") {
+		t.Errorf("site error = %q", got)
+	}
+}
+
+// The report names the part of a site that failed.
+func TestImportReportNamesTheFailedGoal(t *testing.T) {
+	r := newRig(t)
+	b, _ := r.svc.Export(r.ctx, r.owner)
+	if _, err := r.pool.Exec(r.ctx, `alter table goals add constraint no_signup check (name <> 'Signup') not valid`); err != nil {
+		t.Fatal(err)
+	}
+	report, err := r.svc.Import(r.ctx, r.other, b, ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failed []string
+	for _, site := range report.Sites {
+		if site.Action == "failed" {
+			failed = append(failed, site.Error)
+		}
+	}
+	if want := `the site was created but its settings could not be applied: goal "Signup": ` + shownerror.Text; len(failed) != 1 || failed[0] != want {
+		t.Fatalf("failed sites = %q, want %q", failed, want)
 	}
 }
 

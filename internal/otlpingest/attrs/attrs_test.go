@@ -11,9 +11,13 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 
 	"supermetry/internal/otlpingest/attrs"
+	"supermetry/internal/sentryingest"
 )
 
-func sensitive(k string) bool { return strings.Contains(k, "token") || k == "authorization" }
+func sensitive(k string) bool {
+	k = strings.ToLower(k)
+	return strings.Contains(k, "token") || k == "authorization"
+}
 
 func scrub(s string) string { return strings.ReplaceAll(s, "jane@example.com", "[email]") }
 
@@ -83,6 +87,16 @@ func TestPrivacyKeyRules(t *testing.T) {
 	set.Add("user.id", int64(42))
 	if got, _ := set.Finish(); len(got) != 0 || set.UserID() != "42" {
 		t.Errorf("user.id: attributes %v id %q", got, set.UserID())
+	}
+}
+
+// The list of secrets takes a name apart where a capital starts a new word.
+func TestNamesOfSecretsAreReadAsWritten(t *testing.T) {
+	cfg := attrs.Metrics(sentryingest.IsSensitiveKey)
+	for name, dropped := range map[string]bool{"accessKeyId": true, "privateKeyPem": true, "APIkey": true, "Authorization": true, "publicKeyId": false, "cacheKey": false} {
+		if got := cfg.KeyDropped(name); got != dropped {
+			t.Errorf("%s: dropped %t, want %t", name, got, dropped)
+		}
 	}
 }
 

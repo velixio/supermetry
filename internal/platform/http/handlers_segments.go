@@ -1,6 +1,7 @@
 package platformhttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -144,30 +145,16 @@ func (h *handler) segmentPrincipal(w http.ResponseWriter, r *http.Request) (auth
 	if !ok {
 		return authz.Principal{}, segmentResponse{}, false
 	}
-	id, err := parseInt64(r.PathValue("segment"))
-	if err != nil || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "segment not found")
-		return authz.Principal{}, segmentResponse{}, false
-	}
-	segment, err := scanSegment(func(dest ...any) error {
-		return h.deps.Store.Pool.QueryRow(r.Context(), `select id,site_id,name,filters,created_by,created_at,updated_at from segments where id=$1`, id).Scan(dest...)
+	_, segment, ok := findNumbered(h, w, r, principal, numbered[segmentResponse]{
+		name: "segment", param: "segment", action: authz.ActionSegmentsEdit, roles: h.resourceRoles(r), ready: h.deps.Store != nil, missing: pgx.ErrNoRows,
+		get: func(ctx context.Context, id int64) (segmentResponse, int32, error) {
+			segment, err := scanSegment(func(dest ...any) error {
+				return h.deps.Store.Pool.QueryRow(ctx, `select id,site_id,name,filters,created_by,created_at,updated_at from segments where id=$1`, id).Scan(dest...)
+			})
+			return segment, segment.SiteID, err
+		},
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeProblem(w, http.StatusNotFound, "Not found", "segment not found")
-		return authz.Principal{}, segmentResponse{}, false
-	}
-	if err != nil {
-		serviceError(w, err)
-		return authz.Principal{}, segmentResponse{}, false
-	}
-	if _, _, ok := h.visibleSite(w, principal, segment.SiteID); !ok {
-		return authz.Principal{}, segmentResponse{}, false
-	}
-	if !roleAllowed(principal.Role, h.resourceRoles(r)) || !authz.Can(principal, authz.ActionSegmentsEdit, segment.SiteID) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, segmentResponse{}, false
-	}
-	return principal, segment, true
+	return principal, segment, ok
 }
 
 func decodeSegmentInput(w http.ResponseWriter, r *http.Request) (segmentInput, []byte, bool) {

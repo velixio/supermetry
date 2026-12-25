@@ -65,6 +65,14 @@ describe('buildSummary', () => {
       expect(out[1]).toEqual({ kind: 'mover', source: 'google.com', change: 100 })
     })
 
+    it('is left out of up to 7 days that are compared until an hour, because sources count whole days', () => {
+      const input = { ...base, until: '7:00 AM', sources: sources([['google.com', 400]], [['google.com', 300]]) }
+      const kinds = (from: string) => buildSummary({ ...input, range: { from, to: '2026-11-18' } }).map((sentence) => sentence.kind)
+      expect(kinds('2026-11-17')).not.toContain('mover')
+      expect(kinds('2026-11-12')).not.toContain('mover')
+      expect(kinds('2026-10-20')).toContain('mover')
+    })
+
     const withTotal = (visitors: number) => ({ ...base, totals: { ...base.totals, visitors }, previous: { ...base.previous!, visitors: 1050 } })
 
     it('is shown at exactly 30% of the total change', () => {

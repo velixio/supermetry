@@ -159,6 +159,7 @@ func (minidumpResolver) Resolve(ctx context.Context, ev appingest.Event, body *a
 	d, err := minidump.Parse(body.Minidump)
 	if err != nil {
 		s.cfg.Stats.Add("minidump_invalid", 1)
+		body.BadMinidump = true
 		return 0, 0
 	}
 	thread := d.CrashThread

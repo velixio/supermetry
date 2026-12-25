@@ -38,6 +38,11 @@ func allEmails(base string) []previewCase {
 		{"welcome-hostile", Welcome(base, hostileName), base + "/app"},
 		{"confirm-email", ConfirmNewEmail(base, confirm, "new@example.test", fixedAt, time.Hour), confirm},
 		{"email-changed", EmailChanged(base, "new@example.test", fixedAt), ""},
+		{"sign-in-connected", SignInConnected(base, "Example", fixedAt, true), ""},
+		{"sign-in-connected-password-off", SignInConnected(base, "Example", fixedAt, false), ""},
+		{"sign-in-connected-hostile", SignInConnected(base, hostileName, fixedAt, false), ""},
+		{"sign-in-disconnected", SignInDisconnected(base, "Example", fixedAt, false), ""},
+		{"sign-in-disconnected-by-admin", SignInDisconnected(base, "Example", fixedAt, true), ""},
 		{"deletion-site", Notice{
 			Subject: "Blog is scheduled for deletion on 2026-11-20", Eyebrow: "Data retention", Heading: "Blog is scheduled for deletion on 2026-11-20",
 			Preheader:  "Restore it before 2026-11-20 to keep its data.",

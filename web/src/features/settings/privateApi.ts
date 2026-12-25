@@ -1,4 +1,4 @@
-import { registerPrivateTask } from "@/lib/session-lifecycle";
+import { registerPrivateTask, sessionKnown } from "@/lib/session-lifecycle";
 import { api } from "@/lib/api";
 import { apiProblem, localDetail } from "@/lib/apiProblem";
 import { dataErrors } from "@/messages/dataErrors";
@@ -122,6 +122,10 @@ export function uploadSiteImport<T>(
         abort();
         request.abort();
       });
+    } catch (reason) {
+      return fail(reason);
+    }
+    const start = () => {
       request.open("POST", `/api/private/sites/${siteId}/imports${replace ? "?replace=true" : ""}`);
       request.setRequestHeader("X-Supermetry-Org", String(orgId));
       const csrf = cookie("supermetry_csrf");
@@ -134,9 +138,18 @@ export function uploadSiteImport<T>(
       body.set("source", source);
       body.set("file", file);
       request.send(body);
-    } catch (reason) {
-      fail(reason);
-    }
+    };
+    const attempt = () => {
+      try {
+        start();
+      } catch (reason) {
+        fail(reason);
+      }
+    };
+    // Unlike fetch, this request does not wait by itself while the page asks who signed in.
+    const known = sessionKnown();
+    if (known) void known.then((stays) => { if (!settled && stays) attempt(); });
+    else attempt();
   });
 }
 

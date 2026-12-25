@@ -10,10 +10,11 @@ import { en } from '@/messages/en'
 /**
  * `lead` (the date and compare controls) stays visible; on narrow screens it shares one scrollable row with the
  * Filters button, and the remaining controls move into the sheet.
+ * `trailing` always stays in sight: when the row is wider than the header, the filters scroll under it.
  */
 export function ResponsiveFilters({ children, className, lead, trailing }: { children: ReactNode; className?: string; lead?: ReactNode; trailing?: ReactNode }) {
   const mobile = useIsMobile()
-  const end = trailing ? <div className="ms-auto flex shrink-0 items-center gap-1" data-testid="filters-trailing">{trailing}</div> : null
+  const end = trailing ? <div className="sticky inset-e-0 z-1 ms-auto flex shrink-0 items-center gap-1 bg-background" data-testid="filters-trailing">{trailing}</div> : null
   if (!mobile) return <div className={cn('flex flex-wrap items-center justify-end gap-2', className)}>{lead}{children}{end}</div>
 
   return (

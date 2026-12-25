@@ -30,6 +30,7 @@ function ProfilesRoute() {
       page={search.page ?? 1}
       search={search.search ?? ''}
       siteId={site.id}
+      timeZone={site.timezone || 'UTC'}
       siteSlug={siteSlug}
       onFirst={() => void navigate({ search: firstPage(search) })}
       onNext={(cursor) => void navigate({ search: nextPage(search, cursor) })}

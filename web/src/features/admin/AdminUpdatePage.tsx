@@ -3,6 +3,7 @@ import { CircleAlertIcon, ExternalLinkIcon, InfoIcon, LoaderCircleIcon, RefreshC
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { NoPasswordNotice, useProof } from '@/components/NoPasswordNotice'
 import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorField'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,7 +12,9 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMe } from '@/lib/me'
+import { useReauth } from '@/lib/useReauth'
 import { en } from '@/messages/en'
+import { mainAdmin } from '@/messages/mainAdmin'
 import { AdminPage, formatDate } from './AdminCommon'
 import { UpdateHistory } from './UpdateHistory'
 import { UpdateProgress } from './UpdateProgress'
@@ -34,24 +37,24 @@ function runs(version: string | null | undefined, target: string) {
 }
 
 function VersionValue({ value }: { value: string | null | undefined }) {
-  return <dd className="break-all text-sm font-medium">{value || en.admin.unknownVersion}</dd>
+  return <dd className="break-all text-sm font-medium">{value || mainAdmin.unknownVersion}</dd>
 }
 
 function deploymentLabel(mode: AdminUpdateJob['deployment_mode'] | undefined) {
-  if (mode === 'binary') return en.admin.binaryInstallation
-  if (mode === 'docker') return en.admin.dockerInstallation
-  return en.admin.unknownInstallation
+  if (mode === 'binary') return mainAdmin.binaryInstallation
+  if (mode === 'docker') return mainAdmin.dockerInstallation
+  return mainAdmin.unknownInstallation
 }
 
 const installerCommand = 'curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sudo sh -s -- --mode docker'
 
 function failureReason(code: string | undefined) {
-  if (code === 'image_not_pinned') return en.admin.updateFailedImage
-  if (code === 'compose_override') return en.admin.updateFailedOverride
-  if (code === 'several_containers') return en.admin.updateFailedSeveral
-  if (code === 'compose_changed') return en.admin.updateFailedChanged
-  if (code === 'database_unavailable') return en.admin.updateFailedDatabase
-  if (code?.startsWith('interrupted')) return en.admin.updateFailedInterrupted
+  if (code === 'image_not_pinned') return mainAdmin.updateFailedImage
+  if (code === 'compose_override') return mainAdmin.updateFailedOverride
+  if (code === 'several_containers') return mainAdmin.updateFailedSeveral
+  if (code === 'compose_changed') return mainAdmin.updateFailedChanged
+  if (code === 'database_unavailable') return mainAdmin.updateFailedDatabase
+  if (code?.startsWith('interrupted')) return mainAdmin.updateFailedInterrupted
   return ''
 }
 
@@ -64,8 +67,8 @@ function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpd
     return (
       <Alert variant="destructive">
         <CircleAlertIcon aria-hidden="true" />
-        <AlertTitle>{en.admin.recoveryRequired}</AlertTitle>
-        <AlertDescription>{en.admin.recoveryRequiredDescription}</AlertDescription>
+        <AlertTitle>{mainAdmin.recoveryRequired}</AlertTitle>
+        <AlertDescription>{mainAdmin.recoveryRequiredDescription}</AlertDescription>
       </Alert>
     )
   }
@@ -74,12 +77,12 @@ function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpd
     return (
       <Alert variant="destructive">
         <CircleAlertIcon aria-hidden="true" />
-        <AlertTitle>{en.admin.updateFailed}</AlertTitle>
+        <AlertTitle>{mainAdmin.updateFailed}</AlertTitle>
         <AlertDescription>
-          <p>{[en.admin.updateFailedDescription, failureReason(job.error_code)].filter(Boolean).join(' ')}</p>
+          <p>{[mainAdmin.updateFailedDescription, failureReason(job.error_code)].filter(Boolean).join(' ')}</p>
           {installer ? (
             <>
-              <p id="update-installer">{en.admin.updateWithInstaller}</p>
+              <p id="update-installer">{mainAdmin.updateWithInstaller}</p>
               <pre dir="ltr" className="max-w-full rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap text-foreground select-all" tabIndex={0} aria-labelledby="update-installer"><code>{installerCommand}</code></pre>
             </>
           ) : null}
@@ -88,24 +91,24 @@ function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpd
     )
   }
   return (
-    <Card role="status" aria-label={en.admin.updateProgress} aria-live={active ? 'polite' : 'off'}>
+    <Card role="status" aria-label={mainAdmin.updateProgress} aria-live={active ? 'polite' : 'off'}>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>{active ? en.admin.updateInProgress : en.admin.updateComplete}</CardTitle>
+          <CardTitle>{active ? en.admin.updateInProgress : mainAdmin.updateComplete}</CardTitle>
           <Badge variant={active ? 'secondary' : 'outline'}>
             {active ? <LoaderCircleIcon aria-hidden="true" /> : null}
-            {en.admin.updateStages[job.status]}
+            {mainAdmin.updateStages[job.status]}
           </Badge>
         </div>
-        <CardDescription>{active ? en.admin.updateInProgressDescription : en.admin.updateCompleteDescription}</CardDescription>
+        <CardDescription>{active ? mainAdmin.updateInProgressDescription : mainAdmin.updateCompleteDescription}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {active ? <UpdateProgress job={job} reconnecting={reconnecting} /> : null}
         <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{en.admin.targetVersion}</dt><VersionValue value={job.target_version} /></div>
-          <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{en.admin.installationType}</dt><VersionValue value={deploymentLabel(job.deployment_mode)} /></div>
-          <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{en.admin.updateStarted}</dt><VersionValue value={formatDate(job.created_at)} /></div>
-          <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{en.admin.lastChange}</dt><VersionValue value={formatDate(job.updated_at)} /></div>
+          <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{mainAdmin.targetVersion}</dt><VersionValue value={job.target_version} /></div>
+          <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{mainAdmin.installationType}</dt><VersionValue value={deploymentLabel(job.deployment_mode)} /></div>
+          <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{mainAdmin.updateStarted}</dt><VersionValue value={formatDate(job.created_at)} /></div>
+          <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{mainAdmin.lastChange}</dt><VersionValue value={formatDate(job.updated_at)} /></div>
         </dl>
       </CardContent>
     </Card>
@@ -113,11 +116,14 @@ function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpd
 }
 
 function ApplyUpdateDialog({ targetVersion, totpEnabled }: { targetVersion: string; totpEnabled: boolean }) {
-  const apply = useApplyUpdate()
+  const { withReauth, reauthDialog } = useReauth()
+  const apply = useApplyUpdate(withReauth)
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState('')
+  const proof = useProof()
+  const hasPassword = proof === 'password'
   const [idempotencyKey, setIdempotencyKey] = useState('')
-  const confirmed = password.length > 0
+  const confirmed = password.length > 0 || proof === 'provider'
 
   function changeOpen(next: boolean) {
     setOpen(next)
@@ -137,50 +143,51 @@ function ApplyUpdateDialog({ targetVersion, totpEnabled }: { targetVersion: stri
       target_version: targetVersion,
       idempotency_key: idempotencyKey,
       password,
-      ...(totpEnabled ? { totp_code: secondFactorCode(event.currentTarget) } : {}),
+      ...(totpEnabled && hasPassword ? { totp_code: secondFactorCode(event.currentTarget) } : {}),
     }, { onSuccess: () => changeOpen(false) })
   }
 
-  return (
+  return (<>
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
-        <Button><RefreshCwIcon data-icon="inline-start" aria-hidden="true" />{en.admin.updateTo.replace('{version}', targetVersion)}</Button>
+        <Button><RefreshCwIcon data-icon="inline-start" aria-hidden="true" />{mainAdmin.updateTo.replace('{version}', targetVersion)}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{en.admin.confirmUpdateTitle.replace('{version}', targetVersion)}</DialogTitle>
-          <DialogDescription>{en.admin.confirmUpdateDescription}</DialogDescription>
+          <DialogTitle>{mainAdmin.confirmUpdateTitle.replace('{version}', targetVersion)}</DialogTitle>
+          <DialogDescription>{mainAdmin.confirmUpdateDescription}</DialogDescription>
         </DialogHeader>
         <Alert>
           <InfoIcon aria-hidden="true" />
-          <AlertTitle>{en.admin.backupBeforeUpdate}</AlertTitle>
-          <AlertDescription>{en.admin.backupBeforeUpdateDescription}</AlertDescription>
+          <AlertTitle>{mainAdmin.backupBeforeUpdate}</AlertTitle>
+          <AlertDescription>{mainAdmin.backupBeforeUpdateDescription}</AlertDescription>
         </Alert>
         <Alert>
           <WifiOffIcon aria-hidden="true" />
-          <AlertTitle>{en.admin.offlineWarningTitle}</AlertTitle>
-          <AlertDescription>{en.admin.offlineWarningDescription}</AlertDescription>
+          <AlertTitle>{mainAdmin.offlineWarningTitle}</AlertTitle>
+          <AlertDescription>{mainAdmin.offlineWarningDescription}</AlertDescription>
         </Alert>
         <form className="flex flex-col gap-4" onSubmit={submit}>
           <FieldGroup>
-            <Field data-invalid={apply.isError ? true : undefined}>
-              <FieldLabel htmlFor="update-password">{en.admin.currentPassword}</FieldLabel>
+            {hasPassword ? <Field data-invalid={apply.isError ? true : undefined}>
+              <FieldLabel htmlFor="update-password">{mainAdmin.currentPassword}</FieldLabel>
               <Input id="update-password" type="password" autoComplete="current-password" value={password} aria-invalid={apply.isError ? true : undefined} onChange={(event) => setPassword(event.currentTarget.value)} required />
-            </Field>
-            {totpEnabled ? <SecondFactorField onSwitch={() => { if (apply.isError) apply.reset() }} /> : null}
+            </Field> : proof === 'none' ? <NoPasswordNotice /> : null}
+            {hasPassword && totpEnabled ? <SecondFactorField onSwitch={() => { if (apply.isError) apply.reset() }} /> : null}
             {apply.error ? <FieldError>{apply.error.message}</FieldError> : null}
           </FieldGroup>
           <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline">{en.admin.cancel}</Button></DialogClose>
-            <Button type="submit" disabled={!confirmed || apply.isPending}>
+            <DialogClose asChild><Button type="button" variant="outline">{mainAdmin.cancel}</Button></DialogClose>
+            {proof !== 'none' ? <Button type="submit" disabled={!confirmed || apply.isPending}>
               {apply.isPending ? <LoaderCircleIcon data-icon="inline-start" aria-hidden="true" /> : null}
-              {apply.isPending ? en.admin.startingUpdate : en.admin.startUpdate}
-            </Button>
+              {apply.isPending ? mainAdmin.startingUpdate : mainAdmin.startUpdate}
+            </Button> : null}
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
-  )
+    {reauthDialog}
+  </>)
 }
 
 export function AdminUpdatePage() {
@@ -196,40 +203,40 @@ export function AdminUpdatePage() {
   const canApply = Boolean(status.data?.update_supported && status.data.update_available && status.data.latest_version && !activeJob && !needsRecovery)
 
   return (
-    <AdminPage title={en.admin.update} description={en.admin.updateDescription}>
-      {errors.length > 0 ? <Alert variant="destructive"><AlertTitle>{en.admin.updateCheckFailed}</AlertTitle><AlertDescription>{errors.join(' ')}</AlertDescription></Alert> : null}
-      {status.isPending ? <div role="status" aria-label={en.admin.loading} className="flex max-w-xl flex-col gap-3"><Skeleton className="h-32 w-full" /><Skeleton className="h-20 w-full" /></div> : null}
+    <AdminPage title={mainAdmin.update} description={mainAdmin.updateDescription}>
+      {errors.length > 0 ? <Alert variant="destructive"><AlertTitle>{mainAdmin.updateCheckFailed}</AlertTitle><AlertDescription>{errors.join(' ')}</AlertDescription></Alert> : null}
+      {status.isPending ? <div role="status" aria-label={mainAdmin.loading} className="flex max-w-xl flex-col gap-3"><Skeleton className="h-32 w-full" /><Skeleton className="h-20 w-full" /></div> : null}
       {status.data ? (
         <Card className="max-w-xl">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle>{en.admin.versionStatus}</CardTitle>
+              <CardTitle>{mainAdmin.versionStatus}</CardTitle>
               {status.data.deployment_mode ? <Badge variant="outline">{deploymentLabel(status.data.deployment_mode)}</Badge> : null}
             </div>
-            <CardDescription>{status.data.check_error ? en.admin.updateUnknown : status.data.update_available ? en.admin.newRelease : en.admin.upToDate}</CardDescription>
+            <CardDescription>{status.data.check_error ? mainAdmin.updateUnknown : status.data.update_available ? mainAdmin.newRelease : mainAdmin.upToDate}</CardDescription>
           </CardHeader>
           <CardContent>
             <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-              <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{en.admin.currentVersion}</dt><VersionValue value={status.data.current_version} /></div>
-              <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{en.admin.latestVersion}</dt><VersionValue value={status.data.latest_version} /></div>
-              <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{en.admin.published}</dt><VersionValue value={status.data.published_at ? formatDate(status.data.published_at) : null} /></div>
-              <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{en.admin.checked}</dt><VersionValue value={status.data.checked_at ? formatDate(status.data.checked_at) : null} /></div>
+              <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{mainAdmin.currentVersion}</dt><VersionValue value={status.data.current_version} /></div>
+              <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{mainAdmin.latestVersion}</dt><VersionValue value={status.data.latest_version} /></div>
+              <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{mainAdmin.published}</dt><VersionValue value={status.data.published_at ? formatDate(status.data.published_at) : null} /></div>
+              <div className="flex min-w-0 flex-col gap-1"><dt className="text-sm text-muted-foreground">{mainAdmin.checked}</dt><VersionValue value={status.data.checked_at ? formatDate(status.data.checked_at) : null} /></div>
             </dl>
           </CardContent>
           <CardFooter className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
               {check.isPending ? <LoaderCircleIcon data-icon="inline-start" aria-hidden="true" className="animate-spin" /> : <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />}
-              {check.isPending ? en.admin.checkingForUpdates : en.admin.checkForUpdates}
+              {check.isPending ? mainAdmin.checkingForUpdates : mainAdmin.checkForUpdates}
             </Button>
             {canApply && status.data.latest_version ? <ApplyUpdateDialog targetVersion={status.data.latest_version} totpEnabled={Boolean(me.data?.user.totp_enabled)} /> : null}
-            {status.data.release_url ? <Button asChild variant="outline"><a href={status.data.release_url} target="_blank" rel="noreferrer">{en.admin.viewRelease}<ExternalLinkIcon data-icon="inline-end" aria-hidden="true" /></a></Button> : null}
+            {status.data.release_url ? <Button asChild variant="outline"><a href={status.data.release_url} target="_blank" rel="noreferrer">{mainAdmin.viewRelease}<ExternalLinkIcon data-icon="inline-end" aria-hidden="true" /></a></Button> : null}
           </CardFooter>
         </Card>
       ) : null}
       {job && (job.status !== 'recovery_required' || needsRecovery) ? <div className="max-w-xl"><UpdateJobStatus job={job} reconnecting={status.isError} updateAvailable={Boolean(status.data?.update_available)} /></div> : null}
       {status.data ? <UpdateHistory jobs={status.data.history ?? []} /> : null}
       {status.data && !status.data.update_supported ? (
-        <Alert role="status" className="max-w-xl"><InfoIcon aria-hidden="true" /><AlertTitle>{en.admin.installUnavailable}</AlertTitle><AlertDescription>{en.admin.installUnavailableDescription}</AlertDescription></Alert>
+        <Alert role="status" className="max-w-xl"><InfoIcon aria-hidden="true" /><AlertTitle>{mainAdmin.installUnavailable}</AlertTitle><AlertDescription>{mainAdmin.installUnavailableDescription}</AlertDescription></Alert>
       ) : null}
     </AdminPage>
   )

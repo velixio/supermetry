@@ -10,6 +10,7 @@ const { useSession, useSessions } = vi.hoisted(() => ({
 }))
 vi.mock('./api', () => ({ useSession, useSessions }))
 
+import { SourcesKeptContext } from '@/lib/sources-kept'
 import { SessionsPage } from './SessionsPage'
 
 afterEach(cleanup)
@@ -43,7 +44,7 @@ describe('SessionsPage', () => {
     })
     useSession.mockReturnValue({ isPending: false, isError: false })
 
-    render(<SessionsPage cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={onSelect} selectedSessionId={undefined} siteId={7} />)
+    render(<SessionsPage timeZone="UTC" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={onSelect} selectedSessionId={undefined} siteId={7} />)
 
     const table = screen.getByRole('table', { name: 'Sessions' })
     expect(within(table).getByRole('cell', { name: 'ada-42' })).toBeVisible()
@@ -60,6 +61,33 @@ describe('SessionsPage', () => {
     expect(onSelect).toHaveBeenCalledWith('301')
   })
 
+  it('calls a session without a source direct only where the project keeps sources', () => {
+    useSessions.mockReturnValue({ data: { data: [{ ...summary, source: '' }] }, isPending: false, isError: false, isFetching: false })
+    useSession.mockReturnValue({ isPending: false, isError: false })
+    const page = <SessionsPage timeZone="UTC" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={undefined} siteId={7} />
+
+    const { unmount } = render(page)
+    expect(screen.getAllByText('Direct').length).toBeGreaterThan(0)
+    unmount()
+
+    render(<SourcesKeptContext.Provider value={false}>{page}</SourcesKeptContext.Provider>)
+    expect(screen.queryByText('Direct')).toBeNull()
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0)
+  })
+
+  it('shows times in the zone of the project, in the list and in the timeline', () => {
+    useSessions.mockReturnValue({ data: { data: [{ ...summary, started_at: '2026-10-08T23:30:00Z' }] }, isPending: false, isError: false, isFetching: false })
+    useSession.mockReturnValue({ data: { session: summary, timeline: [{ ts: '2026-10-08T23:31:00Z', kind: 'pageview', name: 'pageview', page: '/', props: null }] }, isPending: false, isError: false })
+    const view = render(<SessionsPage timeZone="Asia/Tokyo" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={undefined} siteId={7} />)
+    expect(within(screen.getByRole('table')).getByText('Oct 9, 2026, 8:30 AM')).toBeVisible()
+    expect(screen.getByText('Times in Asia/Tokyo')).toBeVisible()
+
+    view.rerender(<SessionsPage timeZone="Asia/Tokyo" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId="301" siteId={7} />)
+    const timeline = within(screen.getByRole('dialog'))
+    expect(timeline.getByText('Oct 9, 2026, 8:31 AM')).toBeVisible()
+    expect(timeline.getByText('Times in Asia/Tokyo')).toBeVisible()
+  })
+
   it('shows the selected session timeline in an accessible drawer', () => {
     useSessions.mockReturnValue({ data: { data: [summary] }, isPending: false, isError: false, isFetching: false })
     useSession.mockReturnValue({
@@ -74,7 +102,7 @@ describe('SessionsPage', () => {
       isError: false,
     })
 
-    render(<SessionsPage cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId="301" siteId={7} />)
+    render(<SessionsPage timeZone="UTC" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId="301" siteId={7} />)
 
     expect(screen.getByRole('dialog', { name: 'Session timeline' })).toBeVisible()
     expect(screen.getByText('signup')).toBeVisible()
@@ -88,7 +116,7 @@ describe('SessionsPage', () => {
     useSessions.mockReturnValue({ data: { data: [summary] }, isPending: false, isError: false, isFetching: false })
     useSession.mockReturnValue({ isPending: false, isError: false })
 
-    render(<SessionsPage cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={onSelect} selectedSessionId={undefined} siteId={7} org="acme" site="example" onReplayChange={onReplayChange} />)
+    render(<SessionsPage timeZone="UTC" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={onSelect} selectedSessionId={undefined} siteId={7} org="acme" site="example" onReplayChange={onReplayChange} />)
 
     const cards = screen.getByRole('list', { name: 'Sessions' })
     expect(cards).toHaveClass('md:hidden')
@@ -118,7 +146,7 @@ describe('SessionsPage', () => {
     useSessions.mockReturnValue({ data: { data: [summary] }, isPending: false, isError: false, isFetching: false })
     useSession.mockReturnValue({ isPending: false, isError: false })
 
-    render(<SessionsPage cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={undefined} siteId={7} />)
+    render(<SessionsPage timeZone="UTC" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={undefined} siteId={7} />)
 
     expect(screen.getByRole('table', { name: 'Sessions' })).toHaveClass('min-w-[680px]')
     expect(screen.getByRole('columnheader', { name: 'Started' })).toHaveClass('sticky', 'inset-s-0')

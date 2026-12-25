@@ -47,8 +47,13 @@ type MetricsRequest struct {
 }
 
 // DecodeMetricsProto decodes an ExportMetricsServiceRequest (field 1: repeated
-// ResourceMetrics). Unknown fields are skipped.
+// ResourceMetrics). Unknown fields are skipped. It repairs texts in body itself, see
+// repair.
 func DecodeMetricsProto(body []byte) (*MetricsRequest, error) {
+	nul, err := metricsShape.repair(body, 0)
+	if err != nil {
+		return nil, err
+	}
 	req := &MetricsRequest{}
 	for len(body) > 0 {
 		num, typ, n := protowire.ConsumeTag(body)
@@ -75,6 +80,7 @@ func DecodeMetricsProto(body []byte) (*MetricsRequest, error) {
 		}
 		body = body[n:]
 	}
+	cleanTexts(req.ResourceMetrics, nul)
 	return req, nil
 }
 
@@ -259,6 +265,7 @@ func DecodeMetricsJSON(body []byte) (*MetricsRequest, error) {
 		}
 		out.ResourceMetrics = append(out.ResourceMetrics, res)
 	}
+	cleanJSONTexts(out.ResourceMetrics, body)
 	return out, nil
 }
 

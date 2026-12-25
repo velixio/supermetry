@@ -55,6 +55,8 @@ type Service struct {
 	resetStarter ResetStarter
 	// passwordResetStarter sends the reset an admin starts for an existing user.
 	passwordResetStarter ResetStarter
+	// invitationOnly is set by RequireInvitations.
+	invitationOnly bool
 }
 
 func New(data *store.Store) *Service { return &Service{store: data} }
@@ -116,7 +118,16 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID int64, patch U
 			return err
 		}
 		if nextDisabled || nextReset {
-			if _, err := tx.Exec(ctx, `delete from user_sessions where user_id=$1`, userID); err != nil {
+			if _, err := store.EndSignIns(ctx, tx, userID, nil); err != nil {
+				return err
+			}
+		}
+		if nextDisabled && disabledAt == nil {
+			// Links that are on their way must not work after the account is enabled again.
+			if _, err := tx.Exec(ctx, `delete from password_resets where user_id=$1`, userID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `delete from email_changes where user_id=$1 and used_at is null`, userID); err != nil {
 				return err
 			}
 		}

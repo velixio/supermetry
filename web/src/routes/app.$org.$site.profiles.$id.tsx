@@ -32,6 +32,8 @@ function ProfileRoute() {
       replayId={search.replay}
       role={membership.role}
       siteId={site.id}
+      app={site.kind === 'app'}
+      timeZone={site.timezone || 'UTC'}
       site={siteSlug}
       onFirst={() => void navigate({ search: firstPage(search) })}
       onNext={(cursor) => void navigate({ search: nextPage(search, cursor) })}

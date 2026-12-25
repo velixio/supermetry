@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"supermetry/internal/appingest"
 	"supermetry/internal/appproduct"
 	"supermetry/internal/apprelease"
+	"supermetry/internal/scrub"
 	"supermetry/internal/sites"
 	"supermetry/internal/textcut"
 )
@@ -87,8 +89,8 @@ func Normalise(raw []byte, ctx EventContext, site sites.Site, now time.Time) (ap
 	if p := processTag(tags, body.Contexts); p != "" {
 		tags["process"] = p
 	}
-	body.Tags = limitTags(tags, maxBodyTags)
-	ev.Tags = limitTags(body.Tags, maxEventTags)
+	body.Tags, body.GroupTags = limitTags(tags, maxBodyTags)
+	ev.Tags, _ = limitTags(body.Tags, maxEventTags)
 
 	level := strings.ToLower(str(m["level"]))
 	switch level {
@@ -332,7 +334,7 @@ func parseFrame(m map[string]any, stackInKey, inKey bool, budget *stackBudget) a
 		Package:         budget.name(str(m["package"]), inKey),
 		Lineno:          asInt(m["lineno"]),
 		Colno:           asInt(m["colno"]),
-		InstructionAddr: clip(reToken.ReplaceAllString(str(m["instruction_addr"]), ""), 32),
+		InstructionAddr: clip(reToken.ReplaceAllString(cutUTF8(str(m["instruction_addr"]), 256), ""), 32),
 	}
 	f.InApp, _ = m["in_app"].(bool)
 	f.PreContext, f.ContextLine, f.PostContext = budget.source(contextLines(m["pre_context"]), str(m["context_line"]), contextLines(m["post_context"]))
@@ -391,13 +393,17 @@ func userIDString(v any) string {
 	return ""
 }
 
-func limitTags(in map[string]string, max int) map[string]string {
+// limitTags keeps up to max tags, scrubbed. A tag with a name such as api_token keeps
+// the name and loses its value, except true and false. If there are such tags, rules has
+// all tags with only the values scrubbed; otherwise it is nil.
+func limitTags(in map[string]string, max int) (out, rules map[string]string) {
 	keys := make([]string, 0, len(in))
 	for k := range in {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	out := map[string]string{}
+	out = map[string]string{}
+	masked := map[string]string{} // what the rules see instead of [token]
 	for _, k := range keys {
 		if len(out) == max {
 			break
@@ -411,9 +417,20 @@ func limitTags(in map[string]string, max int) map[string]string {
 			out[ck] = urlPath(v)
 			continue
 		}
-		out[ck] = scrubClip(v, 200)
+		v = scrub.TagText(k, v, 200)
+		if scrub.HidesTag(k, v) {
+			masked[ck] = v
+			v = "[token]"
+		} else {
+			delete(masked, ck) // of another long name with the same start
+		}
+		out[ck] = v
 	}
-	return out
+	if len(masked) > 0 {
+		rules = maps.Clone(out)
+		maps.Copy(rules, masked)
+	}
+	return out, rules
 }
 
 func parseUA(ua string) *useragent.UserAgent {

@@ -12,14 +12,14 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
 
 import { useDeleteTrackingPixel, useSaveTrackingPixel, useTrackingPixel } from './api'
 import { CopyButton } from './CopyButton'
 import { PixelDialog } from './PixelDialog'
 import { PixelStatsSection } from './PixelStatsSection'
 
-const t = en.linksUi
+const t = mainLinks
 
 type Props = {
   org: string

@@ -52,3 +52,14 @@ func (u *Users) CreateWithHash(ctx context.Context, db store.DBTX, email, name, 
 	}
 	return store.CreateUser(ctx, db, email, name, passwordHash, now)
 }
+
+// CreateWithoutPassword creates a user that no password opens until one is set
+// through a reset.
+func (u *Users) CreateWithoutPassword(ctx context.Context, db store.DBTX, email, name string, now time.Time) (int64, error) {
+	email = NormalizeEmail(email)
+	name = strings.TrimSpace(name)
+	if email == "" || name == "" {
+		return 0, ErrInvalid
+	}
+	return store.CreateUserWithoutPassword(ctx, db, email, name, now)
+}

@@ -1,14 +1,12 @@
 package alerts
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"text/template"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -105,7 +103,10 @@ func RenderTemplate(kind ChannelKind, input TemplateInput, notification Notifica
 // refuses a text that is too long.
 func checkTemplate(kind ChannelKind, input TemplateInput, example Notification) (RenderedMessage, error) {
 	full, err := renderTemplate(kind, input, example, true)
-	if err != nil || len(full.Body) > MaxTemplateBodyBytes {
+	if err != nil {
+		return RenderedMessage{}, err
+	}
+	if len(full.Body) > MaxTemplateBodyBytes {
 		return RenderedMessage{}, ErrInvalidTemplate
 	}
 	return RenderTemplate(kind, input, example)
@@ -151,6 +152,34 @@ func clipBefore(kind ChannelKind, text string, cut int) string {
 	return text[:cut] + "…"
 }
 
+// templateNote is added to the standard text when a stored template cannot be used or
+// gives an empty message.
+const templateNote = "Supermetry sent this standard text because your message template for this type of channel cannot be used or gives no text here. Check it in Organization settings, Notifications, Message templates."
+
+// renderMessage writes the message for a channel. An alert is never lost because of a
+// template: if it cannot be used, or if its text or subject is empty for this alert,
+// the message is the standard text with a note, and customized is false.
+func renderMessage(channel DeliveryChannel, n Notification) (message RenderedMessage, customized bool, err error) {
+	if channel.Template.Body != "" {
+		message, err = RenderTemplate(channel.Kind, channel.Template, n)
+		if err == nil && (strings.TrimSpace(message.Body) == "" || channel.Kind == ChannelEmail && strings.TrimSpace(message.Subject) == "") {
+			err = errEmptyMessage
+		}
+		if err == nil {
+			return message, true, nil
+		}
+	}
+	message, standardErr := renderDefault(channel.Kind, n)
+	if err != nil && standardErr == nil {
+		separator := "\n\n"
+		if channel.Kind == ChannelPagerDuty { // one line
+			separator = " "
+		}
+		message.Body += separator + templateNote
+	}
+	return message, false, standardErr
+}
+
 func renderTemplate(kind ChannelKind, input TemplateInput, notification Notification, customized bool) (RenderedMessage, error) {
 	if !validChannelKind(kind) || input.Body == "" || len(input.Body) > MaxTemplateBodyBytes || len(input.Subject) > MaxTemplateSubjectBytes {
 		return RenderedMessage{}, ErrInvalidTemplate
@@ -163,12 +192,18 @@ func renderTemplate(kind ChannelKind, input TemplateInput, notification Notifica
 	}
 	values := templateValues(kind, notification, customized)
 	body, err := executeTemplate("body", input.Body, values)
+	if errors.Is(err, ErrInvalidTemplate) {
+		return RenderedMessage{}, err
+	}
 	if err != nil {
 		return RenderedMessage{}, ErrInvalidTemplate
 	}
 	subject := ""
 	if input.Subject != "" {
 		subject, err = executeTemplate("subject", input.Subject, values)
+		if errors.Is(err, ErrInvalidTemplate) {
+			return RenderedMessage{}, err
+		}
 		if err != nil || strings.ContainsAny(subject, "\r\n") {
 			return RenderedMessage{}, ErrInvalidTemplate
 		}
@@ -177,22 +212,13 @@ func renderTemplate(kind ChannelKind, input TemplateInput, notification Notifica
 	return RenderedMessage{Subject: subject, Body: body}, nil
 }
 
-func executeTemplate(name, source string, values map[string]string) (string, error) {
-	parsed, err := template.New(name).Option("missingkey=error").Parse(source)
-	if err != nil {
-		return "", err
-	}
-	var output bytes.Buffer
-	if err := parsed.Execute(&output, values); err != nil {
-		return "", err
-	}
-	return output.String(), nil
-}
-
 func templateValues(kind ChannelKind, notification Notification, customized bool) map[string]string {
 	escape := func(value string) string {
 		value = oneLine(value)
 		if customized && kind == ChannelSlack {
+			if rest, ok := strings.CutPrefix(value, ">"); ok { // a quote, if the line starts with it
+				value = "\u203a" + rest
+			}
 			value = outsideLinks(value, plainSlack)
 		}
 		return escapeTemplateValue(kind, value)
@@ -208,7 +234,7 @@ func templateValues(kind ChannelKind, notification Notification, customized bool
 	values := map[string]string{
 		"app_name": escape(app.AppName), "issue_title": escape(app.IssueTitle), "issue_kind": escape(app.IssueKind),
 		"release": escape(app.Release), "events": strconv.FormatInt(app.Events, 10), "installs": strconv.FormatInt(app.Installs, 10),
-		"crash_free": crashFree, "metric": escape(app.Metric), "baseline": fmt.Sprintf("%.2f", app.Baseline), "issue_url": escape(app.IssueURL), "issue_link": linkText(kind, issueLink(app)),
+		"crash_free": crashFree, "metric": escape(app.Metric), "baseline": fmt.Sprintf("%.2f", app.Baseline), "issue_url": escape(app.IssueURL), "issue_link": linkText(kind, issueLink(app), customized),
 		"monitor_slug": escape(app.MonitorSlug), "monitor_status": escape(app.MonitorStatus),
 		"monitor_environment": escape(app.MonitorEnvironment),
 	}
@@ -238,8 +264,9 @@ var (
 		"[", "\\[", "]", "\\]", "(", "\\(", ")", "\\)", "@", "@\u200b")
 	telegramReplacer = strings.NewReplacer("@", "@\u200b")
 
-	// plainURL matches the part of a link that needs no Discord formatting.
-	plainURL = regexp.MustCompile(`https?://[A-Za-z0-9._~:/?#&=%+,;$!-]+`)
+	// plainURL matches the part of a link that needs no formatting: a host name and
+	// what follows it.
+	plainURL = regexp.MustCompile(`https?://[A-Za-z0-9-]+(?:[._][A-Za-z0-9-]+)*\.?(?::[0-9]+)?(?:[/?#][A-Za-z0-9._~:/?#&=%+,;$!-]*)?`)
 )
 
 // escapeTemplateValue formats plain text so that a channel shows it as written.

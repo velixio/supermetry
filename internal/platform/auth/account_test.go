@@ -84,6 +84,7 @@ func TestEmailChangeRequiresSMTPAndConfirmsOnce(t *testing.T) {
 	if err := env.a.StartEmailChange(ctx, userID, "new@example.test", "pw-123456789"); err != nil {
 		t.Fatal(err)
 	}
+	env.a.WaitForMail()
 	if len(env.mailer.Sent) != 1 || env.mailer.Sent[0].To != "new@example.test" {
 		t.Fatalf("confirmation messages = %+v", env.mailer.Sent)
 	}
@@ -98,6 +99,7 @@ func TestEmailChangeRequiresSMTPAndConfirmsOnce(t *testing.T) {
 	if err != nil || user.Email != "new@example.test" {
 		t.Fatalf("user = %+v, %v", user, err)
 	}
+	env.a.WaitForMail()
 	if len(env.mailer.Sent) != 2 || env.mailer.Sent[1].To != "old@example.test" {
 		t.Fatalf("notification messages = %+v", env.mailer.Sent)
 	}
@@ -109,6 +111,7 @@ func TestEmailChangeTokenExpires(t *testing.T) {
 	if err := env.a.StartEmailChange(ctx, userID, "new@example.test", "pw-123456789"); err != nil {
 		t.Fatal(err)
 	}
+	env.a.WaitForMail()
 	env.clock.Advance(time.Hour + time.Second)
 	if err := env.a.ConfirmEmailChange(ctx, userID, messageToken(t, env.mailer.Sent[0].Text)); !errors.Is(err, auth.ErrInvalid) {
 		t.Fatalf("expired token = %v", err)
@@ -278,6 +281,7 @@ func TestEmailChangeToTakenEmailIsSilent(t *testing.T) {
 	if err := env.a.StartEmailChange(ctx, userID, "TAKEN@example.test", "pw-123456789"); err != nil {
 		t.Fatalf("taken email must look like success, got %v", err)
 	}
+	env.a.WaitForMail()
 	var pending int
 	_ = env.store.Pool.QueryRow(ctx, `select count(*) from email_changes where user_id=$1`, userID).Scan(&pending)
 	if len(env.mailer.Sent) != 0 || pending != 0 {
@@ -293,6 +297,7 @@ func TestEmailChangeConfirmationBindsToRequestingUser(t *testing.T) {
 	if err := env.a.StartEmailChange(ctx, userID, "new@example.test", "pw-123456789"); err != nil {
 		t.Fatal(err)
 	}
+	env.a.WaitForMail()
 	token := messageToken(t, env.mailer.Sent[0].Text)
 	if err := env.a.ConfirmEmailChange(ctx, otherID, token); !errors.Is(err, auth.ErrInvalid) {
 		t.Fatalf("other user confirm = %v", err)
@@ -344,6 +349,7 @@ func TestAccountChangesAreAuditedAndKeysSurviveDeletion(t *testing.T) {
 	if err := env.a.StartEmailChange(ctx, user.ID, "new@example.test", "new-password-1"); err != nil {
 		t.Fatal(err)
 	}
+	env.a.WaitForMail()
 	if err := env.a.ConfirmEmailChange(ctx, user.ID, messageToken(t, env.mailer.Sent[0].Text)); err != nil {
 		t.Fatal(err)
 	}
@@ -426,20 +432,23 @@ func TestStuckMailServerDoesNotHoldUpRequests(t *testing.T) {
 	if err := env.a.StartEmailChange(ctx, userID, "new@example.test", "pw-123456789"); err != nil {
 		t.Fatal(err)
 	}
+	env.a.WaitForMail()
 	token := messageToken(t, env.mailer.Sent[0].Text)
 
 	box, err := platformcrypto.NewSecretBox([]byte("0123456789abcdef0123456789abcdef"), "supermetry/totp/v1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer auth.SetMailRetryWaits([]time.Duration{0, 0})()
 	stuck := &stuckMail{}
 	a := auth.New(env.store, stuck, box, "https://supermetry.example", auth.WithClock(env.clock))
 	if _, err := a.StartReset(ctx, "old@example.test"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("password reset = %v", err)
 	}
-	if err := a.StartEmailChange(ctx, userID, "other@example.test", "pw-123456789"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := a.StartEmailChange(ctx, userID, "other@example.test", "pw-123456789"); err != nil {
 		t.Fatalf("email change = %v", err)
 	}
+	a.WaitForMail()
 	var open int
 	if err := env.store.Pool.QueryRow(ctx, `select count(*) from email_changes where new_email='other@example.test'`).Scan(&open); err != nil || open != 0 {
 		t.Fatalf("changes left without an email = %d, %v", open, err)
@@ -448,11 +457,13 @@ func TestStuckMailServerDoesNotHoldUpRequests(t *testing.T) {
 	if err := a.ConfirmEmailChange(ctx, userID, token); err != nil {
 		t.Fatalf("confirm = %v", err)
 	}
-	if len(stuck.limits) != 3 {
-		t.Fatalf("emails tried = %d, want 3", len(stuck.limits))
+	a.WaitForMail()
+	// One while the caller waits, and three each in the background.
+	if len(stuck.limits) != 7 {
+		t.Fatalf("emails tried = %d, want 7", len(stuck.limits))
 	}
-	for _, limit := range stuck.limits {
-		if limit > mail.RequestTimeout {
+	for i, limit := range stuck.limits {
+		if i == 0 && limit > mail.RequestTimeout || limit > 2*time.Minute {
 			t.Fatalf("limit = %s", limit)
 		}
 	}

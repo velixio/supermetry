@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,11 +13,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/appproduct"
+	"supermetry/internal/approllup"
 	"supermetry/internal/closer"
+	"supermetry/internal/db"
+	"supermetry/internal/deletedvisits"
+	"supermetry/internal/lateerase"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/replay"
 	"supermetry/internal/scheduler"
+	"supermetry/internal/shownerror"
 )
 
 const (
@@ -44,6 +50,7 @@ type Worker struct {
 	batchSize      int
 	lockTimeout    time.Duration
 	invalidateSite func(int32)
+	extra          deletedvisits.ExtraPasses
 }
 
 func NewWorker(pool *pgxpool.Pool, store *Store, blobs replay.BlobStore, clock workerClock, invalidators ...func(int32)) *Worker {
@@ -57,15 +64,16 @@ func NewWorker(pool *pgxpool.Pool, store *Store, blobs replay.BlobStore, clock w
 	if len(invalidators) > 0 {
 		invalidateSite = invalidators[0]
 	}
-	return &Worker{pool: pool, store: store, blobs: blobs, clock: clock, batchSize: defaultWorkerBatchSize, lockTimeout: batchLockTimeout, invalidateSite: invalidateSite}
+	return &Worker{pool: pool, store: store, blobs: blobs, clock: clock, batchSize: defaultWorkerBatchSize, lockTimeout: db.BatchLockTimeout,
+		invalidateSite: invalidateSite, extra: deletedvisits.ExtraPasses{}}
 }
 
 func (w *Worker) Job() scheduler.Job {
 	return scheduler.Job{Name: "profile-erasure", Every: 5 * time.Second, RunOnStart: true, Run: w.RunOnce}
 }
 
-// HashJob clears what finished requests still hold: the visits some days after the end,
-// and hashes that a server of an older version left behind.
+// HashJob clears what finished requests still hold some days after the end, and what a
+// server of an older version left behind.
 func (w *Worker) HashJob() scheduler.Job {
 	return scheduler.Job{Name: "profile-erasure-hashes", Every: time.Hour, RunOnStart: true, Run: w.clearFinished}
 }
@@ -86,9 +94,20 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 			continue
 		}
 		if err := w.process(ctx, request); err != nil {
-			if recordErr := w.store.MarkFailure(ctx, request.ID, err); recordErr != nil {
-				slog.ErrorContext(ctx, "record profile erasure failure", "erasure_id", request.ID,
-					"error", errors.Join(err, recordErr))
+			shown := shownerror.Internal(ctx, "profile erasure attempt failed", err, "erasure_id", request.ID)
+			// The owner can do something about it, and StopOldReplayStorage finds these.
+			if old := new(replay.OldStorageError); errors.As(err, &old) {
+				shown = old.Error()
+			}
+			// Not errors.As: together with another error it is a failure.
+			if _, waits := err.(storageError); waits {
+				if recordErr := w.store.MarkWaiting(ctx, request.ID, shown); recordErr != nil {
+					slog.ErrorContext(ctx, "record waiting profile erasure", "erasure_id", request.ID, "error", recordErr)
+				}
+				continue
+			}
+			if recordErr := w.store.MarkFailure(ctx, request.ID, errors.New(shown)); recordErr != nil {
+				slog.ErrorContext(ctx, "record profile erasure failure", "erasure_id", request.ID, "error", recordErr)
 				continue
 			}
 			failed, loadErr := w.store.Get(ctx, request.ID)
@@ -127,21 +146,65 @@ func (w *Worker) auditFailure(ctx context.Context, request Request) error {
 	})
 }
 
+// lastAsked returns when the erasure of this profile was last asked for, or the
+// zero time. Each request renews its tombstone first of all, also one that finds
+// the erasure already under way. In a transaction the row stays locked: a request
+// is then either visible here or waits for the end of the transaction.
+func lastAsked(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, request Request) (time.Time, error) {
+	var at time.Time
+	err := q.QueryRow(ctx, `select erased_at from profile_tombstones where site_id=$1 and external_hash=$2 for update`,
+		request.SiteID, request.ExternalHash[:]).Scan(&at)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, fmt.Errorf("read last request for the profile erasure: %w", err)
+	}
+	return at, nil
+}
+
 func (w *Worker) process(ctx context.Context, request Request) error {
 	settling := request.Status == StatusSettling
-	if err := w.eraseDatabaseRows(ctx, request); err != nil {
+	// What App Monitoring stores from now on it compares with this request, unless it is new.
+	if err := lateerase.Wait(ctx, w.pool); err != nil {
 		return err
 	}
-	if err := w.deletePendingBlobs(ctx, request.ID); err != nil {
+	asked, err := lastAsked(ctx, w.pool, request)
+	if err != nil {
 		return err
 	}
-	if err := w.eraseLinkedApp(ctx, request); err != nil {
-		return err
+	// A new request can have changed the row while this one waited for its turn.
+	// Read in this order, one that comes later shows in the tombstone.
+	request, err = w.store.Get(ctx, request.ID)
+	if err != nil {
+		return fmt.Errorf("load profile erasure: %w", err)
 	}
-	if _, err := w.pool.Exec(ctx, `delete from profiles where site_id=$1 and id=$2`, request.SiteID, request.ProfileID); err != nil {
-		return fmt.Errorf("delete profile row: %w", err)
+	before, err := deletedvisits.Listed(ctx, w.pool, "profile_erasure_sessions", request.ID)
+	if err != nil {
+		return fmt.Errorf("count active sessions: %w", err)
 	}
-	if !settling {
+	// Every part gets its turn, so that one that keeps failing does not hold the others up.
+	erased := errors.Join(w.eraseDatabaseRows(ctx, request), w.moveReplayRows(ctx, request))
+	after, err := deletedvisits.Listed(ctx, w.pool, "profile_erasure_sessions", request.ID)
+	if err != nil {
+		return fmt.Errorf("count active sessions: %w", err)
+	}
+	erased = errors.Join(erased, w.eraseInstallReports(ctx, request))
+	if erased == nil { // until then, the row leads to what is left
+		erased = w.deleteProfileRow(ctx, request, asked)
+	}
+	erased = errors.Join(erased, w.eraseLinkedApp(ctx, request))
+	// Last, because their storage can be away for days. What the next attempt needs does not
+	// hang on the profile row: the request has its own lists of the files and the visits.
+	files := w.deletePendingBlobs(ctx, request.ID)
+	if erased != nil {
+		return errors.Join(erased, files)
+	}
+	if files != nil {
+		return files
+	}
+	if !settling || after > before && w.extra.Another(request.ID) {
+		// The servers end the visits that are still active, see deletedvisits.
+		// The next pass removes what they wrote until then.
 		if err := w.store.MarkSettling(ctx, request.ID, w.clock.Now().Add(settleDelay)); err != nil {
 			return fmt.Errorf("mark profile erasure settling: %w", err)
 		}
@@ -153,7 +216,10 @@ func (w *Worker) process(ctx context.Context, request Request) error {
 	if err := w.countLinkedAppRecords(ctx, request); err != nil {
 		return err
 	}
-	if err := w.finish(ctx, request); err != nil {
+	if err := w.deleteRecordingsAgain(ctx, request); err != nil {
+		return err
+	}
+	if err := w.finish(ctx, request, asked); err != nil {
 		return err
 	}
 	if w.invalidateSite != nil {
@@ -214,54 +280,157 @@ const sharedSessionsSQL = `shared as materialized (
 				  and e.ts between k.first_ts-interval '1 day' and k.last_ts+interval '1 day'
 			)`
 
-// foundAndChanged ends a batch statement with the numbers drainBatches needs.
+// installVisitors returns the visitor ID if the profile is an install of an app
+// project. There, every event of an install has the same visitor ID, also those
+// stored without a profile. Once the profile row is gone, the recorded sessions
+// name it. Visitor IDs of a website change daily and can be shared.
+func (w *Worker) installVisitors(ctx context.Context, request Request) ([]int64, error) {
+	var app bool
+	var external *string
+	var visitors []int64
+	if err := w.pool.QueryRow(ctx, `
+		select s.kind='app',
+		       (select external_id from profiles where site_id=$1 and id=$2),
+		       (select array_agg(distinct visitor_id) from profile_erasure_sessions where request_id=$3)
+		from sites s where s.id=$1`, request.SiteID, request.ProfileID, request.ID).Scan(&app, &external, &visitors); err != nil {
+		return nil, fmt.Errorf("find install: %w", err)
+	}
+	if !app {
+		return nil, nil
+	}
+	if external != nil {
+		if mac, ok := appproduct.InstallMAC(*external); ok {
+			return []int64{appproduct.VisitorIDOf(mac)}, nil
+		}
+	}
+	return visitors, nil
+}
+
+// installMAC returns the keyed hash of the install that the request is about, or
+// nil if it is about another kind of profile. Once the profile row is gone, only
+// rows that arrived late can name it: the request keeps no more than a hash of
+// the profile key.
+func (w *Worker) installMAC(ctx context.Context, request Request) ([]byte, error) {
+	var app bool
+	var external *string
+	if err := w.pool.QueryRow(ctx, `
+		select s.kind='app',(select external_id from profiles where site_id=$1 and id=$2)
+		from sites s where s.id=$1`, request.SiteID, request.ProfileID).Scan(&app, &external); err != nil {
+		return nil, fmt.Errorf("find install: %w", err)
+	}
+	if !app {
+		return nil, nil
+	}
+	if external != nil {
+		if mac, ok := appproduct.InstallMAC(*external); ok {
+			return mac, nil
+		}
+		return nil, nil
+	}
+	var mac []byte
+	err := w.pool.QueryRow(ctx, `
+		select install_hash from (
+			select install_hash from app_events where site_id=$1 and install_hash is not null
+			union all
+			select install_hash from app_sessions where site_id=$1 and install_hash is not null
+		) stored where sha256(convert_to('i:'||encode(install_hash,'hex'),'UTF8'))=$2 limit 1`,
+		request.SiteID, request.ExternalHash[:]).Scan(&mac)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("find late rows of the install: %w", err)
+	}
+	return mac, nil
+}
+
+// eraseInstallReports deletes the bodies, attachments and feedback of the
+// install's error events, and then takes its hash off these events, the session
+// pings and the app sessions. The rows stay, so issue and session counts keep
+// their totals. A user's hash stays too: it can be someone else's.
+func (w *Worker) eraseInstallReports(ctx context.Context, request Request) error {
+	mac, err := w.installMAC(ctx, request)
+	if err != nil || mac == nil {
+		return err
+	}
+	type step struct{ name, sql string }
+	var steps []step
+	for _, content := range eventContents {
+		steps = append(steps, step{"delete " + content.table, content.deleteSQL(`e.install_hash=$2`)})
+	}
+	for _, table := range []string{"app_events", "app_sessions"} {
+		steps = append(steps, step{"clear install hash in " + table, `target as (
+				select tableoid,ctid from ` + table + ` where site_id=$1 and install_hash=$2 limit $3
+			), changed as (
+				update ` + table + ` r set install_hash=null from target t where r.tableoid=t.tableoid and r.ctid=t.ctid returning 1
+			) `})
+	}
+	for _, step := range steps {
+		if err := db.DrainBatches(ctx, w.pool, w.lockTimeout, nil, db.SQLBatch(`with `+step.sql+foundAndChanged, request.SiteID, mac, w.batchSize), w.keepAlive(request.ID)); err != nil {
+			return fmt.Errorf("%s: %w", step.name, err)
+		}
+	}
+	return nil
+}
+
+// foundAndChanged ends a batch statement with the numbers db.DrainBatches needs.
 const foundAndChanged = `select (select count(*) from target),(select count(*) from changed)`
 
-// closedTargetSQL is one batch of the closed sessions that go as a whole.
-const closedTargetSQL = `with target as (
-	select s.tableoid,s.ctid from sessions_closed s where s.site_id=$1
-	and (s.profile_id is null or s.profile_id=$2) and exists (
-		select 1 from profile_erasure_sessions k where k.request_id=$3 and k.session_id=s.session_id
-		and s.day between k.local_day-1 and k.local_day)
-	limit $4)`
-
 // drain repeats a batch under the rollup lock and keeps the claim alive.
-func (w *Worker) drain(ctx context.Context, requestID int64, run batch) error {
-	return drainBatches(ctx, w.pool, w.lockTimeout, func(ctx context.Context, tx pgx.Tx) error {
+func (w *Worker) drain(ctx context.Context, requestID int64, run db.Batch) error {
+	return db.DrainBatches(ctx, w.pool, w.lockTimeout, func(ctx context.Context, tx pgx.Tx) error {
 		if err := closer.LockRollupRefresh(ctx, tx); err != nil {
 			return fmt.Errorf("lock rollup refresh: %w", err)
 		}
 		return nil
-	}, run, func(ctx context.Context) error {
-		if err := w.store.Heartbeat(ctx, requestID); err != nil {
+	}, run, w.keepAlive(requestID))
+}
+
+// keepAlive extends the claim after a batch.
+func (w *Worker) keepAlive(requestID int64) func(context.Context, bool) error {
+	return func(ctx context.Context, progress bool) error {
+		extend := w.store.Heartbeat
+		if progress {
+			extend = w.store.Progress
+		}
+		if err := extend(ctx, requestID); err != nil {
 			return fmt.Errorf("heartbeat profile erasure: %w", err)
 		}
 		return nil
-	})
+	}
 }
 
 func (w *Worker) eraseDatabaseRows(ctx context.Context, request Request) error {
 	byRequest := []any{request.SiteID, request.ID, w.batchSize}
 	byProfile := []any{request.SiteID, request.ProfileID, request.ID, w.batchSize}
-	steps := []struct {
+	visitors, err := w.installVisitors(ctx, request)
+	if err != nil {
+		return err
+	}
+	byPerson, closedOfPerson, eventOfPerson := byProfile, `s.profile_id=$2`, `e.profile_id=$2`
+	if len(visitors) > 0 {
+		byPerson = append(slices.Clone(byProfile), visitors)
+		closedOfPerson, eventOfPerson = `(s.profile_id=$2 or s.visitor_id=any($5))`, `(e.profile_id=$2 or e.visitor_id=any($5))`
+	}
+	type step struct {
 		name string
 		sql  string
 		args []any
 		// closedSessions marks the step that removes closed sessions, which
 		// also has to repair the visitors' remaining ones.
 		closedSessions bool
+		// appRollups marks a step on rows that the app rollups write.
+		appRollups bool
 		// before runs once ahead of the step.
 		before func(context.Context, Request) error
-	}{
+	}
+	steps := []step{
 		// Closed sessions outlive their raw events, so they are looked up by
 		// their own profile link. This has to happen before the profile row
 		// goes away: the foreign key then clears that link. An old one without
 		// a start time can have started at any time of its local day.
-		{name: "closed profile sessions", args: byProfile, sql: `with target as (
+		{name: "closed profile sessions", args: byPerson, sql: `with target as (
 			select s.session_id,s.visitor_id,s.day,coalesce(s.started_at,s.day::timestamptz) as first_ts,
 			       coalesce(s.started_at,s.day::timestamptz+interval '1 day')+make_interval(secs => s.duration_ms/1000.0) as last_ts
 			from sessions_closed s
-			where s.site_id=$1 and s.profile_id=$2 and not exists (
+			where s.site_id=$1 and ` + closedOfPerson + ` and not exists (
 				select 1 from profile_erasure_sessions k
 				where k.request_id=$3 and k.session_id=s.session_id and k.local_day=s.day)
 			limit $4
@@ -270,16 +439,17 @@ func (w *Worker) eraseDatabaseRows(ctx context.Context, request Request) error {
 				select $3,session_id,visitor_id,day,first_ts,last_ts from target
 				on conflict (request_id,session_id,local_day) do nothing returning 1
 			) ` + foundAndChanged},
-		{name: "profile events", args: byProfile, sql: `with target as materialized (
+		{name: "profile events", args: byPerson, sql: `with target as materialized (
 				select e.tableoid,e.ctid,e.session_id,e.visitor_id,
 				       coalesce(e.local_day,(e.ts at time zone 'UTC')::date) as local_day,e.ts
 				from events e
-				where e.site_id=$1 and e.profile_id=$2
+				where e.site_id=$1 and ` + eventOfPerson + `
 				limit $4
 			), ins as (
 				insert into profile_erasure_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts)
 				select $3,session_id,visitor_id,local_day,min(ts),max(ts)
 				from target group by session_id,visitor_id,local_day
+				order by session_id,local_day
 				on conflict (request_id,session_id,local_day) do update
 				set first_ts=least(profile_erasure_sessions.first_ts,excluded.first_ts),
 				    last_ts=greatest(profile_erasure_sessions.last_ts,excluded.last_ts)
@@ -341,9 +511,12 @@ func (w *Worker) eraseDatabaseRows(ctx context.Context, request Request) error {
 		// A row labelled with another profile is never deleted whole. If raw
 		// events of that profile survive it has been trimmed by now; if not,
 		// nothing tells the two people's parts apart any more.
-		{name: "closed sessions", args: byProfile, before: w.trimSharedSessions, closedSessions: true, sql: closedTargetSQL + `
-			delete from sessions_closed s using target t where s.tableoid=t.tableoid and s.ctid=t.ctid
-			returning s.day,s.visitor_id`},
+		{name: "closed sessions", args: byProfile, before: w.trimSharedSessions, closedSessions: true, sql: `
+				select s.tableoid,s.ctid from sessions_closed s where s.site_id=$1
+				and (s.profile_id is null or s.profile_id=$2) and exists (
+					select 1 from profile_erasure_sessions k where k.request_id=$3 and k.session_id=s.session_id
+					and s.day between k.local_day-1 and k.local_day)
+				limit $4`},
 		// From here on, a closed session that is still there belongs to someone
 		// else, and so do its verified pages and custom events.
 		{name: "verified sessions", args: byRequest, sql: `with target as (
@@ -380,28 +553,41 @@ func (w *Worker) eraseDatabaseRows(ctx context.Context, request Request) error {
 				delete from custom_closed c using target t where c.tableoid=t.tableoid and c.ctid=t.ctid returning 1
 			) ` + foundAndChanged},
 	}
+	if len(visitors) > 0 {
+		// The app rollups can have written these days again from events that
+		// were still there. Their lock makes this wait for a run that has read
+		// such events and not committed yet; a later one no longer finds any.
+		steps = append(steps, step{name: "app active days", appRollups: true, args: []any{request.SiteID, visitors, w.batchSize}, sql: `with target as (
+				select a.tableoid,a.ctid from app_active_day a where a.site_id=$1 and a.visitor_id=any($2) limit $3
+			), changed as (
+				delete from app_active_day a using target t where a.tableoid=t.tableoid and a.ctid=t.ctid returning 1
+			) ` + foundAndChanged})
+	}
 	for _, step := range steps {
 		if step.before != nil {
 			if err := step.before(ctx, request); err != nil {
 				return err
 			}
 		}
-		run := sqlBatch(step.sql, step.args...)
+		run := db.SQLBatch(step.sql, step.args...)
 		if step.closedSessions {
-			// It returns the deleted rows, so another statement counts first.
-			run = func(ctx context.Context, tx pgx.Tx) (found, deleted int64, err error) {
-				if err := tx.QueryRow(ctx, closedTargetSQL+` select count(*) from target`, step.args...).Scan(&found); err != nil || found == 0 {
-					return 0, 0, err
-				}
-				deleted, err = closer.DeleteClosedSessions(ctx, tx, request.SiteID, step.sql, step.args...)
-				return found, deleted, err
+			run = func(ctx context.Context, tx pgx.Tx) (int64, int64, error) {
+				return closer.DeleteClosedSessions(ctx, tx, request.SiteID, step.sql, step.args...)
 			}
 		}
-		if err := w.drain(ctx, request.ID, run); err != nil {
+		var err error
+		if step.appRollups {
+			err = db.DrainBatches(ctx, w.pool, w.lockTimeout, func(ctx context.Context, tx pgx.Tx) error {
+				return approllup.LockSite(ctx, tx, request.SiteID)
+			}, run, w.keepAlive(request.ID))
+		} else {
+			err = w.drain(ctx, request.ID, run)
+		}
+		if err != nil {
 			return fmt.Errorf("erase %s: %w", step.name, err)
 		}
 	}
-	return w.moveReplayRows(ctx, request)
+	return nil
 }
 
 // trimSharedSessions reduces the closed sessions that raw events show to be
@@ -473,6 +659,8 @@ const unattributedCustomSQL = `c.session_id is null and exists (
 	select 1 from profile_erasure_sessions k
 	where k.request_id=$2 and k.visitor_id=c.visitor_id and c.day between k.local_day-1 and k.local_day)`
 
+// moveReplayRows takes all recordings of the visits out of the index and lists their
+// files, whoever they name: none names anyone today, see coveredReplaySQL.
 func (w *Worker) moveReplayRows(ctx context.Context, request Request) error {
 	return w.drain(ctx, request.ID, func(ctx context.Context, tx pgx.Tx) (int64, int64, error) {
 		rows, err := tx.Query(ctx, `
@@ -521,33 +709,144 @@ func (w *Worker) moveReplayRows(ctx context.Context, request Request) error {
 	})
 }
 
-func (w *Worker) deletePendingBlobs(ctx context.Context, requestID int64) error {
+// deletePendingBlobs tries every file that is due now once. One that the storage does not
+// delete goes behind the others, also for the next attempt. The error is a storageError if
+// nothing else went wrong.
+func (w *Worker) deletePendingBlobs(ctx context.Context, requestID int64) (err error) {
+	var began time.Time
+	if err := w.pool.QueryRow(ctx, `select clock_timestamp()`).Scan(&began); err != nil {
+		return fmt.Errorf("load replay blob work: %w", err)
+	}
+	var failed error
+	var refused refusals
+	files := replay.NewDeletions(w.blobs)
+	last := lastOfOld{}
+	defer func() {
+		if postponeErr := last.postpone(ctx, w.store); postponeErr != nil {
+			err = errors.Join(postponeErr, err)
+		}
+	}()
 	for {
-		pending, err := w.store.PendingBlobs(ctx, requestID, w.batchSize)
+		pending, err := w.store.PendingBlobs(ctx, requestID, began, w.batchSize)
 		if err != nil {
-			return fmt.Errorf("load replay blob work: %w", err)
+			return errors.Join(fmt.Errorf("load replay blob work: %w", err), failed)
 		}
 		if len(pending) == 0 {
-			return nil
+			return failed
 		}
 		if w.blobs == nil {
-			return errors.New("replay blob store is unavailable")
+			return errNoBlobStore
 		}
 		for _, blob := range pending {
-			if _, err := w.blobs.Delete(ctx, blob.BlobKey); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("delete replay blob %q: %w", blob.BlobKey, err)
+			freed, err := deleteFile(ctx, files, blob.BlobKey)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				failed = firstStorageError(failed, err)
+				if err := w.store.postponeBlob(ctx, requestID, blob.BlobKey, 0); err != nil {
+					return errors.Join(fmt.Errorf("postpone replay blob work: %w", err), failed)
+				}
+				last.failed(requestID, blob.BlobKey, err)
+				if refused.over(err) {
+					return failed
+				}
+				if err := w.keepAlive(requestID)(ctx, freed > 0); err != nil {
+					return errors.Join(err, failed)
+				}
+				continue
 			}
+			refused.over(nil)
 			if err := w.store.MarkBlobDeleted(ctx, requestID, blob.BlobKey); err != nil {
-				return fmt.Errorf("complete replay blob work %q: %w", blob.BlobKey, err)
+				return errors.Join(fmt.Errorf("complete replay blob work: %w", err), failed)
+			}
+			if err := w.store.Progress(ctx, requestID); err != nil {
+				return errors.Join(fmt.Errorf("heartbeat profile erasure: %w", err), failed)
 			}
 		}
 	}
 }
 
-func (w *Worker) finish(ctx context.Context, request Request) error {
+// lastOfOld puts the file at which the old storage failed behind those that it was not asked
+// for after that. Otherwise the next attempt would begin and end with the same file.
+type lastOfOld struct {
+	wait      time.Duration
+	requestID int64
+	key       string
+}
+
+func (l *lastOfOld) failed(requestID int64, key string, err error) {
+	if l.key == "" && errors.As(err, new(*replay.OldStorageError)) {
+		l.requestID, l.key = requestID, key
+	}
+}
+
+func (l *lastOfOld) postpone(ctx context.Context, store *Store) error {
+	if l.key == "" || ctx.Err() != nil {
+		return nil
+	}
+	if err := store.postponeBlob(ctx, l.requestID, l.key, l.wait); err != nil {
+		return fmt.Errorf("postpone a file of the old storage: %w", err)
+	}
+	return nil
+}
+
+// firstStorageError keeps the first error of several files, but one of the old storage goes
+// before the others: people can do something about it, see RunOnce.
+func firstStorageError(first, next error) error {
+	if first == nil || errors.As(next, new(*replay.OldStorageError)) && !errors.As(first, new(*replay.OldStorageError)) {
+		return next
+	}
+	return first
+}
+
+// deleteProfileRow leaves the row alone if the erasure was asked for again during
+// this pass: the next one finds the data of an install through it.
+func (w *Worker) deleteProfileRow(ctx context.Context, request Request, asked time.Time) error {
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		if last, err := lastAsked(ctx, tx, request); err != nil || !last.Equal(asked) {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `delete from profiles where site_id=$1 and id=$2`, request.SiteID, request.ProfileID); err != nil {
+			return fmt.Errorf("delete profile row: %w", err)
+		}
+		return nil
+	})
+}
+
+// finish marks the request done, or has another pass follow: if the erasure was
+// asked for again during this one, or if a recording is still to be deleted. The
+// repeated request is about everything stored until then, and it can have created
+// the profile row again.
+func (w *Worker) finish(ctx context.Context, request Request, asked time.Time) error {
+	again := ""
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		last, err := lastAsked(ctx, tx, request)
+		if err != nil {
+			return err
+		}
+		// Locking the entries waits for a worker that is just listing a recording.
+		// Those that were deleted once are only looked for again later, see blobPauses. An
+		// older server does not count, it sets deleted_at.
+		var pending bool
+		if err := tx.QueryRow(ctx, `select coalesce(bool_or(deletions=0 and deleted_at is null),false) from (
+			select deletions,deleted_at from profile_erasure_blobs where request_id=$1 for update) listed`, request.ID).Scan(&pending); err != nil {
+			return fmt.Errorf("check recordings to delete: %w", err)
+		}
+		if !last.Equal(asked) {
+			again = "asked for again"
+		} else if pending {
+			again = "recording still to be deleted"
+		}
+		if again != "" {
+			if _, err := tx.Exec(ctx, `update profile_erasure_requests set status='settling',settle_after=$2,updated_at=now()
+				where id=$1 and status in ('running','settling')`, request.ID, w.clock.Now().Add(settleDelay)); err != nil {
+				return fmt.Errorf("repeat profile erasure: %w", err)
+			}
+			return nil
+		}
 		var orgID int64
-		err := tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
 			update profile_erasure_requests r set status='done',settle_after=null,last_error=null,
 				updated_at=now(),completed_at=now()
 			from sites s where r.id=$1 and r.site_id=s.id and r.status <> 'done'
@@ -591,9 +890,14 @@ func (w *Worker) finish(ctx context.Context, request Request) error {
 			metadata["linked_app_events_anonymized"] = appCleared
 			metadata["linked_app_records_kept"] = appKept
 		}
-		// The work list stays for a while, see clearFinished.
+		// The lists of visits and recordings stay for a while, see clearFinished and
+		// LateRecordingsJob.
 		return audit.Write(ctx, tx, principal, "profile.erased", "profile", request.ProfileID, metadata)
 	})
+	if err == nil && again != "" {
+		slog.InfoContext(ctx, "profile erasure repeated", "erasure_id", request.ID, "reason", again)
+	}
+	return err
 }
 
 func requestedPrincipal(requestedBy string, orgID int64) (authz.Principal, error) {

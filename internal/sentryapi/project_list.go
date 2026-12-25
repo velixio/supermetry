@@ -14,28 +14,38 @@ import (
 // is kept as its string form for resolveProjects.
 type projectList []string
 
+const (
+	maxProjects    = 1000 // that one request can name
+	maxProjectName = 200  // bytes
+)
+
+var (
+	errTooManyProjects = errors.New("too many projects")
+	errLongProject     = errors.New("a project name is too long")
+)
+
 func (p *projectList) UnmarshalJSON(data []byte) error {
+	*p = nil
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		*p = nil
 		return nil
 	}
-	var raw []json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	out := make(projectList, 0, len(raw))
-	for _, item := range raw {
+	*p = projectList{}
+	return eachElement(data, func(item []byte) (bool, error) {
+		if len(*p) == maxProjects {
+			return false, errTooManyProjects
+		}
 		var s string
-		if err := json.Unmarshal(item, &s); err == nil {
-			out = append(out, s)
-			continue
+		if json.Unmarshal(item, &s) != nil {
+			var n float64
+			if err := json.Unmarshal(item, &n); err != nil || n != math.Trunc(n) || math.Abs(n) > 1<<53 {
+				return false, errors.New("projects must be strings or integers")
+			}
+			s = strconv.FormatInt(int64(n), 10)
 		}
-		var n float64
-		if err := json.Unmarshal(item, &n); err != nil || n != math.Trunc(n) || math.Abs(n) > 1<<53 {
-			return errors.New("projects must be strings or integers")
+		if len(s) > maxProjectName {
+			return false, errLongProject
 		}
-		out = append(out, strconv.FormatInt(int64(n), 10))
-	}
-	*p = out
-	return nil
+		*p = append(*p, s)
+		return true, nil
+	})
 }

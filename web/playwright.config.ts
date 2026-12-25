@@ -16,6 +16,11 @@ const testDSN =
   "postgres://supermetry:supermetry@127.0.0.1:5432/supermetry?sslmode=disable";
 const schemaDSN = new URL(testDSN);
 schemaDSN.searchParams.set("options", `-csearch_path=${schema}`);
+// SUPERMETRY_E2E_SSO=1 gives the server a sign-in provider, which e2e/sso.spec.ts and e2e/sso-only.spec.ts start.
+// The other specs run without one.
+const sso = process.env.SUPERMETRY_E2E_SSO === "1";
+const ssoPort = port + 1;
+process.env.SUPERMETRY_E2E_SSO_PORT = String(ssoPort);
 const resetFile = `/tmp/${schema}-reset.txt`;
 const sitesFile = `/tmp/${schema}-sites.json`;
 const serverPIDFile = `/tmp/${schema}-server.pid`;
@@ -41,7 +46,8 @@ export SUPERMETRY_SITES_FILE="$SUPERMETRY_E2E_SITES_FILE"
 for site in $(seq 1 100); do
   ../bin/supermetry close-days --site "$site" --from 2026-09-28 --to 2026-09-30 >/dev/null
 done
-../bin/supermetry user create --email owner@supermetry.test --org Acme > "$SUPERMETRY_E2E_RESET_FILE"
+# With passwords off the command refuses; the fixtures need one.
+SUPERMETRY_PASSWORD_SIGNIN=true ../bin/supermetry user create --email owner@supermetry.test --org Acme > "$SUPERMETRY_E2E_RESET_FILE"
 ../bin/supermetry user make-admin --email owner@supermetry.test >/dev/null
 export SUPERMETRY_LISTEN="127.0.0.1:$SUPERMETRY_E2E_PORT"
 echo "$$" > "$SUPERMETRY_E2E_SERVER_PID_FILE"
@@ -99,6 +105,16 @@ export default defineConfig({
       SUPERMETRY_E2E_SERVER_PID_FILE: serverPIDFile,
       SUPERMETRY_E2E_SECRET_KEY: Buffer.alloc(32, "e").toString("base64"),
       SUPERMETRY_E2E_LOGIN_LIMIT: "100",
+      ...(sso
+        ? {
+            SUPERMETRY_OIDC_ISSUER: `http://127.0.0.1:${ssoPort}`,
+            SUPERMETRY_OIDC_CLIENT_ID: "supermetry-e2e",
+            SUPERMETRY_OIDC_CLIENT_SECRET: "e2e-provider-secret",
+            SUPERMETRY_OIDC_NAME: "Example ID",
+            SUPERMETRY_ALLOW_PRIVATE_OIDC: "true",
+            SUPERMETRY_PASSWORD_SIGNIN: process.env.SUPERMETRY_PASSWORD_SIGNIN ?? "true",
+          }
+        : {}),
       // Enables the Search Console provider; the Google side is mocked in the browser.
       SUPERMETRY_GSC_CLIENT_ID: "e2e-client-id.apps.googleusercontent.test",
       SUPERMETRY_GSC_CLIENT_SECRET: "e2e-client-secret",

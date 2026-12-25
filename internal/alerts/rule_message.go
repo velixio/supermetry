@@ -89,7 +89,7 @@ func ruleMessage(kind ChannelKind, n Notification) (headline string, details []s
 	line("Rule", text(rule.Name))
 	line("Release", text(app.Release))
 	if link := issueLink(app); link != "" {
-		details = append(details, linkText(kind, link))
+		details = append(details, linkText(kind, link, false))
 	}
 	return headline, details
 }
@@ -287,10 +287,14 @@ func issueLink(app AppNotification) string {
 	return app.IssueURL
 }
 
-// linkText formats a link made by the server. Only Slack needs that.
-func linkText(kind ChannelKind, link string) string {
-	if kind == ChannelSlack {
+// linkText formats a link made by the server. In Discord, brackets mark where an
+// address ends; a customized template may have a link syntax of its own.
+func linkText(kind ChannelKind, link string, customized bool) string {
+	switch {
+	case kind == ChannelSlack:
 		return escapeTemplateValue(kind, link)
+	case kind == ChannelDiscord && !customized && strings.HasPrefix(link, "http"):
+		return "<" + link + ">"
 	}
 	return link
 }

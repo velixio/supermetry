@@ -18,7 +18,8 @@
     var neutral = path.endsWith("/e/" + data.site) ? events.origin + path : "";
     api._replay = {s: data.site, o: base, p: neutral};
     var replayScript = document.createElement("script");
-    replayScript.src = neutral ? neutral + "/r.js" : base + "/replay.js";
+    // The number is new when the browser must not use the recorder of its cache.
+    replayScript.src = (neutral ? neutral + "/r.js" : base + "/replay.js") + "?2";
     document.head.appendChild(replayScript);
   }
   api.replay = {trigger: (reason) => api._replayTrigger = reason || "manual"};

@@ -1762,6 +1762,51 @@ func (e ObsMetricInfoKind) Valid() bool {
 	}
 }
 
+// Defines values for OpenProfileErasureStatus.
+const (
+	OpenProfileErasureStatusFailed   OpenProfileErasureStatus = "failed"
+	OpenProfileErasureStatusPending  OpenProfileErasureStatus = "pending"
+	OpenProfileErasureStatusRunning  OpenProfileErasureStatus = "running"
+	OpenProfileErasureStatusSettling OpenProfileErasureStatus = "settling"
+)
+
+// Valid indicates whether the value is a known member of the OpenProfileErasureStatus enum.
+func (e OpenProfileErasureStatus) Valid() bool {
+	switch e {
+	case OpenProfileErasureStatusFailed:
+		return true
+	case OpenProfileErasureStatusPending:
+		return true
+	case OpenProfileErasureStatusRunning:
+		return true
+	case OpenProfileErasureStatusSettling:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpenProfileErasureLeftLinkedApp.
+const (
+	OpenProfileErasureLeftLinkedAppLessThannil OpenProfileErasureLeftLinkedApp = "<nil>"
+	OpenProfileErasureLeftLinkedAppNotStarted  OpenProfileErasureLeftLinkedApp = "not_started"
+	OpenProfileErasureLeftLinkedAppStarted     OpenProfileErasureLeftLinkedApp = "started"
+)
+
+// Valid indicates whether the value is a known member of the OpenProfileErasureLeftLinkedApp enum.
+func (e OpenProfileErasureLeftLinkedApp) Valid() bool {
+	switch e {
+	case OpenProfileErasureLeftLinkedAppLessThannil:
+		return true
+	case OpenProfileErasureLeftLinkedAppNotStarted:
+		return true
+	case OpenProfileErasureLeftLinkedAppStarted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OrderByDirection.
 const (
 	Asc  OrderByDirection = "asc"
@@ -1909,6 +1954,66 @@ func (e QueryRequestCompare) Valid() bool {
 	}
 }
 
+// Defines values for QueryRequestCompareUntil.
+const (
+	CompareUntilNow QueryRequestCompareUntil = "now"
+)
+
+// Valid indicates whether the value is a known member of the QueryRequestCompareUntil enum.
+func (e QueryRequestCompareUntil) Valid() bool {
+	switch e {
+	case CompareUntilNow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplayOldStorageBackend.
+const (
+	ReplayOldStorageBackendDisk    ReplayOldStorageBackend = "disk"
+	ReplayOldStorageBackendS3      ReplayOldStorageBackend = "s3"
+	ReplayOldStorageBackendUnknown ReplayOldStorageBackend = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the ReplayOldStorageBackend enum.
+func (e ReplayOldStorageBackend) Valid() bool {
+	switch e {
+	case ReplayOldStorageBackendDisk:
+		return true
+	case ReplayOldStorageBackendS3:
+		return true
+	case ReplayOldStorageBackendUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplayOldStorageState.
+const (
+	FilesLeft   ReplayOldStorageState = "files_left"
+	Moving      ReplayOldStorageState = "moving"
+	NotBegun    ReplayOldStorageState = "not_begun"
+	Unreachable ReplayOldStorageState = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the ReplayOldStorageState enum.
+func (e ReplayOldStorageState) Valid() bool {
+	switch e {
+	case FilesLeft:
+		return true
+	case Moving:
+		return true
+	case NotBegun:
+		return true
+	case Unreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReplayRetentionCapSource.
 const (
 	ReplayRetentionCapSourceNone ReplayRetentionCapSource = "none"
@@ -1971,16 +2076,16 @@ func (e ReplaySiteSettingsInputConsent) Valid() bool {
 
 // Defines values for ReplayStorageInputBackend.
 const (
-	Disk ReplayStorageInputBackend = "disk"
-	S3   ReplayStorageInputBackend = "s3"
+	ReplayStorageInputBackendDisk ReplayStorageInputBackend = "disk"
+	ReplayStorageInputBackendS3   ReplayStorageInputBackend = "s3"
 )
 
 // Valid indicates whether the value is a known member of the ReplayStorageInputBackend enum.
 func (e ReplayStorageInputBackend) Valid() bool {
 	switch e {
-	case Disk:
+	case ReplayStorageInputBackendDisk:
 		return true
-	case S3:
+	case ReplayStorageInputBackendS3:
 		return true
 	default:
 		return false
@@ -3486,8 +3591,11 @@ type AdminUserDetail struct {
 	Memberships           []AdminMembership   `json:"memberships"`
 	Name                  string              `json:"name"`
 	PasswordResetRequired bool                `json:"password_reset_required"`
-	TotpEnabled           bool                `json:"totp_enabled"`
-	TwoFactorExempt       bool                `json:"two_factor_exempt"`
+
+	// SsoLinked Whether the user can sign in through the sign-in provider; absent when none is configured.
+	SsoLinked       *bool `json:"sso_linked,omitempty"`
+	TotpEnabled     bool  `json:"totp_enabled"`
+	TwoFactorExempt bool  `json:"two_factor_exempt"`
 }
 
 // AdminUserPatch defines model for AdminUserPatch.
@@ -4646,28 +4754,33 @@ type AppTransactions struct {
 	Transactions      []AppTransactionRow `json:"transactions"`
 }
 
-// AppUserErase defines model for AppUserErase.
+// AppUserErase At least one of user_id and install_id is required.
 type AppUserErase struct {
-	// InstallId Optional. The install id of the same person's device: also deletes the install's daily activity rows now and queues the erasure of its profile. Matched by keyed hash; never stored.
+	// InstallId The install id of a device. Deletes the install's daily activity rows now and queues the erasure of its screens, custom events, sessions and profile, of the bodies, attachments and feedback of its error events, and of its hash on them and on app sessions. Matched by keyed hash; never stored.
 	InstallId *string `json:"install_id,omitempty"`
 
 	// UserId The user id the app's SDK reports.
-	UserId string `json:"user_id"`
+	UserId string `json:"user_id,omitempty"`
 }
 
 // AppUserErasure defines model for AppUserErasure.
 type AppUserErasure struct {
-	Attempts         int       `json:"attempts"`
-	BodiesDeleted    int64     `json:"bodies_deleted"`
-	CompletedAt      time.Time `json:"completed_at"`
+	Attempts      int       `json:"attempts"`
+	BodiesDeleted int64     `json:"bodies_deleted"`
+	CompletedAt   time.Time `json:"completed_at"`
+
+	// CreatedAt The time of the latest request; a repeat moves it.
 	CreatedAt        time.Time `json:"created_at"`
 	EventsAnonymized int64     `json:"events_anonymized"`
 	Id               int64     `json:"id"`
 
 	// InstallActiveDaysDeleted Present on the 202 response when install_id was sent.
-	InstallActiveDaysDeleted *int64               `json:"install_active_days_deleted,omitempty"`
-	LastError                string               `json:"last_error"`
-	Status                   AppUserErasureStatus `json:"status"`
+	InstallActiveDaysDeleted *int64 `json:"install_active_days_deleted,omitempty"`
+
+	// InstallStatusUrl The status URL of the install's erasure. Present on the 202 response when install_id was sent, unless the project never stored an id, and when an erasure of the install with the same ID as user_id is under way.
+	InstallStatusUrl *string              `json:"install_status_url,omitempty"`
+	LastError        string               `json:"last_error"`
+	Status           AppUserErasureStatus `json:"status"`
 
 	// StatusUrl Present on the 202 response.
 	StatusUrl *string `json:"status_url,omitempty"`
@@ -4770,6 +4883,9 @@ type ComparisonResult struct {
 	EventAttribution *QueryEventAttribution   `json:"event_attribution,omitempty"`
 	Rows             []map[string]interface{} `json:"rows"`
 	Totals           map[string]float64       `json:"totals"`
+
+	// Until Set when compare_until applied: the moment up to which the last day of date_range counts, with the offset of the site's time zone.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // CreateAPIKeyRequest defines model for CreateAPIKeyRequest.
@@ -4784,7 +4900,9 @@ type CreateAPIKeyRequest struct {
 	// NeverExpires Create a key without an expiry. When none of the three expiry fields is sent, the key expires after 90 days.
 	NeverExpires *bool    `json:"never_expires,omitempty"`
 	Scopes       []string `json:"scopes"`
-	SiteIds      *[]int32 `json:"site_ids,omitempty"`
+
+	// SiteIds Limits the key to these sites. Leave it out for every site of the organization; an empty list is refused.
+	SiteIds *[]int32 `json:"site_ids,omitempty"`
 }
 
 // CreateDemoRequest defines model for CreateDemoRequest.
@@ -4861,15 +4979,21 @@ type CurrentUserResponse struct {
 	} `json:"memberships"`
 	Preferences UserPreferences `json:"preferences"`
 	User        struct {
-		CreatedAt              time.Time           `json:"created_at"`
-		Email                  openapi_types.Email `json:"email"`
-		Id                     int64               `json:"id"`
-		InstanceAdmin          bool                `json:"instance_admin"`
-		LastLoginAt            *time.Time          `json:"last_login_at,omitempty"`
-		Name                   string              `json:"name"`
-		TotpEnabled            bool                `json:"totp_enabled"`
-		TwoFactorGraceUntil    *time.Time          `json:"two_factor_grace_until,omitempty"`
-		TwoFactorSetupRequired bool                `json:"two_factor_setup_required"`
+		CreatedAt     time.Time           `json:"created_at"`
+		Email         openapi_types.Email `json:"email"`
+		Id            int64               `json:"id"`
+		InstanceAdmin bool                `json:"instance_admin"`
+		LastLoginAt   *time.Time          `json:"last_login_at,omitempty"`
+		Name          string              `json:"name"`
+
+		// PasswordSet False for an account that has no password yet. It cannot confirm sensitive actions with one.
+		PasswordSet bool `json:"password_set"`
+
+		// SsoLinked Whether the account can sign in through the sign-in provider; absent when none is configured.
+		SsoLinked              *bool      `json:"sso_linked,omitempty"`
+		TotpEnabled            bool       `json:"totp_enabled"`
+		TwoFactorGraceUntil    *time.Time `json:"two_factor_grace_until,omitempty"`
+		TwoFactorSetupRequired bool       `json:"two_factor_setup_required"`
 	} `json:"user"`
 
 	// Version Build version reported by the running binary; development builds report dev.
@@ -5045,7 +5169,7 @@ type ErasureRequest struct {
 	// LinkedAppEventsAnonymized Error reports this website passed on to its linked app project that no longer carry the person's ID. The reports stay in the issue counts. Final once status is done; null without a linked app project, if unknown, or if the caller may not read profiles of that project.
 	LinkedAppEventsAnonymized *int64 `json:"linked_app_events_anonymized,omitempty"`
 
-	// LinkedAppRecordsKept Error events, sessions, logs and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
+	// LinkedAppRecordsKept Error events, sessions, logs, user feedback and product events of the linked app project that carry the same user ID but were kept, because they may belong to someone else. Final once status is done; null in the same cases as linked_app_events_anonymized.
 	LinkedAppRecordsKept *int64     `json:"linked_app_records_kept,omitempty"`
 	ProfileId            int64      `json:"profile_id"`
 	SettleAfter          *time.Time `json:"settle_after,omitempty"`
@@ -6000,6 +6124,49 @@ type ObsMetricWidgetQuery struct {
 	Name     string             `json:"name"`
 }
 
+// OpenProfileErasure defines model for OpenProfileErasure.
+type OpenProfileErasure struct {
+	Id int64 `json:"id"`
+
+	// LastAttemptAt Null before the first attempt, and after a retry until the next one.
+	LastAttemptAt *time.Time `json:"last_attempt_at"`
+	LastError     *string    `json:"last_error"`
+
+	// Left What is still to be deleted. With nothing left, only the last check is missing.
+	Left OpenProfileErasureLeft `json:"left"`
+
+	// NextAttemptAt Null if the erasure runs, has failed, or starts as soon as it is its turn.
+	NextAttemptAt *time.Time `json:"next_attempt_at"`
+	RequestedAt   time.Time  `json:"requested_at"`
+
+	// Status pending: waits for its turn or, after an error, for the next attempt. settling: waits for the last check, about two minutes after everything found was deleted. failed: starts again only with a retry.
+	Status OpenProfileErasureStatus `json:"status"`
+}
+
+// OpenProfileErasureStatus pending: waits for its turn or, after an error, for the next attempt. settling: waits for the last check, about two minutes after everything found was deleted. failed: starts again only with a retry.
+type OpenProfileErasureStatus string
+
+// OpenProfileErasureLeft What is still to be deleted. With nothing left, only the last check is missing.
+type OpenProfileErasureLeft struct {
+	// LinkedApp Reports in the linked app project. started: reports were looked for, and are again in each further attempt. Null without a linked app project, or if the caller may not read profiles of it.
+	LinkedApp *OpenProfileErasureLeftLinkedApp `json:"linked_app"`
+
+	// ProfileAndVisits The profile is deleted after its visits, so false means that both are gone.
+	ProfileAndVisits bool `json:"profile_and_visits"`
+
+	// Recordings Recording files found so far that are not deleted yet. More can be found while profile_and_visits is true.
+	Recordings int64 `json:"recordings"`
+}
+
+// OpenProfileErasureLeftLinkedApp Reports in the linked app project. started: reports were looked for, and are again in each further attempt. Null without a linked app project, or if the caller may not read profiles of it.
+type OpenProfileErasureLeftLinkedApp string
+
+// OpenProfileErasureList defines model for OpenProfileErasureList.
+type OpenProfileErasureList struct {
+	Data       []OpenProfileErasure `json:"data"`
+	NextCursor *string              `json:"next_cursor"`
+}
+
 // OpenShareRequest defines model for OpenShareRequest.
 type OpenShareRequest struct {
 	Password *string `json:"password,omitempty"`
@@ -6205,7 +6372,7 @@ type QueryEventAttributionCoverage string
 type QueryMeta struct {
 	Cached bool `json:"cached"`
 
-	// ComparisonAvailableFrom Set, with no comparison in the response, when the comparison period of an hour, weekday or hour_of_day query starts before this date, the first with complete raw data.
+	// ComparisonAvailableFrom Set, with no comparison in the response, when the comparison needs raw data from before this date: for an hour, weekday or hour_of_day query from the start of the comparison period, with compare_until from its last day.
 	ComparisonAvailableFrom *openapi_types.Date    `json:"comparison_available_from,omitempty"`
 	EventAttribution        *QueryEventAttribution `json:"event_attribution,omitempty"`
 	ImportedIncluded        bool                   `json:"imported_included"`
@@ -6231,9 +6398,12 @@ type QueryPrivacyView string
 
 // QueryRequest defines model for QueryRequest.
 type QueryRequest struct {
-	Compare   *QueryRequestCompare `json:"compare,omitempty"`
-	Cursor    *string              `json:"cursor,omitempty"`
-	DateRange *DateRange           `json:"date_range,omitempty"`
+	Compare *QueryRequestCompare `json:"compare,omitempty"`
+
+	// CompareUntil With compare, and a range that ends today in the site's time zone: the last day of the comparison period counts only until the current time of day, rounded down to 5 minutes, so that a day that is still running is compared with the same part of a day. The comparison then has until. It has no effect on a range that does not end today. Not allowed with dimensions or revenue metrics.
+	CompareUntil *QueryRequestCompareUntil `json:"compare_until,omitempty"`
+	Cursor       *string                   `json:"cursor,omitempty"`
+	DateRange    *DateRange                `json:"date_range,omitempty"`
 
 	// Dimensions Dimensions to group by. hour, weekday (Sunday=0 through Saturday=6) and hour_of_day (0 through 23) use the site's time zone, read retained raw data, and require a range inside the site's raw-retention window; visitors and pageviews are available for the 7-by-24 Traffic grid. browser_version, os_version, screen_size, language, and hostname are supported; screen_size values are mobile, tablet, laptop, desktop, and large, while stored value 0 is returned as an empty string for Unknown.
 	Dimensions      *[]string  `json:"dimensions,omitempty"`
@@ -6251,6 +6421,9 @@ type QueryRequest struct {
 
 // QueryRequestCompare defines model for QueryRequest.Compare.
 type QueryRequestCompare string
+
+// QueryRequestCompareUntil With compare, and a range that ends today in the site's time zone: the last day of the comparison period counts only until the current time of day, rounded down to 5 minutes, so that a day that is still running is compared with the same part of a day. The comparison then has until. It has no effect on a range that does not end today. Not allowed with dimensions or revenue metrics.
+type QueryRequestCompareUntil string
 
 // QueryResponse defines model for QueryResponse.
 type QueryResponse struct {
@@ -6417,6 +6590,26 @@ type ReplayList struct {
 	TotalCapped bool            `json:"total_capped"`
 }
 
+// ReplayOldStorage The storage used before, while files are left there. The server reads and deletes them there too.
+type ReplayOldStorage struct {
+	Backend ReplayOldStorageBackend `json:"backend"`
+
+	// Files How many files a finished move has left there.
+	Files int64 `json:"files"`
+
+	// Place The folder, or endpoint, bucket and prefix.
+	Place string `json:"place"`
+
+	// State not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.
+	State ReplayOldStorageState `json:"state"`
+}
+
+// ReplayOldStorageBackend defines model for ReplayOldStorage.Backend.
+type ReplayOldStorageBackend string
+
+// ReplayOldStorageState not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.
+type ReplayOldStorageState string
+
 // ReplayRetentionCap defines model for ReplayRetentionCap.
 type ReplayRetentionCap struct {
 	// Days Replay retention cap in days; null means no cap.
@@ -6505,9 +6698,12 @@ type ReplayStorageS3Value struct {
 
 // ReplayStorageSettings defines model for ReplayStorageSettings.
 type ReplayStorageSettings struct {
-	Backend ReplayValueString    `json:"backend"`
-	Dir     ReplayValueString    `json:"dir"`
-	S3      ReplayStorageS3Value `json:"s3"`
+	Backend ReplayValueString `json:"backend"`
+	Dir     ReplayValueString `json:"dir"`
+
+	// OldStorage The storage used before, while files are left there. The server reads and deletes them there too.
+	OldStorage *ReplayOldStorage    `json:"old_storage,omitempty"`
+	S3         ReplayStorageS3Value `json:"s3"`
 }
 
 // ReplaySummary defines model for ReplaySummary.
@@ -7048,8 +7244,12 @@ type StripeIntegrationUpdate struct {
 
 // Suggestion defines model for Suggestion.
 type Suggestion struct {
-	Count int64  `json:"count"`
-	Value string `json:"value"`
+	Count int64 `json:"count"`
+
+	// Country Two-letter country code of a region or city, which its filter needs. Places of the same name in two
+	// countries are two suggestions. Left out for other dimensions and when the country is unknown.
+	Country *string `json:"country,omitempty"`
+	Value   string  `json:"value"`
 }
 
 // TopPage defines model for TopPage.
@@ -7318,6 +7518,9 @@ type QueryResult = QueryResponse
 // RateLimited defines model for RateLimited.
 type RateLimited = Problem
 
+// ReauthRequired defines model for ReauthRequired.
+type ReauthRequired = Problem
+
 // ServiceUnavailable defines model for ServiceUnavailable.
 type ServiceUnavailable = Problem
 
@@ -7447,6 +7650,12 @@ type ConfirmCurrentUserEmailChangeJSONBody struct {
 	Token string `json:"token"`
 }
 
+// StopOldReplayStorageParams defines parameters for StopOldReplayStorage.
+type StopOldReplayStorageParams struct {
+	// Place The place of old_storage, so that never another storage is meant.
+	Place string `form:"place" json:"place"`
+}
+
 // IntegrationOAuthCallbackParams defines parameters for IntegrationOAuthCallback.
 type IntegrationOAuthCallbackParams struct {
 	Code  *string `form:"code,omitempty" json:"code,omitempty"`
@@ -7566,6 +7775,14 @@ type GetSitesOverviewParams struct {
 	// Period Aggregate window; accepted values are 24h, 7d, and 30d.
 	Period *string `form:"period,omitempty" json:"period,omitempty"`
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListOpenProfileErasuresParams defines parameters for ListOpenProfileErasures.
+type ListOpenProfileErasuresParams struct {
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The next_cursor of the page before.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
@@ -9130,6 +9347,9 @@ type ServerInterface interface {
 	// AdminUpdateUser Enable, disable, force password reset, promote or demote a user
 	// (PATCH /api/private/admin/users/{user})
 	AdminUpdateUser(w http.ResponseWriter, r *http.Request, user AdminUserID)
+	// AdminDisconnectIdentity Disconnect a user from the sign-in provider
+	// (DELETE /api/private/admin/users/{user}/identity)
+	AdminDisconnectIdentity(w http.ResponseWriter, r *http.Request, user AdminUserID)
 	// AdminImpersonateUser Sign in as a user for support
 	// (POST /api/private/admin/users/{user}/impersonate)
 	AdminImpersonateUser(w http.ResponseWriter, r *http.Request, user AdminUserID)
@@ -9169,6 +9389,9 @@ type ServerInterface interface {
 	// UpdateReplayStorage Replace instance replay storage settings
 	// (PUT /api/private/instance/replay-storage)
 	UpdateReplayStorage(w http.ResponseWriter, r *http.Request)
+	// StopOldReplayStorage Stop using the old replay storage
+	// (DELETE /api/private/instance/replay-storage/old)
+	StopOldReplayStorage(w http.ResponseWriter, r *http.Request, params StopOldReplayStorageParams)
 	// IntegrationOAuthCallback OAuth redirect target; consumes the state and redirects to the site settings
 	// (GET /api/private/integrations/{provider}/callback)
 	IntegrationOAuthCallback(w http.ResponseWriter, r *http.Request, provider string, params IntegrationOAuthCallbackParams)
@@ -9331,6 +9554,9 @@ type ServerInterface interface {
 	// DeletePrivateSite Schedule or immediately delete a site
 	// (DELETE /api/private/sites/{site_id})
 	DeletePrivateSite(w http.ResponseWriter, r *http.Request, siteId SitePathID)
+	// ListOpenProfileErasures List the profile erasures of a project that are not finished
+	// (GET /api/private/sites/{site_id}/erasures)
+	ListOpenProfileErasures(w http.ResponseWriter, r *http.Request, siteId SitePathID, params ListOpenProfileErasuresParams)
 	// GetReplaySettings Get site replay settings
 	// (GET /api/private/sites/{site_id}/replay-settings)
 	GetReplaySettings(w http.ResponseWriter, r *http.Request, siteId SitePathID)
@@ -9547,7 +9773,7 @@ type ServerInterface interface {
 	// GetAppTransaction One transaction with its daily series, child span groups and slowest samples
 	// (GET /api/private/sites/{site}/app/transactions/detail)
 	GetAppTransaction(w http.ResponseWriter, r *http.Request, site int32, params GetAppTransactionParams)
-	// EraseAppUser Erase what an app project stores about one end user
+	// EraseAppUser Erase what an app project stores about one end user or install
 	// (POST /api/private/sites/{site}/app/users/erase)
 	EraseAppUser(w http.ResponseWriter, r *http.Request, site int32)
 	// GetAppUserErasure Get the status and counts of an app user erasure
@@ -10954,6 +11180,32 @@ func (siw *ServerInterfaceWrapper) AdminUpdateUser(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// AdminDisconnectIdentity operation middleware
+func (siw *ServerInterfaceWrapper) AdminDisconnectIdentity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user" -------------
+	var user AdminUserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user", r.PathValue("user"), &user, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDisconnectIdentity(w, r, user)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminImpersonateUser operation middleware
 func (siw *ServerInterfaceWrapper) AdminImpersonateUser(w http.ResponseWriter, r *http.Request) {
 
@@ -11263,6 +11515,39 @@ func (siw *ServerInterfaceWrapper) UpdateReplayStorage(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateReplayStorage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopOldReplayStorage operation middleware
+func (siw *ServerInterfaceWrapper) StopOldReplayStorage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StopOldReplayStorageParams
+
+	// ------------- Required query parameter "place" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "place", r.URL.Query(), &params.Place, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "place"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "place", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopOldReplayStorage(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13075,6 +13360,61 @@ func (siw *ServerInterfaceWrapper) DeletePrivateSite(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeletePrivateSite(w, r, siteId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListOpenProfileErasures operation middleware
+func (siw *ServerInterfaceWrapper) ListOpenProfileErasures(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "site_id" -------------
+	var siteId SitePathID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "site_id", r.PathValue("site_id"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListOpenProfileErasuresParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOpenProfileErasures(w, r, siteId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22123,6 +22463,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/private/admin/users/{user}", wrapper.AdminUpdateUser)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/sessions/revoke", wrapper.AdminRevokeUserSessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/password-reset", wrapper.AdminStartPasswordReset)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/admin/users/{user}/identity", wrapper.AdminDisconnectIdentity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/users/{user}/password-reset/{reset}", wrapper.AdminPasswordLinkState)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/system", wrapper.AdminSystem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users/{user}/impersonate", wrapper.AdminImpersonateUser)
@@ -22216,6 +22557,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/private/sites/{site_id}/replay-settings", wrapper.UpdateReplaySettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/instance/replay-storage", wrapper.GetReplayStorage)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/private/instance/replay-storage", wrapper.UpdateReplayStorage)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/instance/replay-storage/old", wrapper.StopOldReplayStorage)
 	m.HandleFunc(http.MethodOptions+" "+options.BaseURL+"/api/public/v1/events", wrapper.PreflightEvent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/public/v1/events", wrapper.SubmitEvent)
 	m.HandleFunc(http.MethodOptions+" "+options.BaseURL+"/api/public/v1/app-events", wrapper.PreflightAppEvents)
@@ -22245,6 +22587,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/public/v1/sessions/{session_id}", wrapper.GetSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/public/v1/profiles/{profile_id}", wrapper.GetProfile)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/profiles/{profile_id}", wrapper.RequestProfileErasure)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site_id}/erasures", wrapper.ListOpenProfileErasures)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/erasures/{erasure_id}", wrapper.GetPrivateProfileErasure)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/erasures/{erasure_id}/retry", wrapper.RetryProfileErasure)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/public/v1/erasures/{erasure_id}", wrapper.GetProfileErasure)

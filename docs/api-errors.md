@@ -22,6 +22,7 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | Code | Example of `detail` |
 |---|---|
 | `address_taken` | that slug is already in use |
+| `admin_disconnect` | an instance administrator can only be disconnected by themselves |
 | `admin_last` | instance must retain an enabled administrator |
 | `admin_password_reset` | a password reset cannot be started for an instance administrator |
 | `admin_would_lock_out` | two-factor policy would lock out every instance administrator |
@@ -71,6 +72,7 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `expiry_in_past` | expires_at must be in the future |
 | `export_running` | another export download of this organization is running or waiting; try again when it is done |
 | `export_schedule_not_found` | export schedule not found |
+| `export_storage_unreachable` | the storage could not be reached; check the endpoint, the region and the bucket. Private addresses only work if the server allows them |
 | `exports_busy` | other exports are running; try again in a few minutes |
 | `exports_unavailable` | scheduled exports are unavailable |
 | `feature_set_name_taken` | a feature set with this name already exists |
@@ -90,6 +92,10 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `import_ga4_not_configured` | Google Analytics import is not configured: set SUPERMETRY_GA4_OAUTH_CLIENT_ID and SUPERMETRY_GA4_OAUTH_CLIENT_SECRET |
 | `import_not_found` | import not found |
 | `import_preview_running` | another import preview is already running |
+| `import_preview_timeout` | the preview took too long; split the file into smaller ones |
+| `import_remote_unreachable` | the remote service could not be reached; check its address, which must not be a private one, and try again |
+| `import_too_large` | import file exceeds size limit |
+| `import_upload_incomplete` | the upload could not be read; try again |
 | `instance_admin_required` | instance administration is required |
 | `integration_not_configured` | integration provider is not configured |
 | `integration_rate_limited` | integration request rate limit exceeded |
@@ -117,6 +123,7 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `origins_invalid` | allowed_origins must be at most 20 scheme://host[:port] origins |
 | `owner_must_transfer` | transfer ownership or delete the organization first |
 | `password_reset_required` | reset the password before signing in |
+| `password_signin_off` | sign in through the sign-in provider |
 | `password_too_common` | choose a less common password |
 | `password_too_short` | password must be at least 6 characters |
 | `pixel_limit` | a project can have at most {count} pixels |
@@ -136,7 +143,10 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `recording_not_found` | replay not found |
 | `release_not_found` | release not found |
 | `remote_timeout` | the remote service did not answer in time; try a shorter date range |
+| `replay_move_running` | the recordings are still being moved to the storage saved before: wait until that is finished, or leave them in place |
 | `replay_needs_account` | saved replays require a user account |
+| `replay_old_storage_changed` | this storage is not in use as the old one any more: load the page again |
+| `replay_old_storage_used` | files of the last move are still in the old storage: choose "Stop using the old storage" first |
 | `replay_place_unknown` | the recordings cannot be moved: the server cannot tell whether the new place is another one |
 | `replay_same_place` | the recordings cannot be moved: the new place is the same as the old one, or one is inside the other |
 | `replay_storage_locked` | a replay storage setting is locked by the environment |
@@ -174,6 +184,14 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `site_slug_invalid` | invalid site: slug must be 1 to 63 lowercase letters, digits or single hyphens, not a reserved word or a 12-character id |
 | `site_timezone_invalid` | invalid site: unknown timezone |
 | `smtp_environment` | SMTP is configured by environment variables; unset SUPERMETRY_SMTP_HOST to edit it here |
+| `sso_account` | this sign-in can no longer be used; start again |
+| `sso_connected` | this account is already connected to the sign-in provider |
+| `sso_expired` | this sign-in can no longer be used; start again |
+| `sso_last_sign_in` | this account has no password; set one with a password reset link first |
+| `sso_not_connected` | this account is not connected to the sign-in provider |
+| `sso_not_fresh` | this sign-in can no longer be used; start again |
+| `sso_person` | this sign-in can no longer be used; start again |
+| `sso_unavailable` | the sign-in provider cannot be used at the moment |
 | `stars_unavailable` | GitHub star tracking is unavailable |
 | `too_many_issues` | the search matches more than 1000 issues; narrow it |
 | `totp_required` | an authentication or recovery code is required |

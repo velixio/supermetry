@@ -12,6 +12,7 @@ import (
 )
 
 func TestEnsurePartitionsCreatesPerClassAndDay(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := Migrate(ctx, pool); err != nil {
@@ -50,6 +51,7 @@ func TestEnsurePartitionsCreatesPerClassAndDay(t *testing.T) {
 }
 
 func TestEnsurePartitionsCreatesReplayMonthlyPartitions(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := Migrate(ctx, pool); err != nil {
@@ -91,6 +93,7 @@ func TestParsePartitionTimeAcceptsMinuteOffsets(t *testing.T) {
 }
 
 func TestFillRawPartitionGap(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := Migrate(ctx, pool); err != nil {
@@ -143,6 +146,7 @@ func TestFillRawPartitionGap(t *testing.T) {
 // The hourly jobs list partitions while others drop them. The dropped one is
 // still in the transaction's snapshot, but its bounds are already gone.
 func TestListPartitionsSkipsDroppedPartition(t *testing.T) {
+	t.Parallel()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := Migrate(ctx, pool); err != nil {

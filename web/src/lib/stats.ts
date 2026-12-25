@@ -47,6 +47,8 @@ export type StatsQuery = {
   limit?: number
   cursor?: string
   compare?: Compare
+  /** With `compare`: in a range that ends today, the last day of the comparison counts only until this time of day. */
+  compareUntilNow?: boolean
   timezone?: string
   live?: boolean
   includeImported?: boolean
@@ -71,7 +73,7 @@ function normalizedBody(query: StatsQuery): QueryBody {
     ...(query.limit === undefined ? {} : { limit: query.limit }),
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     ...(query.compare && query.compare !== 'off'
-      ? { compare: query.compare }
+      ? { compare: query.compare, ...(query.compareUntilNow ? { compare_until: 'now' as const } : {}) }
       : {}),
     ...(query.timezone === undefined ? {} : { timezone: query.timezone }),
     include_imported: query.includeImported !== false,

@@ -20,7 +20,7 @@ const connection = {
   property: 'sc-domain:example.test',
   status: 'active' as const,
   synced_through: '2026-10-09',
-  last_sync_at: '2026-10-11T08:00:00Z',
+  last_sync_at: '2026-10-11T20:00:00Z',
   created_at: '2026-10-01T00:00:00Z',
 }
 
@@ -54,7 +54,7 @@ function renderPage(role = 'owner', result?: IntegrationResult) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <IntegrationsPage orgId={3} result={result} role={role} siteId={7} />
+      <IntegrationsPage orgId={3} result={result} role={role} siteId={7} timezone="Asia/Kolkata" />
     </QueryClientProvider>,
   )
 }
@@ -108,6 +108,7 @@ describe('integrations page', () => {
   it('shows status and the report, and confirms disconnect with the data-deletion warning', async () => {
     serve([{ provider: 'search-console', name: 'Google Search Console', available: true, connection }])
     renderPage()
+    expect(await screen.findByText('Oct 12, 2026')).toBeVisible()
     expect(await screen.findByText('sc-domain:example.test')).toBeVisible()
     expect(screen.getByText('Connected')).toBeVisible()
     expect(await screen.findByText('privacy analytics')).toBeVisible()
@@ -145,6 +146,7 @@ describe('integrations page', () => {
   it('sorts and filters the report with accessible sort state', async () => {
     serve([{ provider: 'search-console', name: 'Google Search Console', available: true, connection }])
     renderPage()
+    expect(await screen.findByText('Oct 12, 2026')).toBeVisible()
     await screen.findByText('privacy analytics')
     const body = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent)
     expect(body()).toEqual(['privacy analytics', 'analytics tool'])

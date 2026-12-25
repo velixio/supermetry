@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiProblem, apiProblem } from './apiProblem'
@@ -21,7 +22,43 @@ function Harness({ run, submit }: { run: () => Promise<string>; submit: (v: { pa
   )
 }
 
+function Form({ run }: { run: () => Promise<string> }) {
+  const { withReauth, reauthDialog } = useReauth(async () => {})
+  const [busy, setBusy] = useState(false)
+  return <>
+    <button disabled={busy} onClick={() => { setBusy(true); void withReauth(run).catch(() => {}).finally(() => setTimeout(() => setBusy(false), 100)) }}>Save</button>
+    {reauthDialog}
+  </>
+}
+
+// Like a real click: the focus returns to the button when the dialog closes, and nothing goes on waiting for it.
+function go() {
+  const button = screen.getByRole('button', { name: 'Go' })
+  button.focus()
+  fireEvent.click(button)
+}
+async function cancel() {
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Go' })).toHaveFocus())
+}
+
 describe('useReauth', () => {
+  it.each(['Escape', 'Confirm'])('returns the focus to the button, which is disabled meanwhile, after %s', async (way) => {
+    render(<Form run={vi.fn().mockRejectedValueOnce(needsReauth()).mockResolvedValue('done')} />)
+    const button = screen.getByRole('button', { name: 'Save' })
+    button.focus()
+    fireEvent.click(button)
+    const password = await screen.findByLabelText('Password')
+    expect(button).toBeDisabled()
+    if (way === 'Escape') fireEvent.keyDown(password, { key: 'Escape' })
+    else {
+      fireEvent.change(password, { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(button).toHaveFocus())
+  })
+
   it('detects the reauth code', () => {
     expect(isReauthRequired(needsReauth())).toBe(true)
     expect(isReauthRequired(new ApiProblem(403, { code: 'forbidden' }))).toBe(false)
@@ -31,7 +68,7 @@ describe('useReauth', () => {
     const run = vi.fn().mockRejectedValueOnce(needsReauth()).mockResolvedValueOnce('done')
     const submit = vi.fn().mockResolvedValue(undefined)
     render(<Harness run={run} submit={submit} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    go()
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'hunter2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(document.title).toBe('done'))
@@ -43,7 +80,7 @@ describe('useReauth', () => {
     const run = vi.fn().mockRejectedValue(needsReauth())
     const submit = vi.fn().mockRejectedValue(new ApiProblem(401, {}))
     render(<Harness run={run} submit={submit} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    go()
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'nope' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
@@ -56,7 +93,7 @@ describe('useReauth', () => {
     const run = vi.fn().mockRejectedValueOnce(needsReauth()).mockResolvedValueOnce('ok')
     const submit = vi.fn().mockRejectedValueOnce(new ApiProblem(401, { code: 'totp_required' })).mockResolvedValueOnce(undefined)
     render(<Harness run={run} submit={submit} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    go()
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     // The focus moves right after the field appears.
@@ -73,7 +110,7 @@ describe('useReauth', () => {
   it('drops the error of the last code after a change to a recovery code', async () => {
     const submit = vi.fn().mockRejectedValueOnce(new ApiProblem(401, { code: 'totp_required' })).mockRejectedValue(new ApiProblem(401, {}))
     render(<Harness run={vi.fn().mockRejectedValue(needsReauth())} submit={submit} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    go()
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     fireEvent.change(await screen.findByLabelText('Authentication code'), { target: { value: '123456' } })
@@ -82,14 +119,19 @@ describe('useReauth', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByLabelText('Password')).toHaveValue('pw')
+    await cancel()
   })
 
-  it('says how long the second factor is locked', async () => {
-    const locked = apiProblem(new Response(null, { status: 429, headers: { 'Retry-After': '840' } }), { code: 'second_factor_locked' })
+  it.each([
+    ['the second factor is locked', '840', { code: 'second_factor_locked' }, 'Too many wrong codes. Try again in 14 minutes.'],
+    ['to wait after too many passwords', '60', { detail: 'retry after the indicated delay' }, 'Too many attempts. Try again in 1 minute.'],
+  ])('says how long %s', async (_, seconds, body, message) => {
+    const locked = apiProblem(new Response(null, { status: 429, headers: { 'Retry-After': seconds } }), body)
     render(<Harness run={vi.fn().mockRejectedValue(needsReauth())} submit={vi.fn().mockRejectedValue(locked)} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    go()
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Too many wrong codes. Try again in 14 minutes.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    await cancel()
   })
 })

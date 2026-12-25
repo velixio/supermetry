@@ -29,6 +29,8 @@ var anonymousPrivateRoutes = map[string]bool{
 	"POST /api/private/setup":                       true,
 	"POST /api/private/auth/login":                  true,
 	"POST /api/private/auth/signup":                 true,
+	"POST /api/private/auth/oidc/code":              true,
+	"POST /api/private/auth/oidc/invite":            true,
 	"POST /api/private/auth/password-reset":         true,
 	"POST /api/private/auth/password-reset/confirm": true,
 	"POST /api/private/invitations/{token}/accept":  true,

@@ -48,6 +48,7 @@ import (
 	"supermetry/internal/problemcode"
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/refusedhosts"
 	"supermetry/internal/replay"
 	"supermetry/internal/reqlog"
 	coresites "supermetry/internal/sites"
@@ -102,6 +103,7 @@ type Deps struct {
 	Now                   func() time.Time
 	Version               string
 	TrackingMode          privacy.Mode
+	RefusedHosts          *refusedhosts.Recorder
 	// MaxOrgsPerUser caps the organizations a non-admin user may own. Zero means no cap.
 	MaxOrgsPerUser int
 	MaxSitesPerOrg int
@@ -144,6 +146,8 @@ type Deps struct {
 	}
 	Pixels *pixels.Registry
 	Auth   *platformauth.Auth
+	// SSOName is what people know the sign-in provider by, if Auth has one.
+	SSOName string
 	// StepUp overrides how sensitive actions check for a recent sign-in; nil
 	// uses Auth. It exists so tests can stand in for a session store.
 	StepUp  StepUpChecker
@@ -188,10 +192,13 @@ type Deps struct {
 	WebReads interface {
 		Read(context.Context, func(pgx.Tx) error) error
 	}
-	ReplayEnv   config.ReplayEnv
-	DataDir     string
-	SecretKey   []byte
-	AdminAPIKey string
+	ReplayEnv config.ReplayEnv
+	// ReplayRunning is the storage that the server opened at its start. Nil means the
+	// stored one.
+	ReplayRunning *replay.StorageSettings
+	DataDir       string
+	SecretKey     []byte
+	AdminAPIKey   string
 	// AdminServiceUserID is the system user the admin API key acts as on
 	// /api/private/admin/* (store.AdminServiceUserID). Zero disables key auth there.
 	AdminServiceUserID int64
@@ -385,6 +392,7 @@ func (h *handler) registerPrivate(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/private/sites", h.createSite)
 	mux.HandleFunc("GET /api/private/sites/{site}", h.getSite)
 	mux.HandleFunc("GET /api/private/sites/{site}/snippet", h.siteSnippet)
+	mux.HandleFunc("GET /api/private/sites/{site}/refused-hosts", h.listRefusedHosts)
 	mux.HandleFunc("POST /api/private/sites/{site}/icon/refetch", h.refetchSiteIcon)
 	mux.HandleFunc("PATCH /api/private/sites/{site}", h.updateSite)
 	mux.HandleFunc("DELETE /api/private/sites/{site}", h.deleteSite)
@@ -543,6 +551,7 @@ func (h *handler) registerPrivate(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/private/sites/{site}/profiles", h.listProfiles)
 	mux.HandleFunc("GET /api/private/profiles/{profile}", h.getProfile)
 	mux.HandleFunc("DELETE /api/private/profiles/{profile}", h.deleteProfile)
+	mux.HandleFunc("GET /api/private/sites/{site}/erasures", h.listOpenErasures)
 	mux.HandleFunc("GET /api/private/erasures/{erasure}", h.getPrivateErasure)
 	mux.HandleFunc("POST /api/private/erasures/{erasure}/retry", h.retryErasure)
 	mux.HandleFunc("GET /api/private/sites/{site}/replays", h.listReplays)
@@ -553,6 +562,7 @@ func (h *handler) registerPrivate(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/private/sites/{site}/replay-settings", h.putReplaySettings)
 	mux.HandleFunc("GET /api/private/instance/replay-storage", h.getReplayStorage)
 	mux.HandleFunc("PUT /api/private/instance/replay-storage", h.putReplayStorage)
+	mux.HandleFunc("DELETE /api/private/instance/replay-storage/old", h.stopOldReplayStorage)
 	mux.HandleFunc("GET /api/private/me", h.me)
 	mux.HandleFunc("GET /api/private/me/orgs/deleted", h.listDeletedOrgs)
 	mux.HandleFunc("POST /api/private/me/orgs/{org}/restore", h.restoreOrg)
@@ -868,19 +878,26 @@ func (h *handler) authorizeSite(w http.ResponseWriter, principal authz.Principal
 }
 
 func (h *handler) visibleSite(w http.ResponseWriter, principal authz.Principal, siteID int32) (authz.Principal, coresites.Site, bool) {
-	if h.deps.Sites == nil {
+	site, found := h.findVisibleSite(principal, siteID)
+	if !found {
 		writeProblem(w, http.StatusNotFound, "Not found", "site not found")
 		return authz.Principal{}, coresites.Site{}, false
 	}
+	return principal, site, true
+}
+
+func (h *handler) findVisibleSite(principal authz.Principal, siteID int32) (coresites.Site, bool) {
+	if h.deps.Sites == nil {
+		return coresites.Site{}, false
+	}
 	site, found := h.deps.Sites.Site(siteID)
 	if !found || site.OrgID != principal.OrgID || !allowsSite(principal.SiteIDs, siteID) {
-		writeProblem(w, http.StatusNotFound, "Not found", "site not found")
-		return authz.Principal{}, coresites.Site{}, false
+		return coresites.Site{}, false
 	}
 	if site.Demo && h.deps.Demo != nil {
 		h.deps.Demo.Viewed(siteID)
 	}
-	return principal, site, true
+	return site, true
 }
 
 func roleAllowed(role authz.Role, allowed []authz.Role) bool {
@@ -961,7 +978,8 @@ func csrf(next http.Handler, adminAPIKey, baseURL string) http.Handler {
 
 func authOriginRequired(path string) bool {
 	switch path {
-	case "/api/private/auth/login", "/api/private/auth/signup", "/api/private/setup":
+	case "/api/private/auth/login", "/api/private/auth/signup", "/api/private/auth/oidc/code", "/api/private/auth/oidc/invite", "/api/private/setup",
+		"/api/private/auth/oidc/begin", "/api/private/auth/oidc/connected", "/api/private/me/identity":
 		return true
 	default:
 		return false
@@ -1016,7 +1034,7 @@ func writePasswordBusyProblem(w http.ResponseWriter, err error) bool {
 
 func csrfExempt(path string) bool {
 	switch path {
-	case "/api/private/auth/login", "/api/private/auth/signup", "/api/private/auth/password-reset", "/api/private/auth/password-reset/confirm", "/api/private/setup":
+	case "/api/private/auth/login", "/api/private/auth/signup", "/api/private/auth/oidc/code", "/api/private/auth/oidc/invite", "/api/private/auth/password-reset", "/api/private/auth/password-reset/confirm", "/api/private/setup":
 		return true
 	default:
 		return strings.HasPrefix(path, "/api/private/invitations/") && strings.HasSuffix(path, "/accept") ||
@@ -1115,6 +1133,9 @@ func appServiceError(w http.ResponseWriter, r *http.Request, err error) {
 func serviceError(w http.ResponseWriter, err error) {
 	switch {
 	case writePasswordBusyProblem(w, err):
+	case errors.Is(err, platformauth.ErrReauthRequired):
+		writeProblemCode(w, http.StatusForbidden, "Re-authentication required",
+			"sign in again to continue with this action", reauthRequiredCode)
 	case errors.Is(err, sitesvc.ErrNotFound), errors.Is(err, keys.ErrNotFound),
 		errors.Is(err, orgs.ErrNotFound), errors.Is(err, invites.ErrNotFound),
 		errors.Is(err, shares.ErrNotFound), errors.Is(err, reports.ErrSiteNotFound):

@@ -89,10 +89,12 @@ type Auth struct {
 	clock            Clock
 	limits           *loginLimiter
 	totpLimits       *secondFactorLimiter
+	sso              *sso // nil when no provider is configured
 	enrollmentLimits *secondFactorLimiter
 	resetClients     *platformcrypto.Budget
 	resetUsers       *platformcrypto.Budget
 	policy           PolicySource
+	mailQueue        *mailQueue
 
 	auditMu                sync.Mutex
 	auditWG                sync.WaitGroup
@@ -119,6 +121,7 @@ func New(s *store.Store, sender mail.Sender, box *platformcrypto.SecretBox, base
 		enrollmentLimits: newSecondFactorLimiter(secondFactorMaxFailures, secondFactorWindow, enrollmentLockout),
 		resetClients:     platformcrypto.NewBudget(resetConfirmClientAttempts),
 		resetUsers:       platformcrypto.NewBudget(resetConfirmUserAttempts),
+		mailQueue:        newMailQueue(),
 	}
 	for _, option := range options {
 		option(a)
@@ -150,6 +153,13 @@ func (a *Auth) Login(ctx context.Context, email, password, totpCode, deviceLabel
 	if !a.limits.allow(normalizedEmail, clientKey(ctx), now) {
 		return "", ErrRateLimited
 	}
+	state, err := a.watchPasswordSignIn(ctx)
+	if err != nil {
+		return "", err
+	}
+	if state == PasswordSignInOff {
+		return "", ErrPasswordSignInOff
+	}
 	user, err := a.store.UserByEmail(ctx, normalizedEmail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, err := platformcrypto.VerifyPassword(ctx, dummyPHC, password); errors.Is(err, platformcrypto.ErrPasswordBusy) {
@@ -170,6 +180,9 @@ func (a *Auth) Login(ctx context.Context, email, password, totpCode, deviceLabel
 	}
 	if user.DisabledAt != nil {
 		return "", ErrInvalid
+	}
+	if err := a.allowPasswordSession(ctx, user.IsAdmin); err != nil {
+		return "", err
 	}
 	if user.PasswordResetRequired {
 		return "", ErrPasswordResetRequired
@@ -201,10 +214,18 @@ func (a *Auth) Login(ctx context.Context, email, password, totpCode, deviceLabel
 
 	var plain string
 	err = a.store.Tx(ctx, func(tx pgx.Tx) error {
-		var createErr error
-		plain, createErr = createSession(ctx, tx, user.ID, deviceLabel, now)
-		if createErr != nil {
-			return createErr
+		// The password was checked against what the account was before. A new
+		// password or signing out everywhere since then ends this sign-in too.
+		allowed, err := store.LockForSignIn(ctx, tx, user.ID, user.SignInEpoch)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrInvalid
+		}
+		plain, err = a.createPasswordSession(ctx, tx, user.ID, deviceLabel, now)
+		if err != nil {
+			return err
 		}
 		return writeUserAudits(ctx, tx, user.ID, "auth.login")
 	})
@@ -253,7 +274,7 @@ func hashLoginClient(secret []byte, client string) string {
 }
 
 // Shutdown stops accepting new asynchronous audit writes and waits until all
-// in-flight writes finish or ctx expires.
+// in-flight writes finish or ctx expires. StopMail does the same for emails.
 func (a *Auth) Shutdown(ctx context.Context) error {
 	a.auditMu.Lock()
 	a.auditClosed = true
@@ -271,20 +292,45 @@ func (a *Auth) Shutdown(ctx context.Context) error {
 	}
 }
 
-func createSession(ctx context.Context, db store.DBTX, userID int64, deviceLabel string, now time.Time) (string, error) {
-	plain, hash := platformcrypto.NewToken("")
-	metadata, _ := ctx.Value(sessionMetadataKey{}).(SessionMetadata)
-	if err := store.CreateSession(ctx, db, store.UserSession{
-		IDHash:      hash,
+// StopMail takes no more emails. Each waiting one gets a last try, until ctx ends.
+func (a *Auth) StopMail(ctx context.Context) { a.mailQueue.close(ctx) }
+
+// createPasswordSession opens a session after a password sign-in. While password
+// sign-in is off it ends when one opened through the provider would, because it
+// is only a way in for the time without a connected administrator.
+func (a *Auth) createPasswordSession(ctx context.Context, db store.DBTX, userID int64, deviceLabel string, now time.Time) (string, error) {
+	session := store.UserSession{
 		UserID:      userID,
 		CreatedAt:   now,
 		ExpiresAt:   now.Add(90 * 24 * time.Hour),
 		DeviceLabel: sanitizeDeviceLabel(deviceLabel),
-		IPAddress:   metadata.IPAddress, CountryCode: metadata.CountryCode, Browser: metadata.Browser,
-	}); err != nil {
+	}
+	if a.passwordOff() {
+		session.ExpiresAt = now.Add(a.sso.SessionLifetime)
+		session.HardExpiresAt = &session.ExpiresAt
+	}
+	return openSession(ctx, db, session)
+}
+
+// openSession stores a session with a new token, which it returns, and what is
+// known about the client. It takes the place of the session of WithSession, the
+// one this browser had: nobody could end that one any more once its cookie is
+// replaced, and a page that still shows the person before must not get an answer
+// with it. Sessions of other browsers stay.
+func openSession(ctx context.Context, db store.DBTX, session store.UserSession) (string, error) {
+	plain, hash := platformcrypto.NewToken("")
+	metadata, _ := ctx.Value(sessionMetadataKey{}).(SessionMetadata)
+	session.IDHash = hash
+	session.IPAddress, session.CountryCode, session.Browser = metadata.IPAddress, metadata.CountryCode, metadata.Browser
+	if err := store.CreateSession(ctx, db, session); err != nil {
 		return "", err
 	}
-	if _, err := db.Exec(ctx, `update users set last_login_at=$2 where id=$1`, userID, now); err != nil {
+	if previous := sessionFrom(ctx); previous != "" {
+		if _, err := db.Exec(ctx, `delete from user_sessions where id_hash=$1`, platformcrypto.HashToken(previous)); err != nil {
+			return "", err
+		}
+	}
+	if _, err := db.Exec(ctx, `update users set last_login_at=$2 where id=$1`, session.UserID, session.CreatedAt); err != nil {
 		return "", err
 	}
 	return plain, nil

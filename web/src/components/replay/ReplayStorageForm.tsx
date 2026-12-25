@@ -18,6 +18,8 @@ import { Input } from '@/components/ui/input'
 import type { ReplayStorageSettings } from '@/lib/replay-api'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
+import { oldStoragePlace } from './oldStoragePlace'
+
 function EnvironmentNote({ locked }: { locked: boolean }) {
   return locked ? <FieldDescription>{pagesSiteReplay.storage.environmentLocked}</FieldDescription> : null
 }
@@ -108,6 +110,7 @@ export function ReplayStorageForm({
           <AlertDialogHeader>
             <AlertDialogTitle>{t.migrateTitle}</AlertDialogTitle>
             <AlertDialogDescription>{t.migrateDescription}</AlertDialogDescription>
+            {settings.old_storage ? <p className="break-words text-sm">{t.leaveEndsOld(oldStoragePlace(settings.old_storage))}</p> : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t.cancel}</AlertDialogCancel>

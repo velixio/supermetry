@@ -28,8 +28,8 @@ psql "$UMAMI_DATABASE_URL" -c "\copy (
 
 ## 2. Import into Supermetry
 
-1. Create the site in Supermetry and set its **time zone** in **Site settings → General**. Umami stores UTC timestamps; Supermetry buckets them into days in the site's time zone, so set the zone before importing.
-2. Open **Site settings → Imports & export**, choose **Umami**, pick the CSV and upload. The import runs in the background; its status shows in the history list on the same page.
+1. Create the site in Supermetry and set its **time zone** in **Project settings → General**. Umami stores UTC timestamps; Supermetry buckets them into days in the site's time zone, so set the zone before importing.
+2. Open **Project settings → Imports & export**, choose **Umami**, pick the CSV and upload. The import runs in the background; its status shows in the history list on the same page.
 3. Charts include imported data when **Include imported data** is on in the dashboard.
 
 What is imported, per day: visitors, visits, pageviews, bounces and visit duration, plus breakdowns by page, entry page, exit page, source (referrer domain), country, browser, operating system, device and custom event name. Umami's export has no stable visitor ID, so visitors and visits per day are both counted as distinct Umami sessions that day.
@@ -45,7 +45,7 @@ To check a file before importing it, use the dry-run endpoint `POST /api/private
 
 ## 3. Replace the script
 
-Copy the snippet from **Site settings → Installation**. It replaces the Umami tag:
+Copy the snippet from **Project settings → Installation**. It replaces the Umami tag:
 
 ```html
 <!-- Before -->
@@ -69,14 +69,14 @@ Copy the snippet from **Site settings → Installation**. It replaces the Umami 
 
 Notes:
 
-- `data-supermetry-event` elements are tracked when at least one switch in **Site settings → Tracking** is on, for example **Track outbound links**. The same page has switches for file downloads, form submissions, 404 pages, hash routes and Web Vitals.
+- `data-supermetry-event` elements are tracked when at least one switch in **Project settings → Tracking** is on, for example **Track outbound links**. The same page has switches for file downloads, form submissions, 404 pages, hash routes and Web Vitals.
 - `identify` works in projects with profiles turned on (the default for new projects); see [Tracking and privacy](../tracking-privacy.md).
 - Session replay and heatmaps are separate per-project opt-ins.
 - If you proxied Umami to avoid ad blockers, point the same proxy at Supermetry; see [Ad blockers](ad-blockers.md).
 
 ## 4. Recreate goals and funnels
 
-Umami goals, funnels, journeys and saved reports are not part of the event export. Add goals and funnels in **Site settings → Goals** and **Site settings → Funnels** using the same event names, so imported event counts line up with them. User journeys and retention need no setup.
+Umami goals, funnels, journeys and saved reports are not part of the event export. Add goals and funnels under **Goals** and **Funnels** in the project's sidebar using the same event names, so imported event counts line up with them. User journeys and retention need no setup.
 
 ## Checklist
 

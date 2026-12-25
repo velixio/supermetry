@@ -81,6 +81,7 @@ Canonical notice are reproduced below and in [NOTICE](NOTICE).
 ## BSD-3-Clause dependencies
 
 - `github.com/klauspost/compress` v1.18.0 — Copyright (c) 2012 The Go Authors, Copyright (c) 2019 Klaus Post (used by the benchmark data generator only; it is not part of the released binary)
+- `github.com/go-jose/go-jose/v4` v4.1.9, its `json` package only — Copyright (c) 2012 The Go Authors
 - `golang.org/x/crypto` v0.57.0 — Copyright 2009 The Go Authors
 - `golang.org/x/net` v0.60.0 — Copyright 2009 The Go Authors
 - `golang.org/x/sync` v0.23.0
@@ -142,6 +143,7 @@ PERFORMANCE OF THIS SOFTWARE.
 - `class-variance-authority` v0.7.1 — Copyright (c) Joe Bell
 - `typescript` v5.9.3 and v7.0.2 — Copyright (c) Microsoft Corporation
 - `github.com/minio/minio-go/v7` v7.0.97 — Copyright (c) 2014-2020 MinIO, Inc.
+- `github.com/go-jose/go-jose/v4` v4.1.9 — Copyright 2014 Square Inc.
 - `github.com/pquerna/otp` v1.5.0 — Copyright 2014 Paul Querna
 - `github.com/go-openapi/jsonpointer` v0.23.1
 - `github.com/go-openapi/swag/jsonname` v0.26.0

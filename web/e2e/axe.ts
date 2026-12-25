@@ -58,39 +58,48 @@ export function describeViolations(violations: AxeViolation[]): string {
     .join('\n')
 }
 
+/** The path and the main heading of the page, which an error page or another page does not have. */
+export type AuditRoute = [path: string, heading: string]
+
 /**
- * Route templates for the all-routes audit. `{org}` and `{site}` are filled from the e2e owner.
+ * Route templates for the all-routes audit. `{org}` and `{site}` are filled from the e2e owner,
+ * `{app}` with an app project: pages for apps show only one sentence in a web project. `{name}` is
+ * the name of the project.
  * Add a path here when a route is added; routes that need extra fixture ids are left out on purpose.
  */
-export const authenticatedAuditRoutes: string[] = [
-  '/app/{org}/{site}',
-  '/app/{org}/{site}/realtime',
-  '/app/{org}/{site}/sessions',
-  '/app/{org}/{site}/users',
-  '/app/{org}/{site}/events',
-  '/app/{org}/{site}/goals',
-  '/app/{org}/{site}/funnels',
-  '/app/{org}/{site}/journeys',
-  '/app/{org}/{site}/retention',
-  '/app/{org}/{site}/cohorts',
-  '/app/{org}/{site}/revenue',
-  '/app/{org}/{site}/vitals',
-  '/app/{org}/{site}/releases',
-  '/app/{org}/{site}/install',
-  '/app/{org}/{site}/settings/general',
-  '/app/{org}/{site}/settings/installation',
-  '/app/{org}/{site}/settings/integrations',
-  '/app/{org}/{site}/settings/imports',
-  '/app/{org}/settings/members',
-  '/app/{org}/settings/invites',
-  '/app/{org}/settings/api-keys',
-  '/app/{org}/settings/audit',
-  '/app/{org}/settings/notifications',
-  '/app/{org}/settings/replay-storage',
-  '/app/account/profile',
-  '/app/account/security',
-  '/app/account/sessions',
-  '/app/account/notifications',
+export const authenticatedAuditRoutes: AuditRoute[] = [
+  ['/app/{org}/{site}', '{name}'],
+  ['/app/{org}/{site}/realtime', 'Realtime'],
+  ['/app/{org}/{site}/sessions', 'Sessions'],
+  ['/app/{org}/{app}/users', 'Sessions & users'],
+  ['/app/{org}/{site}/events', 'Events'],
+  ['/app/{org}/{site}/goals', 'Goals'],
+  ['/app/{org}/{site}/funnels', 'Funnels'],
+  ['/app/{org}/{site}/journeys', 'User journeys'],
+  ['/app/{org}/{site}/retention', 'Retention'],
+  ['/app/{org}/{site}/cohorts', 'Cohorts'],
+  ['/app/{org}/{site}/revenue', 'Revenue'],
+  ['/app/{org}/{site}/vitals', 'Web Vitals'],
+  ['/app/{org}/{app}/releases', 'Releases'],
+  ['/app/{org}/{site}/install', '{name}'],
+  ['/app/{org}/{site}/settings/general', 'Project settings'],
+  ['/app/{org}/{site}/settings/installation', 'Installation'],
+  ['/app/{org}/{site}/settings/integrations', 'Integrations'],
+  ['/app/{org}/{site}/settings/imports', 'Imports & export'],
+  ['/app/{org}/settings/members', 'Members'],
+  ['/app/{org}/settings/invites', 'Invitations'],
+  ['/app/{org}/settings/api-keys', 'API keys'],
+  ['/app/{org}/settings/audit', 'Audit log'],
+  ['/app/{org}/settings/notifications', 'Notifications'],
+  ['/app/{org}/settings/replay-storage', 'Replay storage'],
+  ['/app/account/profile', 'Profile'],
+  ['/app/account/security', 'Account security'],
+  ['/app/account/sessions', 'Active sessions'],
+  ['/app/account/notifications', 'Notifications'],
 ]
 
-export const publicAuditRoutes: string[] = ['/login', '/signup', '/forgot']
+export const publicAuditRoutes: AuditRoute[] = [
+  ['/login', 'Sign in to Supermetry'],
+  ['/signup', 'Create your Supermetry account'],
+  ['/forgot', 'Reset your password'],
+]

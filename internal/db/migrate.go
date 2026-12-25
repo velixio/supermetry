@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -20,6 +21,14 @@ import (
 var migrationFiles embed.FS
 
 const migrationCleanupTimeout = 5 * time.Second
+
+// migrationLockTimeout is how long one statement of a migration waits for a table
+// that others use. Everything that needs the table later waits behind it, so the wait
+// must end. It must also end well before the 30 seconds of the updater. It does not
+// limit how long a statement runs. A migration can set another one for itself.
+const migrationLockTimeout = 15 * time.Second
+
+const lockNotAvailable = "55P03"
 
 type migration struct {
 	version int
@@ -149,7 +158,14 @@ func applyMigration(ctx context.Context, conn *pgxpool.Conn, migration migration
 	}()
 
 	slog.InfoContext(ctx, "applying migration; large installs may take a while", "version", migration.version, "name", migration.name)
+	if _, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true)`, strconv.FormatInt(migrationLockTimeout.Milliseconds(), 10)); err != nil {
+		return fmt.Errorf("limit the wait of migration %04d (%s): %w", migration.version, migration.name, err)
+	}
 	if _, err := tx.Exec(ctx, migration.sql); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == lockNotAvailable {
+			return fmt.Errorf("migration %04d (%s) stopped because another connection uses a table that it changes, probably a backup or a long query; the migrations before it are done; when the other connection has finished, start the new version again, never the previous one: %w", migration.version, migration.name, err)
+		}
 		return fmt.Errorf("apply migration %04d (%s): %w", migration.version, migration.name, err)
 	}
 	if _, err := tx.Exec(ctx, `insert into schema_migrations(version) values ($1)`, migration.version); err != nil {

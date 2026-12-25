@@ -68,7 +68,8 @@ var resourceLogAttrs = map[string]struct{}{
 
 // DecodeLogs decodes an ExportLogsServiceRequest from OTLP protobuf or
 // OTLP/JSON (contentType application/json). JSON trace and span ids are hex,
-// per the OTLP/JSON rule; 64-bit numbers may be strings.
+// per the OTLP/JSON rule; 64-bit numbers may be strings. It repairs texts in a protobuf
+// body itself, see repair.
 func DecodeLogs(body []byte, contentType string) (*LogsRequest, error) {
 	if contentType == ctJSON {
 		return decodeLogsJSON(body)
@@ -86,6 +87,10 @@ type LogsRequest struct {
 // decodeLogsProto decodes field 1 (repeated ResourceLogs) and skips unknown
 // fields.
 func decodeLogsProto(body []byte) (*LogsRequest, error) {
+	nul, err := logShape.repair(body, 0)
+	if err != nil {
+		return nil, err
+	}
 	req := &LogsRequest{}
 	for len(body) > 0 {
 		num, typ, n := protowire.ConsumeTag(body)
@@ -112,6 +117,7 @@ func decodeLogsProto(body []byte) (*LogsRequest, error) {
 		}
 		body = body[n:]
 	}
+	cleanTexts(req.ResourceLogs, nul)
 	return req, nil
 }
 
@@ -399,6 +405,7 @@ func decodeLogsJSON(body []byte) (*LogsRequest, error) {
 		}
 		out.ResourceLogs = append(out.ResourceLogs, res)
 	}
+	cleanJSONTexts(out.ResourceLogs, body)
 	return out, nil
 }
 
@@ -528,6 +535,9 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 		if short := len(records) - accepted; short > 0 {
 			// The writer counts log_queue_full itself.
 			rejected += short
+			for range short {
+				h.intake.Drop(site, now, dropstats.AppNotStored)
+			}
 			msg = "ingest queue full, some log records were dropped"
 			if f.quota != nil {
 				f.quota.Release(site.ID, obsquota.ClassLogs, short)

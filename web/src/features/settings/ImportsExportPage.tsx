@@ -49,16 +49,21 @@ function Surface({
 type PageProps = {
   siteId: number
   orgId: number
+  /** Zone of the project. */
+  timezone: string
+  /** The server lets only owners and admins see and change imports. */
+  canImport: boolean
   search?: WizardSearch
   onSearchChange?: (patch: WizardSearch) => void
 }
 
-export function ImportsExportPage({ siteId, orgId, search, onSearchChange }: PageProps) {
+export function ImportsExportPage({ siteId, orgId, timezone, canImport, search, onSearchChange }: PageProps) {
   const canExport = useCapability('data.export')
   const [reviewTarget, setReviewTarget] = useState<SiteImport>()
   const imports = useQuery({
     queryKey: importKeys.list(siteId),
     queryFn: () => importsApi.list(siteId, orgId),
+    enabled: canImport,
     refetchInterval: (query) => importPollInterval(query.state.data ?? []),
   })
   const exportData = useMutation({
@@ -80,13 +85,15 @@ export function ImportsExportPage({ siteId, orgId, search, onSearchChange }: Pag
     <PageContainer width="narrow">
       <PageHeader title={pagesSettingsImports.page.title} description={pagesSettingsImports.page.description} />
 
-      <ImportWizard siteId={siteId} orgId={orgId} search={search} onSearchChange={onSearchChange} reviewTarget={reviewTarget} />
+      {canImport ? <>
+      <ImportWizard siteId={siteId} orgId={orgId} timezone={timezone} search={search} onSearchChange={onSearchChange} reviewTarget={reviewTarget} />
       <div className="rounded-lg bg-card p-4 text-card-foreground md:p-5">
         <ImportHistory siteId={siteId} orgId={orgId} items={imports.data} loading={imports.isLoading} onReview={setReviewTarget} />
       </div>
       <div className="rounded-lg bg-card p-4 text-card-foreground md:p-5">
         <SwitchOverPanel siteId={siteId} orgId={orgId} />
       </div>
+      </> : <p className="text-sm text-muted-foreground">{pagesSettingsImports.page.onlyManagers}</p>}
 
       {canExport ? <Surface title={pagesSettingsImports.export.title} description={pagesSettingsImports.export.description}>
         <form className="flex flex-col gap-5" onSubmit={submitExport}>

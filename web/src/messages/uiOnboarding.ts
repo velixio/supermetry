@@ -1,4 +1,4 @@
-import { registerCatalogue } from '@/lib/i18n'
+import { fmt, registerCatalogue } from '@/lib/i18n'
 
 // Strings of the getting-started checklist, the add-site install step, the empty states of the
 // analytics pages and the goal and funnel value picker. Read them when rendering, never at module scope.
@@ -28,6 +28,8 @@ export const uiOnboarding = {
     whereLabel: 'Where',
     copySnippet: 'Copy snippet',
     copyCommand: 'Copy install command',
+    commandLabel: fmt('{name} install command', (name: string) => ({ name })),
+    snippetLabel: fmt('{name} snippet', (name: string) => ({ name })),
     copied: 'Copied',
     copyManual: 'Select the text and press Ctrl+C to copy',
     waiting: 'Waiting for the first event…',

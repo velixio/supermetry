@@ -1,6 +1,7 @@
 package platformhttp
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -295,7 +296,7 @@ type erasureResponse struct {
 func newErasureResponse(principal authz.Principal, request profileerasure.Request) erasureResponse {
 	response := erasureResponse{
 		ID: request.ID, SiteID: request.SiteID, ProfileID: request.ProfileID, Status: request.Status,
-		Attempts: request.Attempts, LastError: request.LastError, CreatedAt: request.CreatedAt,
+		Attempts: request.Attempts, LastError: request.ShownError(), CreatedAt: request.CreatedAt,
 		UpdatedAt: request.UpdatedAt, SettleAfter: request.SettleAfter, CompletedAt: request.CompletedAt,
 		CustomEventsKept: request.CustomEventsKept, SharedSessionsKept: request.SharedSessionsKept,
 	}
@@ -329,7 +330,19 @@ func (h *handler) retryErasure(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.deps.ProfileErasures.Retry(r.Context(), request.ID); err != nil {
+	if h.deps.Store == nil {
+		unavailable(w, "profile erasure")
+		return
+	}
+	err := h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
+		if err := h.deps.ProfileErasures.RetryTx(r.Context(), tx, request.ID); err != nil {
+			return err
+		}
+		return audit.Write(r.Context(), tx, principal, "profile.erasure_requested", "profile", request.ProfileID, map[string]any{
+			"site_id": request.SiteID, "erasure_id": request.ID, "retry": true,
+		})
+	})
+	if err != nil {
 		if errors.Is(err, profileerasure.ErrInvalidState) {
 			writeProblem(w, http.StatusBadRequest, "Bad request", "only failed erasures can be retried")
 			return
@@ -337,7 +350,7 @@ func (h *handler) retryErasure(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
-	request, err := h.deps.ProfileErasures.Get(r.Context(), request.ID)
+	request, err = h.deps.ProfileErasures.Get(r.Context(), request.ID)
 	if err != nil {
 		serviceError(w, err)
 		return
@@ -345,6 +358,62 @@ func (h *handler) retryErasure(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, newErasureResponse(principal, request))
 }
 
+// listOpenErasures lists the deletions of a project that are not done, for whoever may delete
+// a profile. The number of a request is all it says about the person: the profile can be gone,
+// and its ID and name must not outlive it here.
+func (h *handler) listOpenErasures(w http.ResponseWriter, r *http.Request) {
+	principal, site, ok := h.sitePrincipal(w, r, authz.ActionStatsRead, authz.RoleOwner, authz.RoleAdmin)
+	if !ok {
+		return
+	}
+	if h.deps.ProfileErasures == nil {
+		unavailable(w, "profile erasure")
+		return
+	}
+	limit, valid := parseLimit(r)
+	if !valid {
+		writeProblem(w, http.StatusBadRequest, "Bad request", "limit must be between 1 and 100")
+		return
+	}
+	var after int64
+	if cursor := r.URL.Query().Get("cursor"); cursor != "" {
+		var err error
+		if after, err = parseInt64(cursor); err != nil {
+			writeProblem(w, http.StatusBadRequest, "Bad request", "cursor is invalid")
+			return
+		}
+	}
+	open, err := h.deps.ProfileErasures.OpenForSite(r.Context(), site.ID, after, limit+1)
+	if err != nil {
+		serviceError(w, err)
+		return
+	}
+	result := api.OpenProfileErasureList{Data: []api.OpenProfileErasure{}}
+	if len(open) > limit {
+		open = open[:limit]
+		next := strconv.FormatInt(open[limit-1].ID, 10)
+		result.NextCursor = &next
+	}
+	for _, request := range open {
+		item := api.OpenProfileErasure{
+			Id: request.ID, Status: api.OpenProfileErasureStatus(request.Status), RequestedAt: request.CreatedAt,
+			LastAttemptAt: request.LastAttemptAt, NextAttemptAt: request.NextAttemptAt, LastError: request.LastError,
+			Left: api.OpenProfileErasureLeft{ProfileAndVisits: request.ProfileLeft, Recordings: request.RecordingsLeft},
+		}
+		// As in newErasureResponse.
+		if request.LinkedAppID != nil && authz.Can(principal, authz.ActionProfilesRead, *request.LinkedAppID) {
+			state := api.OpenProfileErasureLeftLinkedAppNotStarted
+			if request.LinkedAppStarted {
+				state = api.OpenProfileErasureLeftLinkedAppStarted
+			}
+			item.Left.LinkedApp = &state
+		}
+		result.Data = append(result.Data, item)
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// erasurePrincipal authorizes access to one deletion of a profile, see findNumbered.
 func (h *handler) erasurePrincipal(w http.ResponseWriter, r *http.Request, ownersOnly bool) (authz.Principal, profileerasure.Request, bool) {
 	principal, ok := h.principal(w, r)
 	if !ok {
@@ -354,66 +423,36 @@ func (h *handler) erasurePrincipal(w http.ResponseWriter, r *http.Request, owner
 		unavailable(w, "profile erasure")
 		return authz.Principal{}, profileerasure.Request{}, false
 	}
-	id, err := parseInt64(r.PathValue("erasure"))
-	if err != nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "erasure request not found")
-		return authz.Principal{}, profileerasure.Request{}, false
+	var roles []authz.Role
+	if ownersOnly {
+		roles = []authz.Role{authz.RoleOwner, authz.RoleAdmin}
 	}
-	request, err := h.deps.ProfileErasures.Get(r.Context(), id)
-	if errors.Is(err, profileerasure.ErrNotFound) {
-		writeProblem(w, http.StatusNotFound, "Not found", "erasure request not found")
-		return authz.Principal{}, profileerasure.Request{}, false
-	}
-	if err != nil {
-		serviceError(w, err)
-		return authz.Principal{}, profileerasure.Request{}, false
-	}
-	principal, _, ok = h.authorizeSite(w, principal, request.SiteID, authz.ActionProfilesRead)
-	if !ok {
-		return authz.Principal{}, profileerasure.Request{}, false
-	}
-	if ownersOnly && principal.Role != authz.RoleOwner && principal.Role != authz.RoleAdmin {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, profileerasure.Request{}, false
-	}
-	return principal, request, true
+	_, request, ok := findNumbered(h, w, r, principal, numbered[profileerasure.Request]{
+		name: "erasure request", param: "erasure", action: authz.ActionProfilesRead, roles: roles, ready: true, missing: profileerasure.ErrNotFound,
+		get: func(ctx context.Context, id int64) (profileerasure.Request, int32, error) {
+			request, err := h.deps.ProfileErasures.Get(ctx, id)
+			return request, request.SiteID, err
+		},
+	})
+	return principal, request, ok
 }
 
-// profilePrincipal authorizes access to one profile. It returns only the
-// profile's IDs.
+// profilePrincipal authorizes access to one profile, see findNumbered. It returns only
+// the profile's IDs.
 func (h *handler) profilePrincipal(w http.ResponseWriter, r *http.Request, action authz.Action, roles ...authz.Role) (authz.Principal, coresites.Site, api.Profile, bool) {
 	principal, ok := h.principal(w, r)
-	if !ok {
+	if !ok || action == authz.ActionProfilesRead && !h.allowHistoricalIdentity(w) {
 		return authz.Principal{}, coresites.Site{}, api.Profile{}, false
 	}
-	if action == authz.ActionProfilesRead && !h.allowHistoricalIdentity(w) {
-		return authz.Principal{}, coresites.Site{}, api.Profile{}, false
-	}
-	id, err := parseInt64(r.PathValue("profile"))
-	if err != nil || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "profile not found")
-		return authz.Principal{}, coresites.Site{}, api.Profile{}, false
-	}
-	var profile api.Profile
-	err = h.deps.Store.Pool.QueryRow(r.Context(), `select id,site_id,external_id from profiles where id=$1`, id).
-		Scan(&profile.Id, &profile.SiteId, &profile.ExternalId)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeProblem(w, http.StatusNotFound, "Not found", "profile not found")
-		return authz.Principal{}, coresites.Site{}, api.Profile{}, false
-	}
-	if err != nil {
-		serviceError(w, err)
-		return authz.Principal{}, coresites.Site{}, api.Profile{}, false
-	}
-	principal, site, ok := h.authorizeSite(w, principal, profile.SiteId, action)
-	if !ok {
-		return authz.Principal{}, coresites.Site{}, api.Profile{}, false
-	}
-	if !roleAllowed(principal.Role, roles) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, coresites.Site{}, api.Profile{}, false
-	}
-	return principal, site, profile, true
+	site, profile, ok := findNumbered(h, w, r, principal, numbered[api.Profile]{
+		name: "profile", param: "profile", action: action, roles: roles, ready: h.deps.Store != nil, missing: pgx.ErrNoRows,
+		get: func(ctx context.Context, id int64) (profile api.Profile, siteID int32, err error) {
+			err = h.deps.Store.Pool.QueryRow(ctx, `select id,site_id,external_id from profiles where id=$1`, id).
+				Scan(&profile.Id, &profile.SiteId, &profile.ExternalId)
+			return profile, profile.SiteId, err
+		},
+	})
+	return principal, site, profile, ok
 }
 
 func encodeProfileCursor(cursor profileCursor) string {

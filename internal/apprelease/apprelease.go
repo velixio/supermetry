@@ -16,7 +16,7 @@ import (
 const MaxLength = 200
 
 // oldLength is where events, sessions and spans cut a release name up to
-// version 0.1.38. The cut names are still stored.
+// version 0.1.39. The cut names are still stored.
 const oldLength = 64
 
 // oldName returns the name that older versions stored for a release.

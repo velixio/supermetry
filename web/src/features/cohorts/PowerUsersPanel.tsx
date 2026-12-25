@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
+import { TimesIn } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -8,24 +9,21 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { AccessDenied, useCapability } from '@/lib/authorization'
 import { fmt } from '@/lib/format'
-import { en } from '@/messages/en'
+import { mainCohorts } from '@/messages/mainCohorts'
 
 import { usePowerUsers } from './api'
 import { thresholdChoices, type PowerMetric } from './types'
-import { activeLocale } from '@/lib/i18n/intl'
 import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
-const t = en.cohorts
+const t = mainCohorts
 const selectClass = 'max-sm:min-h-11 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9'
 
-function formatDate(value: string): string {
-  return value ? new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium' }).format(new Date(value)) : '—'
-}
-
 function PowerUsersContent({
-  siteId, dateRange, canEdit, onSaveAsCohort,
+  siteId, timeZone, dateRange, canEdit, onSaveAsCohort,
 }: {
   siteId: number
+  /** Zone of the project. */
+  timeZone: string
   dateRange: { from: string; to: string }
   canEdit: boolean
   onSaveAsCohort: (metric: PowerMetric, min: number) => void
@@ -74,6 +72,8 @@ function PowerUsersContent({
               </EmptyHeader>
             </Empty>
           ) : (
+            <>
+            <TimesIn timeZone={timeZone} />
             <div className="min-w-0 overflow-x-auto rounded-lg bg-card" tabIndex={0}>
               <Table aria-label={t.powerTitle}>
                 <TableHeader>
@@ -92,12 +92,13 @@ function PowerUsersContent({
                       <TableCell className="font-medium">{user.external_id}</TableCell>
                       <TableCell className="text-end tabular-nums">{fmt.number(user.sessions)}</TableCell>
                       <TableCell className="text-end tabular-nums">{fmt.number(user.events)}</TableCell>
-                      <TableCell>{formatDate(user.last_seen_at)}</TableCell>
+                      <TableCell>{user.last_seen_at ? fmt.date(user.last_seen_at, timeZone) : '—'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             </div>
+            </>
           )}
           {canEdit ? (
             <div>

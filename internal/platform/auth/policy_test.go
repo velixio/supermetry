@@ -1,10 +1,12 @@
 package auth_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"supermetry/internal/platform/admin"
 	"supermetry/internal/platform/auth"
@@ -105,5 +107,63 @@ func TestFinishResetSignInSkipsUsersWhoMustSetUpTwoFactor(t *testing.T) {
 	}
 	if _, err := service.Login(ctx, "member@example.test", "new-password-1", "", "browser"); err != nil {
 		t.Fatalf("normal login after the reset: %v", err)
+	}
+}
+
+// policyFunc runs between the check of the password and the new session.
+type policyFunc func()
+
+func (f policyFunc) RequiresTwoFactorSetup(context.Context, int64, time.Time) (bool, bool, error) {
+	f()
+	return false, false, nil
+}
+
+func TestLoginEndsWithTheSessions(t *testing.T) {
+	const email, password = "person@example.test", "pw-123456789"
+	for name, change := range map[string]func(*testing.T, authEnv, int64, string){
+		"nothing": nil,
+		"sign out everywhere": func(t *testing.T, env authEnv, userID int64, current string) {
+			if err := env.a.RevokeOthers(ctx, userID, current); err != nil {
+				t.Error(err)
+			}
+		},
+		"new password": func(t *testing.T, env authEnv, userID int64, current string) {
+			if err := env.a.ChangePassword(ctx, userID, password, "pw-987654321", current); err != nil {
+				t.Error(err)
+			}
+		},
+		"disabled": func(t *testing.T, env authEnv, userID int64, current string) {
+			if _, err := env.store.Pool.Exec(ctx, `update users set disabled_at=now() where id=$1`, userID); err != nil {
+				t.Error(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newAuth(t)
+			userID := createUser(t, env, email, password)
+			current, err := env.a.Login(ctx, email, password, "", "another browser")
+			if err != nil {
+				t.Fatal(err)
+			}
+			service := auth.New(env.store, disabledMail{}, nil, "https://supermetry.example", auth.WithClock(env.clock), auth.WithPolicySource(policyFunc(func() {
+				if change != nil {
+					change(t, env, userID, current)
+				}
+			})))
+			session, err := service.Login(ctx, email, password, "", "browser")
+			var sessions int
+			if err := env.store.Pool.QueryRow(ctx, `select count(*) from user_sessions where user_id=$1`, userID).Scan(&sessions); err != nil {
+				t.Fatal(err)
+			}
+			if change == nil {
+				if err != nil || session == "" || sessions != 2 {
+					t.Fatalf("error %v, %d sessions", err, sessions)
+				}
+				return
+			}
+			if !errors.Is(err, auth.ErrInvalid) || session != "" || sessions != 1 {
+				t.Fatalf("error %v, %d sessions; want ErrInvalid and only the other one", err, sessions)
+			}
+		})
 	}
 }

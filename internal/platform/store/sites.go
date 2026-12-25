@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -69,32 +68,87 @@ func InstanceReplayStorage(ctx context.Context, data *Store) ([]byte, error) {
 	return raw, nil
 }
 
-func SetInstanceReplayStorage(ctx context.Context, data *Store, settings []byte, migration any) error {
-	if migration == nil {
-		_, err := data.Pool.Exec(ctx, `
+// SetInstanceReplayStorage saves the settings together with the request to move the files.
+// request gets the stored request, which may be nil, and returns the one to keep or nil.
+// If that ends the use of an old storage, it also returns what the audit entry says of it.
+func SetInstanceReplayStorage(ctx context.Context, data *Store, actorUserID int64, settings []byte, failure string, request func(stored []byte) (next []byte, ended map[string]any, err error)) error {
+	return pgx.BeginFunc(ctx, data.Pool, func(tx pgx.Tx) error {
+		var stored []byte
+		if err := tx.QueryRow(ctx, `select settings->'replay_migration' from instance_settings where id for update`).Scan(&stored); err != nil {
+			return fmt.Errorf("load replay migration request: %w", err)
+		}
+		next, ended, err := request(stored)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
 			update instance_settings
-			set settings=jsonb_set(settings, '{replay_storage}', $1::jsonb), updated_at=now()
-			where id=true`, settings)
+			set settings=jsonb_set(settings, '{replay_storage}', $1::jsonb) - 'replay_migration'
+				|| case when $2::jsonb is null then '{}' else jsonb_build_object('replay_migration', $2::jsonb) end,
+				updated_at=now()
+			where id`, settings, next)
 		if err != nil {
 			return fmt.Errorf("update instance replay storage: %w", err)
 		}
-		return nil
+		if ended == nil {
+			return nil
+		}
+		return oldReplayStorageEnded(ctx, tx, actorUserID, failure, ended)
+	})
+}
+
+// InstanceReplayMove returns the stored request to move the files, or nil.
+func InstanceReplayMove(ctx context.Context, data *Store) ([]byte, error) {
+	var raw []byte
+	if err := data.Pool.QueryRow(ctx, `select settings->'replay_migration' from instance_settings where id`).Scan(&raw); err != nil {
+		return nil, fmt.Errorf("load replay migration request: %w", err)
 	}
-	migrationJSON, err := json.Marshal(migration)
+	return raw, nil
+}
+
+// StopOldReplayStorage removes the request to move the files, and with it the use of the
+// old storage. check gets the stored request and returns what the audit entry says of it.
+func StopOldReplayStorage(ctx context.Context, data *Store, actorUserID int64, failure string, check func(stored []byte) (map[string]any, error)) error {
+	return pgx.BeginFunc(ctx, data.Pool, func(tx pgx.Tx) error {
+		var stored []byte
+		if err := tx.QueryRow(ctx, `select settings->'replay_migration' from instance_settings where id for update`).Scan(&stored); err != nil {
+			return fmt.Errorf("load replay migration request: %w", err)
+		}
+		metadata, err := check(stored)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update instance_settings set settings=settings-'replay_migration', updated_at=now() where id`); err != nil {
+			return fmt.Errorf("remove replay migration request: %w", err)
+		}
+		return oldReplayStorageEnded(ctx, tx, actorUserID, failure, metadata)
+	})
+}
+
+// oldReplayStorageEnded writes the audit entry, with the IDs of the open profile erasures:
+// their files in the old storage have to be deleted by hand. Those that failed because of
+// that storage, or wait for it, start again now. It also counts the deleted projects that
+// only wait for the erasure of their recordings.
+func oldReplayStorageEnded(ctx context.Context, tx pgx.Tx, actorUserID int64, failure string, metadata map[string]any) error {
+	open, projects := []int64{}, 0
+	if err := tx.QueryRow(ctx, `
+		select (select coalesce(array_agg(id order by id), '{}') from profile_erasure_requests where status <> 'done'),
+		       (select count(*) from sites where deleted_at is not null and erased_at is null and settings ? 'rows_erased')`).Scan(&open, &projects); err != nil {
+		return fmt.Errorf("list open erasures: %w", err)
+	}
+	started, err := tx.Exec(ctx, `
+		update profile_erasure_requests
+		set status='pending', attempts=0, last_error=null, settle_after=null, updated_at=now()
+		where status in ('failed','pending') and strpos(last_error, $1) > 0`, failure)
 	if err != nil {
-		return fmt.Errorf("encode replay migration request: %w", err)
+		return fmt.Errorf("start profile erasures again: %w", err)
 	}
-	_, err = data.Pool.Exec(ctx, `
-		update instance_settings
-		set settings=jsonb_set(
-			jsonb_set(settings, '{replay_storage}', $1::jsonb),
-			'{replay_migration}', $2::jsonb
-		), updated_at=now()
-		where id=true`, settings, migrationJSON)
-	if err != nil {
-		return fmt.Errorf("update instance replay storage: %w", err)
-	}
-	return nil
+	metadata["open_erasures"], metadata["open_erasure_ids"] = len(open), open
+	metadata["projects_waiting_for_recordings"] = projects
+	metadata["erasures_started_again"] = started.RowsAffected()
+	return WriteInstanceAudit(ctx, tx, InstanceAuditEntry{
+		ActorUserID: actorUserID, Action: "instance.replay_storage.old_stopped", TargetType: "instance", TargetID: 1, Metadata: metadata,
+	})
 }
 
 type Site struct {
@@ -304,17 +358,102 @@ func ClaimSiteErasure(ctx context.Context, q DBTX, id int32, now time.Time) (boo
 	return true, nil
 }
 
-func MarkSiteErased(ctx context.Context, q DBTX, id int32, at time.Time) error {
-	tag, err := q.Exec(ctx, `
-		update sites
-		set erased_at=$2,
-		    settings=jsonb_set(settings,'{erased_at}',to_jsonb($3::text))
-		where id=$1 and erased_at is null`, id, at, at.UTC().Format(time.RFC3339))
+// MarkWaitingForRecordings notes that a project has no rows left of what version names, and
+// that its erase only waits for the storage of its recordings. MarkSiteErased takes the note
+// away.
+func MarkWaitingForRecordings(ctx context.Context, q DBTX, id int32, version string) error {
+	if _, err := q.Exec(ctx, `update sites set settings=settings||jsonb_build_object('rows_erased',$2::text)
+		where id=$1 and erased_at is null and erasure_started_at is not null`, id, version); err != nil {
+		return fmt.Errorf("mark rows of site %d erased: %w", id, err)
+	}
+	return nil
+}
+
+// SitesWaitingForRecordings returns those of the projects that have this note.
+func SitesWaitingForRecordings(ctx context.Context, q siteRowsQuerier, ids []int32, version string) ([]int32, error) {
+	rows, err := q.Query(ctx, `select id from sites where id=any($1) and erased_at is null and settings->>'rows_erased'=$2 order by id`, ids, version)
+	if err != nil {
+		return nil, fmt.Errorf("query sites that wait for their recordings: %w", err)
+	}
+	waiting, err := pgx.CollectRows(rows, pgx.RowTo[int32])
+	if err != nil {
+		return nil, fmt.Errorf("read sites that wait for their recordings: %w", err)
+	}
+	return waiting, nil
+}
+
+// MarkSiteErased ends the erase of a deleted project. Of its row stay the ID, the public
+// ID, the organization, the time zone and the dates; the name, the readable address, the
+// domains and the settings go. version names what was erased, and at is when that began.
+// The audit log says once that the project was erased. For a project that was already
+// erased it does the same again, but keeps the date.
+//
+// If the organization was deleted during the erase, the date is not before that: the
+// project was still there then, so the organization has a waiting time (OrgWaits). The
+// lock on the organization keeps the two apart.
+func MarkSiteErased(ctx context.Context, q DBTX, id int32, at time.Time, version string) error {
+	var marked bool
+	err := q.QueryRow(ctx, `
+		with org as (
+			select id,deleted_at from orgs where id=(select org_id from sites where id=$1) for share
+		), done as (
+			update sites
+			set erased_at=coalesce(erased_at,greatest($2,org.deleted_at)), name='Erased project', slug='erased-'||sites.id, allowed_hosts='{}',
+			    settings=jsonb_build_object('erased_at',coalesce(settings->>'erased_at',$3::text),'erase_version',$4::text,'erase_checked_at',$5::text)
+			from org
+			where sites.id=$1 and sites.org_id=org.id and sites.deleted_at is not null
+			returning sites.id,sites.org_id,sites.erased_at
+		), entry as (
+			insert into audit_log(org_id,action,target_type,target_id,metadata)
+			select org_id,'site.erased','site',id,jsonb_build_object('erased_at',to_char(erased_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')) from done
+			where not exists(select 1 from audit_log a where a.org_id=done.org_id and a.action='site.erased' and a.target_id=done.id)
+		)
+		select exists(select 1 from done)`, id, at, at.UTC().Format(time.RFC3339), version, at.UTC().Format(time.RFC3339Nano)).Scan(&marked)
 	if err != nil {
 		return fmt.Errorf("mark site %d erased: %w", id, err)
 	}
-	if tag.RowsAffected() != 1 {
+	if !marked {
 		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+// ErasedSite is an erased project from which something can be left.
+type ErasedSite struct {
+	ID   int32
+	Rows bool // look for rows and recordings, not only for recordings
+}
+
+// ErasedSites lists the erased projects from which something can be left: those that
+// another version erased, those that were not looked at since one of the times in again
+// has passed after their erase, because a part of the server can have written a last row or
+// file, and those whose recordings were not looked for the last time, because their storage
+// did not answer. A deleted project that waits for its erase is never among them.
+func ErasedSites(ctx context.Context, q siteRowsQuerier, version string, now time.Time, again ...time.Duration) ([]ErasedSite, error) {
+	rows, err := q.Query(ctx, `
+		select id, due from (
+		  select id, settings ? 'recordings_erased' as recordings_erased, settings->>'erase_version' is distinct from $1 or exists(
+		    select 1 from unnest($3::interval[]) as look
+		    where erased_at+look <= $2 and coalesce((settings->>'erase_checked_at')::timestamptz,erased_at) < erased_at+look) as due
+		  from sites where deleted_at is not null and erased_at is not null) erased
+		where due or not recordings_erased
+		order by id`, version, now, again)
+	if err != nil {
+		return nil, fmt.Errorf("query erased sites: %w", err)
+	}
+	erased, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ErasedSite])
+	if err != nil {
+		return nil, fmt.Errorf("read erased sites: %w", err)
+	}
+	return erased, nil
+}
+
+// MarkRecordingsErased notes that the storage has no recordings of an erased project left.
+// Each MarkSiteErased takes the note away, so that every look at the rows comes with one at
+// the recordings.
+func MarkRecordingsErased(ctx context.Context, q DBTX, id int32) error {
+	if _, err := q.Exec(ctx, `update sites set settings=settings||'{"recordings_erased":true}' where id=$1 and erased_at is not null`, id); err != nil {
+		return fmt.Errorf("mark recordings of site %d erased: %w", id, err)
 	}
 	return nil
 }

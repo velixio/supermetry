@@ -368,7 +368,7 @@ func (s *Service) destination(ctx context.Context, id int64) (Destination, Sched
 	}
 	secret, err := s.box.Open(sealed)
 	if err != nil {
-		return Destination{}, sc, fmt.Errorf("decrypt export secret: %w", err)
+		return Destination{}, sc, fmt.Errorf("%w: the stored secret can no longer be decrypted; enter it again", ErrInvalidDestination)
 	}
 	return Destination{Endpoint: sc.Endpoint, Region: sc.Region, Bucket: sc.Bucket, Prefix: sc.Prefix,
 		AccessKeyID: sc.AccessKeyID, Secret: string(secret), PathStyle: sc.PathStyle}, sc, nil
@@ -387,7 +387,10 @@ func (s *Service) Test(ctx context.Context, orgID, id int64) error {
 	if err != nil {
 		return err
 	}
-	return client.Check(ctx)
+	if err := client.Check(ctx); err != nil {
+		return &StorageError{err}
+	}
+	return nil
 }
 
 // Job runs due schedules once a minute.
@@ -395,13 +398,18 @@ func (s *Service) Job() scheduler.Job {
 	return scheduler.Job{Name: "export-schedules", Every: time.Minute, Run: s.RunDue}
 }
 
-// RunDue runs every enabled schedule whose time has come, one after another.
+// siteActive is true while neither the project s nor its organization o is deleted.
+const siteActive = `s.deleted_at is null and o.deleted_at is null`
+
+// RunDue runs every enabled schedule whose time has come, one after another. The
+// schedules of deleted projects and organizations stay due until a restore.
 func (s *Service) RunDue(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, `update export_runs set status='failed',error='interrupted',finished_at=now()
 		where status='running' and started_at < now()-interval '6 hours'`); err != nil {
 		return err
 	}
-	rows, err := s.pool.Query(ctx, `select id from export_schedules where enabled and next_run_at <= $1 order by next_run_at limit 20`, s.now())
+	rows, err := s.pool.Query(ctx, `select e.id from export_schedules e join orgs o on o.id=e.org_id left join sites s on s.id=e.site_id
+		where e.enabled and e.next_run_at <= $1 and `+siteActive+` order by e.next_run_at limit 20`, s.now())
 	if err != nil {
 		return err
 	}

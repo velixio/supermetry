@@ -275,3 +275,23 @@ func equalStrings(left, right []string) bool {
 	}
 	return true
 }
+
+// The list of projects can be some seconds old, so the job asks again before it sends.
+func TestJobSendsNothingForADeletedProject(t *testing.T) {
+	service, sender, _, _, _ := newReportsTest(t, true)
+	service.now = func() time.Time { return time.Date(2026, 10, 5, 8, 15, 0, 0, time.UTC) }
+	for _, step := range []struct {
+		set  string
+		want int
+	}{{`update sites set deleted_at=now()`, 0}, {`update sites set deleted_at=null`, 1}} {
+		if _, err := service.store.Pool.Exec(context.Background(), step.set); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Job().Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(sender.Sent) != step.want {
+			t.Fatalf("%s: %d emails, want %d", step.set, len(sender.Sent), step.want)
+		}
+	}
+}

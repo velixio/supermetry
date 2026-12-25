@@ -23,4 +23,33 @@ describe('safeAuthNext', () => {
     expect(new URL(got, window.location.origin).origin).toBe(window.location.origin)
     expect(safeAuthNext(got)).toBe(got)
   })
+
+  // Going on to the provider takes a click on our page.
+  it.each([
+    '/api/private/auth/oidc/start',
+    '/api/private/auth/oidc/start?next=%2Fapp',
+    '/api/private/auth/oidc',
+    '/api/private/auth/oidc/',
+    '/API/Private/auth/OIDC/start',
+    '/api/private/auth/%6Fidc/start',
+    '/api/private/auth/%6fIDC/start',
+    '/api/private/auth/%256Fidc/start',
+    '/api%2Fprivate%2fauth%2Foidc%2Fstart',
+    '/api/private/auth/oidc%2Fstart',
+    '/api/private/auth/oidc%5Cstart',
+    '/api/private//auth///oidc/start',
+    '/api/private/auth/x/../oidc/start',
+    '/api/private/auth/x/%2e%2E/oidc/start',
+    '/api/private/auth/x%2F..%2Foidc/start',
+    '/app/../api/private/auth/oidc/start',
+    '/api/private/auth/oidc/start%',
+  ])('refuses %j', (next) => expect(safeAuthNext(next)).toBe('/'))
+
+  it.each([
+    '/api/private/auth/oidc-guide',
+    '/api/private/integrations/callback?code=1',
+    '/app/acme/api/private/auth/oidc',
+    '/app/acme/100%/x%20y',
+    '/login?next=%2Fapi%2Fprivate%2Fauth%2Foidc%2Fstart',
+  ])('keeps %j', (next) => expect(safeAuthNext(next)).toBe(next))
 })

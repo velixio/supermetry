@@ -2,27 +2,50 @@ import { toast } from 'sonner'
 
 import { ErrorState } from '@/components/ErrorState'
 import { Skeleton } from '@/components/ui/skeleton'
+import { isReauthRequired } from '@/lib/reauth'
 import { ReplayApiError } from '@/lib/replay-api'
+import { useReauth } from '@/lib/useReauth'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
-import { useReplayStorage, useSaveReplayStorage } from './api'
+import { useReplayStorage, useSaveReplayStorage, useStopOldReplayStorage } from './api'
+import { OldReplayStorage } from './OldReplayStorage'
 import { ReplayStorageForm } from './ReplayStorageForm'
+
+/** Somebody who closes the confirmation knows why nothing happened. */
+function showError(error: Error) {
+  if (!(error instanceof ReplayApiError && isReauthRequired(error))) toast.error(error.message)
+}
 
 export function ReplayStoragePage() {
   const storage = useReplayStorage()
-  const save = useSaveReplayStorage()
+  const { withReauth, reauthDialog } = useReauth()
+  const save = useSaveReplayStorage(withReauth)
+  const stop = useStopOldReplayStorage(withReauth)
   if (storage.isPending) return <Skeleton className="h-96 w-full" />
   if (storage.isError) return storage.error instanceof ReplayApiError && storage.error.status === 404
     ? null
     : <ErrorState level="page" detail={storage.error.message} onRetry={() => void storage.refetch()} />
   return (
-    <ReplayStorageForm
-      saving={save.isPending}
-      settings={storage.data}
-      onSave={(settings, migrate) => save.mutate({ settings, migrate }, {
-        onSuccess: () => toast.success(migrate ? pagesSiteReplay.storage.migrationStarted : pagesSiteReplay.storage.saved),
-        onError: (error) => toast.error(error.message),
-      })}
-    />
+    <div className="grid gap-6">
+      <ReplayStorageForm
+        saving={save.isPending}
+        settings={storage.data}
+        onSave={(settings, migrate) => save.mutate({ settings, migrate }, {
+          onSuccess: () => toast.success(migrate ? pagesSiteReplay.storage.migrationStarted : pagesSiteReplay.storage.saved),
+          onError: showError,
+        })}
+      />
+      {storage.data.old_storage ? (
+        <OldReplayStorage
+          stopping={stop.isPending}
+          storage={storage.data.old_storage}
+          onStop={(place) => stop.mutate(place, {
+            onSuccess: () => toast.success(pagesSiteReplay.storage.stopOldDone),
+            onError: showError,
+          })}
+        />
+      ) : null}
+      {reauthDialog}
+    </div>
   )
 }

@@ -109,6 +109,8 @@ type UserDetail struct {
 	User
 	ActiveSessions  int  `json:"active_sessions"`
 	TwoFactorExempt bool `json:"two_factor_exempt"`
+	// SSOLinked is set by the caller; nil when no provider is configured.
+	SSOLinked *bool `json:"sso_linked,omitempty"`
 }
 
 // UserDetail returns a visible user with memberships, last login, 2FA state and
@@ -136,17 +138,38 @@ func (s *Service) RevokeUserSessions(ctx context.Context, actorID, userID int64)
 		if err := requireVisibleUser(ctx, tx, userID); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `delete from user_sessions where user_id=$1`, userID)
-		if err != nil {
+		var err error
+		if revoked, err = store.EndSignIns(ctx, tx, userID, nil); err != nil {
 			return err
 		}
-		revoked = tag.RowsAffected()
 		return store.WriteInstanceAudit(ctx, tx, store.InstanceAuditEntry{
 			ActorUserID: actorID, Action: "instance.user.sessions_revoked", TargetType: "user", TargetID: userID,
 			Metadata: map[string]any{"revoked": revoked},
 		})
 	})
 	return revoked, err
+}
+
+// AllowDisconnect checks that the actor may remove the connection of a user to
+// the sign-in provider, and audits it in the transaction that does it.
+func (s *Service) AllowDisconnect(ctx context.Context, tx pgx.Tx, actorID, userID int64) error {
+	if err := requireAdmin(ctx, tx, actorID); err != nil {
+		return err
+	}
+	if err := requireVisibleUser(ctx, tx, userID); err != nil {
+		return err
+	}
+	var isAdmin bool
+	if err := tx.QueryRow(ctx, `select is_admin from users where id=$1 for no key update`, userID).Scan(&isAdmin); err != nil {
+		return err
+	}
+	if isAdmin {
+		return ErrAdminTarget
+	}
+	return store.WriteInstanceAudit(ctx, tx, store.InstanceAuditEntry{
+		ActorUserID: actorID, Action: "instance.user.sso_unlinked", TargetType: "user", TargetID: userID,
+		Metadata: map[string]any{},
+	})
 }
 
 // PasswordReset is the outcome of an admin-started reset: Sent when the link

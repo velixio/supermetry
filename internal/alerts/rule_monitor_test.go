@@ -553,7 +553,7 @@ end $$`); err != nil {
 	return last
 }
 
-// Releases up to v0.1.38 used the expected time in the key of a failure, and did
+// Releases up to v0.1.39 used the expected time in the key of a failure, and did
 // not send the recovery of an outage longer than a day.
 func TestMonitorAlertsAfterAnUpdate(t *testing.T) {
 	const h, m = time.Hour, time.Minute
@@ -591,9 +591,9 @@ func TestMonitorAlertsAfterAnUpdate(t *testing.T) {
 			[]monitorStep{{at: 0, do: "rule"}, {at: h, do: "start A"}, {at: 2 * h, do: "error"}, {at: 2*h + m, do: "ok"}, {at: 2*h + 2*m, do: "sweep"}}, []time.Duration{2 * h},
 			[]monitorStep{{at: 4 * h, do: "ok"}}, "resolved firing resolved", false},
 	} {
-		for release, key := range map[string]string{"v0.1.38": "extract(epoch from expected_at)::bigint", "after v0.1.38": "(extract(epoch from ts)*1000000)::bigint"} {
+		for release, key := range map[string]string{"v0.1.39": "extract(epoch from expected_at)::bigint", "after v0.1.39": "(extract(epoch from ts)*1000000)::bigint"} {
 			t.Run(tt.name+", "+release, func(t *testing.T) {
-				if release == "v0.1.38" && tt.sameSlot {
+				if release == "v0.1.39" && tt.sameSlot {
 					t.Skip("it sent only one alert for a slot")
 				}
 				p := newMonitorPlay(t, "missed", "timeout", "failed")

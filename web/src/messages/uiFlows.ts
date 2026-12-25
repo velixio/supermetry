@@ -4,6 +4,10 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 // instance-admin flows. Read them when rendering, never at module scope.
 export const uiFlows = {
   common: {
+    timesIn: fmt('Times in {zone}', (zone: string) => ({ zone })),
+    timeSkipped: 'This time does not exist: the clocks skip it on that day. Choose another time.',
+    timeUnreadable: 'Enter a full date and time, with a year of four digits.',
+    timeTwice: 'This time comes twice on that day, because the clocks go back. The first one counts.',
     byteUnit: { b: 'B', kib: 'KiB', mib: 'MiB', gib: 'GiB', tib: 'TiB', pib: 'PiB' },
     cancel: 'Cancel',
     close: 'Close',
@@ -33,6 +37,7 @@ export const uiFlows = {
     resetting: 'Saving password…',
     resetDone: 'Password updated. Sign in with your new password.',
     inviteDone: 'Invitation accepted. Sign in to open your new organization.',
+    setupDone: 'Your account is ready. Sign in once with the email and password you have just chosen.',
     impersonationEnded: 'The support session has ended. Sign in again to continue with your own account.',
     signupConfigFailed: 'Could not load sign-up settings. Try again.',
     joinHeading: fmt('Join {org}', (org: string) => ({ org })),
@@ -135,6 +140,18 @@ export const uiFlows = {
     noDataWaiting: 'No events yet. Finish installing the tracker to see data here.',
     viewSteps: 'View installation steps',
     firstEvent: 'Your first event arrived. The dashboard is live.',
+  },
+  refusedHosts: {
+    title: 'Refused events',
+    body: 'In the last 24 hours, this server refused events from these hosts because they are not in the allowed domains.',
+    warning: 'Anybody can send events with any host name. Allow only names of your own site.',
+    lastSeen: fmt('Last event {time}', (time: string) => ({ time })),
+    allow: 'Allow',
+    allowNamed: fmt('Allow {host}', (host: string) => ({ host })),
+    confirmTitle: 'Is this your own site?',
+    confirmBody: 'Its events then count in this project. If you do not know this name, do not allow it: a stranger can have sent it. You can remove it again under Settings, General.',
+    confirm: 'Yes, allow it',
+    allowed: fmt('{host} is an allowed domain now. New events from it are counted.', (host: string) => ({ host })),
   },
   members: {
     you: '(you)',

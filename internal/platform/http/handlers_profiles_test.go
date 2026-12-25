@@ -14,6 +14,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/db"
+	"supermetry/internal/imports"
 	"supermetry/internal/platform/authz"
 	platformhttp "supermetry/internal/platform/http"
 	"supermetry/internal/platform/sitesvc"
@@ -100,10 +101,13 @@ func newProfileFixture(t *testing.T, modes ...privacy.Mode) profileFixture {
 		"stats-only":    {UserID: userID, OrgID: orgID, Role: authz.RoleViewer},
 		"profiles-only": {UserID: userID, OrgID: orgID, Role: authz.RoleViewer, Capabilities: []string{"profiles.read"}},
 		"stats-key":     {KeyID: 13, OrgID: orgID, Role: authz.RoleKey, Scopes: []string{"stats:read"}},
+		"write-key":     {KeyID: 14, OrgID: orgID, Role: authz.RoleKey, Scopes: []string{"goals:write", "segments:write", "annotations:write"}},
+		"other-editor":  {UserID: userID, OrgID: orgID, Role: authz.RoleEditor, SiteIDs: []int32{disabledID}},
 		"restricted":    {UserID: userID, OrgID: orgID, Role: authz.RoleViewer, SiteIDs: []int32{disabledID}, Capabilities: []string{"profiles.read"}},
 		"billing-only":  {UserID: userID, OrgID: orgID, Role: authz.RoleViewer, SiteIDs: []int32{}, BillingAdmin: true},
 		"key-no-scope":  {KeyID: 12, OrgID: orgID, Role: authz.RoleKey},
-		"one-site-key":  {KeyID: 14, OrgID: orgID, Role: authz.RoleKey, Scopes: []string{"profiles:read"}, SiteIDs: []int32{siteID}},
+		"one-site-key":  {KeyID: 15, OrgID: orgID, Role: authz.RoleKey, Scopes: []string{"profiles:read"}, SiteIDs: []int32{siteID}},
+		"share":         {OrgID: orgID, Role: authz.RoleShare, SiteIDs: []int32{siteID}},
 	}
 	tombstones := profiletombstone.New(pool, nil)
 	diskReplays, err := replay.NewDiskStore(t.TempDir())
@@ -111,7 +115,7 @@ func newProfileFixture(t *testing.T, modes ...privacy.Mode) profileFixture {
 		t.Fatal(err)
 	}
 	return profileFixture{
-		handler: platformhttp.New(platformhttp.Deps{TrackingMode: mode, Authenticator: authenticator, Sites: registry, Store: data, ProfileTombstones: tombstones, ProfileErasures: profileerasure.New(pool), ReplayStore: diskReplays}),
+		handler: platformhttp.New(platformhttp.Deps{TrackingMode: mode, Authenticator: authenticator, Sites: registry, Store: data, ProfileTombstones: tombstones, ProfileErasures: profileerasure.New(pool), ReplayStore: diskReplays, Imports: imports.NewStore(pool)}),
 		pool:    pool, siteID: siteID, disabledID: disabledID, foreignSite: foreignSite, profileID: profileID,
 		tombstones: tombstones, replays: diskReplays,
 	}
@@ -314,6 +318,91 @@ func TestProfilesAuthorization(t *testing.T) {
 	}
 }
 
+// Whoever may not see a profile gets the same answer for it as for a number that no
+// profile has.
+func TestProfileAnswersDoNotTellWhichNumbersExist(t *testing.T) {
+	f := newProfileFixture(t)
+	var foreign int64
+	if err := f.pool.QueryRow(context.Background(), `insert into profiles(site_id,external_id,first_seen_at,last_seen_at) values ($1,'foreign-person',now(),now()) returning id`, f.foreignSite).Scan(&foreign); err != nil {
+		t.Fatal(err)
+	}
+	const unknown = 999_999
+	for _, test := range []struct {
+		actor, method, prefix string
+		number                int64
+		want                  int
+	}{
+		{"owner", http.MethodGet, "private", foreign, http.StatusNotFound},
+		{"owner", http.MethodDelete, "private", foreign, http.StatusNotFound},
+		{"viewer", http.MethodGet, "private", foreign, http.StatusNotFound},
+		{"key", http.MethodGet, "public/v1", foreign, http.StatusNotFound},
+		{"restricted", http.MethodGet, "private", f.profileID, http.StatusNotFound},
+		{"billing-only", http.MethodGet, "private", f.profileID, http.StatusNotFound},
+		{"stats-key", http.MethodGet, "public/v1", f.profileID, http.StatusForbidden},
+		{"key-no-scope", http.MethodGet, "public/v1", foreign, http.StatusForbidden},
+		{"share", http.MethodGet, "public/v1", f.profileID, http.StatusForbidden},
+		{"stats-only", http.MethodGet, "private", f.profileID, http.StatusForbidden},
+		{"editor", http.MethodDelete, "private", f.profileID, http.StatusForbidden},
+	} {
+		answer := func(number int64) string {
+			response := f.request(t, test.actor, test.method, fmt.Sprintf("/api/%s/profiles/%d", test.prefix, number))
+			if response.Code != test.want {
+				t.Errorf("%s %s %d: status %d, want %d", test.actor, test.method, number, response.Code, test.want)
+			}
+			return response.Body.String()
+		}
+		if got, want := answer(test.number), answer(unknown); got != want {
+			t.Errorf("%s %s: %s for a profile and %s for an unknown number", test.actor, test.method, got, want)
+		}
+	}
+}
+
+// The same for the deletions of profiles.
+func TestErasureAnswersDoNotTellWhichNumbersExist(t *testing.T) {
+	f := newProfileFixture(t)
+	add := func(siteID int32) (id int64) {
+		if err := f.pool.QueryRow(context.Background(), `
+			insert into profile_erasure_requests(site_id,profile_id,external_hash,requested_by,status,attempts)
+			values ($1,998,decode(repeat('cd',32),'hex'),'user:1','failed',20) returning id`, siteID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	own, foreign := add(f.siteID), add(f.foreignSite)
+	const unknown = 999_999
+	for _, test := range []struct {
+		actor, method, prefix, suffix string
+		number                        int64
+		want                          int
+	}{
+		{"owner", http.MethodGet, "private", "", foreign, http.StatusNotFound},
+		{"owner", http.MethodPost, "private", "/retry", foreign, http.StatusNotFound},
+		{"key", http.MethodGet, "public/v1", "", foreign, http.StatusNotFound},
+		{"restricted", http.MethodGet, "public/v1", "", own, http.StatusNotFound},
+		{"billing-only", http.MethodGet, "private", "", own, http.StatusNotFound},
+		{"viewer", http.MethodGet, "private", "", own, http.StatusForbidden},
+		{"editor", http.MethodPost, "private", "/retry", own, http.StatusForbidden},
+		{"stats-key", http.MethodGet, "public/v1", "", own, http.StatusForbidden},
+		{"key-no-scope", http.MethodGet, "public/v1", "", foreign, http.StatusForbidden},
+		{"share", http.MethodGet, "public/v1", "", own, http.StatusForbidden},
+	} {
+		answer := func(number int64) string {
+			response := f.request(t, test.actor, test.method, fmt.Sprintf("/api/%s/erasures/%d%s", test.prefix, number, test.suffix))
+			if response.Code != test.want {
+				t.Errorf("%s %s %s %d: status %d, want %d", test.actor, test.method, test.prefix, number, response.Code, test.want)
+			}
+			return response.Body.String()
+		}
+		if got, want := answer(test.number), answer(unknown); got != want {
+			t.Errorf("%s %s %s: %s for a request and %s for an unknown number", test.actor, test.method, test.prefix, got, want)
+		}
+	}
+	var untouched int
+	if err := f.pool.QueryRow(context.Background(), `select count(*) from profile_erasure_requests where status='failed' and attempts=20`).Scan(&untouched); err != nil || untouched != 2 {
+		t.Errorf("untouched requests = %d, want 2 (%v)", untouched, err)
+	}
+}
+
 func TestDeleteProfileQueuesErasureTransactionally(t *testing.T) {
 	f := newProfileFixture(t)
 	response := f.request(t, "admin", http.MethodDelete, fmt.Sprintf("/api/private/profiles/%d", f.profileID))
@@ -475,6 +564,15 @@ func TestProfileErasureStatusAuthorizationAndRetry(t *testing.T) {
 	}
 	if result.Status != "pending" || result.Attempts != 0 {
 		t.Fatalf("retry response=%+v", result)
+	}
+	if again := f.request(t, "admin", http.MethodPost, privatePath+"/retry"); again.Code != http.StatusBadRequest {
+		t.Fatalf("second retry status=%d body=%s", again.Code, again.Body.String())
+	}
+	var retries int
+	if err := f.pool.QueryRow(context.Background(), `
+		select count(*) from audit_log where action='profile.erasure_requested' and target_id=$1
+		and metadata->'retry'='true' and (metadata->>'erasure_id')::bigint=$2`, f.profileID, accepted.ErasureID).Scan(&retries); err != nil || retries != 1 {
+		t.Fatalf("%d audit entries of a retry, %v; want 1", retries, err)
 	}
 
 	var foreignRequest int64

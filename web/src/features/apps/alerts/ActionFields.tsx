@@ -2,22 +2,24 @@ import { PlusIcon, XIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { availableChannelIds, MissingChannels } from '@/features/settings/MissingChannels'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 
 import { CheckField, selectClass } from './fieldBits'
-import { errorAt, type ActionType, type RuleAction } from './ruleTypes'
+import { errorAt, selectableChannels, type ActionType, type RuleAction } from './ruleTypes'
 
 type Channel = { id: number; name: string; kind: string; enabled: boolean }
 
 const actionTypes: ActionType[] = ['channel', 'webhook', 'assign', 'notify_owner']
 
 /** Metric and monitor rules have no issue, so assign and notify-owner are not offered. */
-export function ActionFields({ actions, onChange, incidental, error, channels, assignees, orgSlug }: {
+export function ActionFields({ actions, onChange, incidental, error, channels, channelsKnown, assignees, orgSlug }: {
   actions: RuleAction[]
   onChange: (actions: RuleAction[]) => void
   incidental: boolean
   error?: string
   channels: Channel[]
+  channelsKnown: boolean
   assignees: { user_id: number; name: string }[]
   orgSlug?: string
 }) {
@@ -33,7 +35,7 @@ export function ActionFields({ actions, onChange, incidental, error, channels, a
         const message = errorAt(error, path)
         const picks = action.type === 'notify_owner' ? action.fallback_channel_ids ?? [] : action.channel_ids ?? []
         const setPicks = (ids: number[]) => update(index, action.type === 'notify_owner' ? { ...action, fallback_channel_ids: ids } : { ...action, channel_ids: ids })
-        const list = action.type === 'webhook' ? channels.filter((c) => c.kind === 'webhook') : channels
+        const list = selectableChannels(action.type, channels)
         return (
           <div className="flex flex-col gap-2 rounded-lg bg-muted/40 p-3" key={index} role="group" aria-label={t.rules.actions.group(index + 1)}>
             <div className="flex items-center gap-2">
@@ -58,6 +60,7 @@ export function ActionFields({ actions, onChange, incidental, error, channels, a
               <FieldSet>
                 <FieldLegend variant="label">{action.type === 'notify_owner' ? t.rules.actions.noOwnerChannels : action.type === 'webhook' ? t.rules.actions.webhookChannels : t.rules.actions.channels}</FieldLegend>
                 {action.type === 'notify_owner' ? <FieldDescription>{t.rules.actions.ownerNote}</FieldDescription> : null}
+                <MissingChannels count={picks.length - availableChannelIds(picks, list, channelsKnown).length} />
                 {list.map((channel) => (
                   <CheckField key={channel.id} id={`rule-action-${index}-channel-${channel.id}`} label={`${channel.name}${channel.enabled ? '' : t.common.disabledSuffix}`}
                     checked={picks.includes(channel.id)} onChange={(checked) => setPicks(checked ? [...picks, channel.id] : picks.filter((id) => id !== channel.id))} />

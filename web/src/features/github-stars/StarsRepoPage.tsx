@@ -9,7 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ErrorState } from '@/components/ErrorState'
 import { fmt } from '@/lib/format'
 import { activeLocale } from '@/lib/i18n/intl'
-import { en } from '@/messages/en'
+import { mainGithubStars } from '@/messages/mainGithubStars'
 import { formatDate } from '@/features/admin/AdminCommon'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -39,7 +39,7 @@ function signed(value: number) {
 function GainSummary({ points, granularity, timeZone }: { points: StarsPoint[]; granularity: StarsGranularity; timeZone?: string }) {
   const stats = gainStats(points)
   if (!stats) return null
-  const t = en.githubStars
+  const t = mainGithubStars
   const labels = {
     hour: { current: t.gainThisHour, previous: t.gainPreviousHour, average: t.gainAvgHour, peak: t.gainPeakHour, group: t.gainHourLabel },
     day: { current: t.gainToday, previous: t.gainYesterday, average: t.gainAvgDay, peak: t.gainBestDay, group: t.gainDayLabel },
@@ -75,16 +75,16 @@ function Counter({ label, value, live }: { label: string; value: string; live?: 
 
 function Counters({ summary }: { summary: StarsSummary }) {
   return (
-    <section aria-label={en.githubStars.liveCounter} className="flex flex-col gap-2">
+    <section aria-label={mainGithubStars.liveCounter} className="flex flex-col gap-2">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Counter live label={en.githubStars.liveCounter} value={fmt.full(summary.stars)} />
-        <Counter label={en.githubStars.net24h} value={signed(summary.net_24h)} />
-        <Counter label={en.githubStars.net7d} value={signed(summary.net_7d)} />
-        <Counter label={en.githubStars.forks} value={fmt.full(summary.forks)} />
-        <Counter label={en.githubStars.watchers} value={fmt.full(summary.watchers)} />
-        <Counter label={en.githubStars.openIssues} value={fmt.full(summary.open_issues)} />
+        <Counter live label={mainGithubStars.liveCounter} value={fmt.full(summary.stars)} />
+        <Counter label={mainGithubStars.net24h} value={signed(summary.net_24h)} />
+        <Counter label={mainGithubStars.net7d} value={signed(summary.net_7d)} />
+        <Counter label={mainGithubStars.forks} value={fmt.full(summary.forks)} />
+        <Counter label={mainGithubStars.watchers} value={fmt.full(summary.watchers)} />
+        <Counter label={mainGithubStars.openIssues} value={fmt.full(summary.open_issues)} />
       </div>
-      <p className="text-xs text-muted-foreground">{summary.updated_at ? en.githubStars.updatedAt(formatDate(summary.updated_at)) : en.githubStars.notUpdated}</p>
+      <p className="text-xs text-muted-foreground">{summary.updated_at ? mainGithubStars.updatedAt(formatDate(summary.updated_at)) : mainGithubStars.notUpdated}</p>
     </section>
   )
 }
@@ -97,19 +97,19 @@ function GrowthChart({ repoId }: { repoId: number }) {
     <section aria-labelledby="stars-chart" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex flex-col gap-1">
-          <h2 id="stars-chart" className="text-base font-semibold">{en.githubStars.chartTitle}</h2>
+          <h2 id="stars-chart" className="text-base font-semibold">{mainGithubStars.chartTitle}</h2>
           <p className="text-xs text-muted-foreground">
-            {granularity === 'hour' ? en.githubStars.rangeHour : granularity === 'month' ? en.githubStars.rangeMonth : en.githubStars.rangeDay}
-            {series.data ? ` · ${en.githubStars.timeZone(series.data.time_zone)}` : ''}
+            {granularity === 'hour' ? mainGithubStars.rangeHour : granularity === 'month' ? mainGithubStars.rangeMonth : mainGithubStars.rangeDay}
+            {series.data ? ` · ${mainGithubStars.timeZone(series.data.time_zone)}` : ''}
           </p>
         </div>
-        <ToggleGroup aria-label={en.githubStars.granularity} type="single" value={granularity} onValueChange={(value) => (value === 'hour' || value === 'day' || value === 'month') && setGranularity(value)}>
-          <ToggleGroupItem className="max-sm:h-11 max-sm:min-w-11" value="hour">{en.githubStars.hour}</ToggleGroupItem>
-          <ToggleGroupItem className="max-sm:h-11 max-sm:min-w-11" value="day">{en.githubStars.day}</ToggleGroupItem>
-          <ToggleGroupItem className="max-sm:h-11 max-sm:min-w-11" value="month">{en.githubStars.month}</ToggleGroupItem>
+        <ToggleGroup aria-label={mainGithubStars.granularity} type="single" value={granularity} onValueChange={(value) => (value === 'hour' || value === 'day' || value === 'month') && setGranularity(value)}>
+          <ToggleGroupItem className="max-sm:h-11 max-sm:min-w-11" value="hour">{mainGithubStars.hour}</ToggleGroupItem>
+          <ToggleGroupItem className="max-sm:h-11 max-sm:min-w-11" value="day">{mainGithubStars.day}</ToggleGroupItem>
+          <ToggleGroupItem className="max-sm:h-11 max-sm:min-w-11" value="month">{mainGithubStars.month}</ToggleGroupItem>
         </ToggleGroup>
       </div>
-      {series.isPending ? <Skeleton aria-label={en.githubStars.loading} className="h-64 w-full" /> : series.isError ? (
+      {series.isPending ? <Skeleton aria-label={mainGithubStars.loading} className="h-64 w-full" /> : series.isError ? (
         <ErrorState detail={errorText(series.error)} onRetry={() => void series.refetch()} />
       ) : (
         <>
@@ -126,7 +126,7 @@ function RepoView({ repoId }: { repoId: number }) {
   const summary = useStarsSummary(repoId)
   return (
     <>
-      {summary.isPending ? <Skeleton aria-label={en.githubStars.loading} className="h-40 w-full" /> : summary.isError ? (
+      {summary.isPending ? <Skeleton aria-label={mainGithubStars.loading} className="h-40 w-full" /> : summary.isError ? (
         <ErrorState level="page" detail={errorText(summary.error)} onRetry={() => void summary.refetch()} />
       ) : <Counters summary={summary.data} />}
       <StarsTrending repoId={repoId} />
@@ -154,16 +154,16 @@ function RepoPageBody({ org, owner, name, onRemoved }: { org: string; owner: str
       <section className="flex min-w-0 flex-col gap-4" aria-labelledby="github-stars-title">
         <Link to="/app/$org/github-stars" params={{ org }} className="inline-flex max-sm:min-h-11 w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeftIcon aria-hidden="true" className="size-4" />
-          {en.githubStars.allRepos}
+          {mainGithubStars.allRepos}
         </Link>
-        <PageHeader titleId="github-stars-title" title={<span className="break-all">{title}</span>} description={en.githubStars.repoDescription} />
-        {repos.isPending ? <Skeleton aria-label={en.githubStars.loading} className="h-40 w-full" /> : repos.isError ? (
+        <PageHeader titleId="github-stars-title" title={<span className="break-all">{title}</span>} description={mainGithubStars.repoDescription} />
+        {repos.isPending ? <Skeleton aria-label={mainGithubStars.loading} className="h-40 w-full" /> : repos.isError ? (
           <ErrorState level="page" detail={errorText(repos.error)} onRetry={() => void repos.refetch()} />
         ) : !repo ? (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>{en.githubStars.repoNotFoundTitle}</EmptyTitle>
-              <EmptyDescription>{en.githubStars.repoNotFoundBody(wanted)}</EmptyDescription>
+              <EmptyTitle>{mainGithubStars.repoNotFoundTitle}</EmptyTitle>
+              <EmptyDescription>{mainGithubStars.repoNotFoundBody(wanted)}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (

@@ -17,7 +17,9 @@ The key authenticates `/api/private/admin/*` only. It acts as a hidden system us
 
 ## Delete an organization
 
-`DELETE /api/private/admin/organizations/{org}` deletes an organization the same way an owner delete does: it can be restored for 7 days and the notice emails are sent. Organizations that hold only demo data, or nothing, are erased at once.
+`DELETE /api/private/admin/organizations/{org}` deletes an organization the same way an owner delete does: it can be restored for 7 days and the notice emails are sent. A project that was deleted before and can still be restored counts too. Organizations that hold only demo data, or nothing, are erased at once.
+
+Erasing removes the projects with their data, and everything else of the organization: members, invitations, API keys, notification channels, connections to other services, exports and settings. User accounts stay. The entries of the audit log stay too, with the action, the time and the IDs, but without names, email addresses and other text. The organization is called "Erased organization" from then on, and its slug can be used again.
 
 The owner can restore it, and an instance admin can too: `POST /api/private/admin/organizations/{org}/restore` restores any deleted, not yet erased organization inside the 7-day grace period, whoever deleted it, and returns `204`. It answers `404` for an unknown or erased organization, `409 {"error":"not_restorable"}` outside the grace period or when the organization is not deleted, and `409 {"error":"site_limit"}` when the restored sites would exceed the site limit. It is audited as `instance.organization.restored`.
 
@@ -25,7 +27,7 @@ The owner can restore it, and an instance admin can too: `POST /api/private/admi
 
 `POST /api/private/admin/organizations/{org}/erase` with `{"slug": "<the organization's slug>"}` deletes an organization permanently without waiting for the 7-day grace period. Instance admins only (a session or the admin key). It cannot be undone: afterwards `restore` answers `409 {"error":"not_restorable"}` and the data is gone.
 
-- The slug must equal the organization's slug, otherwise `400` (a guard against erasing the wrong one). Unknown organization: `404`; not an instance admin: `403`.
+- The slug must equal the organization's slug, otherwise `400` (a guard against erasing the wrong one). An organization that is already erased has no slug any more: the answer is `200 {"status":"erased"}` for any slug. Unknown organization: `404`; not an instance admin: `403`.
 - A live organization is deleted first (same as `DELETE`), then every site is queued for erasure at once. The site-erasure job (it runs every minute) removes events, sessions, replays and their stored files, profiles, imports, saved reports and the rest, retrying after a crash or a storage failure, then marks the organization erased. Large sites can take longer.
 - `202 {"status":"erasing"}` while the work is queued or running; `200 {"status":"erased"}` once finished. Calling again is safe and does not repeat the audit entry.
 - `409` if it is the only live organization of the instance.
@@ -61,7 +63,20 @@ The owner can restore it, and an instance admin can too: `POST /api/private/admi
 
 ## Create a user
 
-`POST /api/private/admin/users` with `email`, and optionally `name`, `org_name` and `send_reset`. The user gets an unusable password; with `org_name` they own a new organization. It returns `201`, or `409` if the email exists. With `send_reset` the user is emailed a password-set link; when mail is not configured the response carries a one-time `reset_url` instead, with a `reset_id`. `GET /api/private/admin/users/{user}/password-reset/{reset_id}` tells whether that link is still `open`, with the seconds left in `expires_in`, was `used` or is `expired`.
+`POST /api/private/admin/users` with `email`, and optionally `name`, `org_name` and `send_reset`. The user gets an unusable password; with `org_name` they own a new organization. It returns `201`, or `409` if the email exists. With `send_reset` the user is emailed a password-set link; when mail is not configured the response carries a one-time `reset_url` instead, with a `reset_id`. `GET /api/private/admin/users/{user}/password-reset/{reset_id}` tells whether that link is still `open`, with the seconds left in `expires_in`, was `used` or is `expired`. While `SUPERMETRY_PASSWORD_SIGNIN=false`, creating a user answers `409` with the code `password_signin_off`: send an invitation instead.
+
+## Disconnect a user from the sign-in provider
+
+`DELETE /api/private/admin/users/{user}/identity` removes the connection of a user to the [single sign-on](single-sign-on.md) provider, for example after the provider gave the person a new account. It ends the sessions the user opened through the provider, tells them by email and answers `204`.
+
+- With a browser session, the admin must have confirmed their identity within the last 10 minutes, otherwise `403` with the code `reauth_required`. The admin key needs no confirmation.
+- `409` with the code `sso_not_connected`: the user is not connected.
+- `409` with the code `sso_last_sign_in`: the user has no password. Call `POST /api/private/admin/users/{user}/password-reset` first and disconnect when they have set one.
+- `409` with the code `password_signin_off`: the provider is the only way to sign in to this server.
+- `403` for an instance administrator, who can only be disconnected by themselves. `404` for an unknown user, and for everyone while no provider is configured.
+- Audited as `instance.user.sso_unlinked`.
+
+`GET /api/private/admin/users/{user}` says in `sso_linked` whether a user is connected. The field is missing while no provider is configured.
 
 ## Sign in as a user
 

@@ -209,8 +209,11 @@ func (s *Service) RetryDelivery(ctx context.Context, principal authz.Principal, 
 			return fmt.Errorf("decode recorded notification: %w", err)
 		}
 		command, err := tx.Exec(ctx, `update alert_delivery_log set status='pending',error_text='',updated_at=$2 where id=$1 and status='failed'`, id, s.now())
-		if err != nil || command.RowsAffected() != 1 {
-			return errors.Join(ErrInvalid, err)
+		if err != nil {
+			return err
+		}
+		if command.RowsAffected() != 1 {
+			return ErrInvalid
 		}
 		return nil
 	})
@@ -356,7 +359,11 @@ func (s *Service) PreviewTemplate(_ context.Context, principal authz.Principal, 
 	if input.Body == "" && validChannelKind(kind) {
 		return renderDefault(kind, sample)
 	}
-	return checkTemplate(kind, input, sample)
+	if _, err := checkTemplate(kind, input, sample); err != nil {
+		return RenderedMessage{}, err
+	}
+	message, _, err := renderMessage(DeliveryChannel{Kind: kind, Template: input}, sample)
+	return message, err
 }
 
 func (s *Service) SaveSettings(ctx context.Context, principal authz.Principal, retentionDays int) (NotificationSettings, error) {

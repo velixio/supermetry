@@ -7,10 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -32,14 +34,27 @@ var ctx = context.Background()
 
 var testSecretKey = []byte("0123456789abcdef0123456789abcdef")
 
-type fakeClock struct{ now time.Time }
+// fakeClock can be read in the background while a test moves it.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
 
 func newFakeClock() *fakeClock {
 	return &fakeClock{now: time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)}
 }
 
-func (c *fakeClock) Now() time.Time          { return c.now }
-func (c *fakeClock) Advance(d time.Duration) { c.now = c.now.Add(d) }
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
 
 type disabledMail struct{}
 
@@ -412,6 +427,36 @@ func TestResetTokenSingleUse(t *testing.T) {
 	}
 }
 
+func TestFinishedResetIsAudited(t *testing.T) {
+	env := newAuth(t)
+	userID := createUser(t, env, "person@example.test", "pw-123456789")
+	orgID := addOwnerMembership(t, env, userID)
+	link, err := env.a.StartReset(ctx, "person@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := tokenFrom(t, link)
+	entries := func(want string) {
+		t.Helper()
+		var got string
+		if err := env.store.Pool.QueryRow(ctx, `select coalesce(string_agg(action||' '||coalesce(org_id,0)||' '||metadata,', ' order by action),'') from audit_log
+			where target_id=$1 and action like '%password_reset%'`, userID).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("entries %q, want %q", got, want)
+		}
+	}
+	if err := env.a.FinishReset(ctx, "wrong", "pw-987654321"); err == nil {
+		t.Fatal("accepted a wrong token")
+	}
+	entries("")
+	if err := env.a.FinishReset(ctx, token, "pw-987654321"); err != nil {
+		t.Fatal(err)
+	}
+	entries(fmt.Sprintf("account.password_reset %d {}, instance.user.password_reset 0 {}", orgID))
+}
+
 func TestFinishResetRejectsWeakPassword(t *testing.T) {
 	env := newAuth(t)
 	createUser(t, env, "u@example.test", "old-password-1")
@@ -715,5 +760,41 @@ func TestFinishResetSignInRejectsWeakPassword(t *testing.T) {
 	}
 	if _, err := env.a.FinishResetSignIn(ctx, tokenFrom(t, link), "short", "browser"); !errors.Is(err, platformcrypto.ErrPasswordTooShort) {
 		t.Fatalf("error = %v, want ErrPasswordTooShort", err)
+	}
+}
+
+// duringSignIn runs between the reset and the new session.
+type duringSignIn func()
+
+func (f duringSignIn) RequiresTwoFactorSetup(context.Context, int64, time.Time) (bool, bool, error) {
+	f()
+	return false, false, nil
+}
+
+func TestFinishResetSignInSeesLaterChanges(t *testing.T) {
+	for name, change := range map[string]string{
+		"disabled":              `update users set disabled_at=now()`,
+		"signed out everywhere": `update users set sign_in_epoch=sign_in_epoch+1`,
+		"nothing":               `select 1`,
+	} {
+		env := newAccountEnv(t)
+		newPerson(t, env, "u@example.test")
+		a := auth.New(env.store, env.mailer, nil, "https://supermetry.example", auth.WithClock(env.clock), auth.WithPolicySource(duringSignIn(func() {
+			if _, err := env.store.Pool.Exec(ctx, change); err != nil {
+				t.Error(err)
+			}
+		})))
+		link, err := a.OperatorReset(ctx, "u@example.test", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := a.FinishResetSignIn(ctx, tokenFrom(t, link), "new-password-1", "browser")
+		var sessions int
+		if scanErr := env.store.Pool.QueryRow(ctx, `select count(*) from user_sessions`).Scan(&sessions); scanErr != nil {
+			t.Fatal(scanErr)
+		}
+		if open := name == "nothing"; err != nil || (session != "") != open || (sessions == 1) != open {
+			t.Errorf("%s: session %t, %d stored, %v", name, session != "", sessions, err)
+		}
 	}
 }

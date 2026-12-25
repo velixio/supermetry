@@ -1,9 +1,10 @@
 import { cn } from '@/lib/utils'
 
 type LiveBadgeProps = {
-  count: number
+  /** Undefined until it is known. */
+  count: number | undefined
   enabled: boolean
-  label: (count: number) => string
+  label: (count: number | undefined) => string
   enableLabel: string
   disableLabel: string
   muted?: boolean
@@ -24,7 +25,8 @@ export function LiveBadge({
       <span aria-hidden="true" className="text-chart-1">
         ●{' '}
       </span>
-      <span>{label(count)}</span>
+      {/* The invisible second line has three digits, so that nothing beside it moves when the number arrives or grows. */}
+      <span className="whitespace-nowrap tabular-nums after:invisible after:block after:h-0 after:overflow-hidden after:content-[attr(data-room)]" data-room={label(888)}>{label(count)}</span>
     </>
   )
   const className = cn(

@@ -67,6 +67,57 @@ func TestAMigrationBelowTheHighestBlocksTheWayBack(t *testing.T) {
 	}
 }
 
+// The helper stopped during the activation. It goes on only if the database can have
+// become like this by the update: the new version keeps every migration, and as long as
+// the link names the old version, nothing has applied one.
+func TestAnActivationResumesOnlyWithItsOwnMigrations(t *testing.T) {
+	t.Parallel()
+	const old, activated = "/opt/supermetry/versions/v1.1.0", "/opt/supermetry/versions/v1.2.0"
+	schema := func(versions ...int64) updatehelper.Schema {
+		return updatehelper.Schema{Version: slices.Max(versions), Migrations: versions}
+	}
+	before := schema(1, 2, 149)
+	for _, tt := range []struct {
+		name     string
+		now      updatehelper.Schema
+		old, new bool // may go on with the link to this version
+	}{
+		{"nothing applied", before, true, true},
+		{"a lower one applied", schema(1, 2, 3, 149), false, true},
+		{"a higher one applied", schema(1, 2, 149, 150), false, true},
+		{"one is missing", schema(1, 149), false, false},
+		{"one is missing, a higher one applied", schema(1, 149, 150), false, false},
+		{"a migration of a later version", schema(1, 2, 149, 150, 151), false, false},
+	} {
+		for target, want := range map[string]bool{old: tt.old, activated: tt.new} {
+			backend, fixture := newFixture(t, release.Schema{Version: 150})
+			backend.currentSchema = before
+			fixture.probe.applied = func() updatehelper.Schema { return before }
+			job := updatehelper.Job{ID: "12345691", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
+			steps := []updatehelper.State{updatehelper.StatePreflight, updatehelper.StateDownload, updatehelper.StateArtifactVerified, updatehelper.StateStopping, updatehelper.StateBackup}
+			if target == activated {
+				steps = append(steps, updatehelper.StateActivating)
+			}
+			for _, step := range steps {
+				if err := backend.RunStep(context.Background(), step, job); err != nil {
+					t.Fatalf("%s: %s: %v", tt.name, step, err)
+				}
+				job.State = step
+			}
+			job.State = updatehelper.StateActivating // saved before the step
+			if link, err := fixture.fs.Readlink("/opt/supermetry/current"); err != nil || link != target {
+				t.Fatalf("link %q, %v; want %q", link, err, target)
+			}
+			fixture.runner.active = false
+			fixture.probe.applied = func() updatehelper.Schema { return tt.now }
+			err := backend.CheckResume(context.Background(), job)
+			if want != (err == nil) || !want && !errors.Is(err, ErrRecoveryRequired) {
+				t.Errorf("%s, link to %s: %v, want it to go on: %t", tt.name, target, err, want)
+			}
+		}
+	}
+}
+
 // An older helper refuses a field that it does not know.
 func TestAnOlderHelperCanReadTheStateOfAJob(t *testing.T) {
 	t.Parallel()

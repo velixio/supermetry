@@ -508,11 +508,19 @@ type dueConnection struct {
 	failures      int
 }
 
-// Sync imports every due connection. Failures are recorded on the connection
-// (with backoff) and never abort the run.
+// siteActive is true while neither the project s nor its organization o is deleted.
+const siteActive = `s.deleted_at is null and o.deleted_at is null`
+
+// errSiteDeleted ends the sync of a connection without a failure: it goes on after a
+// restore.
+var errSiteDeleted = errors.New("the project is deleted")
+
+// Sync imports every due connection, except those of deleted projects. Failures are
+// recorded on the connection (with backoff) and never abort the run.
 func (s *Service) Sync(ctx context.Context) error {
-	rows, err := s.store.Pool.Query(ctx, `select id,site_id,provider,property,credentials,synced_through,backfill_from,failure_count from integration_connections
-		where status='active' and next_attempt_at<=$1 order by next_attempt_at limit $2`, s.now(), connectionsBatch)
+	rows, err := s.store.Pool.Query(ctx, `select c.id,c.site_id,c.provider,c.property,c.credentials,c.synced_through,c.backfill_from,c.failure_count
+		from integration_connections c join sites s on s.id=c.site_id join orgs o on o.id=s.org_id
+		where c.status='active' and c.next_attempt_at<=$1 and `+siteActive+` order by c.next_attempt_at limit $2`, s.now(), connectionsBatch)
 	if err != nil {
 		return fmt.Errorf("list due connections: %w", err)
 	}
@@ -547,6 +555,15 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 	tokens, err := s.open(c.credentials)
 	if err != nil {
 		s.recordFailure(ctx, c, &ProviderError{Kind: KindAuth, Msg: "stored credentials are unreadable; reconnect"})
+		return
+	}
+	// The connections before this one can have taken a while.
+	var active bool
+	if err := s.store.Pool.QueryRow(ctx, `select exists(select 1 from integration_connections c join sites s on s.id=c.site_id join orgs o on o.id=s.org_id
+		where c.id=$1 and `+siteActive+`)`, c.id).Scan(&active); err != nil || !active {
+		if err != nil {
+			slog.WarnContext(ctx, "check project before integration sync failed", "connection_id", c.id)
+		}
 		return
 	}
 	now := s.now().UTC()
@@ -588,8 +605,8 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 			return
 		}
 		if err := s.replaceDay(ctx, c, day, rows); err != nil {
-			if errors.Is(err, ErrNotFound) {
-				return // disconnected while syncing
+			if errors.Is(err, ErrNotFound) || errors.Is(err, errSiteDeleted) {
+				return // disconnected or deleted while syncing
 			}
 			s.recordFailure(ctx, c, err)
 			return
@@ -667,6 +684,13 @@ func (s *Service) replaceDay(ctx context.Context, c dueConnection, day time.Time
 				return ErrNotFound
 			}
 			return fmt.Errorf("lock connection: %w", err)
+		}
+		// The same for the delete of the project.
+		if err := tx.QueryRow(ctx, `select s.id from sites s join orgs o on o.id=s.org_id where s.id=$1 and `+siteActive+` for share`, c.siteID).Scan(&id); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errSiteDeleted
+			}
+			return fmt.Errorf("lock project: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `delete from search_console_rows where site_id=$1 and day=$2`, c.siteID, day); err != nil {
 			return fmt.Errorf("clear day: %w", err)

@@ -34,6 +34,7 @@ func (h *handler) registerAuth(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/private/auth/email-change/confirm", h.confirmEmailChange)
 	mux.HandleFunc("POST /api/private/auth/email-change/confirm", h.confirmEmailChange)
 	mux.HandleFunc("POST /api/private/setup", h.setup)
+	h.registerOIDC(mux)
 }
 
 func (h *handler) setupStatus(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +76,18 @@ func (h *handler) authConfig(w http.ResponseWriter, r *http.Request) {
 	if h.deps.GeoIPSource != nil && h.deps.GeoIPSource() == "maxmind" {
 		geoIPSource = "maxmind"
 	}
+	var sso *ssoConfig
+	if h.deps.Auth.SSOEnabled() {
+		sso = &ssoConfig{Name: h.deps.SSOName}
+	}
+	passwordSignIn, err := h.deps.Auth.PasswordSignIn(r.Context())
+	if err != nil {
+		serviceError(w, err)
+		return
+	}
+	if passwordSignIn == platformauth.PasswordSignInOn {
+		passwordSignIn = ""
+	}
 	defaultRetention, retentionForever := 30, true
 	if h.deps.RetentionPolicy != nil {
 		defaultRetention, retentionForever = h.deps.RetentionPolicy()
@@ -88,11 +101,23 @@ func (h *handler) authConfig(w http.ResponseWriter, r *http.Request) {
 		RetentionForever     bool   `json:"retention_forever"`
 		SupportURL           string `json:"support_url,omitempty"`
 		Managed              bool   `json:"managed"`
+		// SSO is there only when a sign-in provider is configured.
+		SSO *ssoConfig `json:"sso,omitempty"`
+		// PasswordSignIn is "off" or "administrators", and missing when it is on.
+		PasswordSignIn platformauth.PasswordSignIn `json:"password_signin,omitempty"`
 	}{
 		SetupRequired: setupRequired, Signup: mode, HomepageURL: homepageURL, GeoIPSource: geoIPSource,
 		DefaultRetentionDays: defaultRetention, RetentionForever: retentionForever, SupportURL: h.deps.SupportURL,
-		Managed: h.deps.Managed,
+		Managed: h.deps.Managed, SSO: sso, PasswordSignIn: passwordSignIn,
 	})
+}
+
+// passwordSignInOffCode is the machine-readable code of a refusal because
+// passwords open no session.
+const passwordSignInOffCode = "password_signin_off"
+
+type ssoConfig struct {
+	Name string `json:"name"`
 }
 
 func (h *handler) login(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +150,8 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusUnauthorized, "TOTP required", "a verification code or recovery code is required")
 		case errors.Is(err, platformauth.ErrPasswordResetRequired):
 			writeProblem(w, http.StatusForbidden, "Password reset required", "reset the password before signing in")
+		case errors.Is(err, platformauth.ErrPasswordSignInOff):
+			writeProblemCode(w, http.StatusForbidden, "Forbidden", "sign in through the sign-in provider", passwordSignInOffCode)
 		default:
 			writeAuthError(w, err, http.StatusUnauthorized, "Unauthorized", "invalid email, password, or verification code")
 		}
@@ -195,6 +222,10 @@ func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) effectiveSignupMode(r *http.Request) (string, error) {
 	mode := "invite"
+	// Signing up sets a password.
+	if h.deps.Auth != nil && h.deps.Auth.PasswordSignInTurnedOff() {
+		return mode, nil
+	}
 	if h.deps.Signup == "open" {
 		mode = "open"
 	}
@@ -205,9 +236,14 @@ func (h *handler) effectiveSignupMode(r *http.Request) (string, error) {
 	return settings.SignupMode, err
 }
 
+// clientContext carries what the account checks need to know about the request:
+// the client, for limits and audit, and the session.
 func (h *handler) clientContext(r *http.Request) context.Context {
 	ctx := platformauth.WithClientKey(r.Context(), h.clientRateKey(r))
 	ctx = platformauth.WithAuditClientKey(ctx, hashClient(h.clientAddress(r)))
+	if cookie, err := r.Cookie(platformauth.CookieName); err == nil {
+		ctx = platformauth.WithSession(ctx, cookie.Value)
+	}
 	return platformauth.WithSessionMetadata(ctx, h.sessionMetadata(r))
 }
 
@@ -276,8 +312,14 @@ func hashClient(client string) string {
 }
 
 func (h *handler) setAuthCookies(w http.ResponseWriter, r *http.Request, token, csrfToken string) {
-	h.setCookie(w, r, platformauth.CookieName, token, authCookieLifetime)
-	http.SetCookie(w, &http.Cookie{Name: "supermetry_csrf", Value: csrfToken, Path: "/", MaxAge: int(authCookieLifetime.Seconds()), Secure: h.cookieSecure(r), SameSite: http.SameSiteLaxMode})
+	h.setAuthCookiesFor(w, r, token, csrfToken, authCookieLifetime)
+}
+
+func (h *handler) setAuthCookiesFor(w http.ResponseWriter, r *http.Request, token, csrfToken string, lifetime time.Duration) {
+	// The CSRF cookie goes first: a page that still shows the previous person sends the old token, which must
+	// not match for a moment while the new session is already there.
+	http.SetCookie(w, &http.Cookie{Name: "supermetry_csrf", Value: csrfToken, Path: "/", MaxAge: int(lifetime.Seconds()), Secure: h.cookieSecure(r), SameSite: http.SameSiteLaxMode})
+	h.setCookie(w, r, platformauth.CookieName, token, lifetime)
 }
 
 func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
@@ -311,10 +353,9 @@ func (h *handler) startPasswordReset(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &request) {
 		return
 	}
-	if _, err := h.deps.Auth.StartReset(h.clientContext(r), request.Email); err != nil {
+	if err := h.deps.Auth.RequestReset(h.clientContext(r), request.Email); err != nil {
 		if errors.Is(err, platformauth.ErrRateLimited) {
-			w.Header().Set("Retry-After", "60")
-			writeProblem(w, http.StatusTooManyRequests, "Rate limit exceeded", "retry after the indicated delay")
+			authRateLimited(w, err)
 			return
 		}
 		serviceError(w, err)
@@ -339,6 +380,10 @@ func (h *handler) finishPasswordReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := platformauth.WithClientKey(r.Context(), h.clientRateKey(r))
+	if cookie, err := r.Cookie(platformauth.CookieName); err == nil {
+		// Signing in replaces the session of this browser, also another person's.
+		ctx = platformauth.WithSession(ctx, cookie.Value)
+	}
 	var session string
 	var err error
 	if request.SignIn {

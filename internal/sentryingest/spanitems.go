@@ -94,6 +94,9 @@ func (h *Handler) ingestSpans(out *outcome, site sites.Site, it Item, ctx EventC
 		dropped := len(batch) - n
 		h.stats.Add("span_rate_limited", uint64(dropped))
 		spans.HealthStats{}.Add("span_rate_limited", dropped)
+		if out.spanLimited == 0 { // once for each request, as for OTLP
+			h.intake.Drop(site, now, dropstats.AppSpansRateLimited)
+		}
 		out.spanLimited++
 		release(n)
 		if n == 0 {
@@ -108,6 +111,8 @@ func (h *Handler) ingestSpans(out *outcome, site sites.Site, it Item, ctx EventC
 		release(0)
 		forget()
 		out.queueFull++
+		out.spansFull++
+		out.unstored += len(batch)
 		return
 	}
 	out.accepted++

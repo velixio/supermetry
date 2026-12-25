@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"supermetry/internal/appissues"
+	"supermetry/internal/appproduct"
 	"supermetry/internal/sites"
 )
 
@@ -63,10 +64,43 @@ func TestParseUserReportItem(t *testing.T) {
 	}
 }
 
+// The hash is the one that the user's events have.
+func TestParseFeedbackHashesTheUserIDAsEventsDo(t *testing.T) {
+	now := time.Now()
+	bare := sites.Site{ID: 1, App: &sites.AppConfig{}}
+	for name, c := range map[string]struct {
+		site sites.Site
+		user string
+		want string
+	}{
+		"text":           {feedbackSite, `{"id":"customer-1","email":"a@b.example"}`, "customer-1"},
+		"number":         {feedbackSite, `{"id":12345678901234567890}`, "12345678901234567890"},
+		"long":           {feedbackSite, `{"id":"` + strings.Repeat("x", 500) + `"}`, strings.Repeat("x", 500)},
+		"no ID":          {feedbackSite, `{"email":"a@b.example","username":"a"}`, ""},
+		"not an object":  {feedbackSite, `"customer-1"`, ""},
+		"without secret": {bare, `{"id":"customer-1"}`, ""},
+	} {
+		it, err := ParseFeedback("feedback", []byte(`{"user":`+c.user+`,"contexts":{"feedback":{"message":"x"}}}`), c.site, now)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var want []byte
+		if c.want != "" {
+			want = HashUser(feedbackSite.App.HashSecret, appproduct.UserID(c.want))
+		}
+		if !bytes.Equal(it.UserHash, want) {
+			t.Errorf("%s: hash = %x, want %x", name, it.UserHash, want)
+		}
+	}
+}
+
 func TestParseFeedbackRejectsAndClips(t *testing.T) {
 	now := time.Now()
 	for name, raw := range map[string]string{
 		"not json":      `x`,
+		"two documents": `{"contexts":{"feedback":{"message":"a"}}} {"contexts":{"feedback":{"message":"b"}}}`,
+		"more after it": `{"contexts":{"feedback":{"message":"a"}}}x`,
 		"empty message": `{"contexts":{"feedback":{"message":"   "}}}`,
 		"no feedback":   `{"contexts":{}}`,
 	} {
@@ -113,11 +147,11 @@ func TestHandlerStoresFeedbackAndStopsRejectingIt(t *testing.T) {
 	}
 }
 
-func TestHandlerFeedbackIsCountedAgainstSpikeProtectionAndSurvivesFullQueue(t *testing.T) {
+func TestHandlerFeedbackIsCountedAgainstSpikeProtectionAndRefusedWithAFullQueue(t *testing.T) {
 	e := newStubEnv(t)
 	sink := &feedbackSink{full: true}
 	e.h.WithFeedback(sink)
-	if w := e.do(post(fdPath, fdQuery, feedbackEnvelope, nil)); w.Code != http.StatusOK {
+	if w := e.do(post(fdPath, fdQuery, feedbackEnvelope, nil)); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("full queue: %d", w.Code)
 	}
 	if got := e.h.Stats().Snapshot()["feedback_dropped"]; got != 2 {

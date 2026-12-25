@@ -11,13 +11,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatDate } from '@/features/admin/AdminCommon'
 import { fmt } from '@/lib/format'
 import { focusInstead } from '@/lib/returnFocus'
-import { en } from '@/messages/en'
+import { mainGithubStars } from '@/messages/mainGithubStars'
 import { useStarsRepos, useStarsSeries, useStarsSummary, type StarsPoint, type StarsRepo } from './githubStarsApi'
 import { ImportProgress } from './ImportProgress'
 import { StarsOrgProvider, useStarsOrg } from './starsOrg'
 import { AddRepoDialog, RevealPanel, type Reveal } from './StarsRepos'
 
-const t = en.githubStars
+const t = mainGithubStars
 const maxErrorChars = 80
 
 function signed(value: number) {

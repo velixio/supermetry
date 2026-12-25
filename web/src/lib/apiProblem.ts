@@ -1,6 +1,5 @@
 import { fmt } from '@/lib/format'
 import { dataErrors } from '@/messages/dataErrors'
-
 import { serverErrorText } from './serverError'
 
 export type ApiProblemBody = { code?: string; params?: Record<string, string>; type?: string; title?: string; status?: number; detail?: string; position?: number; available_from?: string }
@@ -41,6 +40,9 @@ export class ApiProblem extends Error {
   }
 }
 
+/** The server's text for a limit whose delay is only in the header Retry-After. */
+const delayInHeader = 'retry after the indicated delay'
+
 /** True for a query that reached the server's time limit, or that got no place because too many others were running. */
 export function isQueryTimeout(error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 503 && /\/query-timeout$/.test(error.type ?? '')
@@ -53,9 +55,13 @@ export function retryQuery(failures: number, error: unknown): boolean {
 
 export function apiProblem(response: Response, body?: unknown, fallback?: string): ApiProblem {
   const value = body && typeof body === 'object' ? body as ApiProblemBody : {}
-  if (value.code === 'second_factor_locked') {
-    const minutes = Math.ceil(Number(response.headers.get('Retry-After')) / 60)
-    if (minutes > 0) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.secondFactorLocked(minutes) }, fallback)
+  const locked = value.code === 'second_factor_locked'
+  if (locked || (response.status === 429 && value.detail === delayInHeader)) {
+    const seconds = Number(response.headers.get('Retry-After'))
+    const minutes = Number.isFinite(seconds) ? Math.ceil(seconds / 60) : 0
+    if (locked && minutes > 0) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.secondFactorLocked(minutes) }, fallback)
+    // Many limits last only a second or two, and a proxy may drop the header: then the text of the code has to do.
+    if (!locked && minutes > 0 && seconds >= 60) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.rateLimited(minutes) }, fallback)
   }
   const detail = localDetail(value)
   if (detail) return new ApiProblem(response.status, { ...value, detail }, fallback)

@@ -1,29 +1,33 @@
 package sentryapi
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
-	maxReleaseBody    = 8 << 20 // release PUT only; patch sets are large
+	// Release PUT only. sentry-cli sends every file of a commit, and the oldest commit of a
+	// repository has all its files: at about 80 bytes each this is enough for 400,000.
+	maxReleaseBody    = 32 << 20
 	maxCommitsPerPut  = 5000
 	maxPathsPerCommit = 1000   // further ones are left out; suspect commits read no more
+	maxPathsRead      = 20000  // of one commit, with the ones that cannot be stored
 	maxPathsPerPut    = 100000 // the same for all commits together, which start with the newest
 	maxCommitMessage  = 2000
 	maxPathLen        = 1024
 	maxPathBytes      = 2600 // an index entry of app_commit_files holds at most 2,704 bytes
+	maxSHALen         = 64
 	maxRepoNameLen    = 200
 	maxAuthorNameLen  = 200
 	maxAuthorEmailLen = 320
@@ -48,29 +52,24 @@ type patchSet []patchEntry
 
 func (s *patchSet) UnmarshalJSON(b []byte) error {
 	*s = nil
-	dec := json.NewDecoder(bytes.NewReader(b))
-	if start, err := dec.Token(); err != nil || start == nil {
-		return err
-	} else if start != json.Delim('[') {
-		return errors.New("patch_set is not a list")
-	}
 	seen := map[string]bool{}
-	for dec.More() && len(*s) <= maxPathsPerCommit {
+	read := 0
+	return eachElement(b, func(entry []byte) (bool, error) {
 		var p patchEntry
-		if err := dec.Decode(&p); err != nil {
-			return err
+		if err := json.Unmarshal(entry, &p); err != nil {
+			return false, err
 		}
+		read++
 		p.Path = cleanText(p.Path)
-		if p.Path == "" || len(p.Path) > maxPathBytes || utf8.RuneCountInString(p.Path) > maxPathLen || seen[p.Path] {
-			continue
+		if p.Path != "" && len(p.Path) <= maxPathBytes && utf8.RuneCountInString(p.Path) <= maxPathLen && !seen[p.Path] {
+			seen[p.Path] = true
+			if p.Type != "A" && p.Type != "D" {
+				p.Type = defaultChangeType
+			}
+			*s = append(*s, p)
 		}
-		seen[p.Path] = true
-		if p.Type != "A" && p.Type != "D" {
-			p.Type = defaultChangeType
-		}
-		*s = append(*s, p)
-	}
-	return nil
+		return len(*s) <= maxPathsPerCommit && read < maxPathsRead, nil
+	})
 }
 
 // commitBody is one entry of the release PUT `commits` list, shaped like the
@@ -85,18 +84,88 @@ type commitBody struct {
 	PatchSet    patchSet   `json:"patch_set"`
 }
 
+// commitList is the `commits` list. Of one that is too long, it keeps one commit more than
+// allowed, so that normalizeCommits can refuse it. Once there are enough files, the older
+// commits keep none.
+type commitList []commitBody
+
+func (l *commitList) UnmarshalJSON(b []byte) error {
+	*l = commitList{}
+	files := 0
+	return eachElement(b, func(entry []byte) (bool, error) {
+		var c commitBody
+		if err := json.Unmarshal(entry, &c); err != nil {
+			return false, err
+		}
+		if files >= maxPathsPerPut {
+			c.PatchSet = nil
+		}
+		files += len(c.PatchSet)
+		c.shorten()
+		*l = append(*l, c)
+		return len(*l) <= maxCommitsPerPut, nil
+	})
+}
+
+// refList is the `refs` list; as commitList, it keeps at most one too many.
+type refList []refBody
+
+func (l *refList) UnmarshalJSON(b []byte) error {
+	*l = refList{}
+	return eachElement(b, func(entry []byte) (bool, error) {
+		var r refBody
+		if err := json.Unmarshal(entry, &r); err != nil {
+			return false, err
+		}
+		r.shorten()
+		*l = append(*l, r)
+		return len(*l) <= maxRefsPerPut, nil
+	})
+}
+
 type refBody struct {
 	Repository     string `json:"repository"`
 	Commit         string `json:"commit"`
 	PreviousCommit string `json:"previousCommit"`
 }
 
+// shorten cleans and clips the texts. An ID and a repository that are too long stay so by
+// one character, and are refused later. A second call could cut that one off, if it is a
+// space.
+func (c *commitBody) shorten() {
+	c.ID = shortSHA(c.ID)
+	c.Repository = shortRepo(c.Repository)
+	c.Message = short(cleanText(c.Message), maxCommitMessage)
+	c.AuthorName = short(cleanText(c.AuthorName), maxAuthorNameLen)
+	c.AuthorEmail = short(cleanText(c.AuthorEmail), maxAuthorEmailLen)
+}
+
+func (r *refBody) shorten() {
+	r.Repository = shortRepo(r.Repository)
+	r.Commit = shortSHA(r.Commit)
+	r.PreviousCommit = shortSHA(r.PreviousCommit)
+}
+
+func shortSHA(s string) string {
+	return strings.ToLower(short(strings.TrimSpace(s), maxSHALen+1))
+}
+
+func shortRepo(s string) string {
+	return short(strings.TrimSpace(cleanText(s)), maxRepoNameLen+1)
+}
+
+// short is clip with a copy, so that the rest of the text does not stay in memory.
+func short(s string, n int) string { return strings.Clone(clip(s, n)) }
+
 // clip shortens s to at most n runes.
 func clip(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
+	for i := range s {
+		if n == 0 {
+			return s[:i]
+		}
+		n--
 	}
-	return string([]rune(s)[:n])
+	return s
 }
 
 // cleanText drops NUL bytes, which text columns cannot hold.
@@ -113,21 +182,16 @@ func normalizeCommits(in []commitBody) ([]commitBody, string) {
 	seen := make(map[key]bool, len(in))
 	out := make([]commitBody, 0, len(in))
 	room := maxPathsPerPut
-	for i, c := range in {
-		c.ID = strings.ToLower(strings.TrimSpace(c.ID))
+	for i, c := range in { // with the texts of shorten
 		if !shaRE.MatchString(c.ID) {
 			return nil, "invalid commit id"
 		}
-		c.Repository = cleanText(strings.TrimSpace(c.Repository))
 		if c.Repository == "" {
 			c.Repository = defaultRepoName
 		}
 		if utf8.RuneCountInString(c.Repository) > maxRepoNameLen {
 			return nil, "repository name is too long"
 		}
-		c.Message = clip(cleanText(c.Message), maxCommitMessage)
-		c.AuthorName = clip(cleanText(c.AuthorName), maxAuthorNameLen)
-		c.AuthorEmail = clip(cleanText(c.AuthorEmail), maxAuthorEmailLen)
 		k := key{c.Repository, c.ID}
 		if seen[k] {
 			continue
@@ -151,10 +215,7 @@ func normalizeRefs(in []refBody) ([]refBody, string) {
 	}
 	seen := map[string]bool{}
 	out := make([]refBody, 0, len(in))
-	for _, r := range in {
-		r.Repository = cleanText(strings.TrimSpace(r.Repository))
-		r.Commit = strings.ToLower(strings.TrimSpace(r.Commit))
-		r.PreviousCommit = strings.ToLower(strings.TrimSpace(r.PreviousCommit))
+	for _, r := range in { // with the texts of shorten
 		if r.Repository == "" || utf8.RuneCountInString(r.Repository) > maxRepoNameLen {
 			return nil, "invalid ref repository"
 		}
@@ -169,16 +230,10 @@ func normalizeRefs(in []refBody) ([]refBody, string) {
 	return out, ""
 }
 
-// replaceReleaseCommits makes commits the release's commit list in one
-// transaction. Commits are upserted by (repository, sha) so releases share
-// them; links, not commit rows, are replaced. A nil commits slice leaves the
-// links alone, as does a nil refs slice for the refs.
-func replaceReleaseCommits(ctx context.Context, pool *pgxpool.Pool, orgID, releaseID int64, commits []commitBody, setCommits bool, refs []refBody, setRefs bool) error {
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
+// replaceReleaseCommits makes commits the release's commit list. The caller holds a lock
+// on the release. Releases share commit rows; links, not rows, are replaced. A nil
+// commits slice leaves the links alone, as does a nil refs slice for the refs.
+func replaceReleaseCommits(ctx context.Context, tx pgx.Tx, orgID, releaseID int64, commits []commitBody, setCommits bool, refs []refBody, setRefs bool) error {
 	if setCommits {
 		if err := writeCommits(ctx, tx, orgID, releaseID, commits); err != nil {
 			return err
@@ -195,18 +250,56 @@ func replaceReleaseCommits(ctx context.Context, pool *pgxpool.Pool, orgID, relea
 			}
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
+// projectSet names the set of projects of a release, for app_commits.projects.
+func projectSet(siteIDs []int32) string {
+	if len(siteIDs) == 0 {
+		return "all"
+	}
+	ids := slices.Clone(siteIDs)
+	slices.Sort(ids)
+	name := strings.Trim(strings.ReplaceAll(fmt.Sprint(slices.Compact(ids)), " ", ","), "[]")
+	if len(name) > 64 { // an index holds the name
+		return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(name)))
+	}
+	return name
+}
+
+// writeCommits stores the commits and links them to the release.
+//
+// A commit row belongs to one set of projects, those of the release at the time of the
+// upload, and only uploads to releases with exactly that set use or change it. Another
+// set gets a row of its own. So no upload can bring details of a commit to a project that
+// did not get them from there, or change what another project reads.
+//
+// A release whose projects change keeps its rows until its next upload. As long as it does,
+// a row that it shares with releases of the old set stays as it is: an upload for the old
+// set still links the row, but a date or files that the row does not have are lost. There
+// is only one row for a set, so they have no other place.
+//
+// A commit that is sent with nothing but its ID keeps the row that the release already
+// shows for it. Rows from before the column have no set: they stay as they are, and other
+// uploads do not use them.
 func writeCommits(ctx context.Context, tx pgx.Tx, orgID, releaseID int64, commits []commitBody) error {
-	if _, err := tx.Exec(ctx, `delete from app_release_commits where release_id=$1`, releaseID); err != nil {
+	if len(commits) == 0 {
+		_, err := tx.Exec(ctx, `delete from app_release_commits where release_id=$1`, releaseID)
 		return err
 	}
-	if len(commits) == 0 {
-		return nil
+	var siteIDs []int32
+	if err := tx.QueryRow(ctx, `select site_ids from app_releases where id=$1`, releaseID).Scan(&siteIDs); err != nil {
+		return err
+	}
+	if siteIDs == nil {
+		siteIDs = []int32{}
+	}
+	projects := projectSet(siteIDs)
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, fmt.Sprint(commitLockKey, orgID)); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		create temporary table tmp_release_commits (repo text, sha text, message text, author_name text, author_email text, committed_at timestamptz, position int) on commit drop;
+		create temporary table tmp_release_commits (repo text, sha text, message text, author_name text, author_email text, committed_at timestamptz, position int, only_id boolean, kept bigint) on commit drop;
 		create temporary table tmp_release_files (repo text, sha text, path text, change text) on commit drop`); err != nil {
 		return err
 	}
@@ -216,12 +309,13 @@ func writeCommits(ctx context.Context, tx pgx.Tx, orgID, releaseID int64, commit
 		if c.Timestamp != nil {
 			at = *c.Timestamp
 		}
-		commitRows = append(commitRows, []any{c.Repository, c.ID, c.Message, c.AuthorName, c.AuthorEmail, at, i})
+		onlyID := c.Message == "" && c.AuthorName == "" && c.AuthorEmail == "" && c.Timestamp == nil && len(c.PatchSet) == 0
+		commitRows = append(commitRows, []any{c.Repository, c.ID, c.Message, c.AuthorName, c.AuthorEmail, at, i, onlyID})
 		for _, p := range c.PatchSet {
 			fileRows = append(fileRows, []any{c.Repository, c.ID, p.Path, p.Type})
 		}
 	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"tmp_release_commits"}, []string{"repo", "sha", "message", "author_name", "author_email", "committed_at", "position"}, pgx.CopyFromRows(commitRows)); err != nil {
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"tmp_release_commits"}, []string{"repo", "sha", "message", "author_name", "author_email", "committed_at", "position", "only_id"}, pgx.CopyFromRows(commitRows)); err != nil {
 		return err
 	}
 	if len(fileRows) > 0 {
@@ -229,29 +323,41 @@ func writeCommits(ctx context.Context, tx pgx.Tx, orgID, releaseID int64, commit
 			return err
 		}
 	}
-	steps := []string{
-		`insert into app_repositories(org_id, name) select distinct $1::bigint, repo from tmp_release_commits on conflict (org_id, name) do nothing`,
-		`insert into app_commits(org_id, repository_id, sha, message, author_name, author_email, committed_at)
-		 select $1, r.id, t.sha, t.message, t.author_name, t.author_email, t.committed_at
+	// A release with other projects shows the commit too.
+	elsewhere := func(commit string) string {
+		return `exists (select 1 from app_release_commits l join app_releases rel on rel.id=l.release_id
+			where l.commit_id=` + commit + ` and not (rel.site_ids <@ $3::int[] and rel.site_ids @> $3::int[]))`
+	}
+	// All uploads write in the same order, so parallel ones wait and do not deadlock.
+	for i, step := range []struct {
+		query string
+		args  []any
+	}{
+		{`update tmp_release_commits t set kept=c.id
+		 from app_release_commits l join app_commits c on c.id=l.commit_id join app_repositories r on r.id=c.repository_id
+		 where l.release_id=$1 and t.only_id and r.name=t.repo and c.sha=t.sha`, []any{releaseID}},
+		{`delete from app_release_commits where release_id=$1`, []any{releaseID}},
+		{`insert into app_repositories(org_id, name) select distinct $1::bigint, repo from tmp_release_commits order by repo on conflict (org_id, name) do nothing`, []any{orgID}},
+		{`insert into app_commits(org_id, repository_id, sha, projects, message, author_name, author_email, committed_at)
+		 select $1, r.id, t.sha, $2, t.message, t.author_name, t.author_email, t.committed_at
 		 from tmp_release_commits t join app_repositories r on r.org_id=$1 and r.name=t.repo
-		 on conflict (repository_id, sha) do update set committed_at=excluded.committed_at
-		   where app_commits.committed_at is null`,
-		`insert into app_commit_files(commit_id, path, change)
+		 where t.kept is null
+		 order by r.id, t.sha
+		 on conflict (repository_id, sha, projects) do update set committed_at=excluded.committed_at
+		   where app_commits.committed_at is null and not ` + elsewhere("app_commits.id"), []any{orgID, projects, siteIDs}},
+		{`insert into app_commit_files(commit_id, path, change)
 		 select c.id, f.path, f.change
 		 from tmp_release_files f join app_repositories r on r.org_id=$1 and r.name=f.repo
-		 join app_commits c on c.repository_id=r.id and c.sha=f.sha
-		 on conflict (commit_id, path) do nothing`,
-		`insert into app_release_commits(release_id, commit_id, position)
-		 select $2, c.id, t.position
+		 join app_commits c on c.repository_id=r.id and c.sha=f.sha and c.projects=$2
+		 where not ` + elsewhere("c.id") + `
+		 order by c.id, f.path
+		 on conflict (commit_id, path) do nothing`, []any{orgID, projects, siteIDs}},
+		{`insert into app_release_commits(release_id, commit_id, position)
+		 select $3, c.id, t.position
 		 from tmp_release_commits t join app_repositories r on r.org_id=$1 and r.name=t.repo
-		 join app_commits c on c.repository_id=r.id and c.sha=t.sha`,
-	}
-	for i, q := range steps {
-		args := []any{orgID}
-		if i == 3 {
-			args = append(args, releaseID)
-		}
-		if _, err := tx.Exec(ctx, q, args...); err != nil {
+		 join app_commits c on c.repository_id=r.id and c.sha=t.sha and (c.id=t.kept or t.kept is null and c.projects=$2)`, []any{orgID, projects, releaseID}},
+	} {
+		if _, err := tx.Exec(ctx, step.query, step.args...); err != nil {
 			return fmt.Errorf("write commits step %d: %w", i, err)
 		}
 	}

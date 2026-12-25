@@ -47,9 +47,11 @@ type Config struct {
 	Typed bool
 
 	// Scrub is applied to string values (nil = none). Sensitive reports keys
-	// whose values must never be stored (nil = none).
+	// whose values must never be stored (nil = none); it gets them as they are written.
 	Scrub     func(string) string
 	Sensitive func(string) bool
+	// Keep reports a string value that Scrub would replace by mistake (nil = none).
+	Keep func(key, value string) bool
 }
 
 // Log limits from the phase 6 plan.
@@ -108,7 +110,7 @@ func (c Config) KeyDropped(k string) bool {
 	if lk == "user.id" || strings.HasPrefix(lk, "enduser.") {
 		return true
 	}
-	return c.Sensitive != nil && c.Sensitive(lk)
+	return c.Sensitive != nil && c.Sensitive(k) // as it is written: accessKeyId is three words
 }
 
 // CleanText makes s storable in a Postgres text or jsonb value: NUL
@@ -193,6 +195,10 @@ func (s *Set) Add(key string, v any) {
 		return
 	}
 	if s.cfg.KeyDropped(key) {
+		return
+	}
+	if text, ok := v.(string); ok && s.cfg.Keep != nil && len(text) <= s.cfg.MaxValBytes && s.cfg.Keep(key, text) {
+		s.m[key] = text
 		return
 	}
 	val, ok := s.value(v)

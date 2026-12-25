@@ -2,21 +2,25 @@ import { useEffect, useState } from 'react'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 
 import { LoginForm, type LoginNotice } from '@/features/auth/LoginForm'
-import { createAuthConfigApi, postPrivate, type SignupMode } from '@/features/auth/api'
+import { createAuthConfigApi, inTime, postPrivate, type AuthConfig } from '@/features/auth/api'
 import { safeAuthNext } from '@/features/auth/navigation'
+import { StillSignedIn } from '@/features/auth/StillSignedIn'
+import { useSSOOutcome } from '@/features/auth/sso'
+import { forgetNext, parseSSOSearch, rememberedNext, rememberNext, type SSOSearch } from '@/features/auth/ssoSearch'
 import { SetupHelp } from '@/features/auth/SetupHelp'
 import { needsSetupHelp } from '@/features/auth/setupStatus'
 import { resetAfterLogin } from '@/lib/session-lifecycle'
 import { applyPreferredTheme } from '@/lib/theme'
 import { routePagesAuth } from '@/messages/routePagesAuth'
 
-const notices: readonly LoginNotice[] = ['reset', 'invite', 'impersonation']
+const notices: readonly LoginNotice[] = ['reset', 'invite', 'impersonation', 'setup']
 
-const parseLoginSearch = (value: unknown): { next?: string; notice?: LoginNotice } => {
+const parseLoginSearch = (value: unknown): { next?: string; notice?: LoginNotice } & SSOSearch => {
   const search = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   return {
     ...(typeof search.next === 'string' ? { next: search.next } : {}),
     ...(notices.includes(search.notice as LoginNotice) ? { notice: search.notice as LoginNotice } : {}),
+    ...parseSSOSearch(value),
   }
 }
 
@@ -36,55 +40,105 @@ function permittedTarget(target: string, memberships: LoginMembership[]): string
   return !org || memberships.some((membership) => membership.org.slug === org) ? target : '/app'
 }
 
-async function signedInTarget(target: string, fetchMe: typeof globalThis.fetch = (...args) => globalThis.fetch(...args)): Promise<string | null> {
+async function signedIn(target: string): Promise<{ target: string; email: string } | null> {
   try {
-    const response = await fetchMe('/api/private/me', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    const response = await fetch('/api/private/me', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
     if (!response.ok) return null
-    const body = await response.json() as { user?: unknown; memberships?: LoginMembership[] }
+    const body = await response.json() as { user?: { email?: string }; memberships?: LoginMembership[] }
     if (!body?.user || !Array.isArray(body.memberships)) return null
-    return permittedTarget(target, body.memberships)
+    return { target: permittedTarget(target, body.memberships), email: body.user.email ?? '' }
   } catch { return null }
 }
 
 export const Route = createFileRoute('/login')({
   validateSearch: parseLoginSearch,
   beforeLoad: async ({ search }) => {
-    const target = await signedInTarget(safeAuthNext(search.next ?? '/app'))
-    if (target) throw redirect({ href: target, replace: true })
+    // Halfway through a sign-in: only the code is missing.
+    if (search.sso === 'code') return
+    // The server comes back from a failed visit without `next`.
+    const found = await signedIn(safeAuthNext(search.next ?? (search.sso_error ? rememberedNext() : undefined) ?? '/app'))
+    if (!found) return
+    // Kept for a reload that shows the failure again, but not when it is a page this person cannot open.
+    if (!search.sso_error || found.target === '/app') forgetNext()
+    // The reason stays in the address: without it, this check would run again and go on to the app.
+    if (search.sso_error) return { stillSignedIn: found }
+    throw redirect({ href: found.target, replace: true })
   },
-  component: LoginPage,
+  // The settings usually arrive before the page appears, so that no password form shows up and goes away again.
+  // A slow answer does not hold the form back; the page takes it when it comes.
+  loader: async () => {
+    const answer: Promise<AuthConfig | null> = createAuthConfigApi()().catch(() => null)
+    return { answer, inTime: await inTime(answer) }
+  },
+  shouldReload: false,
+  gcTime: 0,
+  component: LoginRoute,
 })
+
+function LoginRoute() {
+  const stillSignedIn = Route.useRouteContext()?.stillSignedIn
+  return stillSignedIn ? <FailedWhileSignedIn {...stillSignedIn} /> : <LoginPage />
+}
+
+function FailedWhileSignedIn({ target, email }: { target: string; email: string }) {
+  const { sso_error: reason = '' } = Route.useSearch()
+  const { answer, inTime } = Route.useLoaderData()
+  const [config, setConfig] = useState(inTime)
+  useEffect(() => {
+    let active = true
+    void answer.then((late) => { if (active) setConfig(late) })
+    return () => { active = false }
+  }, [answer])
+  return <StillSignedIn reason={reason} email={email} next={target} config={config} />
+}
 
 function LoginPage() {
   const search = Route.useSearch()
   const router = useRouter()
-  const [signup, setSignup] = useState<SignupMode>()
-  const [setupHelp, setSetupHelp] = useState(false)
-
+  const { answer, inTime } = Route.useLoaderData()
+  const [config, setConfig] = useState(inTime)
+  const [setupHelp, setSetupHelp] = useState(inTime ? needsSetupHelp(inTime) : false)
+  const [announced, setAnnounced] = useState(false)
   useEffect(() => {
+    if (inTime !== undefined) return
     let active = true
-    void createAuthConfigApi()().then((config) => {
+    void answer.then((late) => {
       if (!active) return
-      setSignup(config.signup)
-      setSetupHelp(needsSetupHelp(config))
-    }).catch(() => { if (active) setSignup('invite') })
+      setConfig(late)
+      setSetupHelp(late ? needsSetupHelp(late) : false)
+    })
     return () => { active = false }
+  }, [answer, inTime])
+  useEffect(() => {
+    const timer = setTimeout(() => setAnnounced(true), 100)
+    return () => clearTimeout(timer)
   }, [])
+  // `sso=code` stays: without it a reload, or this change of the address itself, would send someone who is already
+  // signed in to the app, and the code would never be asked for.
+  const outcome = useSSOOutcome(search, () => { if (search.sso !== 'code') void router.navigate({ to: '/login', search: ({ sso: _, sso_error: __, ...rest }: SSOSearch) => rest, replace: true }) })
+  const [next] = useState(() => safeAuthNext(search.next ?? (outcome.sso_error || outcome.sso === 'code' ? rememberedNext() : undefined) ?? '/app'))
+  useEffect(forgetNext, [])
 
-  // The help replaces the form after the page has loaded, so the live region has to be there before it.
+  // Screen readers read out only what changes in a live region, so it has to be there, empty, before the text.
   return <>
-    <span role="status" className="sr-only">{setupHelp ? routePagesAuth.setupHelp.title : null}</span>
+    <span role="status" className="sr-only">{setupHelp && announced ? routePagesAuth.setupHelp.title : null}</span>
     {setupHelp ? <SetupHelp onSetupDone={() => setSetupHelp(false)} /> : <LoginForm
       login={(credentials) => postPrivate('/api/private/auth/login', credentials)}
-      next={safeAuthNext(search.next ?? '/app')}
+      next={next}
       onSuccess={async (next) => {
         resetAfterLogin()
         applyPreferredTheme()
         if (next.startsWith('/api/')) window.location.assign(next)
-        else router.history.replace((await signedInTarget(next)) ?? '/app')
+        else router.history.replace((await signedIn(next))?.target ?? '/app')
       }}
-      signup={signup}
+      signup={config === undefined ? undefined : config?.signup ?? 'invite'}
       notice={search.notice}
+      sso={config?.sso}
+      settingsLate={inTime === undefined}
+      passwordSignIn={config?.password_signin}
+      codeAfterProvider={outcome.sso === 'code'}
+      providerError={outcome.sso_error}
+      onProvider={() => rememberNext(next)}
     />}
   </>
 }

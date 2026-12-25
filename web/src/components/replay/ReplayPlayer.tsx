@@ -134,7 +134,9 @@ export function ReplayPlayer({
       })
       .catch((error: unknown) => {
         if (!disposed && !(error instanceof DOMException && error.name === 'AbortError')) {
-          setState({ loading: false, truncated: false, error: error instanceof Error ? error.message : pagesSiteReplay.player.loadFailed })
+          // A TypeError is a broken connection; its text is the browser's own, in English.
+          const readable = error instanceof Error && !(error instanceof TypeError)
+          setState({ loading: false, truncated: false, error: readable ? error.message : pagesSiteReplay.player.loadFailed })
         }
       })
     return () => {

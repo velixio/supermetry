@@ -24,6 +24,7 @@ import { Route as AppGithubStarsRouteImport } from './routes/app.github-stars'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as ResetTokenRouteImport } from './routes/reset.$token'
 import { Route as ShareSlugRouteImport } from './routes/share.$slug'
+import { Route as SsoDoneRouteImport } from './routes/sso.done'
 import { Route as AppOrgIndexRouteImport } from './routes/app.$org.index'
 import { Route as AppOrgGithubStarsRouteImport } from './routes/app.$org.github-stars'
 import { Route as AppOrgHealthRouteImport } from './routes/app.$org.health'
@@ -186,6 +187,11 @@ const ResetTokenRoute = ResetTokenRouteImport.update({
 const ShareSlugRoute = ShareSlugRouteImport.update({
   id: '/share/$slug',
   path: '/share/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SsoDoneRoute = SsoDoneRouteImport.update({
+  id: '/sso/done',
+  path: '/sso/done',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppOrgIndexRoute = AppOrgIndexRouteImport.update({
@@ -667,6 +673,7 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/reset/$token': typeof ResetTokenRoute
   '/share/$slug': typeof ShareSlugRoute
+  '/sso/done': typeof SsoDoneRoute
   '/app/': typeof AppIndexRoute
   '/app/$org/github-stars': typeof AppOrgGithubStarsRouteWithChildren
   '/app/$org/health': typeof AppOrgHealthRoute
@@ -770,6 +777,7 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/reset/$token': typeof ResetTokenRoute
   '/share/$slug': typeof ShareSlugRoute
+  '/sso/done': typeof SsoDoneRoute
   '/app': typeof AppIndexRoute
   '/app/$org/health': typeof AppOrgHealthRoute
   '/app/account/notifications': typeof AppAccountNotificationsRoute
@@ -873,6 +881,7 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/reset/$token': typeof ResetTokenRoute
   '/share/$slug': typeof ShareSlugRoute
+  '/sso/done': typeof SsoDoneRoute
   '/app/': typeof AppIndexRoute
   '/app/$org/github-stars': typeof AppOrgGithubStarsRouteWithChildren
   '/app/$org/health': typeof AppOrgHealthRoute
@@ -980,6 +989,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/reset/$token'
     | '/share/$slug'
+    | '/sso/done'
     | '/app/'
     | '/app/$org/github-stars'
     | '/app/$org/health'
@@ -1083,6 +1093,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/reset/$token'
     | '/share/$slug'
+    | '/sso/done'
     | '/app'
     | '/app/$org/health'
     | '/app/account/notifications'
@@ -1185,6 +1196,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/reset/$token'
     | '/share/$slug'
+    | '/sso/done'
     | '/app/'
     | '/app/$org/github-stars'
     | '/app/$org/health'
@@ -1287,6 +1299,7 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   ResetTokenRoute: typeof ResetTokenRoute
   ShareSlugRoute: typeof ShareSlugRoute
+  SsoDoneRoute: typeof SsoDoneRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1394,6 +1407,13 @@ declare module '@tanstack/react-router' {
       path: '/share/$slug'
       fullPath: '/share/$slug'
       preLoaderRoute: typeof ShareSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sso/done': {
+      id: '/sso/done'
+      path: '/sso/done'
+      fullPath: '/sso/done'
+      preLoaderRoute: typeof SsoDoneRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/app/$org/': {
@@ -2278,6 +2298,7 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   ResetTokenRoute: ResetTokenRoute,
   ShareSlugRoute: ShareSlugRoute,
+  SsoDoneRoute: SsoDoneRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

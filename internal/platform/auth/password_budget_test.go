@@ -57,7 +57,12 @@ func resetToken(t *testing.T, env authEnv, email string) string {
 func TestResetConfirmationIsLimitedPerUser(t *testing.T) {
 	env := newAuth(t)
 	createUser(t, env, "reset@example.test", "pw-123456789")
-	tokens := []string{resetToken(t, env, "reset@example.test"), resetToken(t, env, "reset@example.test")}
+	// Two links as from the sign-in page, where a new one does not end the others.
+	second, hash := platformcrypto.NewToken("")
+	tokens := []string{resetToken(t, env, "reset@example.test"), second}
+	if _, err := env.store.Pool.Exec(ctx, `insert into password_resets(token_hash,user_id,expires_at) select $1,id,$2 from users where email='reset@example.test'`, hash, env.clock.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
 	got := disconnecting(20, func(ctx context.Context) {
 		calls++

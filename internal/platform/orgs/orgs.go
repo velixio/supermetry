@@ -312,13 +312,7 @@ func (o *Orgs) restore(ctx context.Context, userID int64, orgID int64, now time.
 			}
 		}
 		var scheduled bool
-		if err := tx.QueryRow(ctx, `
-			select coalesce(
-			  (select (metadata->>'scheduled')::boolean from audit_log
-			   where org_id=$1 and action='organization.deleted' and target_id=$1
-			   order by id desc limit 1),
-			  exists(select 1 from sites where org_id=$1 and deleted_with_org)
-			)`, orgID).Scan(&scheduled); err != nil {
+		if err := tx.QueryRow(ctx, `select `+store.OrgWaits+` from orgs o where o.id=$1`, orgID).Scan(&scheduled); err != nil {
 			return fmt.Errorf("check scheduled organization deletion: %w", err)
 		}
 		if deletedAt == nil || erasedAt != nil || eraseRequestedAt != nil || !scheduled || !lifecycle.Restorable(*deletedAt, false, now) {

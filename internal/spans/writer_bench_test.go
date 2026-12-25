@@ -51,7 +51,7 @@ func BenchmarkWriterCopy(b *testing.B) {
 				b.Fatal("queue full")
 			}
 		}
-		w.flushAll(ctx)
+		w.flushAll(ctx, newKeeper(nil))
 	}
 	b.ReportMetric(float64(total*b.N)/time.Since(start).Seconds(), "spans/s")
 }

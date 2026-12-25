@@ -53,6 +53,9 @@ func (a *Auth) EnrollTOTP(ctx context.Context, userID int64, password, code stri
 	return key.URL(), recovery, nil
 }
 
+// ConfirmTOTP turns two-factor authentication on. Confirmations in the user's
+// other sessions did not include the new factor, so they end; the session of
+// WithSession keeps its own, because the code was given there.
 func (a *Auth) ConfirmTOTP(ctx context.Context, userID int64, code string) error {
 	now := a.clock.Now()
 	attempt, allowed := a.enrollmentLimits.begin(userID, now)
@@ -78,6 +81,9 @@ func (a *Auth) ConfirmTOTP(ctx context.Context, userID int64, code string) error
 		enabled, activateErr = store.ActivatePendingTOTP(ctx, tx, userID, step, user.TOTPPendingSecretEnc)
 		if activateErr != nil || !enabled {
 			return activateErr
+		}
+		if err := store.ClearOtherReauth(ctx, tx, userID, platformcrypto.HashToken(sessionFrom(ctx))); err != nil {
+			return err
 		}
 		return auditUserOrgs(ctx, tx, userID, "2fa.enabled")
 	})
@@ -145,18 +151,35 @@ func (a *Auth) validSecondFactor(ctx context.Context, user store.User, code stri
 
 // VerifySensitiveAction re-authenticates a user for a destructive or
 // credential-changing operation. A successful TOTP is consumed, so callers
-// cannot replay the same time step for another sensitive action.
+// cannot replay the same time step for another sensitive action. An account
+// without a password is confirmed by the session of WithSession instead, and
+// gets ErrReauthRequired when that is not recent enough.
 func (a *Auth) VerifySensitiveAction(ctx context.Context, userID int64, password, code string) error {
+	_, err := a.verifySensitiveAction(ctx, userID, proof{password: password, session: sessionFrom(ctx)}, code)
+	return err
+}
+
+// verifySensitiveAction also returns the account as it was checked.
+func (a *Auth) verifySensitiveAction(ctx context.Context, userID int64, p proof, code string) (store.User, error) {
 	if !a.allowAccountCheck(ctx, userID) {
-		return ErrRateLimited
+		return store.User{}, ErrRateLimited
 	}
 	user, err := a.accountUser(ctx, userID)
 	if err != nil {
-		return err
+		return store.User{}, err
 	}
-	if err := checkAccountPassword(ctx, user, password); err != nil {
-		return err
+	if err := a.confirmIdentity(ctx, user, p); err != nil {
+		return store.User{}, err
 	}
+	if !user.PasswordSet {
+		return user, nil // confirmIdentity covered every factor
+	}
+	return user, a.checkSecondFactor(ctx, user, code)
+}
+
+// checkSecondFactor asks for the code of an account that has two-factor
+// authentication, and accepts any other account.
+func (a *Auth) checkSecondFactor(ctx context.Context, user store.User, code string) error {
 	if !user.TOTPEnabled {
 		return nil
 	}

@@ -9,6 +9,7 @@ export const pagesReportFunnels = {
     saved: 'Saved funnels',
     loading: 'Loading funnels…',
     countBy: 'Count by',
+    showResult: 'Show result',
     sessions: 'Sessions',
     visitors: 'Visitors',
     installs: 'Installs',

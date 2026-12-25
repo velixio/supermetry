@@ -11,15 +11,21 @@ import (
 
 	"supermetry/internal/appproduct"
 	"supermetry/internal/apprelease"
+	"supermetry/internal/dropstats"
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obsquota"
 	"supermetry/internal/otlpingest/attrs"
+	"supermetry/internal/scrub"
 	"supermetry/internal/sites"
 )
 
 // LogAttrConfig is the attribute rule set for log records: it is shared with
 // the OTLP front door, with this package's scrubber and sensitive-key list.
-func LogAttrConfig() attrs.Config { return attrs.Logs(ScrubText, IsSensitiveKey) }
+func LogAttrConfig() attrs.Config {
+	cfg := attrs.Logs(ScrubText, IsSensitiveKey)
+	cfg.Keep = scrub.VersionField
+	return cfg
+}
 
 var logAttrs = LogAttrConfig()
 
@@ -186,6 +192,7 @@ func (h *Handler) ingestLogs(out *outcome, site sites.Site, it Item, now time.Ti
 	}
 	if len(it.Payload) > MaxLogItemBytes {
 		h.stats.Add("log_too_large", 1)
+		h.intake.Drop(site, now, dropstats.AppInvalid)
 		return
 	}
 	var st LogStats
@@ -194,6 +201,7 @@ func (h *Handler) ingestLogs(out *outcome, site sites.Site, it Item, now time.Ti
 	h.stats.Add("log_attrs_dropped", uint64(st.AttrsDropped))
 	if err != nil {
 		h.stats.Add("log_item_invalid", 1)
+		h.intake.Drop(site, now, dropstats.AppInvalid)
 		return
 	}
 	q := h.logQuota
@@ -224,9 +232,14 @@ func (h *Handler) ingestLogs(out *outcome, site sites.Site, it Item, now time.Ti
 		if q != nil {
 			q.Release(site.ID, obsquota.ClassLogs, len(recs)-accepted)
 		}
+		out.unstored += len(recs) - accepted
 		if accepted == 0 {
 			out.queueFull++
+			out.logsFull++
 			return
+		}
+		if q != nil {
+			q.Reject(site.ID, obsquota.ClassLogs, len(recs)-accepted)
 		}
 	}
 	out.accepted++

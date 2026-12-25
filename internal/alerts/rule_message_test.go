@@ -115,7 +115,7 @@ func TestNewIssueMessageOnEveryChannel(t *testing.T) {
 	if got, want := r.json(t, "/slack")["text"], "New issue in My_shop: KeyError: 'a_b' &lt;x&gt; Bcc: x@example.test\nRule: Check_out &lt;errors&gt;\nRelease: 1.4.0\n"+link; got != want {
 		t.Errorf("slack = %q, want %q", got, want)
 	}
-	if got, want := r.json(t, "/discord")["content"], `New issue in My\_shop: KeyError: 'a\_b' \<x\> Bcc: x@`+zw+"example.test\nRule: Check\\_out \\<errors\\>\nRelease: 1.4.0\n"+link; got != want {
+	if got, want := r.json(t, "/discord")["content"], `New issue in My\_shop: KeyError: 'a\_b' \<x\> Bcc: x@`+zw+"example.test\nRule: Check\\_out \\<errors\\>\nRelease: 1.4.0\n<"+link+">"; got != want {
 		t.Errorf("discord = %q, want %q", got, want)
 	}
 	if got, want := r.json(t, "/telegram")["text"], strings.Replace(plain, "@", "@"+zw, 1); got != want {

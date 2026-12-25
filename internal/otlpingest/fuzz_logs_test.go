@@ -28,7 +28,7 @@ func FuzzDecodeLogs(f *testing.F) {
 		if asJSON {
 			ct = ctJSON
 		}
-		req, err := DecodeLogs(b, ct)
+		req, err := DecodeLogs(bytes.Clone(b), ct)
 		if err != nil {
 			return
 		}

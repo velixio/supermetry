@@ -2,6 +2,7 @@ package platformhttp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -516,30 +517,19 @@ func statsRange(w http.ResponseWriter, r *http.Request, site coresites.Site, now
 	return fromTime.Format(time.DateOnly), toTime.Format(time.DateOnly), true
 }
 
-// linkPrincipal authenticates the caller, loads the link by its path ID and
-// authorizes the action on the link's own site. A link in another organization
-// or outside the caller's site grant is reported as not found.
+// linkPrincipal authenticates the caller, finds the link of the URL and authorizes the
+// action on the link's own site, see findNumbered.
 func (h *handler) linkPrincipal(w http.ResponseWriter, r *http.Request, action authz.Action) (authz.Principal, links.Link, bool) {
 	principal, ok := h.principal(w, r)
 	if !ok {
 		return authz.Principal{}, links.Link{}, false
 	}
-	id, err := parseInt64(r.PathValue("link"))
-	if err != nil || h.deps.Store == nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "link not found")
-		return authz.Principal{}, links.Link{}, false
-	}
-	link, err := links.Get(r.Context(), h.deps.Store.Pool, id)
-	if err != nil {
-		h.linkError(w, err)
-		return authz.Principal{}, links.Link{}, false
-	}
-	if _, _, ok := h.visibleSite(w, principal, link.SiteID); !ok {
-		return authz.Principal{}, links.Link{}, false
-	}
-	if !roleAllowed(principal.Role, linkRoles()) || !authz.Can(principal, action, link.SiteID) {
-		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
-		return authz.Principal{}, links.Link{}, false
-	}
-	return principal, link, true
+	_, link, ok := findNumbered(h, w, r, principal, numbered[links.Link]{
+		name: "link", param: "link", action: action, roles: linkRoles(), ready: h.deps.Store != nil, missing: links.ErrNotFound,
+		get: func(ctx context.Context, id int64) (links.Link, int32, error) {
+			link, err := links.Get(ctx, h.deps.Store.Pool, id)
+			return link, link.SiteID, err
+		},
+	})
+	return principal, link, ok
 }

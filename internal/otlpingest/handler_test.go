@@ -517,6 +517,7 @@ func TestBusyAndTooLargeRequestsReachDropStats(t *testing.T) {
 	pool := dropPool(t)
 	busy := map[dropstats.Reason]uint64{dropstats.AppRequestBusy: 1}
 	large := map[dropstats.Reason]uint64{dropstats.AppRequestTooLarge: 1}
+	spansOver := map[dropstats.Reason]uint64{dropstats.AppSpansRateLimited: 1}
 	slots := func(h *Handler) {
 		h.reading, h.maxWait = intakeshare.New(1), time.Millisecond
 		h.reading.Take(intakeshare.Client{}, 1)
@@ -542,9 +543,15 @@ func TestBusyAndTooLargeRequestsReachDropStats(t *testing.T) {
 		{"span queue", path42, traces, func(f *fixture) { f.spans.full = true }, 503, busy},
 		{"metric queue", pathMetrics42, points, func(f *fixture) { f.metrics.full = true }, 503, busy},
 		{"log queue", pathLogs42, records, func(f *fixture) { f.logs.full = true }, 503, busy},
+		{"room for one log record", pathLogs42, records, func(f *fixture) { f.logs.cap = 1 }, 200, map[dropstats.Reason]uint64{dropstats.AppNotStored: 2}},
 		{"body too large", path42, make([]byte, MaxCompressedBytes+1), nil, 413, large},
 		{"too many points", pathMetrics42, javaAgent(obsmetrics.MaxRequestPoints + 1), nil, 413, large},
 		{"too many records", pathLogs42, marshalLogs(t, nRecords(obslogs.MaxRequestRecords+1, "x")), nil, 413, large},
+		{"some spans over the limit", path42, traces, func(f *fixture) { f.h.budget = spans.NewBudget(2) }, 200, spansOver},
+		{"all spans over the limit", path42, traces, func(f *fixture) {
+			f.h.budget = spans.NewBudget(1)
+			f.h.budget.Take(42, 1, testNow)
+		}, 429, spansOver},
 		{"unknown project", "/api/999/otlp/v1/traces", traces, func(f *fixture) { slots(f.h) }, 401, nil},
 		{"accepted", path42, traces, nil, 200, nil},
 	} {

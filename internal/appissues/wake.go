@@ -57,7 +57,8 @@ type wakeCandidate struct {
 }
 
 // Run wakes every due snoozed issue and escalates every archived issue that
-// meets the rule, returning how many issues changed.
+// meets the rule, returning how many issues changed. Deleted projects have to wait
+// for a restore.
 func (w *Waker) Run(ctx context.Context) (int, error) {
 	now := w.now()
 	cands, err := w.snoozed(ctx, now)
@@ -96,6 +97,8 @@ select i.id, i.site_id,
        when i.snooze_events is not null and i.event_count - coalesce(i.snooze_base_events, 0) >= i.snooze_events then 'events'
        else 'users' end
 from app_issues i
+join sites s on s.id = i.site_id and s.deleted_at is null
+join orgs o on o.id = s.org_id and o.deleted_at is null
 where i.status = 'ignored'
   and (i.snooze_until is not null or i.snooze_events is not null or i.snooze_users is not null)
   and (
@@ -129,6 +132,8 @@ func (w *Waker) escalating(ctx context.Context, now time.Time) ([]wakeCandidate,
 	rows, err := w.pool.Query(ctx, `
 select i.id, i.site_id, c.last, c.prev
 from app_issues i
+join sites s on s.id = i.site_id and s.deleted_at is null
+join orgs o on o.id = s.org_id and o.deleted_at is null
 cross join lateral (
   select coalesce(sum(e.occurrences) filter (where e.ts >= $1 and e.ts <= $2), 0)::bigint as last,
          coalesce(sum(e.occurrences) filter (where e.ts < $1), 0)::bigint as prev
