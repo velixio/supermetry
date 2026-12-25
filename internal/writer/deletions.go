@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/db"
 	"supermetry/internal/dbretry"
 	"supermetry/internal/deletedvisits"
 	"supermetry/internal/dict"
@@ -88,6 +89,10 @@ type lateRows[T any] struct {
 	sample func(*T) *dbretry.Sample
 }
 
+// quietTx has the settings of db.LimitSilence without a round trip of their own. Without them
+// a connection that has gone silent keeps its visits locked, and the next try waits for them.
+var quietTx = pgx.TxOptions{BeginQuery: "begin; select " + db.SilenceSettings}
+
 // storeUndeleted stores rows with write in one transaction, without those that a
 // deletion covers: a data purge, the erasure of a profile or that of a site. The
 // check comes last, because write can wait for a lock. Transactions with late rows
@@ -146,12 +151,17 @@ func storeUndeleted[T any](ctx, work context.Context, once dbretry.Once, lockWai
 			deleted = append(deleted, found...)
 			return errDeleted
 		}
-		err := once.Do(ctx, work, func(_ context.Context, tx pgx.Tx) (*dbretry.Sample, error) {
-			if err := store(tx); err != nil || len(rows) == 0 || late.sample == nil {
-				return nil, err
-			}
-			return late.sample(&rows[0]), nil
-		})
+		var err error
+		if late.sample == nil {
+			err = pgx.BeginTxFunc(ctx, once.Pool, quietTx, store)
+		} else {
+			err = once.Do(ctx, work, func(_ context.Context, tx pgx.Tx) (*dbretry.Sample, error) {
+				if err := store(tx); err != nil || len(rows) == 0 {
+					return nil, err
+				}
+				return late.sample(&rows[0]), nil
+			})
+		}
 		if errors.Is(err, errTurnLate) {
 			alone = true
 			continue
