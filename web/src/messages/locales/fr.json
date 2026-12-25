@@ -4287,6 +4287,7 @@
   "serverErrors.replay_old_storage_changed": "Ce stockage n’est plus utilisé comme ancien stockage. Rechargez la page.",
   "serverErrors.replay_old_storage_used": "Des fichiers du dernier déplacement sont encore dans l’ancien stockage. Choisissez d’abord « Ne plus utiliser l’ancien stockage », ou redéplacez-y les fichiers.",
   "serverErrors.replay_move_running": "Les enregistrements sont encore en cours de déplacement vers le stockage enregistré auparavant. Attendez la fin, ou choisissez « Laisser sur place » : le reste demeure alors dans l’ancien stockage.",
+  "serverErrors.replay_storage_unavailable": "Le stockage des enregistrements est injoignable pour le moment. Réessayez dans quelques minutes.",
   "serverErrors.replay_needs_account": "Vous avez besoin d’un compte pour sauvegarder des enregistrements.",
   "serverErrors.address_taken": "Ce nom court est déjà utilisé.",
   "serverErrors.project_not_web": "Disponible uniquement pour les sites web.",

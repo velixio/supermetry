@@ -4287,6 +4287,7 @@
   "serverErrors.replay_old_storage_changed": "Ten magazyn nie jest już używany jako stary. Wczytaj stronę ponownie.",
   "serverErrors.replay_old_storage_used": "W starym magazynie nadal są pliki z ostatniego przenoszenia. Najpierw wybierz „Przestań używać starego magazynu” albo przenieś pliki z powrotem.",
   "serverErrors.replay_move_running": "Nagrania są jeszcze przenoszone do zapisanego wcześniej magazynu. Poczekaj na zakończenie albo wybierz „Zostaw na miejscu”: wtedy reszta zostanie w starym magazynie.",
+  "serverErrors.replay_storage_unavailable": "W tej chwili nie można połączyć się z magazynem nagrań. Spróbuj ponownie za kilka minut.",
   "serverErrors.replay_needs_account": "Aby zapisywać nagrania, potrzebujesz konta.",
   "serverErrors.address_taken": "Ta krótka nazwa jest już używana.",
   "serverErrors.project_not_web": "Dostępne tylko dla witryn.",

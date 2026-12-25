@@ -85,6 +85,7 @@
   ["replay_old_storage_changed", "this storage is not in use as the old one any more: load the page again"],
   ["replay_move_running", "the recordings are still being moved to the storage saved before: wait until that is finished, or leave them in place"],
   ["replay_old_storage_used", "files of the last move are still in the old storage: choose \"Stop using the old storage\" first"],
+  ["replay_storage_unavailable", "the storage for recordings is unavailable; try again later"],
   ["replay_needs_account", "saved replays require a user account"],
   ["address_taken", "that slug is already in use", "site slug is already used"],
   ["project_not_web", "not a web project"],

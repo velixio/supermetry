@@ -13,6 +13,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
 - When the database is slow or away, the server no longer takes longer to stop than the 90 seconds that the Compose files and the Helm chart give it. The counts of the daily log and metric quota could wait up to 40 seconds, and those of missing debug files up to 25. Both now end within 10 seconds, and still write what a cut-off attempt left.
+- When the storage for recordings cannot be reached, playing a recording says so and asks to try again in a few minutes. Before, it said that the recording was not found, or nothing helpful after a long wait. The API answers with status 503 and the code `replay_storage_unavailable`, also when the storage gives no data within 30 seconds. A recording that the storage does not have is still a 404.
 
 ## v0.2.0 (2026-12-25)
 

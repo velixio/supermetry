@@ -4287,6 +4287,7 @@
   "serverErrors.replay_old_storage_changed": "Dieser Speicher wird nicht mehr als alter Speicher verwendet. Laden Sie die Seite neu.",
   "serverErrors.replay_old_storage_used": "Dateien des letzten Umzugs liegen noch im alten Speicher. Wählen Sie zuerst „Alten Speicher nicht mehr verwenden“, oder verschieben Sie die Dateien dorthin zurück.",
   "serverErrors.replay_move_running": "Die Aufzeichnungen werden noch in den zuvor gespeicherten Speicher verschoben. Warten Sie, bis das abgeschlossen ist, oder wählen Sie „Dort belassen“: Dann bleibt der Rest im alten Speicher.",
+  "serverErrors.replay_storage_unavailable": "Der Speicher für Aufzeichnungen ist gerade nicht erreichbar. Versuchen Sie es in ein paar Minuten erneut.",
   "serverErrors.replay_needs_account": "Zum Speichern von Aufzeichnungen brauchen Sie ein Konto.",
   "serverErrors.address_taken": "Dieser Kurzname wird bereits verwendet.",
   "serverErrors.project_not_web": "Das gibt es nur für Websites.",

@@ -4287,6 +4287,7 @@
   "serverErrors.replay_old_storage_changed": "Deze opslag wordt niet meer als oude opslag gebruikt. Laad de pagina opnieuw.",
   "serverErrors.replay_old_storage_used": "Er staan nog bestanden van de laatste verplaatsing in de oude opslag. Kies eerst ‘Oude opslag niet meer gebruiken’, of verplaats de bestanden terug.",
   "serverErrors.replay_move_running": "De opnamen worden nog verplaatst naar de opslag die u eerder hebt opgeslagen. Wacht tot dat klaar is, of kies ‘Laten staan’: dan blijft de rest in de oude opslag.",
+  "serverErrors.replay_storage_unavailable": "De opslag voor opnamen is op dit moment niet bereikbaar. Probeer het over een paar minuten opnieuw.",
   "serverErrors.replay_needs_account": "Je hebt een account nodig om opnamen te bewaren.",
   "serverErrors.address_taken": "Deze korte naam is al in gebruik.",
   "serverErrors.project_not_web": "Dit is alleen beschikbaar voor websites.",

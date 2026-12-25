@@ -4287,6 +4287,7 @@
   "serverErrors.replay_old_storage_changed": "Penyimpanan ini tidak lagi dipakai sebagai penyimpanan lama. Muat ulang halaman.",
   "serverErrors.replay_old_storage_used": "File dari pemindahan terakhir masih ada di penyimpanan lama. Pilih “Berhenti memakai penyimpanan lama” terlebih dahulu, atau pindahkan kembali file ke sana.",
   "serverErrors.replay_move_running": "Rekaman masih dipindahkan ke penyimpanan yang Anda simpan sebelumnya. Tunggu hingga selesai, atau pilih “Biarkan di tempat”: sisanya akan tetap di penyimpanan lama.",
+  "serverErrors.replay_storage_unavailable": "Penyimpanan rekaman saat ini tidak dapat dijangkau. Coba lagi dalam beberapa menit.",
   "serverErrors.replay_needs_account": "Anda memerlukan akun untuk menyimpan rekaman.",
   "serverErrors.address_taken": "Nama pendek ini sudah digunakan.",
   "serverErrors.project_not_web": "Hanya tersedia untuk situs web.",

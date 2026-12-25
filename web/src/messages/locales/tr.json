@@ -4287,6 +4287,7 @@
   "serverErrors.replay_old_storage_changed": "Bu depolama artık eski depolama olarak kullanılmıyor. Sayfayı yeniden yükleyin.",
   "serverErrors.replay_old_storage_used": "Son taşımadan kalan dosyalar hâlâ eski depolamada. Önce “Eski depolamayı kullanmayı bırak” seçeneğini seçin veya dosyaları oraya geri taşıyın.",
   "serverErrors.replay_move_running": "Kayıtlar hâlâ daha önce kaydettiğiniz depolamaya taşınıyor. Bitmesini bekleyin veya “Yerinde bırak” seçeneğini seçin: O zaman kalanlar eski depolamada kalır.",
+  "serverErrors.replay_storage_unavailable": "Kayıtların depolama alanına şu anda ulaşılamıyor. Birkaç dakika sonra tekrar deneyin.",
   "serverErrors.replay_needs_account": "Kayıtları saklamak için bir hesabınız olmalıdır.",
   "serverErrors.address_taken": "Bu kısa ad zaten kullanılıyor.",
   "serverErrors.project_not_web": "Bu yalnızca web siteleri için kullanılabilir.",

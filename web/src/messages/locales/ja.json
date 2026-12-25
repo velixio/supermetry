@@ -4287,6 +4287,7 @@
   "serverErrors.replay_old_storage_changed": "このストレージは、以前のストレージとしてはもう使用されていません。ページを再読み込みしてください。",
   "serverErrors.replay_old_storage_used": "前回の移動のファイルが以前のストレージに残っています。先に「以前のストレージの使用をやめる」を選ぶか、ファイルをそこへ戻してください。",
   "serverErrors.replay_move_running": "録画は、前に保存したストレージへまだ移動中です。完了するまで待つか、「そのままにする」を選んでください。その場合、残りは元のストレージに残ります。",
+  "serverErrors.replay_storage_unavailable": "現在、録画の保存先に接続できません。数分後にもう一度お試しください。",
   "serverErrors.replay_needs_account": "録画を保存するにはアカウントが必要です。",
   "serverErrors.address_taken": "この短い名前はすでに使われています。",
   "serverErrors.project_not_web": "ウェブサイトでのみ利用できます。",

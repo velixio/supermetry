@@ -4287,6 +4287,7 @@
   "serverErrors.replay_old_storage_changed": "Este almacenamiento ya no se usa como almacenamiento anterior. Vuelve a cargar la página.",
   "serverErrors.replay_old_storage_used": "Todavía hay archivos del último traslado en el almacenamiento anterior. Elige primero «Dejar de usar el almacenamiento anterior» o devuelve los archivos allí.",
   "serverErrors.replay_move_running": "Las grabaciones todavía se están moviendo al almacenamiento que guardaste antes. Espera a que termine o elige «Dejar donde están»: entonces el resto se queda en el almacenamiento anterior.",
+  "serverErrors.replay_storage_unavailable": "En este momento no se puede conectar con el almacenamiento de las grabaciones. Inténtalo de nuevo en unos minutos.",
   "serverErrors.replay_needs_account": "Necesitas una cuenta para guardar grabaciones.",
   "serverErrors.address_taken": "Este nombre corto ya está en uso.",
   "serverErrors.project_not_web": "Solo está disponible para sitios web.",

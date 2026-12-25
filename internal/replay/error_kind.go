@@ -64,6 +64,12 @@ func ErrorKind(err error) string {
 	return "unknown error"
 }
 
+// Missing is whether the error of a BlobStore says that it does not have the file. After
+// every other error it can still have it.
+func Missing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(unstorable(err), errUnstorable) || isS3Missing(err)
+}
+
 // kindError shows only the kind of an error, and still is that error for errors.Is.
 type kindError struct{ err error }
 
