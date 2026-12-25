@@ -9,6 +9,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Fixed
 
 - When two servers with one database store errors of the same issues at the same time, their writes no longer end in a deadlock. Before, PostgreSQL ended one of them, and its errors were stored about a second later. Sessions, visits, profiles, heatmaps, metric series, span groups and the counters of links, pixels and quotas are written in one order now, too.
+- Changing or merging several issues at the moment when new errors of the same issues are stored no longer ends with "Internal server error" and without the change. The server makes the change again, which can take a second or two.
 - When the server stops while the database is away, the log no longer says that the events of lost error details are stored. It says that they may be lost too.
 
 ## v0.2.0 (2026-12-25)

@@ -270,7 +270,8 @@ func (h *handler) mergeAppIssues(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	err = h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
+	// The writer of events locks issues in another order.
+	err = h.deps.Store.TxRepeat(r.Context(), func(tx pgx.Tx) error {
 		if err := h.appIssues().MergeTx(r.Context(), tx, site.ID, id, in.SourceIDs, appIssueActor(principal)); err != nil {
 			return err
 		}
@@ -330,7 +331,8 @@ func (h *handler) unmergeAppIssue(w http.ResponseWriter, r *http.Request) {
 		hashes = append(hashes, b)
 	}
 	var newID int64
-	err = h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
+	// The writer of events locks issues in another order.
+	err = h.deps.Store.TxRepeat(r.Context(), func(tx pgx.Tx) error {
 		var err error
 		newID, err = h.appIssues().UnmergeTx(r.Context(), tx, site.ID, id, hashes, appIssueActor(principal))
 		if err != nil {
