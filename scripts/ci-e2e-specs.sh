@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fails if a browser test in web/e2e is run by no job of ci.yml or by more than one step, or a step names one that is gone.
-# Also fails if not exactly one step runs all tests of internal/replay/static/e2e.
+# Also fails if not exactly one step runs all tests of internal/replay/static/e2e, or if the e2e job could leave out
+# a browser step or pass although one failed.
 set -euo pipefail
 export LC_ALL=C # sort and comm must agree on the order
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -50,5 +51,24 @@ recorder="$(sed 's/#.*//' .github/workflows/ci.yml | awk '
 if [[ "$recorder" != 1 ]]; then
   echo "One step in ci.yml has to run all tests of internal/replay/static/e2e, not $recorder." >&2
 fi
-[[ -z "$missing$gone$doubled" && "$recorder" == 1 ]]
+# Each browser step runs in one group of the matrix, and nothing in the job lets a failure pass.
+loose="$(sed 's/#.*//' .github/workflows/ci.yml | awk '
+  BEGIN { name = "the job" }
+  function check() {
+    if (browser && !(group in groups)) print name ": needs one condition, matrix.group == with a group of the matrix"
+    browser = 0; group = ""
+  }
+  /^  [a-z0-9-]+:/ { check(); job = ($1 == "e2e:") }
+  !job { next }
+  /^        group: \[.*\]/ { gsub(/.*\[|\].*|,/, ""); n = split($0, names, " "); for (i = 1; i <= n; i++) groups[names[i]] }
+  /^    if:/ { print name ": has a condition" }
+  /continue-on-error/ { print name ": has continue-on-error" }
+  /^      - / { check(); name = $0; sub(/^ *- (name: )?/, "", name) }
+  /^        if: matrix\.group == \047[a-z]+\047 *$/ { group = $4; gsub(/\047/, "", group) }
+  /playwright test/ { browser = 1 }
+  END { check(); if (!n) print "the job: has no list of groups" }')"
+if [[ -n "$loose" ]]; then
+  printf 'In the job e2e of ci.yml:\n%s\n' "$loose" >&2
+fi
+[[ -z "$missing$gone$doubled$loose" && "$recorder" == 1 ]]
 echo "ok: $(wc -l <<<"$tests") browser tests, each in a job or on the list, and those of the recorder"

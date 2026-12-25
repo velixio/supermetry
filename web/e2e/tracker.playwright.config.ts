@@ -5,6 +5,8 @@ const port = Number(process.env.SUPERMETRY_TRACKER_E2E_PORT ?? '28149')
 export default defineConfig({
   testDir: '.',
   testMatch: 'tracker.spec.ts',
+  // A test.only that was left in a file would leave out all the others.
+  forbidOnly: !!process.env.CI,
   workers: 1,
   reporter: 'list',
   outputDir: '../test-results/tracker',
