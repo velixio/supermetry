@@ -1,7 +1,11 @@
 package dict_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +13,7 @@ import (
 
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/health"
 	"supermetry/internal/testpg"
 )
 
@@ -131,4 +136,101 @@ where attrelid=$1::regclass and attnum>0 and not attisdropped and attnotnull and
 	if _, err := pool.Exec(context.Background(), "insert into "+table+"("+columns+") values("+values+")"); err != nil {
 		t.Fatalf("%s: %v", table, err)
 	}
+}
+
+// A marked name takes up room until it is deleted, so the fill level and the warnings
+// count it like the admission does.
+func TestFillCountsNamesThatWaitForTheirDeletion(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	level := func() float64 {
+		t.Helper()
+		for _, names := range health.DimensionDictionaryFill() {
+			if names.Kind == dict.Campaign.Label() {
+				return names.Fill
+			}
+		}
+		t.Fatal("no fill level")
+		return 0
+	}
+	var logs bytes.Buffer
+	d := dict.New(pool, dict.WithMaxEntriesPerKind(101), dict.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	step := func(name string, want float64, warnings int) {
+		t.Helper()
+		if got := level(); got != want {
+			t.Errorf("%s: fill level %v, want %v", name, got, want)
+		}
+		if got := strings.Count(logs.String(), "dictionary capacity warning"); got != warnings {
+			t.Errorf("%s: %d warnings, want %d:\n%s", name, got, warnings, logs.String())
+		}
+	}
+	admitted := func(value string) bool {
+		t.Helper()
+		ids, err := d.IDsForSite(ctx, 1, dict.Campaign, []string{value})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := d.Value(dict.Campaign, ids[0])
+		return got == value
+	}
+	add := func(first, last int) {
+		t.Helper()
+		values := make([]string, 0, last-first)
+		for i := first; i < last; i++ {
+			values = append(values, fmt.Sprintf("campaign-%d", i))
+		}
+		if _, err := d.IDsForSite(ctx, 1, dict.Campaign, values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	collect := func(want int64) {
+		t.Helper()
+		if deleted, err := d.GarbageCollect(ctx, 30); err != nil || deleted != want {
+			t.Fatalf("GarbageCollect() = %d, %v, want %d", deleted, err, want)
+		}
+	}
+	load := func() {
+		t.Helper()
+		if err := d.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	add(0, 79)
+	step("79 of 100", 0.79, 0)
+	add(79, 100)
+	step("full", 1, 2)
+	if admitted("new") {
+		t.Fatal("a full kind admits a name")
+	}
+	if _, err := pool.Exec(ctx, `update dict set created_at=now()-interval '2 days'`); err != nil {
+		t.Fatal(err)
+	}
+	collect(0)
+	if got := d.Len(dict.Campaign); got != 1 {
+		t.Fatalf("%d names in memory after the marking, want only Other", got)
+	}
+	step("marked", 1, 2)
+	load()
+	step("marked and loaded", 1, 2)
+	if admitted("new") {
+		t.Fatal("marked names make room before they are deleted")
+	}
+	step("marked, after a refused name", 1, 2)
+
+	if _, err := pool.Exec(ctx, `update dict set gc_marked_at=now()-interval '2 days' where gc_marked_at is not null and value<>'campaign-7'`); err != nil {
+		t.Fatal(err)
+	}
+	collect(99)
+	step("deleted", 0.01, 2)
+	load()
+	step("deleted and loaded", 0.01, 2)
+	if !admitted("new") {
+		t.Fatal("no room after the deletion")
+	}
+	add(200, 298)
+	step("full again on the same day", 1, 2)
 }

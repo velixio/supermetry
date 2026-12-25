@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- The System page of the administration shows how full each kind of stored names is, for example page addresses, sources, cities and browsers, and says what happens when one is full: new names of that kind are counted as "Other".
+
 ### Fixed
 
 - Days on which the clock skips midnight begin at the right moment, for example in Chile, Cuba, Egypt, Lebanon and the Azores. On such a day and the day before, reports, the project overview, exports, alerts and the daily counts of apps could put an hour on the wrong day or leave it out, a visit that went on over midnight could count as two, and recordings could be kept a day less than set. Daily counts of apps that are already stored stay as they are. Exports of projects with the time zone names CET, EET, MET, WET or Canada/Central now use the same day as the other reports.
@@ -21,6 +25,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
 - Values in the address of a page that do not exist, for example `?granularity=junk`, are ignored. Before, the dashboard then had no chart, and the lists of replays and of the instance administration could fail.
 - The lists of the administration can be searched for the words true and false.
+- The metric `supermetry_dimension_dictionary_fill_ratio` and the warnings in the log at 80% and 95% also count the names that the daily cleanup has marked, until it deletes them. They take up room until then, so for a day or two the level was shown too low.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
 
