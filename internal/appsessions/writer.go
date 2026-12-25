@@ -284,13 +284,15 @@ func merge(batch []Update) []Update {
 
 // upsertSQL writes a batch with one statement. Rows of deleted sites are
 // skipped by the join so one gone site cannot fail the batch. Rank is an
-// inline case expression, not a SQL function.
+// inline case expression, not a SQL function. The rows have one order, because two servers
+// that lock the same ones in different orders deadlock.
 const upsertSQL = `
 insert into app_sessions (site_id, started, session_hash, install_hash, release, environment, platform, status, errors, duration_ms, updated_at)
 select u.site_id, u.started, u.session_hash, u.install_hash, u.release, u.environment, u.platform, u.status, u.errors, u.duration_ms, $11
 from unnest($1::int[], $2::timestamptz[], $3::bytea[], $4::bytea[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::bigint[])
   as u(site_id, started, session_hash, install_hash, release, environment, platform, status, errors, duration_ms)
 join sites s on s.id = u.site_id and s.deleted_at is null
+order by u.site_id, u.session_hash, u.started
 on conflict (site_id, session_hash, started) do update set
   status = case
     when (case excluded.status when 'exited' then 1 when 'errored' then 2 when 'abnormal' then 3 when 'crashed' then 4 else 0 end)

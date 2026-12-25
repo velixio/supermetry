@@ -447,3 +447,30 @@ func TestImpressionStatsBreakDownSourcesCountriesAndCities(t *testing.T) {
 		t.Fatalf("cities = %+v, want %+v", stats.Cities, want)
 	}
 }
+
+// Two servers that lock the same rows in different orders deadlock.
+func TestClicksAndImpressionsAreStoredInOneOrder(t *testing.T) {
+	pool, siteID := newDB(t)
+	for _, sql := range []string{
+		`insert into links(id,site_id,slug,name,destination) overriding system value select n,$1,'link'||n,'L','https://a.example' from generate_series(1,30) n`,
+		`insert into tracking_pixels(site_id,name,tag) select $1,'P','t'||lpad(n::text,2,'0') from generate_series(1,30) n`,
+	} {
+		if _, err := pool.Exec(t.Context(), sql, siteID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := NewRecorder(pool, RecorderOptions{})
+	for i := range 30 {
+		r.clicks[clickKey{linkID: int64(i + 1), day: "2026-10-14", device: "desktop"}] = 1
+		r.impressions[impressionKey{siteID: siteID, hour: "2026-10-14T10:00", campaign: fmt.Sprintf("t%02d", i+1), place: Place{Source: SourceOther}}] = 1
+	}
+	if err := r.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for table, key := range map[string]string{"link_clicks_daily": "link_id", "links": "id", "pixel_impressions_daily": "campaign", "pixel_impressions_hourly": "campaign"} {
+		var sorted bool
+		if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(`+key+` order by ctid)=array_agg(`+key+` order by `+key+`) from `+table).Scan(&sorted); err != nil || !sorted {
+			t.Errorf("30 rows of %s in one order: %t, %v", table, sorted, err)
+		}
+	}
+}

@@ -1,10 +1,13 @@
 package appingest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -93,13 +96,16 @@ func (c *ClientReports) Flush(ctx context.Context) error {
 			return err
 		}
 		batch := &pgx.Batch{}
-		for k, q := range taken {
+		// In one order: two servers that lock the same rows in different orders deadlock.
+		for _, k := range slices.SortedFunc(maps.Keys(taken), func(a, b reportKey) int {
+			return cmp.Or(cmp.Compare(a.siteID, b.siteID), a.day.Compare(b.day), cmp.Compare(a.reason, b.reason), cmp.Compare(a.category, b.category))
+		}) {
 			if _, ok := live[k.siteID]; !ok {
 				continue
 			}
 			batch.Queue(`insert into app_client_reports(site_id, day, reason, category, quantity) values ($1,$2,$3,$4,$5)
 on conflict (site_id, day, reason, category) do update set quantity = app_client_reports.quantity + excluded.quantity`,
-				k.siteID, k.day, k.reason, k.category, q)
+				k.siteID, k.day, k.reason, k.category, taken[k])
 		}
 		return tx.SendBatch(ctx, batch).Close()
 	})
