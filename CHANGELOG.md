@@ -13,6 +13,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
 - Values in the address of a page that do not exist, for example `?granularity=junk`, are ignored. Before, the dashboard then had no chart, and the lists of replays and of the instance administration could fail.
+- GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 
 ## v0.2.0 (2026-12-25)
 
