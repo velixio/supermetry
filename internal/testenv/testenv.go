@@ -28,6 +28,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/ingest"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/query"
 	"supermetry/internal/salts"
@@ -414,8 +415,8 @@ func (h *truthIntake) ServeHTTP(response http.ResponseWriter, request *http.Requ
 	visitorID := salts.VisitorID(salt, site.ID, event.IP, event.UserAgent)
 	var previousVisitorID int64
 	localNow := now.In(site.TZ)
-	localMidnight := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, site.TZ)
-	if localNow.Sub(localMidnight) <= 30*time.Minute {
+	dayStart := localday.Start(localNow, site.TZ)
+	if localNow.Sub(dayStart) <= 30*time.Minute {
 		if previous, found := h.salts.For(localDay.AddDate(0, 0, -1)); found {
 			previousVisitorID = salts.VisitorID(previous, site.ID, event.IP, event.UserAgent)
 		}

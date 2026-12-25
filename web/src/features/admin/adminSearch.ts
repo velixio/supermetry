@@ -1,9 +1,9 @@
 export type AdminListSearch = { q?: string; sort?: string; order?: 'asc' | 'desc' }
 
-export function parseAdminSearch(value: Record<string, unknown>): AdminListSearch {
-  const out: AdminListSearch = {}
-  if (typeof value.q === 'string' && value.q.trim()) out.q = value.q.slice(0, 200)
-  if (typeof value.sort === 'string' && /^[a-z_]{1,20}$/.test(value.sort)) out.sort = value.sort
-  if (value.order === 'asc' || value.order === 'desc') out.order = value.order
-  return out
-}
+/** The search of a list that can be sorted by these columns; the server refuses any other. */
+export const adminSearch = (...sorts: string[]) => (value: Record<string, unknown>): AdminListSearch => ({
+  // The words true and false come from the address as booleans.
+  q: (typeof value.q === 'string' || typeof value.q === 'boolean') && String(value.q).trim() ? String(value.q).slice(0, 200) : undefined,
+  sort: sorts.find((sort) => sort === value.sort),
+  order: value.order === 'asc' || value.order === 'desc' ? value.order : undefined,
+})

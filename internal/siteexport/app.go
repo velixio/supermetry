@@ -13,6 +13,7 @@ import (
 
 	"supermetry/internal/apprelease"
 	"supermetry/internal/csvsafe"
+	"supermetry/internal/localday"
 )
 
 // utc renders a timestamptz column as an RFC 3339 UTC string (” when null).
@@ -38,7 +39,12 @@ func (e *Exporter) writeApp(ctx context.Context, archive *archive, siteID int32,
 		return nil
 	}
 	// Window in the site's time zone, as a half-open timestamptz range.
-	const win = `>= ($2::date)::timestamp at time zone $4 and %s < (($3::date)+1)::timestamp at time zone $4`
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		loc = time.UTC
+	}
+	start, end := localday.Range(from, to, loc)
+	const win = `>= $2::timestamptz and %s < $3::timestamptz`
 	inWindow := func(col string) string { return col + " " + fmt.Sprintf(win, col) }
 	f, t := date(from), date(to)
 
@@ -47,13 +53,13 @@ select i.id,i.title,i.culprit,i.level,i.status,i.kind,i.error_type,` + utc("i.fi
  i.event_count,i.first_release,i.last_release,coalesce(i.resolved_in_release,''),
  i.priority,coalesce(i.assignee_user_id::text,''),coalesce(i.github_url,''),coalesce(i.merged_into::text,'')
 from app_issues i
-where i.site_id=$1 and i.last_seen >= ($2::date)::timestamp at time zone $4
-  and i.first_seen < (($3::date)+1)::timestamp at time zone $4
+where i.site_id=$1 and i.last_seen >= $2::timestamptz
+  and i.first_seen < $3::timestamptz
 order by i.id`
 	if err := e.writeRows(ctx, archive, "app_issues.csv", []string{
 		"issue_id", "title", "culprit", "level", "status", "kind", "error_type", "first_seen", "last_seen",
 		"occurrences", "first_release", "last_release", "resolved_in_release", "priority", "assignee_id", "github_url", "merged_into",
-	}, issues, siteID, f, t, tz); err != nil {
+	}, issues, siteID, start, end); err != nil {
 		return err
 	}
 
@@ -65,7 +71,7 @@ from app_issue_activity a
 where a.site_id=$1 and ` + inWindow("a.at") + `
 order by a.at,a.id`
 	if err := e.writeRows(ctx, archive, "app_issue_activity.csv",
-		[]string{"activity_id", "issue_id", "at", "kind", "actor_id", "data"}, activity, siteID, f, t, tz); err != nil {
+		[]string{"activity_id", "issue_id", "at", "kind", "actor_id", "data"}, activity, siteID, start, end); err != nil {
 		return err
 	}
 	comments := `
@@ -74,7 +80,7 @@ from app_issue_comments c
 where c.site_id=$1 and c.deleted_at is null and ` + inWindow("c.created_at") + `
 order by c.created_at,c.id`
 	if err := e.writeRows(ctx, archive, "app_issue_comments.csv",
-		[]string{"comment_id", "issue_id", "author_id", "created", "edited", "text"}, comments, siteID, f, t, tz); err != nil {
+		[]string{"comment_id", "issue_id", "author_id", "created", "edited", "text"}, comments, siteID, start, end); err != nil {
 		return err
 	}
 
@@ -111,7 +117,7 @@ order by v.ts,v.event_id`
 		"event_id", "timestamp", "issue_id", "kind", "level", "release", "dist", "environment",
 		"platform", "sdk_name", "sdk_version", "os_version", "arch", "device_class", "runtime",
 		"symbolication", "occurrences",
-	}, events, siteID, f, t, tz); err != nil {
+	}, events, siteID, start, end); err != nil {
 		return err
 	}
 
@@ -132,11 +138,11 @@ order by d.day,d.release,d.environment,d.platform`
 	releases := `
 select r.id,r.version,r.url,` + utc("r.date_created") + `,` + utc("r.date_released") + `
 from app_releases r
-where r.org_id=$5 and r.id = ` + apprelease.SiteRow("r.org_id", "r.version", "$1::int") + ` and ` + inWindow("r.date_created") + `
+where r.org_id=$4 and r.id = ` + apprelease.SiteRow("r.org_id", "r.version", "$1::int") + ` and ` + inWindow("r.date_created") + `
 order by r.id`
 	if err := e.writeRows(ctx, archive, "app_releases.csv",
 		[]string{"release_id", "version", "url", "created", "released"},
-		releases, siteID, f, t, tz, orgID); err != nil {
+		releases, siteID, start, end, orgID); err != nil {
 		return err
 	}
 
@@ -149,7 +155,7 @@ from app_feedback f
 where f.site_id=$1 and ` + inWindow("f.at") + `
 order by f.at,f.id`
 	if err := e.writeRows(ctx, archive, "app_feedback.csv",
-		[]string{"feedback_id", "issue_id", "event_id", "at", "has_contact", "text", "page"}, feedback, siteID, f, t, tz); err != nil {
+		[]string{"feedback_id", "issue_id", "event_id", "at", "has_contact", "text", "page"}, feedback, siteID, start, end); err != nil {
 		return err
 	}
 
@@ -173,18 +179,18 @@ where c.site_id=$1 and ` + inWindow("c.ts") + `
 order by c.ts,c.checkin_id`
 	if err := e.writeRows(ctx, archive, "app_checkins.csv", []string{
 		"monitor_id", "checkin_id", "timestamp", "status", "expected_at", "duration_ms", "release",
-	}, checkins, siteID, f, t, tz); err != nil {
+	}, checkins, siteID, start, end); err != nil {
 		return err
 	}
 
 	deploys := `
 select d.id,r.version,d.environment,d.name,d.url,` + utc("d.date_started") + `,` + utc("d.date_finished") + `,` + utc("d.date_created") + `
 from app_deploys d join app_releases r on r.id=d.release_id
-where d.org_id=$5 and ` + apprelease.DeployApplies("$1::int") + ` and ` + inWindow("d.date_created") + `
+where d.org_id=$4 and ` + apprelease.DeployApplies("$1::int") + ` and ` + inWindow("d.date_created") + `
 order by d.id`
 	if err := e.writeRows(ctx, archive, "app_deploys.csv",
 		[]string{"deploy_id", "release", "environment", "name", "url", "started", "finished", "created"},
-		deploys, siteID, f, t, tz, orgID); err != nil {
+		deploys, siteID, start, end, orgID); err != nil {
 		return err
 	}
 
@@ -197,11 +203,11 @@ from app_releases r
 join app_release_commits rc on rc.release_id=r.id
 join app_commits c on c.id=rc.commit_id
 join app_repositories p on p.id=c.repository_id
-where r.org_id=$5 and r.id = ` + apprelease.SiteRow("r.org_id", "r.version", "$1::int") + ` and ` + inWindow("r.date_created") + `
+where r.org_id=$4 and r.id = ` + apprelease.SiteRow("r.org_id", "r.version", "$1::int") + ` and ` + inWindow("r.date_created") + `
 order by r.id,rc.position`
 	if err := e.writeRows(ctx, archive, "app_commits.csv",
 		[]string{"release", "repository", "sha", "message", "author_name", "author_email", "committed_at"},
-		commits, siteID, f, t, tz, orgID); err != nil {
+		commits, siteID, start, end, orgID); err != nil {
 		return err
 	}
 
@@ -223,12 +229,12 @@ order by c.day,c.reason,c.category`
 	series := `
 select s.id,s.name,s.kind,s.unit,s.attrs::text,` + utc("s.first_seen") + `,` + utc("s.last_seen") + `,coalesce(array_to_string(s.bounds,' '),'')
 from metric_series s
-where s.site_id=$1 and s.last_seen >= ($2::date)::timestamp at time zone $4
-  and s.first_seen < (($3::date)+1)::timestamp at time zone $4
+where s.site_id=$1 and s.last_seen >= $2::timestamptz
+  and s.first_seen < $3::timestamptz
 order by s.id`
 	if err := e.writeRows(ctx, archive, "metric_series.csv",
 		[]string{"series_id", "name", "kind", "unit", "attributes", "first_seen", "last_seen", "bounds"},
-		series, siteID, f, t, tz); err != nil {
+		series, siteID, start, end); err != nil {
 		return err
 	}
 	// Hourly metric rollups in the site's local hours; floats as text so they
@@ -299,13 +305,13 @@ select a.event_id,a.idx,a.name,a.content_type,a.size,` + utc("a.ts") + `
 from app_event_attachments a
 where a.site_id=$1 and ` + inWindow("a.ts") + `
 order by a.ts,a.event_id,a.idx`
-	if err := e.writeAttachmentList(ctx, archive, attachments, siteID, f, t, tz); err != nil {
+	if err := e.writeAttachmentList(ctx, archive, attachments, siteID, start, end); err != nil {
 		return err
 	}
 	if err := e.writeAttachmentFiles(ctx, archive, `
 select a.event_id,a.idx,a.name,a.data from app_event_attachments a
 where a.site_id=$1 and `+inWindow("a.ts")+`
-order by a.ts,a.event_id,a.idx`, siteID, f, t, tz); err != nil {
+order by a.ts,a.event_id,a.idx`, siteID, start, end); err != nil {
 		return err
 	}
 
@@ -316,11 +322,11 @@ select b.id,b.release,b.dist,b.state,
            where x.bundle_id=b.id and x.debug_id is not null),''),
  (select count(*) from app_artifact_files x where x.bundle_id=b.id),b.size,` + utc("b.created_at") + `
 from app_artifact_bundles b
-where b.org_id=$5 and (b.site_ids='{}' or $1=any(b.site_ids)) and ` + inWindow("b.created_at") + `
+where b.org_id=$4 and (b.site_ids='{}' or $1=any(b.site_ids)) and ` + inWindow("b.created_at") + `
 order by b.id`
 	if err := e.writeRows(ctx, archive, "app_artifacts.csv",
 		[]string{"bundle_id", "release", "dist", "state", "debug_ids", "file_count", "size_bytes", "created"},
-		artifacts, siteID, f, t, tz, orgID); err != nil {
+		artifacts, siteID, start, end, orgID); err != nil {
 		return err
 	}
 
@@ -329,11 +335,11 @@ order by b.id`
 select d.id,d.kind,d.debug_id,d.code_id,d.arch,d.object_name,array_to_string(d.features,' '),d.cache_state,u.size,` + utc("d.created_at") + `
 from app_debug_files d
 join app_dif_uploads u on u.id=d.upload_id
-where d.org_id=$5 and (d.site_id is null or d.site_id=$1) and ` + inWindow("d.created_at") + `
+where d.org_id=$4 and (d.site_id is null or d.site_id=$1) and ` + inWindow("d.created_at") + `
 order by d.id`
 	if err := e.writeRows(ctx, archive, "app_debug_files.csv",
 		[]string{"file_id", "kind", "debug_id", "code_id", "arch", "object_name", "features", "cache_state", "size_bytes", "created"},
-		debugFiles, siteID, f, t, tz, orgID); err != nil {
+		debugFiles, siteID, start, end, orgID); err != nil {
 		return err
 	}
 
@@ -351,11 +357,11 @@ order by d.id`
 select ` + utc("l.ts") + `,l.severity,l.service,l.environment,l.release,coalesce(encode(l.trace_id,'hex'),''),l.body,l.attributes::text
 from logs l
 where l.site_id=$1 and ` + inWindow("l.ts") + `
-  and l.ts >= $5::timestamptz - make_interval(days => coalesce(nullif((select settings->'app'->>'log_retention_days' from sites where id=$1)::int,0),7))
+  and l.ts >= $4::timestamptz - make_interval(days => coalesce(nullif((select settings->'app'->>'log_retention_days' from sites where id=$1)::int,0),7))
 order by l.ts,l.rid`
 	return e.writeRows(ctx, archive, "logs.csv", []string{
 		"timestamp", "severity", "service", "environment", "release", "trace_id", "body", "attributes",
-	}, logs, siteID, f, t, tz, e.clock())
+	}, logs, siteID, start, end, e.clock())
 }
 
 var unsafePathChars = regexp.MustCompile(`[^A-Za-z0-9._-]`)

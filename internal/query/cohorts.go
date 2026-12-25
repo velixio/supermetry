@@ -15,6 +15,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 )
 
@@ -556,7 +557,7 @@ func (e *Engine) PowerUsers(ctx context.Context, siteID int32, from, to time.Tim
 	if err := e.requireRawRange(ctx, site, from); err != nil {
 		return api.PowerUsers{}, err
 	}
-	start, end := revenueWindow(from, to, loc)
+	start, end := localday.Range(from, to, loc)
 	classes, err := e.rawClasses(ctx, site)
 	if err != nil {
 		return api.PowerUsers{}, err

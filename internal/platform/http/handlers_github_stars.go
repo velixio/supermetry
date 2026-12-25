@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"supermetry/internal/ghstars"
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/authz"
 )
 
@@ -246,7 +247,7 @@ func (h *handler) orgStarsSeries(w http.ResponseWriter, r *http.Request) {
 		// The last 12 calendar months in the repository's time zone, but not before
 		// the first event or snapshot on record.
 		local := now.In(stars.Location())
-		from = time.Date(local.Year(), local.Month()-11, 1, 0, 0, 0, 0, stars.Location())
+		from = localday.Start(time.Date(local.Year(), local.Month()-11, 1, 0, 0, 0, 0, time.UTC), stars.Location())
 		if first, ok, err := stars.FirstActivity(r.Context()); err == nil && ok && first.After(from) {
 			from = first
 		}

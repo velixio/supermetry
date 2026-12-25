@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({ useStarsAlerts: vi.fn(), useSaveStarsAlerts: vi.
 vi.mock('./alertsApi', () => api)
 vi.mock('@/features/settings/notificationApi', () => ({ useChannels: api.useChannels }))
 
+import { switchLocale } from '@/lib/i18n'
 import { StarsAlerts } from './StarsAlerts'
 import { StarsOrgProvider } from './starsOrg'
 
@@ -54,6 +55,19 @@ describe('StarsAlerts', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Owners/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Save alerts' }))
     expect(save.mutate).toHaveBeenCalledWith({ events: { star_milestone: true, star_spike: true }, channel_ids: [7, 8] }, expect.anything())
+  })
+
+  it('names the events in the language of the page, and one that it does not know as the server does', async () => {
+    const names = ['star_milestone', 'star_spike', 'unstar_surge', 'trending_entered', 'trending_left', 'brand_new']
+    await switchLocale('de')
+    try {
+      setup({ settings: { events: {}, channel_ids: [], event_kinds: names.map((kind) => ({ kind, label: `Server ${kind}`, description: 'Server text.' })) } })
+      expect(screen.getByRole('checkbox', { name: 'Sterne-Meilensteine' })).toBeInTheDocument()
+      expect(screen.getByText('Das Repository erscheint in GitHub Trending.')).toBeInTheDocument()
+      expect(screen.getAllByText(/^Server /).map((element) => element.textContent)).toEqual(['Server brand_new', 'Server text.'])
+    } finally {
+      await switchLocale('en')
+    }
   })
 
   it('links to the notification channel settings', () => {

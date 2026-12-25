@@ -19,7 +19,7 @@ const parseLoginSearch = (value: unknown): { next?: string; notice?: LoginNotice
   const search = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   return {
     ...(typeof search.next === 'string' ? { next: search.next } : {}),
-    ...(notices.includes(search.notice as LoginNotice) ? { notice: search.notice as LoginNotice } : {}),
+    notice: notices.find((item) => item === search.notice),
     ...parseSSOSearch(value),
   }
 }

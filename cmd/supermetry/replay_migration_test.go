@@ -654,3 +654,112 @@ func TestStopUsingTheStorageOfAMoveOf0139(t *testing.T) {
 		}
 	}
 }
+
+// A move that a version before 0.2.0 finished runs again. If another server moves recordings
+// at that time, the request stays until it has.
+func TestRequestStaysWhileAnotherServerMoves(t *testing.T) {
+	const key = "replay/1/2026-10-08/1.gz"
+	for _, busy := range []bool{false, true} {
+		pool, _ := testpg.New(t)
+		secret, data := bytes.Repeat([]byte{7}, 32), t.TempDir()
+		from, to := filepath.Join(data, "recordings"), filepath.Join(data, "new")
+		oldStore, err := replay.NewDiskStore(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := oldStore.Append(t.Context(), key, strings.NewReader("old")); err != nil {
+			t.Fatal(err)
+		}
+		requestReplayMove(t, pool, secret, replay.StoredStorage{Backend: "disk", Dir: from}, replay.StoredStorage{Backend: "disk", Dir: to})
+		if _, err := pool.Exec(t.Context(), `update instance_settings set settings=jsonb_set(settings,'{replay_migration,complete}','true')`); err != nil {
+			t.Fatal(err)
+		}
+		indexMovedRecording(t, pool)
+		newStore, err := replay.NewDiskStore(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store, err := withOldReplayStore(t.Context(), pool, diskStorage(to), newStore, config.ReplayEnv{}, data, secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requested := func() (stays bool) {
+			t.Helper()
+			if err := pool.QueryRow(t.Context(), `select settings ? 'replay_migration' from instance_settings`).Scan(&stays); err != nil {
+				t.Fatal(err)
+			}
+			return stays
+		}
+		run := func() {
+			t.Helper()
+			if err := runReplayMigration(t.Context(), pool, store, config.ReplayEnv{}, data, secret); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if busy {
+			tx, err := pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			if _, err := tx.Exec(t.Context(), `select pg_advisory_xact_lock(hashtext('supermetry:replay-migration'))`); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				run()
+				if !requested() {
+					t.Fatal("the request is gone before the move")
+				}
+			}
+			if err := tx.Rollback(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run()
+		if requested() {
+			t.Errorf("busy %v: the request stays after the move", busy)
+		}
+		if _, err := os.Stat(filepath.Join(from, key)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("busy %v: the file is still in the old place: %v", busy, err)
+		}
+		if _, err := os.Stat(filepath.Join(to, key)); err != nil {
+			t.Errorf("busy %v: the file is not in the new place: %v", busy, err)
+		}
+	}
+}
+
+func TestOnlyAFinishedMoveOfThisVersionEnds(t *testing.T) {
+	pool, _ := testpg.New(t)
+	if _, err := pool.Exec(t.Context(), `insert into instance_settings(id) values(true) on conflict do nothing`); err != nil {
+		t.Fatal(err)
+	}
+	for move, ends := range map[string]bool{
+		`{"complete":true,"version":1}`:          true,
+		`{"complete":true,"version":2}`:          true,
+		`{"complete":true}`:                      false,
+		`{"complete":true,"version":0}`:          false,
+		`{"complete":true,"version":null}`:       false,
+		`{"complete":true,"version":""}`:         false,
+		`{"complete":true,"version":"1"}`:        false,
+		`{"complete":true,"version":"x"}`:        false,
+		`{"complete":true,"version":[1]}`:        false,
+		`{"complete":true,"version":{"a":1}}`:    false,
+		`{"complete":"x","version":1}`:           false,
+		`{"complete":false,"version":1}`:         false,
+		`{"version":1}`:                          false,
+		`{"complete":true,"version":1,"left":2}`: false,
+		`null`:                                   false,
+		`[]`:                                     false,
+	} {
+		if _, err := pool.Exec(t.Context(), `update instance_settings set settings=jsonb_build_object('replay_migration',$1::jsonb,'other',1)`, move); err != nil {
+			t.Fatal(err)
+		}
+		if err := endFinishedMove(t.Context(), pool); err != nil {
+			t.Errorf("%s: %v", move, err)
+		}
+		var stays, other bool
+		if err := pool.QueryRow(t.Context(), `select settings ? 'replay_migration', settings ? 'other' from instance_settings`).Scan(&stays, &other); err != nil || stays == ends || !other {
+			t.Errorf("%s: the request stays %v, the other settings %v, %v", move, stays, other, err)
+		}
+	}
+}

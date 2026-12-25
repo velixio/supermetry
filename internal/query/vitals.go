@@ -12,6 +12,7 @@ import (
 
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
 )
@@ -186,8 +187,7 @@ func normalizeVitals(req api.VitalsRequest, site sites.Site, now, boundary time.
 	if days > maxVitalsTimeseriesDays {
 		return normalizedVitals{}, inputError(fmt.Sprintf("Web Vitals trends support at most %d days per request", maxVitalsTimeseriesDays))
 	}
-	fromTimestamp := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
-	toTimestamp := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
+	fromTimestamp, toTimestamp := localday.Range(from, to, location)
 	return normalizedVitals{
 		siteID:           req.SiteId,
 		retentionClasses: []int16{int16(site.Retention)},

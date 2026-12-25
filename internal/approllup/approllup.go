@@ -16,6 +16,7 @@ import (
 
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
 )
@@ -120,8 +121,22 @@ func location(name string) *time.Location {
 // Only the year, month and day of day are used. Bounds are computed in Go so
 // the database needs no time zone data for the site's zone.
 func DayBounds(day time.Time, loc *time.Location) (start, end time.Time) {
+	return localday.Range(day, day, loc)
+}
+
+// lastHourMoved says whether servers up to 0.2.0 stored the last hour of the day with the day
+// after it, and returns where they ended the day. That was so in some zones when the day after
+// begins at 01:00. What they have stored stays as it is, so both days have to follow the same
+// rule, or that hour would be counted twice or not at all. A new server sees to that. An older
+// one that still runs then does not: from min(lookback, 6) days after the day after on, it can
+// store that hour, 23:00 to 23:59, with the day after while the day before has it already, in the
+// active installs and, depending on the lookback, in the events too. With a lookback of one day
+// this can happen in an ordinary update, when both servers run on that day and the next.
+func lastHourMoved(day time.Time, loc *time.Location) (end time.Time, moved bool) {
+	_, right := DayBounds(day, loc)
 	y, m, d := day.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, loc), time.Date(y, m, d+1, 0, 0, 0, 0, loc)
+	end = time.Date(y, m, d+1, 0, 0, 0, 0, loc)
+	return end, end.Before(right)
 }
 
 // RecomputeDay replaces the site's rollup rows for one site-local day in one
@@ -130,19 +145,26 @@ func DayBounds(day time.Time, loc *time.Location) (start, end time.Time) {
 // every whole hour the day touches is recomputed from all events in that hour:
 // both neighbouring days then write the same count.
 func RecomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time) error {
-	return recomputeDay(ctx, pool, siteID, day, true, false)
+	return recomputeDay(ctx, pool, siteID, day, true, false, false)
 }
 
 // recomputeDay replaces the rollups of app events and sessions if health is set.
 // It replaces the active installs of the day too. With keepActive, when part of the
 // raw data may have expired, it only adds to them: installs that are missing, and
-// higher numbers of installs that are stored. Nothing is lowered or deleted.
-func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time, health, keepActive bool) error {
+// higher numbers of installs that are stored. Nothing is lowered or deleted. nextKept is
+// keepActive of the day after: then that day keeps an hour of this one, if it has it.
+func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day time.Time, health, keepActive, nextKept bool) error {
 	var zone string
 	if err := pool.QueryRow(ctx, `select timezone from sites where id = $1`, siteID).Scan(&zone); err != nil {
 		return fmt.Errorf("load site time zone: %w", err)
 	}
 	start, end := DayBounds(day, location(zone))
+	activeEnd := end
+	if keepActive && nextKept {
+		if before, moved := lastHourMoved(day, location(zone)); moved {
+			activeEnd = before
+		}
+	}
 	hourFrom := start.UTC().Truncate(time.Hour)
 	hourTo := end.UTC().Truncate(time.Hour)
 	if hourTo.Before(end.UTC()) {
@@ -170,7 +192,7 @@ select $1, $2::date, a.* from (` + ActiveDaySelect + `) a`
 		} else {
 			statements = append(statements, statement{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2`, []any{siteID, date}})
 		}
-		statements = append(statements, statement{"insert app active day", insertActive, []any{siteID, date, start, end}})
+		statements = append(statements, statement{"insert app active day", insertActive, []any{siteID, date, start, activeEnd}})
 		ofHealth := []statement{
 			{"clear issue daily", `delete from app_issue_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert issue daily", `
@@ -298,7 +320,20 @@ func RecomputeRecent(ctx context.Context, pool *pgxpool.Pool, targets []Target, 
 				return done, errors.Join(append(errs, err)...)
 			}
 			d := time.Date(today.Year(), today.Month(), today.Day()-back, 0, 0, 0, 0, time.UTC)
-			if err := recomputeDay(ctx, pool, t.SiteID, d, true, back > completeDays); err != nil {
+			if before := d.AddDate(0, 0, -1); back > 0 && back == t.LookbackDays {
+				if _, moved := lastHourMoved(before, loc); moved {
+					// Both days change together: the day before is counted again too, or neither.
+					if back >= completeDays {
+						continue
+					}
+					if err := recomputeDay(ctx, pool, t.SiteID, before, true, false, false); err != nil {
+						errs = append(errs, fmt.Errorf("site %d day %s: %w", t.SiteID, before.Format(time.DateOnly), err))
+						continue
+					}
+					done++
+				}
+			}
+			if err := recomputeDay(ctx, pool, t.SiteID, d, true, back > completeDays, back-1 > completeDays); err != nil {
 				errs = append(errs, fmt.Errorf("site %d day %s: %w", t.SiteID, d.Format(time.DateOnly), err))
 				continue
 			}
@@ -394,7 +429,8 @@ order by app.id`)
 			if err := ctx.Err(); err != nil {
 				return done, errors.Join(append(errs, err)...)
 			}
-			if err := recomputeDay(ctx, pool, s.id, d, !d.Before(health), d.Before(to.AddDate(0, 0, -completeDays))); err != nil {
+			complete := to.AddDate(0, 0, -completeDays) // from this day on
+			if err := recomputeDay(ctx, pool, s.id, d, !d.Before(health), d.Before(complete), d.AddDate(0, 0, 1).Before(complete)); err != nil {
 				errs = append(errs, fmt.Errorf("site %d day %s: %w", s.id, d.Format(time.DateOnly), err))
 				continue
 			}

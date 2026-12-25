@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ func TestEvaluatorUsesExactTrafficWindowsAndCooldown(t *testing.T) {
 		{ID: 2, SiteID: 10, Kind: AlertTrafficDrop, Threshold: 50, ChannelIDs: []int64{1}, Enabled: true},
 		{ID: 3, SiteID: 10, Kind: AlertTrafficSpike, Threshold: 1, ChannelIDs: []int64{1}, Enabled: true, LastFiredAt: &lastFired},
 	}}
-	source := &fakeMetricSource{visitorValues: []float64{40, 100}}
+	source := &fakeMetricSource{drop: VisitorDrop{Value: 40, Baseline: 100, From: now.Add(-24 * time.Hour), To: now}}
 	deliverer := &fakeDeliverer{}
 	active := &fakeActiveVisitors{visitors: 120}
 	evaluator := NewEvaluator(repo, source, staticRegistry{site: sites.Site{ID: 10, TZ: time.UTC}}, active, deliverer, func() time.Time { return now })
@@ -26,26 +27,35 @@ func TestEvaluatorUsesExactTrafficWindowsAndCooldown(t *testing.T) {
 	if err := evaluator.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(source.visitorCalls) != 2 {
-		t.Fatalf("visitor calls = %d, want 2", len(source.visitorCalls))
-	}
-	want := []metricCall{
-		{siteID: 10, from: now.Add(-24 * time.Hour), to: now},
-		{siteID: 10, from: now.Add(-8 * 24 * time.Hour), to: now.Add(-7 * 24 * time.Hour)},
+	if want := (metricCall{siteID: 10, to: now}); len(source.dropCalls) != 1 || source.dropCalls[0] != want {
+		t.Fatalf("traffic drop calls = %+v, want one %+v", source.dropCalls, want)
 	}
 	if active.siteID != 10 || !active.since.Equal(now.Add(-time.Hour)) {
 		t.Fatalf("active visitor window = site %d since %v", active.siteID, active.since)
-	}
-	for i := range want {
-		if source.visitorCalls[i] != want[i] {
-			t.Errorf("visitor call %d = %+v, want %+v", i, source.visitorCalls[i], want[i])
-		}
 	}
 	if len(deliverer.notifications) != 2 {
 		t.Fatalf("deliveries = %d, want spike and drop", len(deliverer.notifications))
 	}
 	if len(repo.marked) != 2 {
 		t.Fatalf("marked = %v, want alerts 1 and 2", repo.marked)
+	}
+}
+
+// Yesterday stays the same all day, so one message about it is enough.
+func TestTrafficDropOfAWholeDayFiresOncePerDay(t *testing.T) {
+	kathmandu := mustLocation(t, "Asia/Kathmandu")
+	now := time.Date(2026, 10, 8, 12, 30, 0, 0, kathmandu)
+	today, yesterday := now.Add(-12*time.Hour), now.Add(-13*time.Hour)
+	repo := &fakeRepository{}
+	for id, last := range []*time.Time{nil, &today, &yesterday} {
+		repo.alerts = append(repo.alerts, Alert{ID: int64(id + 1), SiteID: 10, Kind: AlertTrafficDrop, Threshold: 50, ChannelIDs: []int64{1}, Enabled: true, LastFiredAt: last})
+	}
+	source := &fakeMetricSource{drop: VisitorDrop{Value: 40, Baseline: 100, WholeDay: true}}
+	if err := NewEvaluator(repo, source, staticRegistry{site: sites.Site{ID: 10, TZ: kathmandu}}, &fakeActiveVisitors{}, &fakeDeliverer{}, func() time.Time { return now }).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(repo.marked, []int64{1, 3}) {
+		t.Fatalf("marked = %v, want alerts 1 and 3", repo.marked)
 	}
 }
 
@@ -82,7 +92,7 @@ func TestEvaluatorUsesSiteLocalDayForGoalAndCooldown(t *testing.T) {
 func TestEvaluatorRetriesOnlyFailedChannelsBeforeMarkingFired(t *testing.T) {
 	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 	repo := &fakeRepository{alerts: []Alert{{ID: 7, SiteID: 10, Kind: AlertTrafficSpike, Threshold: 1, ChannelIDs: []int64{1, 2}, Enabled: true}}}
-	source := &fakeMetricSource{visitorValues: []float64{2}}
+	source := &fakeMetricSource{}
 	deliverer := &fakeDeliverer{failAt: 1}
 	evaluator := NewEvaluator(repo, source, staticRegistry{site: sites.Site{ID: 10, TZ: time.UTC}}, &fakeActiveVisitors{visitors: 2}, deliverer, func() time.Time { return now })
 
@@ -247,7 +257,7 @@ func TestEvaluatorConsumesEvaluationWithNoEnabledChannels(t *testing.T) {
 func TestEvaluatorReportsDeliveryFailureOnceWithoutChannelSecrets(t *testing.T) {
 	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 	repo := &fakeRepository{alerts: []Alert{{ID: 7, SiteID: 10, Kind: AlertTrafficSpike, Threshold: 1, ChannelIDs: []int64{8}, Enabled: true}}}
-	source := &fakeMetricSource{visitorValues: []float64{2}}
+	source := &fakeMetricSource{}
 	deliverer := &fakeDeliverer{failAt: 1}
 	var failures []deliveryFailure
 	evaluator := NewEvaluator(repo, source, staticRegistry{site: sites.Site{ID: 10, TZ: time.UTC}}, &fakeActiveVisitors{visitors: 2}, deliverer, func() time.Time { return now }, func(alertID, channelID int64, kind ChannelKind, err error) {
@@ -278,9 +288,9 @@ type metricCall struct {
 }
 
 type fakeMetricSource struct {
-	visitorValues    []float64
+	drop             VisitorDrop
 	conversionValues []float64
-	visitorCalls     []metricCall
+	dropCalls        []metricCall
 	conversionCalls  []metricCall
 }
 
@@ -296,11 +306,9 @@ func (f *fakeActiveVisitors) ActiveSince(siteID int32, since time.Time) (int, []
 	return f.visitors, nil
 }
 
-func (f *fakeMetricSource) Visitors(_ context.Context, site sites.Site, from, to time.Time) (float64, error) {
-	f.visitorCalls = append(f.visitorCalls, metricCall{siteID: site.ID, from: from, to: to})
-	value := f.visitorValues[0]
-	f.visitorValues = f.visitorValues[1:]
-	return value, nil
+func (f *fakeMetricSource) VisitorDrop(_ context.Context, site sites.Site, now time.Time) (VisitorDrop, error) {
+	f.dropCalls = append(f.dropCalls, metricCall{siteID: site.ID, to: now})
+	return f.drop, nil
 }
 
 func (f *fakeMetricSource) Conversions(_ context.Context, site sites.Site, goalID int64, from, to time.Time) (float64, error) {

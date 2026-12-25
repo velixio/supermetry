@@ -6,6 +6,14 @@ export const dataStarsAlerts = {
   description: 'Send a message to your notification channels when something notable happens to this repository. Messages carry the repository name, counts and a link, never the names of people.',
   loading: 'Loading alert settings',
   events: 'Alert me when',
+  // The names and descriptions that the server sends for each event (internal/ghstars/alerts.go), which are only in English.
+  kinds: {
+    star_milestone: { label: 'Star milestones', description: 'The repository reaches a round star count such as 100, 500 or 1,000.' },
+    star_spike: { label: 'Star spikes', description: 'Stars arrive much faster than usual.' },
+    unstar_surge: { label: 'Unstar surges', description: 'An unusual number of stars is removed in a short time.' },
+    trending_entered: { label: 'Entered trending', description: 'The repository appears on GitHub trending.' },
+    trending_left: { label: 'Left trending', description: 'The repository drops off GitHub trending.' },
+  },
   channels: 'Send to',
   noChannels: 'This organization has no notification channels yet.',
   manageChannels: 'Add or edit notification channels',

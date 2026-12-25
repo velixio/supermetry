@@ -14,7 +14,7 @@ import { sso } from '@/messages/sso'
 export const Route = createFileRoute('/reset/$token')({
   // setup=1 marks the first-password link of a newly created account.
   validateSearch: (search: Record<string, unknown>): { setup?: boolean } =>
-    search.setup === 1 || search.setup === '1' || search.setup === true ? { setup: true } : {},
+    ({ setup: search.setup === 1 || search.setup === '1' || search.setup === true || undefined }),
   component: ResetRoute,
 })
 

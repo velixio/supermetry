@@ -29,7 +29,11 @@ func newLateApp(t *testing.T, pool *pgxpool.Pool, app int32) *lateApp {
 	t.Helper()
 	l := &lateApp{T: t, pool: pool, intake: appingest.NewIntake(appingest.Config{}),
 		app: sites.Site{ID: app, Kind: sites.KindApp, TZ: time.UTC, App: &sites.AppConfig{MaxReportAgeDays: 7, HashSecret: appTestSecret}}}
-	l.exec(`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'injected'; end $$`)
+	// The function reads a switch: to drop the trigger, recovers would need a lock on a
+	// table that the writer uses at that moment, which can end in a deadlock.
+	l.exec(`create table refusing as select 1`)
+	l.exec(`create function refuse() returns trigger language plpgsql as $$ begin
+if exists (select from refusing) then raise exception 'injected'; end if; return new; end $$`)
 	l.exec(`create trigger refuse before insert on app_events for each row when (new.event_id like 'waits%') execute function refuse()`)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -70,7 +74,7 @@ func (l *lateApp) arrives(ago time.Duration, e appingest.Event) {
 
 func (l *lateApp) recovers() {
 	l.Helper()
-	l.exec(`drop trigger refuse on app_events`)
+	l.exec(`delete from refusing`)
 }
 
 // stored waits for the event and says which hashes and how many details it has.

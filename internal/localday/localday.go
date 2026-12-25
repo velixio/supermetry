@@ -1,0 +1,43 @@
+// Package localday says when a calendar day begins in a time zone.
+//
+// It is not always at midnight. In some zones the clock goes from 23:59 to 01:00 on the day
+// that it changes: then the day begins at 01:00, while time.Date gives 23:00 of the day before
+// in zones west of UTC. In others midnight comes twice, and the day begins at the first one.
+// AddDate does not help either: the day after one that began at 01:00 begins at midnight.
+package localday
+
+import "time"
+
+// Start returns the first moment of the year, month and day of day in loc. The time and the
+// zone of day do not matter. A day that the zone left out begins when the next one does.
+func Start(day time.Time, loc *time.Location) time.Time {
+	year, month, date := day.Date()
+	return start(year, month, date, loc)
+}
+
+// Range returns the half-open interval from the start of the first day to the end of the last.
+func Range(first, last time.Time, loc *time.Location) (from, to time.Time) {
+	year, month, date := last.Date()
+	return Start(first, loc), start(year, month, date+1, loc)
+}
+
+func start(year int, month time.Month, date int, loc *time.Location) time.Time {
+	at := time.Date(year, month, date, 0, 0, 0, 0, loc)
+	_, offset := at.Zone()
+	shown := at.Unix() + int64(offset) // what the clock shows, as if it were UTC
+	began, ends := at.ZoneBounds()
+	switch midnight := time.Date(year, month, date, 0, 0, 0, 0, time.UTC).Unix(); {
+	case shown < midnight:
+		return ends // the clock skips midnight then
+	case shown > midnight:
+		return began
+	case began.IsZero():
+		return at
+	}
+	// The clock shows midnight. If it was set back shortly before, it did so already.
+	_, before := began.Add(-time.Second).Zone()
+	if back := time.Duration(before-offset) * time.Second; at.Sub(began) < back {
+		return at.Add(-back)
+	}
+	return at
+}

@@ -13,6 +13,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
 )
@@ -143,8 +144,7 @@ func buildRetentionSQLFor(req api.RetentionRequest, classes []int16, location *t
 	if location == nil {
 		location = time.UTC
 	}
-	startTS := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, location)
-	endTS := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, location).AddDate(0, 0, 1)
+	startTS, endTS := localday.Range(from, to, location)
 	fromArg, toArg := builder.arg(dateParam(from)), builder.arg(dateParam(to))
 	startArg, endArg := builder.arg(startTS), builder.arg(endTS)
 	conditions = constrainReportEventTimes(conditions, startArg, endArg)

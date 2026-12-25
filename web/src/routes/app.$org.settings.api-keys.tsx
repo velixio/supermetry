@@ -4,7 +4,7 @@ import { useOrganization } from "@/features/settings/routeContext";
 
 export const Route = createFileRoute("/app/$org/settings/api-keys")({
   validateSearch: (search: Record<string, unknown>): { create?: 1 } =>
-    search.create === 1 || search.create === "1" || search.create === true ? { create: 1 } : {},
+    ({ create: search.create === 1 || search.create === "1" || search.create === true ? 1 : undefined }),
   component: ApiKeysRoute,
 });
 

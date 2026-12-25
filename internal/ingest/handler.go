@@ -21,6 +21,7 @@ import (
 	"supermetry/internal/dropstats"
 	"supermetry/internal/enrich"
 	"supermetry/internal/health"
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/refusedhosts"
 	"supermetry/internal/salts"
@@ -320,8 +321,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	visitorID := salts.VisitorID(salt, site.ID, ip.String(), ua)
 	var previousVisitorID int64
 	localNow := eventTime.In(site.TZ)
-	localMidnight := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, site.TZ)
-	if localNow.Sub(localMidnight) <= previousSaltWindow {
+	dayStart := localday.Start(localNow, site.TZ)
+	if localNow.Sub(dayStart) <= previousSaltWindow {
 		if previousSalt, found := h.Salts.For(localDay.AddDate(0, 0, -1)); found {
 			previousVisitorID = salts.VisitorID(previousSalt, site.ID, ip.String(), ua)
 		}

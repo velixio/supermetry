@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/mail"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
@@ -53,8 +54,16 @@ var errNotLoaded = errors.New("load alerts")
 // errPostponed means that a channel was not tried in this run.
 var errPostponed = errors.New("delivery waits for the next run")
 
+// VisitorDrop has the visitors from From to To, and as Baseline those of the same
+// time a week earlier.
+type VisitorDrop struct {
+	Value, Baseline float64
+	From, To        time.Time
+	WholeDay        bool // a complete local day, which stays the same until the next
+}
+
 type MetricSource interface {
-	Visitors(context.Context, sites.Site, time.Time, time.Time) (float64, error)
+	VisitorDrop(ctx context.Context, site sites.Site, now time.Time) (VisitorDrop, error)
 	Conversions(context.Context, sites.Site, int64, time.Time, time.Time) (float64, error)
 }
 
@@ -226,19 +235,19 @@ func (e *Evaluator) evaluate(ctx context.Context, alert Alert, now time.Time) er
 		if withinCooldown(alert.LastFiredAt, now, trafficCooldown) {
 			return nil
 		}
-		from, to = now.Add(-24*time.Hour), now
-		value, err = e.metrics.Visitors(ctx, site, from, to)
-		if err == nil {
-			var baseline float64
-			baseline, err = e.metrics.Visitors(ctx, site, now.Add(-8*24*time.Hour), now.Add(-7*24*time.Hour))
-			fire = baseline > 0 && value < baseline*alert.Threshold/100
+		var drop VisitorDrop
+		drop, err = e.metrics.VisitorDrop(ctx, site, now)
+		if drop.WholeDay && firedOnLocalDay(alert.LastFiredAt, now.In(site.TZ), site.TZ) {
+			return err
 		}
+		from, to, value = drop.From, drop.To, drop.Value
+		fire = drop.Baseline > 0 && value < drop.Baseline*alert.Threshold/100
 	case AlertGoalReached:
 		if alert.GoalID == nil {
 			return errors.New("goal alert has no goal")
 		}
 		localNow := now.In(site.TZ)
-		from = time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, site.TZ)
+		from = localday.Start(localNow, site.TZ)
 		to = now
 		if firedOnLocalDay(alert.LastFiredAt, localNow, site.TZ) {
 			return nil
