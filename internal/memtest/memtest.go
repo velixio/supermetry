@@ -17,7 +17,35 @@ const items = 2
 // once the results are dropped. Each call must read its own copy of the input.
 // Not for parallel tests, and not with the race detector, which needs memory of
 // its own.
+//
+// The runtime and other goroutines also take and free memory now and then, for
+// example for a new thread, and one measurement can contain that. What a result
+// keeps is there each time, so Kept measures until two results in a row agree.
 func Kept(parse func() any) int {
+	return agreed(func() int { return keptOnce(parse) })
+}
+
+const (
+	tolerance = 1 << 10
+	attempts  = 10
+)
+
+// agreed returns the smaller of the first two values in a row that differ by no
+// more than the tolerance, or the median of all attempts.
+func agreed(measure func() int) int {
+	values := []int{measure()}
+	for len(values) < attempts {
+		last, next := values[len(values)-1], measure()
+		if max(last, next)-min(last, next) <= tolerance {
+			return min(last, next)
+		}
+		values = append(values, next)
+	}
+	slices.Sort(values)
+	return values[len(values)/2]
+}
+
+func keptOnce(parse func() any) int {
 	kept := make([]any, items)
 	for i := range kept {
 		kept[i] = parse()
