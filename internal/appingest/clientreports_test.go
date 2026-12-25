@@ -2,6 +2,7 @@ package appingest
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -49,5 +50,21 @@ func TestClientReportsKeepCountsWhenFlushFails(t *testing.T) {
 	var q int64
 	if err := pool.QueryRow(context.Background(), `select quantity from app_client_reports where site_id=7`).Scan(&q); err != nil || q != 2 {
 		t.Fatalf("quantity = %d err=%v", q, err)
+	}
+}
+
+// Two servers that lock the same rows in different orders deadlock.
+func TestClientReportsAreStoredInOneOrder(t *testing.T) {
+	pool, _, _ := writerFixture(t)
+	c := NewClientReports(pool, 0)
+	for i := range 30 {
+		c.Add(7, testNow, "sample_rate", fmt.Sprintf("c%02d", i), 1)
+	}
+	if err := c.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var sorted bool
+	if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(row(category) order by ctid)=array_agg(row(category) order by category) from app_client_reports`).Scan(&sorted); err != nil || !sorted {
+		t.Errorf("30 rows in one order: %t, %v", sorted, err)
 	}
 }

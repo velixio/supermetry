@@ -3,8 +3,11 @@ package db
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/testpg"
 )
@@ -97,16 +100,49 @@ func TestLongMigrationIsNotEnded(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `select count(*) from long_work`).Scan(&rows); err != nil || rows != 1 {
 		t.Errorf("%d rows, %v", rows, err)
 	}
-	// The connections stay in the pool, without the limits.
-	conns := pool.AcquireAllIdle(t.Context())
-	if len(conns) < 2 {
-		t.Errorf("%d connections to look at", len(conns))
+	if n := connsWithoutLimits(t, pool); n < 2 {
+		t.Errorf("%d connections to look at", n)
 	}
+}
+
+// connsWithoutLimits looks at the connections that stay in the pool, and returns how many.
+func connsWithoutLimits(t *testing.T, pool *pgxpool.Pool) int {
+	t.Helper()
+	conns := pool.AcquireAllIdle(t.Context())
 	for _, conn := range conns {
 		var transaction, session string
 		if err := conn.QueryRow(t.Context(), `select current_setting('idle_in_transaction_session_timeout'), current_setting('idle_session_timeout')`).Scan(&transaction, &session); err != nil || transaction != "0" || session != "0" {
 			t.Errorf("left on the connection: %s and %s, %v", transaction, session, err)
 		}
 		conn.Release()
+	}
+	return len(conns)
+}
+
+// The limits also go when the server does not get its turn.
+func TestNoLimitsStayWithoutTheMigrationLock(t *testing.T) {
+	t.Parallel()
+	direct, _ := testpg.New(t)
+	other, err := direct.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Release()
+	if _, err := other.Exec(t.Context(), `select pg_advisory_lock(hashtext('supermetry:migrate:' || current_schema()))`); err != nil {
+		t.Fatal(err)
+	}
+	defer other.Exec(context.Background(), `select pg_advisory_unlock_all()`)
+	config := direct.Config()
+	config.ConnConfig.RuntimeParams["lock_timeout"] = "200ms"
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := Migrate(t.Context(), pool); err == nil || !strings.Contains(err.Error(), "lock migrations") {
+		t.Fatalf("the lock was free: %v", err)
+	}
+	if n := connsWithoutLimits(t, pool); n != 1 {
+		t.Errorf("%d connections to look at", n)
 	}
 }

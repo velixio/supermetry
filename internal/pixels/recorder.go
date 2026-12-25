@@ -1,8 +1,11 @@
 package pixels
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -100,7 +103,10 @@ func (r *Recorder) Run(ctx context.Context) error {
 func PoolWriter(pool *pgxpool.Pool) WriteFunc {
 	return func(ctx context.Context, rows map[ViewKey]int64) error {
 		batch := &pgx.Batch{}
-		for k, n := range rows {
+		// In one order: two servers that lock the same rows in different orders deadlock.
+		for _, k := range slices.SortedFunc(maps.Keys(rows), func(a, b ViewKey) int {
+			return cmp.Or(cmp.Compare(a.PixelID, b.PixelID), cmp.Compare(a.Day, b.Day), cmp.Compare(a.Country, b.Country), cmp.Compare(a.Via, b.Via))
+		}) {
 			batch.Queue(`
 				with counted as (
 					update pixels set total_views = total_views + $5 where id=$1 returning id
@@ -109,7 +115,7 @@ func PoolWriter(pool *pgxpool.Pool) WriteFunc {
 				select id, $2::date, $3, $4, $5 from counted
 				on conflict (pixel_id, day, country, via)
 				do update set views = pixel_views_daily.views + excluded.views`,
-				k.PixelID, k.Day, k.Country, k.Via, n)
+				k.PixelID, k.Day, k.Country, k.Via, rows[k])
 		}
 		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			return tx.SendBatch(ctx, batch).Close()

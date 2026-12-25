@@ -110,3 +110,28 @@ func TestFlushAndPrimeAcrossRestart(t *testing.T) {
 		t.Fatalf("flush for a missing site: %v", err)
 	}
 }
+
+// Two servers that lock the same rows in different orders deadlock.
+func TestCountsAreStoredInOneOrder(t *testing.T) {
+	pool, _ := testpg.New(t)
+	if err := db.Migrate(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `insert into orgs(id,name,slug) overriding system value values(1,'Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value
+select n,1,'appquota'||lpad(n::text,4,'0'),'App','UTC',30,'app' from generate_series(1,30) n`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+	tr := obsquota.New(pool, clock(&now))
+	for site := range int32(30) {
+		tr.Take(site+1, obsquota.ClassLogs, 1, 1000)
+	}
+	if err := tr.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var sorted bool
+	if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(row(site_id) order by ctid)=array_agg(row(site_id) order by site_id) from obs_ingest_daily`).Scan(&sorted); err != nil || !sorted {
+		t.Errorf("30 rows in one order: %t, %v", sorted, err)
+	}
+}

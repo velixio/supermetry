@@ -8,10 +8,15 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- When two servers with one database store errors of the same issues at the same time, also of merged ones, they take the issues in one order. Before, this could end in a deadlock: PostgreSQL ended one of the writes, and its errors were stored about a second later. Sessions, visits, profiles, heatmaps, metric series, span groups and the counters of links, pixels and quotas are written in one order now, too.
+- Changing or merging several issues at the moment when new errors of the same issues are stored no longer ends with "Internal server error" and without the change. Both take the issues in the same order now. If they still meet in a deadlock, for example because an issue was merged at the same moment, the server makes the change again, which can take a second or two.
+- When the server stops while the database is away, the log no longer says that the events of lost error details are stored. It says that they may be lost too.
+- The overview of all projects compares 7 and 30 days with the whole period before. For projects in time zones west of UTC, the first day of that period was missing, so the change was shown too high. Stored data was right.
 - The pages of the instance administration no longer jump while they load, for example in German. Their tabs stay in one line, which scrolls sideways where there is not enough room.
 - Cohorts: the name that screen readers and voice control get for "Use as filter" now contains this text, in every language.
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
+- Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
 
 ## v0.2.0 (2026-12-25)
 
