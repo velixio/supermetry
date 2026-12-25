@@ -94,6 +94,10 @@ type Dict struct {
 	logger            *slog.Logger
 	warnMu            sync.Mutex
 	warnings          [Hostname + 1]capacityWarning
+
+	// stored counts the names in the database without OtherValue, also those that wait
+	// for their deletion: they take up room until then. Used only with the kindMu.
+	stored [Hostname + 1]int
 }
 
 type capacityWarning struct {
@@ -281,6 +285,7 @@ func (d *Dict) IDsForSite(ctx context.Context, siteID int32, kind Kind, values [
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	d.stored[kind] = regularEntries
 	for _, entry := range entries {
 		d.store(entry.kind, entry.id, entry.value, entry.firstSite)
 	}
@@ -400,6 +405,10 @@ func (d *Dict) Load(ctx context.Context) error {
 		}
 	}()
 
+	if err := d.countStored(ctx); err != nil {
+		return err
+	}
+
 	// The server reloads every 30 seconds, and nearly always nothing has changed.
 	// Compare first, so that a large dictionary is not rebuilt each time.
 	if len(d.byID) != 0 {
@@ -461,6 +470,32 @@ func (d *Dict) Load(ctx context.Context) error {
 	return nil
 }
 
+// countStored counts the names of every kind as the admission does. The caller holds
+// every kindMu.
+func (d *Dict) countStored(ctx context.Context) error {
+	rows, err := d.pool.Query(ctx, `SELECT kind, count(*) FROM dict WHERE value<>$1 GROUP BY kind`, OtherValue)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var stored [Hostname + 1]int
+	for rows.Next() {
+		var kind Kind
+		var names int
+		if err := rows.Scan(&kind, &names); err != nil {
+			return err
+		}
+		if kind >= Path && kind <= Hostname {
+			stored[kind] = names
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	d.stored = stored
+	return nil
+}
+
 // Len returns the number of cached entries for kind.
 func (d *Dict) Len(kind Kind) int {
 	d.mu.RLock()
@@ -510,11 +545,13 @@ func (d *Dict) regularEntriesLocked(kind Kind) int {
 	return entries
 }
 
+// updateFill reports how full a kind is: 1 means that no new name is admitted. The caller
+// holds the kindMu.
 func (d *Dict) updateFill(kind Kind) {
-	d.mu.RLock()
-	entries := len(d.byID[kind])
-	d.mu.RUnlock()
-	ratio := float64(entries) / float64(d.maxEntriesPerKind)
+	ratio := 1.0
+	if room := d.maxEntriesPerKind - 1; d.stored[kind] < room { // one place is for OtherValue
+		ratio = float64(d.stored[kind]) / float64(room)
+	}
 	health.SetDimensionDictionaryFill(int(kind), ratio)
 
 	day := time.Now().Format(time.DateOnly)
@@ -686,6 +723,9 @@ func (d *Dict) changeEntries(ctx context.Context, kind Kind, sql string, ids []i
 			}
 		}
 		d.mu.Unlock()
+	}
+	if sql == deleteSQL {
+		d.stored[kind] = max(d.stored[kind]-len(entries), 0)
 	}
 	d.updateFill(kind)
 	return len(entries), nil

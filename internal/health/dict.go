@@ -11,12 +11,30 @@ var dimensionDictionaryKinds = [...]string{
 var dimensionDictionaryFill [len(dimensionDictionaryKinds)]Gauge
 
 // SetDimensionDictionaryFill records the fraction of one dictionary kind's
-// configured capacity that is currently cached.
+// configured capacity that is in use.
 func SetDimensionDictionaryFill(kind int, ratio float64) {
 	if kind < 0 || kind >= len(dimensionDictionaryFill) {
 		return
 	}
 	dimensionDictionaryFill[kind].Store(ratio)
+}
+
+// DictionaryFill is how full one kind of names is, from 0 to 1.
+type DictionaryFill struct {
+	Kind string
+	Fill float64
+}
+
+// DimensionDictionaryFill returns the kinds that something writes. Names of
+// properties have a kind too, but are stored with their events.
+func DimensionDictionaryFill() []DictionaryFill {
+	fills := make([]DictionaryFill, 0, len(dimensionDictionaryKinds))
+	for kind, name := range dimensionDictionaryKinds {
+		if name != "prop_key" {
+			fills = append(fills, DictionaryFill{Kind: name, Fill: dimensionDictionaryFill[kind].Load()})
+		}
+	}
+	return fills
 }
 
 func addDimensionDictionaryFill(snapshot map[string]float64) {
