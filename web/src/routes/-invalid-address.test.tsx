@@ -51,3 +51,7 @@ describe('a value in the address that is not one of the choices', () => {
     expect(String(pageSearch(`${path}?${key}=${valid}`)[key])).toBe(valid === '1' && key === 'setup' ? 'true' : valid)
   })
 })
+
+it.each(['true', 'false', '12', '1e3', 'null', 'anna'])('the administration lists search for %s as text', (word) => {
+  for (const list of ['users', 'organizations', 'sites']) expect(pageSearch(`/app/admin/${list}?q=${word}`).q).toBe(word)
+})
