@@ -27,6 +27,9 @@ const FlushInterval = 60 * time.Second
 // historyDays is how long obs_ingest_daily rows are kept.
 const historyDays = 90
 
+// closeLimit is how long Close may take.
+const closeLimit = 10 * time.Second
+
 type key struct {
 	site  int32
 	day   string // 2006-01-02, UTC
@@ -48,8 +51,12 @@ type Tracker struct {
 	mu sync.Mutex
 	m  map[key]*counts
 
-	stop chan struct{}
-	done chan struct{}
+	flushEvery time.Duration
+	closeLimit time.Duration
+
+	stop     chan struct{}
+	done     chan struct{}
+	stopWork context.CancelFunc // ends a flush under way
 }
 
 // New builds a tracker. pool may be nil (memory only); now may be nil.
@@ -57,7 +64,7 @@ func New(pool *pgxpool.Pool, now func() time.Time) *Tracker {
 	if now == nil {
 		now = time.Now
 	}
-	return &Tracker{pool: pool, now: now, m: map[key]*counts{}}
+	return &Tracker{pool: pool, now: now, m: map[key]*counts{}, flushEvery: FlushInterval, closeLimit: closeLimit}
 }
 
 func (t *Tracker) day() string { return t.now().UTC().Format(time.DateOnly) }
@@ -256,9 +263,11 @@ func (t *Tracker) prune(ctx context.Context) {
 func (t *Tracker) Start() {
 	t.stop = make(chan struct{})
 	t.done = make(chan struct{})
+	work, stopWork := context.WithCancel(context.Background())
+	t.stopWork = stopWork
 	go func() {
 		defer close(t.done)
-		tick := time.NewTicker(FlushInterval)
+		tick := time.NewTicker(t.flushEvery)
 		defer tick.Stop()
 		var lastPrune time.Time
 		for {
@@ -266,7 +275,7 @@ func (t *Tracker) Start() {
 			case <-t.stop:
 				return
 			case <-tick.C:
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				ctx, cancel := context.WithTimeout(work, 30*time.Second)
 				if err := t.Flush(ctx); err != nil {
 					slog.Warn("obsquota: flush", "err", err)
 				}
@@ -281,15 +290,20 @@ func (t *Tracker) Start() {
 }
 
 // Close stops the flush goroutine and writes what is left. Call it before the
-// pool closes.
+// pool closes. It returns within closeLimit; counts it could not write by then are lost.
 func (t *Tracker) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), t.closeLimit)
+	defer cancel()
 	if t.stop != nil {
 		close(t.stop)
+		// A flush under way gets half of the time. If that is not enough, it puts its
+		// counts back, and the flush below writes them.
+		cut := time.AfterFunc(t.closeLimit/2, t.stopWork)
 		<-t.done
+		cut.Stop()
+		t.stopWork()
 		t.stop = nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	if err := t.Flush(ctx); err != nil {
 		slog.Warn("obsquota: final flush", "err", err)
 	}

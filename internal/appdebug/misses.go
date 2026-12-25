@@ -21,6 +21,9 @@ import (
 // DefaultMaxKeys bounds the keys held between flushes.
 const DefaultMaxKeys = 10000
 
+// closeLimit is how long Close may take.
+const closeLimit = 10 * time.Second
+
 // Counter receives named counts (the ingest Stats satisfies it).
 type Counter interface {
 	Add(category string, n uint64)
@@ -53,6 +56,10 @@ type MissRecorder struct {
 	stop    chan struct{}
 	done    chan struct{}
 	once    sync.Once
+
+	closeLimit time.Duration
+	work       context.Context // of the periodic flushes
+	stopWork   context.CancelFunc
 }
 
 // NewMissRecorder returns a recorder; Start launches the periodic flush. A
@@ -64,7 +71,9 @@ func NewMissRecorder(pool *pgxpool.Pool, flushEvery time.Duration, max int) *Mis
 	if flushEvery <= 0 {
 		flushEvery = 10 * time.Second
 	}
-	return &MissRecorder{pool: pool, max: max, every: flushEvery, pending: map[missKey]*missVal{}, stop: make(chan struct{}), done: make(chan struct{})}
+	work, stopWork := context.WithCancel(context.Background())
+	return &MissRecorder{pool: pool, max: max, every: flushEvery, pending: map[missKey]*missVal{}, stop: make(chan struct{}), done: make(chan struct{}),
+		closeLimit: closeLimit, work: work, stopWork: stopWork}
 }
 
 // SetStats makes overflow drops visible as symbol_miss_dropped.
@@ -161,7 +170,7 @@ func (r *MissRecorder) Start() {
 		for {
 			select {
 			case <-t.C:
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				ctx, cancel := context.WithTimeout(r.work, 15*time.Second)
 				if err := r.Flush(ctx); err != nil {
 					slog.Error("appdebug: flush missing debug files", "err", err)
 				}
@@ -173,18 +182,24 @@ func (r *MissRecorder) Start() {
 	}()
 }
 
-// Close stops the flush loop (if started) and writes what is left.
+// Close stops the flush loop (if started) and writes what is left. It returns within
+// closeLimit; misses it could not write by then are lost.
 func (r *MissRecorder) Close() {
 	r.once.Do(func() {
 		r.mu.Lock()
 		started := r.started
 		r.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), r.closeLimit)
+		defer cancel()
 		close(r.stop)
 		if started {
+			// A flush under way gets half of the time. If that is not enough, it puts its
+			// misses back, and the flush below writes them.
+			cut := time.AfterFunc(r.closeLimit/2, r.stopWork)
 			<-r.done
+			cut.Stop()
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
+		r.stopWork()
 		if err := r.Flush(ctx); err != nil {
 			slog.Error("appdebug: final flush of missing debug files", "err", err)
 		}
