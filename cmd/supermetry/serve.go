@@ -2113,15 +2113,25 @@ func civilDay(value time.Time) time.Time {
 	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// ensureStartupPartitions is the partition job at the start. Another program can
-// hold a lock on the tables for long, for example a backup. The server then starts
-// all the same if today and tomorrow have their partitions; the hourly job makes
-// the others.
+// startupCheckLimit is for the question which partitions exist, after a connection to the
+// database may have fallen silent.
+const startupCheckLimit = 10 * time.Second
+
+// ensureStartupPartitions is the partition job at the start.
 func ensureStartupPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
-	err := ensureAllPartitions(ctx, pool, now, 13)
-	if err == nil || !db.IsLockError(err) {
+	return startWithoutNewPartitions(ctx, pool, now, ensureAllPartitions(ctx, pool, now, 13))
+}
+
+// startWithoutNewPartitions decides about a failure of that job. Another program can hold a
+// lock on the tables for long, for example a backup, or a connection falls silent. The server
+// then starts all the same if today and tomorrow have their partitions; the hourly job makes
+// the others.
+func startWithoutNewPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time, err error) error {
+	if err == nil || ctx.Err() != nil || !db.IsPassing(err) {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, startupCheckLimit)
+	defer cancel()
 	var needed []string
 	for _, day := range []time.Time{now, now.AddDate(0, 0, 1)} {
 		for _, class := range db.RetentionClasses() {
@@ -2134,7 +2144,7 @@ func ensureStartupPartitions(ctx context.Context, pool *pgxpool.Pool, now time.T
 	if exist, checkErr := db.HasTables(ctx, pool, needed...); checkErr != nil || !exist {
 		return errors.Join(err, checkErr)
 	}
-	slog.Warn("cannot create partitions because of a lock on the tables; those of today and tomorrow exist, and the hourly job tries again", "error", err)
+	slog.Warn("cannot create partitions now; those of today and tomorrow exist, and the hourly job tries again", "error", err)
 	return nil
 }
 

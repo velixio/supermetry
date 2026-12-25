@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/db"
 	"supermetry/internal/testpg"
@@ -110,6 +113,28 @@ func TestStartWhileThePartitionsAreLocked(t *testing.T) {
 	}
 	if err := ensureStartupPartitions(ctx, pool, now.AddDate(0, 0, 20)); !db.IsLockError(err) {
 		t.Errorf("without them: %v, want a lock timeout", err)
+	}
+
+	// A connection that fell silent is no reason to stay down either; other faults are.
+	for name, tt := range map[string]struct {
+		fault  error
+		starts bool
+	}{
+		"attempt out of time":    {fmt.Errorf("create: %w", context.DeadlineExceeded), true},
+		"ended by the database":  {fmt.Errorf("create: %w", &pgconn.PgError{Code: "25P03"}), true},
+		"no right to create one": {fmt.Errorf("create: %w", &pgconn.PgError{Code: "42501"}), false},
+	} {
+		if err := startWithoutNewPartitions(ctx, pool, now, tt.fault); (err == nil) != tt.starts {
+			t.Errorf("%s, with the partitions of today and tomorrow: %v", name, err)
+		}
+		if err := startWithoutNewPartitions(ctx, pool, now.AddDate(0, 0, 20), tt.fault); !errors.Is(err, tt.fault) {
+			t.Errorf("%s, without them: %v", name, err)
+		}
+	}
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if err := startWithoutNewPartitions(stopped, pool, now, context.DeadlineExceeded); err == nil {
+		t.Error("the start goes on although the server is told to stop")
 	}
 
 	// Late app reports wait for the lock instead: their writer gives up after two errors.
