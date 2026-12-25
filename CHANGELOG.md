@@ -10,7 +10,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 - Do not update while a database backup or another long query or transaction runs. A step that changes a table waits at most 15 seconds for the others that use it. Then the new version stops and names the step. Steps before it may already be done, so do not start the previous version again: start the new one again when the backup has finished.
 - Make a backup first. To go back to 0.1.39 or older, restore it into a new, empty database, never over the updated one: the older versions can delete data there and then stop with an error. The steps are in [deploy/README.md](deploy/README.md#go-back-to-the-previous-version).
-- Session replay: recordings that are running during the update end once. They start again when the visitor loads the next page.
+- Session replay: recordings that are running during the update end once. They start again when the visitor loads the next page. For browsers that still keep the previous tracking script, this can take up to an hour.
 
 ### Added
 
