@@ -70,6 +70,10 @@ func (s *MovingStore) Move(ctx context.Context) (result error) {
 	if err := conn.QueryRow(ctx, lockMoveSQL).Scan(&own, &old); err != nil {
 		return fmt.Errorf("lock replay migration: %w", err)
 	}
+	busy := !own || !old
+	if !s.putOff.Swap(busy) && busy {
+		slog.InfoContext(ctx, "the move of the recordings waits: another server moves recordings")
+	}
 	if !own {
 		return nil
 	}
