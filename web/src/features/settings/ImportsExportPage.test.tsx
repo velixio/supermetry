@@ -20,13 +20,13 @@ const upload = vi.mocked(uploadSiteImport)
 const download = vi.mocked(downloadSiteExport)
 const preview = vi.mocked(previewSiteImport)
 
-function renderPage(canImport = true) {
+function renderPage(canImport = true, timezone = 'UTC') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(
     <QueryClientProvider client={client}>
-      <ImportsExportPage siteId={7} orgId={3} timezone="UTC" canImport={canImport} />
+      <ImportsExportPage siteId={7} orgId={3} timezone={timezone} canImport={canImport} />
     </QueryClientProvider>,
   )
 }
@@ -35,6 +35,18 @@ describe('imports and export', () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  it.each([
+    ['Pacific/Auckland', '2026-06-10T13:00:00Z', '2026-06-11'],
+    ['America/Los_Angeles', '2026-06-10T03:00:00Z', '2026-06-09'],
+  ])('offers today in the zone of the project for the export, %s', (zone, now, today) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
+    try {
+      const { container } = renderPage(false, zone)
+      expect(container.querySelector('#export-from')).toHaveValue(today)
+      expect(container.querySelector('#export-to')).toHaveValue(today)
+    } finally { vi.useRealTimers() }
   })
 
   it('polls while an import is pending or running', () => {
