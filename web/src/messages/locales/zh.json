@@ -2660,7 +2660,7 @@
   "pagesAdmin.system.names.nearlyFull": "快满了",
   "pagesAdmin.system.names.full": "已满：新名称计为 \"Other\"",
   "pagesAdmin.system.names.under": "不到 {percent}",
-  "pagesAdmin.system.names.referrer": "来源页",
+  "pagesAdmin.system.names.referrer": "引荐来源",
   "pagesAdmin.system.diskFree": "磁盘剩余",
   "pagesAdmin.system.dataFree": "数据：{size}",
   "pagesAdmin.system.replaysFree": "回放：{size}",

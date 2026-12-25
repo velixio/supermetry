@@ -47,9 +47,12 @@ export function AdminSystemPage() {
             </div>
             <p className="text-muted-foreground">{pagesAdmin.system.connections(s.database.connections, s.database.max_connections)}</p>
           </Card>
-          <Card title={pagesAdmin.system.names.title}>
-            <StoredNames names={s.stored_names} />
-          </Card>
+          {/* An older server, for example during an update, does not send the names. */}
+          {(s.stored_names as typeof s.stored_names | undefined) ? (
+            <Card title={pagesAdmin.system.names.title}>
+              <StoredNames names={s.stored_names} />
+            </Card>
+          ) : null}
           <Card title={pagesAdmin.system.diskFree}>
             <p>{pagesAdmin.system.dataFree(formatBytes(s.data_dir?.free_bytes))} <span className="text-muted-foreground">{s.data_dir?.path}</span></p>
             <p>{pagesAdmin.system.replaysFree(formatBytes(s.replay_dir?.free_bytes))} <span className="text-muted-foreground">{s.replay_dir?.path}</span></p>

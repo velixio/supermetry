@@ -48,6 +48,20 @@ describe('StoredNames', () => {
     expect(rows()).toHaveLength(16)
   })
 
+  it.each([[0.29, '29%', '29'], [0.57, '57%', '57'], [0.996, '99%', '99'], [0.99999, '99%', '99'], [1, '100%', '100']])('shows %s as %s', (fill, text, now) => {
+    render(<StoredNames names={names({ city: fill })} />)
+
+    const bar = screen.getByRole('progressbar', { name: 'City' })
+    expect(bar).toHaveAttribute('aria-valuetext', text)
+    expect(bar).toHaveAttribute('aria-valuenow', now)
+  })
+
+  it('has the button before the list, where it stays when the list grows', () => {
+    render(<StoredNames names={names({ city: 0.5 })} />)
+
+    expect(screen.getByRole('button').compareDocumentPosition(screen.getByRole('list'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('shows the kinds as soon as one reaches 1%', () => {
     render(<StoredNames names={names({ city: 0.01 })} />)
 

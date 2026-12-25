@@ -11,7 +11,7 @@ var dimensionDictionaryKinds = [...]string{
 var dimensionDictionaryFill [len(dimensionDictionaryKinds)]Gauge
 
 // SetDimensionDictionaryFill records the fraction of one dictionary kind's
-// configured capacity that is currently cached.
+// configured capacity that is in use.
 func SetDimensionDictionaryFill(kind int, ratio float64) {
 	if kind < 0 || kind >= len(dimensionDictionaryFill) {
 		return

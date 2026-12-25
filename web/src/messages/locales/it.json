@@ -2660,7 +2660,7 @@
   "pagesAdmin.system.names.nearlyFull": "Quasi pieno",
   "pagesAdmin.system.names.full": "Pieno: i nuovi nomi vengono contati come \"Other\"",
   "pagesAdmin.system.names.under": "meno di {percent}",
-  "pagesAdmin.system.names.referrer": "Sito di provenienza",
+  "pagesAdmin.system.names.referrer": "Referrer",
   "pagesAdmin.system.diskFree": "Spazio libero su disco",
   "pagesAdmin.system.dataFree": "Dati: {size}",
   "pagesAdmin.system.replaysFree": "Replay: {size}",
