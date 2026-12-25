@@ -8,6 +8,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- The overview of all projects compares 7 and 30 days with the whole period before. For projects in time zones west of UTC, the first day of that period was missing, so the change was shown too high. Stored data was right.
 - The pages of the instance administration no longer jump while they load, for example in German. Their tabs stay in one line, which scrolls sideways where there is not enough room.
 - Cohorts: the name that screen readers and voice control get for "Use as filter" now contains this text, in every language.
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.

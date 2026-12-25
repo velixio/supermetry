@@ -384,8 +384,10 @@ select site_id,day,sum(visitors)::bigint from daily group by site_id,day order b
 			if period == Overview30Days {
 				periodDays = 30
 			}
-			previousStart := figure.points[0].Start.AddDate(0, 0, -periodDays)
-			if !day.Before(previousStart) && day.Before(figure.points[0].Start) {
+			// day is a date, which reads as midnight in UTC, so it is compared with a date.
+			first := figure.points[0].Start
+			start := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, time.UTC)
+			if day.Before(start) && !day.Before(start.AddDate(0, 0, -periodDays)) {
 				figure.previous += visitors
 			}
 		}
