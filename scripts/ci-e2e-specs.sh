@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Fails if a browser test in web/e2e is run by no job of ci.yml or by more than one step, or a step names one that is gone.
+# Also fails if not exactly one step runs all tests of internal/replay/static/e2e.
 set -euo pipefail
 export LC_ALL=C # sort and comm must agree on the order
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -40,5 +41,14 @@ done)"
 if [[ -n "$doubled" ]]; then
   printf 'Named more often than needed in ci.yml or in the list:\n%s\n' "$doubled" >&2
 fi
-[[ -z "$missing$gone$doubled" ]]
-echo "ok: $(wc -l <<<"$tests") browser tests, each in a job or on the list"
+# The recorder has packages and a configuration of its own; its step names no file, so it runs every test there is.
+recorder="$(sed 's/#.*//' .github/workflows/ci.yml | awk '
+  /^ *- (name|uses):/ { here = 0 }
+  /^ *working-directory: internal\/replay\/static *$/ { here = 1 }
+  here && /^ *(run: )?bunx playwright test( --reporter=[a-z]+)? *$/ { count++ }
+  END { print count + 0 }')"
+if [[ "$recorder" != 1 ]]; then
+  echo "One step in ci.yml has to run all tests of internal/replay/static/e2e, not $recorder." >&2
+fi
+[[ -z "$missing$gone$doubled" && "$recorder" == 1 ]]
+echo "ok: $(wc -l <<<"$tests") browser tests, each in a job or on the list, and those of the recorder"
