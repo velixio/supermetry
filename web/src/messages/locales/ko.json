@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "{name} 편집",
   "mainCohorts.actionDuplicate": "{name} 복제",
   "mainCohorts.actionDelete": "{name} 삭제",
-  "mainCohorts.actionFilter": "{name}을(를) 대시보드 필터로 사용",
+  "mainCohorts.actionFilter": "필터로 사용: {name}",
   "mainCohorts.useAsFilter": "필터로 사용",
   "mainCohorts.deleteTitle": "코호트를 삭제할까요?",
   "mainCohorts.deleteBody": "“{name}”을(를) 삭제할까요? 이를 사용하는 저장된 대시보드 링크는 더 이상 아무도 일치시키지 않습니다. 되돌릴 수 없습니다.",

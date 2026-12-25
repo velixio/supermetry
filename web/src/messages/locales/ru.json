@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "Изменить {name}",
   "mainCohorts.actionDuplicate": "Дублировать {name}",
   "mainCohorts.actionDelete": "Удалить {name}",
-  "mainCohorts.actionFilter": "Использовать {name} как фильтр дашборда",
+  "mainCohorts.actionFilter": "Использовать как фильтр: {name}",
   "mainCohorts.useAsFilter": "Использовать как фильтр",
   "mainCohorts.deleteTitle": "Удалить когорту?",
   "mainCohorts.deleteBody": "Удалить «{name}»? Сохранённые ссылки на дашборд, в которых она используется, перестанут находить кого-либо. Это действие нельзя отменить.",

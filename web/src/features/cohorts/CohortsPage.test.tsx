@@ -73,7 +73,7 @@ describe('CohortsPage', () => {
     for (const name of ['Evaluate Pro signups', 'Edit Pro signups', 'Duplicate Pro signups', 'Delete Pro signups']) {
       expect(within(row).getByRole('button', { name })).toBeVisible()
     }
-    const link = within(row).getByRole('link', { name: 'Use Pro signups as a dashboard filter' })
+    const link = within(row).getByRole('link', { name: 'Use as filter: Pro signups' })
     expect(link.getAttribute('href')).toContain('cohort')
   })
 

@@ -2012,7 +2012,7 @@
   "mainCohorts.actionEdit": "Edit {name}",
   "mainCohorts.actionDuplicate": "Duplikat {name}",
   "mainCohorts.actionDelete": "Hapus {name}",
-  "mainCohorts.actionFilter": "Gunakan {name} sebagai filter dasbor",
+  "mainCohorts.actionFilter": "Gunakan sebagai filter: {name}",
   "mainCohorts.useAsFilter": "Gunakan sebagai filter",
   "mainCohorts.deleteTitle": "Hapus kohort?",
   "mainCohorts.deleteBody": "Hapus “{name}”? Tautan dasbor tersimpan yang menggunakannya tidak lagi cocok dengan siapa pun. Tindakan ini tidak dapat dibatalkan.",
