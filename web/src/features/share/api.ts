@@ -67,12 +67,15 @@ type TaskApi = {
 export class ShareProblem extends Error {
   readonly type: string
   readonly status?: number
+  /** After too many requests: the seconds that the server asks to wait. */
+  readonly retryAfter?: number
 
-  constructor(type: string, message: string, status?: number) {
+  constructor(type: string, message: string, status?: number, retryAfter?: number) {
     super(message)
     this.name = 'ShareProblem'
     this.type = type
     this.status = status
+    this.retryAfter = retryAfter
   }
 }
 
@@ -81,6 +84,12 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function problemFrom(value: unknown, response: Response): ShareProblem {
+  if (response.status === 429) {
+    const seconds = Number(response.headers.get('Retry-After'))
+    // A proxy may drop the header or name a date. A timer that is too long fires at once, as one that is too short does.
+    const wait = Number.isFinite(seconds) && seconds > 0 ? Math.min(Math.max(seconds, 1), 3600) : 60
+    return new ShareProblem('share-rate-limited', dataErrors.common.rateLimited(Math.ceil(wait / 60)), 429, wait)
+  }
   const problem = isObject(value) ? value : {}
   const rawType = typeof problem.type === 'string' ? problem.type : ''
   const type =

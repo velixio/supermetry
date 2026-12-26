@@ -1,13 +1,14 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { switchLocale } from '@/lib/i18n'
 import { browserZone } from '@/lib/localTime'
 import { uiFlows } from '@/messages/uiFlows'
 
+import { createShareApi } from './api'
 import {
   ShareProblem,
   SharedDashboard,
@@ -190,6 +191,116 @@ describe('shared dashboard', () => {
     expect(screen.queryByText('/page-8')).not.toBeInTheDocument()
     if (note) expect(screen.getByText(note)).toBeVisible()
     else expect(screen.queryByText(/^Top/)).not.toBeInTheDocument()
+  })
+
+  describe('after too many requests', () => {
+    const refused = (seconds?: string) => async () => { throw await refusal(seconds) }
+    /** The error that the page gets for the answer of the server. */
+    const refusal = (seconds?: string) => createShareApi(vi.fn(async () => Response.json(
+      { title: 'Rate limit exceeded', status: 429, detail: 'retry after the indicated delay' },
+      { status: 429, headers: { 'Content-Type': 'application/problem+json', ...(seconds ? { 'Retry-After': seconds } : {}) } },
+    ))).loadSummary('weekly-review').then(() => null, (error: unknown) => error)
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => { vi.useRealTimers() })
+
+    it.each([['60', 60_000, '1 minute'], ['120', 120_000, '2 minutes'], [undefined, 60_000, '1 minute'], ['0.001', 1_000, '1 minute'], ['2147484', 3_600_000, '60 minutes'], ['1e11', 3_600_000, '60 minutes']])('says so and loads the page again after Retry-After %s', async (header, ms, text) => {
+      const { loadSummary } = renderDashboard(vi.fn().mockImplementationOnce(refused(header)).mockImplementationOnce(refused(header)).mockResolvedValue(summary))
+      await wait(100)
+      expect(screen.getByRole('heading', { name: 'Too many requests' })).toBeVisible()
+      expect(screen.getByRole('alert')).toHaveTextContent(`tries again by itself in ${text}.`)
+      expect(screen.queryByText('Link unavailable')).not.toBeInTheDocument()
+      await wait(ms - 200)
+      expect(loadSummary).toHaveBeenCalledTimes(1)
+      await wait(150)
+      expect(loadSummary).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('heading', { name: 'Too many requests' })).toBeVisible()
+      await wait(ms + 100)
+      expect(screen.getByText('123')).toBeVisible()
+      expect(loadSummary).toHaveBeenCalledTimes(3)
+    })
+
+    it('keeps what is there, says it once for all sections and loads only the missing ones', async () => {
+      const answers: Record<string, number> = {}
+      const loadSection = vi.fn(async (_slug: string, section: string) => {
+        answers[section] = (answers[section] ?? 0) + 1
+        if (section !== 'pages' && answers[section] === 1) throw await refusal('60')
+        return { totals: {}, columns: ['page', 'visitors'], rows: [{ page: `/${section}`, visitors: 42 }] }
+      })
+      renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['kpis', 'pages', 'sources', 'devices'] }), undefined, loadSection)
+      await wait(100)
+      expect(screen.getByText('123')).toBeVisible()
+      expect(screen.getByText('/pages')).toBeVisible()
+      expect(screen.getAllByText(/requested too often/)).toHaveLength(1)
+      expect(screen.getByRole('status')).toHaveTextContent('The missing parts load by themselves in 1 minute.')
+      expect(screen.queryByText('No data in this range.')).not.toBeInTheDocument()
+      await wait(60_100)
+      expect(screen.getByText('/sources')).toBeVisible()
+      expect(screen.getByText('/devices')).toBeVisible()
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      expect(answers).toEqual({ pages: 1, sources: 2, devices: 2 })
+    })
+
+    const failing = { ...summary, sections: ['pages', 'sources', 'devices'] as ShareSummary['sections'] }
+    /** Each section is refused once, and then answers with `status`. */
+    const thenFails = (status: number) => {
+      const asked = new Set<string>()
+      return vi.fn(async (_slug: string, section: string) => {
+        if (!asked.has(section)) { asked.add(section); throw await refusal('60') }
+        throw new ShareProblem('share-unavailable', 'resource not found', status)
+      })
+    }
+
+    it('shows that the link has ended when the sections say so after the wait', async () => {
+      const { loadSummary } = renderDashboard(vi.fn().mockResolvedValueOnce(failing).mockRejectedValue(new ShareProblem('share-unavailable', 'resource not found', 404)), undefined, thenFails(404))
+      await wait(60_200)
+      expect(screen.getByRole('heading', { name: 'Link unavailable' })).toBeVisible()
+      expect(screen.queryByText('No data in this range.')).not.toBeInTheDocument()
+      await wait(200_000)
+      expect(loadSummary).toHaveBeenCalledTimes(2)
+    })
+
+    it('asks for the password when the sections want it after the wait, and then loads them', async () => {
+      const loadSection = thenFails(401)
+      const { loadSummary } = renderDashboard(vi.fn().mockResolvedValueOnce(failing).mockRejectedValueOnce(new ShareProblem('share-password-required', '', 401)).mockResolvedValue(failing), undefined, loadSection)
+      await wait(60_200)
+      expect(loadSummary).toHaveBeenCalledTimes(2)
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'x' } })
+      loadSection.mockImplementation(async (_slug, section) => ({ totals: {}, columns: ['page', 'visitors'], rows: [{ page: `/${section}`, visitors: 42 }] }) as never)
+      fireEvent.click(screen.getByRole('button', { name: 'Open dashboard' }))
+      await wait(200)
+      for (const section of failing.sections) expect(screen.getByText(`/${section}`)).toBeVisible()
+      expect(loadSummary).toHaveBeenCalledTimes(3)
+    })
+
+    it.each([[401, 2], [404, 2], [410, 1], [500, 1]])('says that a section could not be loaded after status %i', async (status, summaries) => {
+      const loadSection = thenFails(status)
+      const { loadSummary } = renderDashboard(vi.fn().mockResolvedValue(failing), undefined, loadSection)
+      await wait(60_200)
+      expect(screen.getAllByText('This data could not be loaded.')).toHaveLength(3)
+      expect(screen.queryByText('No data in this range.')).not.toBeInTheDocument()
+      await wait(400_000)
+      expect(loadSummary).toHaveBeenCalledTimes(summaries)
+      expect(loadSection).toHaveBeenCalledTimes(6)
+    })
+
+    it('does not send again what failed for another reason', async () => {
+      const { loadSummary } = renderDashboard(vi.fn().mockRejectedValue(new ShareProblem('share-unavailable', 'resource not found', 404)))
+      await wait(200_000)
+      expect(loadSummary).toHaveBeenCalledTimes(1)
+    })
+
+    it('says in words when the password can be tried again', async () => {
+      const share = renderDashboard(vi.fn().mockRejectedValue(new ShareProblem('share-password-required', '', 401)), vi.fn(refused('60')))
+      await wait(100)
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'x' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Open dashboard' }))
+      await wait(100)
+      expect(screen.getByRole('alert')).toHaveTextContent('1 minute')
+      expect(screen.queryByText(/indicated delay/)).not.toBeInTheDocument()
+      await wait(200_000)
+      expect(share.openShare).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('shows the same unavailable state for inaccessible links without expiry details', async () => {
