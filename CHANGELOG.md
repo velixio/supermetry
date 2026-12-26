@@ -17,6 +17,16 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When the server stops while the database is away, it tries again to store what waits in memory with pauses of half a second at most. Before, the pauses could grow so long that a database that came back late in the stop no longer got the data.
 - `supermetry recompute-rollups` finds the days with visits in one pass. Before, it could take very long on a server that has a project with many visits beside projects with many days without visits. The result is the same.
 - Shared dashboards: after too many requests the page says so and loads what is missing by itself after the time that the server asks for. Before, it said "Link unavailable". A section that could not be loaded says so and no longer that there is no data.
+- A snippet with `localhost` in its address says that it works only on this computer, and links to the steps for a public address. This is shown on the install page and in the settings when the domain of the website is another one.
+- A new app opens its setup page after it was created, and "Create DSN" makes the first DSN there with one click. Before, the settings of the app opened, and the setup page only said that there was no DSN.
+- The dashboard shows goals by their names. A click on a goal filters by this goal; before, it filtered by an event with the number of the goal as its name, and the dashboard was empty.
+- The chart of the dashboard shows the first day of a project as a dot. Before, a single measured day was not visible. The axis no longer has parts of a visitor.
+- Events, Journeys and Retention of an app no longer speak of a website and its tracker while they are empty. The empty lists of issues, releases, compatibility and metrics link to the setup steps.
+- The path in the header names every page in the language of the dashboard. Before, some pages showed a part of their address, for example "obs".
+- The menus of the settings mark the open page, and tabs with more than one row no longer lie over the text below them.
+- One visitor, one pageview and one event are written in the singular. The card "Where" names no leading country when the location is not known.
+- All German texts address the reader as "Sie".
+- The invitations and the share links show the names of roles, permissions and themes. The numbers in the retention table are readable on dark cells, the empty Logs page shows its code words as code, and a member list of one links to the invitations.
 
 ## v0.2.1 (2026-12-26)
 
