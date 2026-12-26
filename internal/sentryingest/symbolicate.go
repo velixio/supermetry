@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
@@ -504,7 +506,9 @@ func (s *Symbolicator) Cache(ctx context.Context, key string) (*os.File, int64, 
 	if s.cfg.Disk == nil {
 		return nil, 0, errors.New("sentryingest: no symbol cache configured")
 	}
-	return s.cfg.Disk.Open(ctx, key, func(ctx context.Context) (io.ReadCloser, error) { return s.blobs.Open(ctx, key) })
+	f, size, err := s.cfg.Disk.Open(ctx, key, func(ctx context.Context) (io.ReadCloser, error) { return s.blobs.Open(ctx, key) })
+	noteUnread(ctx, err)
+	return f, size, err
 }
 
 // cacheFor looks up the cache blob key of a debug id, reusing the lookup TTL
@@ -616,8 +620,25 @@ func sameScript(a, b string) bool {
 // failedLookup is the key of what symbolicate notes in the context of an event.
 type failedLookup struct{}
 
-// unanswered reports whether the time of the event is over, or the database could not answer
-// one of its lookups.
+func noteFailure(ctx context.Context) {
+	if failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool); ok {
+		failed.Store(true)
+	}
+}
+
+// noteUnread notes that the storage did not hand out a file that it has. A file that is gone
+// is missing: uploading it again helps.
+func noteUnread(ctx context.Context, err error) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		noteFailure(ctx)
+	}
+}
+
+// errUnread marks an error of the storage, unlike one of the content of a file.
+var errUnread = errors.New("read from the storage")
+
+// unanswered reports whether the time of the event is over, or the database or the storage could
+// not answer one of its lookups.
 func unanswered(ctx context.Context) bool {
 	failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool)
 	return ctx.Err() != nil || ok && failed.Load()
@@ -640,9 +661,7 @@ func (s *Symbolicator) lookup(ctx context.Context, cacheKey string, fn func() (s
 			slog.Warn("sentryingest: source map lookup", "err", err)
 		}
 		s.cfg.Stats.Add("symbolication_error", 1)
-		if failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool); ok {
-			failed.Store(true)
-		}
+		noteFailure(ctx)
 		return "", false
 	}
 	if ttl > 0 {
@@ -667,6 +686,9 @@ func (s *Symbolicator) load(ctx context.Context, key string, minified minifiedFn
 	if c, ok := s.loading[key]; ok {
 		s.lmu.Unlock()
 		<-c.done
+		if errors.Is(c.err, errUnread) {
+			noteUnread(ctx, c.err)
+		}
 		return c.m
 	}
 	c := &loadCall{done: make(chan struct{})}
@@ -678,6 +700,9 @@ func (s *Symbolicator) load(ctx context.Context, key string, minified minifiedFn
 	if c.err != nil {
 		slog.Warn("sentryingest: load source map", "key", key, "err", c.err)
 		s.cfg.Stats.Add("symbolication_error", 1)
+		if errors.Is(c.err, errUnread) {
+			noteUnread(ctx, c.err)
+		}
 	} else {
 		s.cache.put(key, c.m, cost)
 	}
@@ -691,12 +716,12 @@ func (s *Symbolicator) load(ctx context.Context, key string, minified minifiedFn
 func (s *Symbolicator) read(ctx context.Context, key string, minified minifiedFn) (*sourcemap.Map, int64, error) {
 	rc, err := s.blobs.Open(ctx, key)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("%w: %w", errUnread, err)
 	}
 	defer rc.Close()
 	raw, err := io.ReadAll(io.LimitReader(rc, maxMapBytes+1))
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("%w: %w", errUnread, err)
 	}
 	if len(raw) > maxMapBytes {
 		return nil, 0, errors.New("source map too large")
