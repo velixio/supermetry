@@ -6,7 +6,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { ErrorLine } from '@/features/admin/AdminCommon'
 import { fmt } from '@/lib/format'
 import { useSetTrendingEnabled, useTrending, type TrendingSighting, type TrendingStatus } from './trendingApi'
-import { RepoZone } from './RepoZone'
+import { OtherZone } from '@/components/TimesIn'
 import { useStarsOrg } from './starsOrg'
 import { trendingText as t } from './trendingMessages'
 
@@ -70,7 +70,7 @@ export function StarsTrending({ repoId, timeZone }: { repoId: number; timeZone: 
               </label>
             ) : null}
             <p role="status" className={data.status === 'unreadable' ? 'text-sm text-destructive' : 'text-sm'}>{statusLine(data, timeZone)}</p>
-            {data.last_checked_at || data.episodes.length > 0 ? <RepoZone timeZone={timeZone} /> : null}
+            {data.last_checked_at || data.episodes.length > 0 ? <OtherZone timeZone={timeZone} /> : null}
             {data.deferred_lists > 0 && data.enabled ? <p className="text-xs text-muted-foreground">{t.deferred(data.deferred_lists)}</p> : null}
             <ErrorLine error={setEnabled.error} />
             {data.enabled || data.episodes.length > 0 ? (

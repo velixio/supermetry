@@ -183,7 +183,7 @@ test('account, organization and administration pages fit a 320 px window while a
     await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
     for (const path of [
       `${org}/sites`, `${org}/settings/invites`, `${org}/settings/members`, `${org}/settings/replay-storage`, `${org}/github-stars`,
-      `${site}/revenue?period=custom&from=2026-09-28&to=2026-09-30`, `${site}/heatmaps`, `${site}/settings/replay`,
+      `${site}/revenue?period=custom&from=2026-09-28&to=2026-09-30`, `${site}/heatmaps`, `${site}/settings/replay`, `${site}/settings/shares`,
       '/app/account/profile', '/app/account/sessions', '/app/admin/email', '/app/admin/users', '/app/admin/system', '/app/admin/update',
     ]) {
       await page.goto(path)

@@ -48,6 +48,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - API keys: the details show when a key ends, was made and was last used with the time, and say that it is UTC. Before, they had only the date. The list also gives the time of the last use.
 - Charts of GitHub stars, App Monitoring, web vitals and pixels: the grid lines are as quiet in dark mode as in the other charts.
 - GitHub stars: star events, GitHub Trending, the last webhook, the last sync and the last update are in the time zone of the repository, as in the chart and on the pages of projects. The pages name the zone when the browser has another one.
+- The line that names the time zone of a page no longer appears when the browser only has another name for the same time, for example Asia/Calcutta and Asia/Kolkata.
+- App Monitoring: the pages of an event, a transaction and a trace, the feedback, the logs and the metrics name the time zone of the project when the browser has another one. The feedback named it in every row.
+- Share links: on a narrow phone long words in the list of sections, for example in German, no longer stick out of the card.
 
 ## v0.2.0 (2026-12-25)
 
