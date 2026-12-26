@@ -5,8 +5,6 @@ const files = import.meta.glob<string>('../features/**/*.tsx', { query: '?raw', 
 /** These write a day of a moment without a line for its zone. */
 const allowed: Record<string, string> = {
   'apps/DeployMarkers.tsx': 'the overview and the page of a release have the line',
-  'settings/keys/ApiKeysPage.tsx': 'API keys end at the start of a date in UTC',
-  'settings/keys/KeyDetailsSheet.tsx': 'API keys end at the start of a date in UTC',
   'settings/ReportsPage.tsx': 'the schedule above the day names the zone',
   'sites/SitesOverview.tsx': 'every project of the list has a zone of its own',
 }

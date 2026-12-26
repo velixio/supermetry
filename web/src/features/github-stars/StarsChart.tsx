@@ -38,7 +38,7 @@ export function bucketLabel(bucket: string, granularity: StarsGranularity, timeZ
   return new Date(bucket).toLocaleString(activeLocale(), options)
 }
 
-/** Tokens of the marker line; contrast.test.ts checks them. */
+/** Tokens of the marker line; StarsChart.test.tsx checks them. */
 export const markerColors = { line: 'var(--foreground)', edge: 'var(--background)' }
 
 type Props = {
