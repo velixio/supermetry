@@ -86,6 +86,9 @@ func TestHandlerFullSymbolicationQueueProceedsUnsymbolicated(t *testing.T) {
 	if q.Event.Symbolication != "" || q.Event.ID != fmt.Sprintf("%032d", 3) {
 		t.Fatalf("skipped event: %+v", q.Event)
 	}
+	if len(e.bodies.items) != 1 || !e.bodies.items[0].Unfinished {
+		t.Error("skipped body should be unfinished")
+	}
 	if got := stats.Snapshot()["symbolication_skipped"]; got != 1 {
 		t.Fatalf("symbolication_skipped = %d", got)
 	}

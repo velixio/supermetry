@@ -141,6 +141,7 @@ func (nativeResolver) Resolve(ctx context.Context, ev appingest.Event, body *app
 		if ni.id == "" {
 			return nil
 		}
+		before := lookupFailures(ctx)
 		var key string
 		var found bool
 		for _, k := range ni.kinds {
@@ -152,22 +153,11 @@ func (nativeResolver) Resolve(ctx context.Context, ev appingest.Event, body *app
 			key, found = s.remoteCache(ctx, body.SiteID, ni.im)
 		}
 		if !found {
-			if s.cfg.Misses != nil && !unanswered(ctx) {
-				s.cfg.Misses.Missing(body.SiteID, ni.miss, ni.im, time.Now())
-			}
+			s.recordMiss(ctx, before, body.SiteID, ni.miss, ni.im, time.Now())
 			return nil
 		}
-		f, size, err := s.Cache(ctx, key)
-		if err != nil {
-			return nil
-		}
-		c, err := symcache.Open(f, size)
-		if err != nil {
-			f.Close()
-			return nil
-		}
-		ni.file, ni.cache = f, c
-		return c
+		ni.file, ni.cache = openIndex(ctx, s, key, symcache.Open)
+		return ni.cache
 	}
 
 	budget := maxNativeFrames

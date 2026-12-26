@@ -157,3 +157,26 @@ func TestJVMResolverRemapsExceptionClass(t *testing.T) {
 		t.Fatalf("exception %q.%q", ex.Module, ex.Type)
 	}
 }
+
+func TestJVMFailedMappingKeepsOtherResults(t *testing.T) {
+	const bad = "11111111-2222-3333-4444-555555555555"
+	const absent = "99999999-2222-3333-4444-555555555555"
+	for _, readable := range []bool{false, true} {
+		ev, b := fixtureEvent(t, "android/jvm-crash")
+		miss := &missRecorder{}
+		s, _ := jvmSymb(t, jvmMappingUUID, miss)
+		s.cfg.DebugFiles.(fakeDebugFiles).keys["proguard|"+bad] = "unavailable"
+		images := []appingest.DebugImage{{Type: "proguard", UUID: bad}, {Type: "proguard", UUID: absent}}
+		if readable {
+			images = append(images, b.DebugImages...)
+		}
+		b.DebugImages = images
+		ev, b = s.symbolicate(context.Background(), ev, b, nil)
+		if !b.Unfinished || ev.Symbolication != "" || b.Symbolication != "" || len(miss.seen) != 1 || miss.seen[0].UUID != absent {
+			t.Errorf("readable %v, unfinished %v, status %q, misses %v", readable, b.Unfinished, ev.Symbolication, miss.seen)
+		}
+		if readable && b.Exceptions[0].Frames[0].Function != "validate" {
+			t.Error("lost readable frame")
+		}
+	}
+}

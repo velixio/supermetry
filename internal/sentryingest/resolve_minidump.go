@@ -26,10 +26,11 @@ func (s *Symbolicator) remoteCache(ctx context.Context, siteID int32, im appinge
 		return "", false
 	}
 	key, found, err := s.cfg.Remote.CacheFor(ctx, siteID, im)
-	if err != nil || !found {
+	if err != nil {
+		s.lookupFailed(ctx)
 		return "", false
 	}
-	return key, true
+	return key, found
 }
 
 // MinidumpResolver turns the minidump an event carries into an exception with
@@ -72,13 +73,8 @@ func (d *dumpModuleSyms) load(m *minidump.Module) *dumpSym {
 	if !found {
 		return nil
 	}
-	f, size, err := d.s.Cache(d.ctx, key)
-	if err != nil {
-		return nil
-	}
-	c, err := symcache.Open(f, size)
-	if err != nil {
-		f.Close()
+	f, c := openIndex(d.ctx, d.s, key, symcache.Open)
+	if c == nil {
 		return nil
 	}
 	e := &dumpSym{file: f, cache: c}

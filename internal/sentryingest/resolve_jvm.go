@@ -3,9 +3,7 @@ package sentryingest
 import (
 	"context"
 	"io"
-	"log/slog"
 	"strings"
-	"time"
 
 	"supermetry/internal/appingest"
 	"supermetry/internal/debugfile"
@@ -58,37 +56,22 @@ func (jvmResolver) Wants(b appingest.Body) bool {
 func (jvmResolver) Resolve(ctx context.Context, ev appingest.Event, b *appingest.Body, s *Symbolicator) (attempted, resolved int) {
 	imgs := proguardImages(*b)
 	var ix *proguard.Index
+	failures := lookupFailures(ctx)
 	for _, im := range imgs {
+		before := lookupFailures(ctx)
 		key, found := s.cacheFor(ctx, b.SiteID, "proguard", im.UUID)
 		if !found {
+			s.recordMiss(ctx, before, b.SiteID, "proguard", im, b.TS)
 			continue
 		}
-		f, size, err := s.Cache(ctx, key)
-		if err != nil {
-			slog.Warn("sentryingest: open proguard cache", "err", err)
-			s.cfg.Stats.Add("symbolication_error", 1)
-			continue
+		f, index := openIndex(ctx, s, key, proguard.OpenIndex)
+		if index != nil {
+			defer f.Close()
+			ix = index
+			break
 		}
-		defer f.Close()
-		if ix, err = proguard.OpenIndex(f, size); err != nil {
-			slog.Warn("sentryingest: read proguard cache", "err", err)
-			s.cfg.Stats.Add("symbolication_error", 1)
-			ix = nil
-			continue
-		}
-		break
 	}
 	if ix == nil {
-		// Every image lacks a mapping: tell the banner, leave frames as they are.
-		if s.cfg.Misses != nil && !unanswered(ctx) {
-			at := b.TS
-			if at.IsZero() {
-				at = time.Now()
-			}
-			for _, im := range imgs {
-				s.cfg.Misses.Missing(b.SiteID, "proguard", im, at)
-			}
-		}
 		return missingJVMFrames(b), 0
 	}
 
@@ -125,7 +108,11 @@ func (jvmResolver) Resolve(ctx context.Context, ev appingest.Event, b *appingest
 	}
 	// A mapping only knows the app's own classes; frames of the platform and
 	// libraries are not obfuscated, so they never count against the result.
-	return resolved, resolved
+	attempted = resolved
+	if lookupFailures(ctx) > failures {
+		attempted++ // the mapping that could not be read may know more of them
+	}
+	return attempted, resolved
 }
 
 // missingJVMFrames counts the frames a mapping would have been needed for:

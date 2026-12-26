@@ -355,7 +355,7 @@ func scriptKeys(abs string) []string {
 }
 
 func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body appingest.Body, sdkFP []string) (appingest.Event, appingest.Body) {
-	ctx = context.WithValue(ctx, failedLookup{}, new(atomic.Bool))
+	ctx = context.WithValue(ctx, failedLookup{}, new(atomic.Int64))
 	// Frames are copied before they are changed: the caller's body is not shared.
 	work := body
 	exceptions := make([]appingest.Exception, len(body.Exceptions))
@@ -393,6 +393,7 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 	}
 	switch {
 	case attempted == 0 && !dump:
+		body.Unfinished = lookupFailures(ctx) > 0
 		return ev, body
 	case resolved == 0 && !dump:
 		if !cut {
@@ -507,6 +508,38 @@ func (s *Symbolicator) Cache(ctx context.Context, key string) (*os.File, int64, 
 	return s.cfg.Disk.Open(ctx, key, func(ctx context.Context) (io.ReadCloser, error) { return s.blobs.Open(ctx, key) })
 }
 
+// Indexes read records lazily and return a non-match on I/O errors.
+type cacheReader struct {
+	io.ReaderAt
+	ctx context.Context
+	s   *Symbolicator
+}
+
+func (r cacheReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.ReaderAt.ReadAt(p, off)
+	if err != nil && n < len(p) {
+		r.s.lookupFailed(r.ctx)
+	}
+	return n, err
+}
+
+func openIndex[T any](ctx context.Context, s *Symbolicator, key string, open func(io.ReaderAt, int64) (*T, error)) (*os.File, *T) {
+	f, size, err := s.Cache(ctx, key)
+	if err != nil {
+		slog.Warn("sentryingest: open debug file", "key", key, "err", err)
+		s.lookupFailed(ctx)
+		return nil, nil
+	}
+	index, err := open(cacheReader{f, ctx, s}, size)
+	if err != nil {
+		f.Close()
+		slog.Warn("sentryingest: read debug file", "key", key, "err", err)
+		s.lookupFailed(ctx)
+		return nil, nil
+	}
+	return f, index
+}
+
 // cacheFor looks up the cache blob key of a debug id, reusing the lookup TTL
 // cache so a busy release costs one index probe per interval.
 func (s *Symbolicator) cacheFor(ctx context.Context, siteID int32, kind, debugID string) (string, bool) {
@@ -616,11 +649,34 @@ func sameScript(a, b string) bool {
 // failedLookup is the key of what symbolicate notes in the context of an event.
 type failedLookup struct{}
 
-// unanswered reports whether the time of the event is over, or the database could not answer
-// one of its lookups.
+// Count failures so a resolver can distinguish a miss on this image from
+// an earlier failure on a different image of the same event.
+func lookupFailures(ctx context.Context) int64 {
+	if failed, ok := ctx.Value(failedLookup{}).(*atomic.Int64); ok {
+		return failed.Load()
+	}
+	return 0
+}
+
+func (s *Symbolicator) recordMiss(ctx context.Context, before int64, siteID int32, kind string, im appingest.DebugImage, at time.Time) {
+	if s.cfg.Misses == nil || ctx.Err() != nil || lookupFailures(ctx) != before {
+		return
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	s.cfg.Misses.Missing(siteID, kind, im, at)
+}
+
 func unanswered(ctx context.Context) bool {
-	failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool)
-	return ctx.Err() != nil || ok && failed.Load()
+	return ctx.Err() != nil || lookupFailures(ctx) > 0
+}
+
+func (s *Symbolicator) lookupFailed(ctx context.Context) {
+	s.cfg.Stats.Add("symbolication_error", 1)
+	if failed, ok := ctx.Value(failedLookup{}).(*atomic.Int64); ok {
+		failed.Add(1)
+	}
 }
 
 func (s *Symbolicator) lookup(ctx context.Context, cacheKey string, fn func() (string, bool, error)) (string, bool) {
@@ -639,10 +695,7 @@ func (s *Symbolicator) lookup(ctx context.Context, cacheKey string, fn func() (s
 		if !errors.Is(err, context.Canceled) {
 			slog.Warn("sentryingest: source map lookup", "err", err)
 		}
-		s.cfg.Stats.Add("symbolication_error", 1)
-		if failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool); ok {
-			failed.Store(true)
-		}
+		s.lookupFailed(ctx)
 		return "", false
 	}
 	if ttl > 0 {
@@ -666,8 +719,16 @@ func (s *Symbolicator) load(ctx context.Context, key string, minified minifiedFn
 	s.lmu.Lock()
 	if c, ok := s.loading[key]; ok {
 		s.lmu.Unlock()
-		<-c.done
-		return c.m
+		select {
+		case <-c.done:
+			if c.err != nil {
+				s.lookupFailed(ctx)
+			}
+			return c.m
+		case <-ctx.Done():
+			s.lookupFailed(ctx)
+			return nil
+		}
 	}
 	c := &loadCall{done: make(chan struct{})}
 	s.loading[key] = c
@@ -677,7 +738,7 @@ func (s *Symbolicator) load(ctx context.Context, key string, minified minifiedFn
 	c.m, cost, c.err = s.read(ctx, key, minified)
 	if c.err != nil {
 		slog.Warn("sentryingest: load source map", "key", key, "err", c.err)
-		s.cfg.Stats.Add("symbolication_error", 1)
+		s.lookupFailed(ctx)
 	} else {
 		s.cache.put(key, c.m, cost)
 	}
