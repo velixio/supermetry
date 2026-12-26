@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -598,5 +599,39 @@ func TestThePageCanOnlyBeStricterAboutReplay(t *testing.T) {
 		if err != nil || string(out) != test.want {
 			t.Errorf("project %s, page %s: %q, %v; want %q", test.project, test.page, out, err, test.want)
 		}
+	}
+}
+
+func TestGeneratedScriptsEvictOldest(t *testing.T) {
+	registry := scriptRegistry{}
+	original := siteScriptBuilder
+	t.Cleanup(func() { siteScriptBuilder = original })
+	builds := 0
+	siteScriptBuilder = func(id string, s sites.TrackerSettings, r replay.SiteSettings, full bool) Script {
+		builds++
+		return original(id, s, r, full)
+	}
+	h := SiteHandler(registry)
+	request := func(n int) {
+		id := fmt.Sprintf("%012d", n)
+		registry[id] = sites.Site{PublicID: id}
+		req := httptest.NewRequest("GET", "/js/"+id+".js", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatal("missing gzip")
+		}
+	}
+	for n := range maxSiteScriptCacheEntries + 1 {
+		request(n)
+	}
+	request(1)
+	if builds != maxSiteScriptCacheEntries+1 {
+		t.Fatal("lost a cached script before its turn")
+	}
+	request(0)
+	if builds != maxSiteScriptCacheEntries+2 {
+		t.Fatal("cache exceeded its bound")
 	}
 }

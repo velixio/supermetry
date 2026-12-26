@@ -120,3 +120,44 @@ func TestBrandFilesAndFavicons(t *testing.T) {
 		t.Fatalf("missing brand file: status %d, want 404", missing.Code)
 	}
 }
+
+func TestDashboardGzip(t *testing.T) {
+	files := fstest.MapFS{}
+	body := strings.Repeat("dashboard", 80)
+	for _, name := range []string{"index.html", "assets/app.js", "assets/style.css", "assets/data.json", "flags/de.svg", "assets/font.ttf", "assets/image.png"} {
+		files[name] = &fstest.MapFile{Data: []byte(body)}
+	}
+	files["assets/font.woff2"] = &fstest.MapFile{Data: []byte("tiny")}
+	h := newHandler(files)
+	for path, contentType := range map[string]string{
+		"/": "text/html", "/settings": "text/html",
+		"/assets/app.js": "javascript", "/assets/style.css": "text/css",
+		"/assets/data.json": "application/json", "/flags/de.svg": "image/svg+xml",
+		"/assets/font.ttf": "font/ttf", "/assets/font.woff2": "font/woff2",
+		"/assets/image.png": "image/png", "/api/private/me": "text/plain",
+	} {
+		t.Run(path, func(t *testing.T) {
+			r := httptest.NewRequest("GET", path, nil)
+			r.Header.Set("Accept-Encoding", "gzip")
+			w := httptest.NewRecorder()
+			w.Header().Set("Content-Security-Policy", "default-src 'self'")
+			h.ServeHTTP(w, r)
+			if !strings.Contains(w.Header().Get("Content-Type"), contentType) || w.Header().Get("Content-Security-Policy") != "default-src 'self'" {
+				t.Fatalf("headers: %v", w.Header())
+			}
+			if path == "/assets/font.woff2" || path == "/assets/image.png" || path == "/api/private/me" {
+				if w.Header().Get("Content-Encoding") != "" {
+					t.Fatal("unexpected compression")
+				}
+				return
+			}
+			wantCache := immutableCache
+			if contentType == "text/html" {
+				wantCache = "no-cache"
+			}
+			if w.Header().Get("Content-Encoding") != "gzip" || w.Header().Get("Cache-Control") != wantCache {
+				t.Fatalf("headers: %v", w.Header())
+			}
+		})
+	}
+}

@@ -4,8 +4,9 @@ package tracker
 import (
 	_ "embed"
 	"net/http"
-	"strconv"
 	"strings"
+
+	"supermetry/internal/staticfile"
 )
 
 //go:generate go run ./cmd/minify -in tracker.js -out tracker.min.js
@@ -69,12 +70,10 @@ func FullPath(path string) string {
 }
 
 func handler(source []byte) http.Handler {
+	asset := staticfile.New(source, "")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
-		w.Header().Set("Content-Length", strconv.Itoa(len(source)))
-		if r.Method != http.MethodHead {
-			_, _ = w.Write(source)
-		}
+		asset.Serve(w, r, "script.js", false)
 	})
 }

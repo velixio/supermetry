@@ -58,6 +58,8 @@ describe("settings security boundaries", () => {
     const full = view.getByRole("radio", { name: /full script/i });
     const core = view.getByRole("radio", { name: /core script/i });
     expect(full).toBeChecked();
+    expect(full).toHaveAccessibleName(/3\.6 KB \(gzip\)/);
+    expect(core).toHaveAccessibleName(/1\.25 KB \(gzip\)/);
     expect(view.getByText(/custom\.full\.js/)).toBeVisible();
     expect(view.getByText(/web vitals/i)).toBeVisible();
 

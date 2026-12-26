@@ -152,3 +152,20 @@ func TestNeutralPathClassification(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyPublicScriptsUseGzip(t *testing.T) {
+	router, _, _, _ := neutralRouter(true)
+	for _, path := range []string{"/e/abc123/r.js", "/replay.js", "/api/public/openapi.json", "/api/private/me", "/healthz"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		want := ""
+		if strings.HasSuffix(path, ".js") {
+			want = "gzip"
+		}
+		if w.Header().Get("Content-Encoding") != want {
+			t.Errorf("%s: %v", path, w.Header())
+		}
+	}
+}
