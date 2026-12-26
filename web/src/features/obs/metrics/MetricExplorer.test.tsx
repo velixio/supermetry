@@ -1,6 +1,8 @@
 import '@testing-library/jest-dom/vitest'
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+
+import { AuthorizationProvider } from '@/lib/authorization'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { useObsMetrics, useObsMetricQuery } = vi.hoisted(() => ({ useObsMetrics: vi.fn(), useObsMetricQuery: vi.fn() }))
@@ -72,7 +74,7 @@ describe('MetricExplorer', () => {
 
   it('explains an empty project', () => {
     useObsMetrics.mockReturnValue({ data: [], isPending: false, isError: false })
-    render(<MetricExplorer org="acme" site="desk" siteId={5} timezone="UTC" />)
+    render(<AuthorizationProvider membership={{ role: 'owner' }}><MetricExplorer org="acme" site="desk" siteId={5} timezone="UTC" /></AuthorizationProvider>)
     expect(screen.getByText(/No metrics yet/)).toBeVisible()
     expect(screen.getByRole('link', { name: 'Open the setup steps' })).toHaveAttribute('href', '/app/acme/desk/settings/installation')
   })

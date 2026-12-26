@@ -14,6 +14,14 @@ export const dataErrors = {
     queryTimeout: 'This took too long to load. Choose a shorter period or add a filter, or try again in a moment.',
     requestFailed: fmt('Request failed ({status})', (status: number) => ({ status })),
   },
+  // A filter by a goal that the page or the report cannot use.
+  goalFilter: {
+    gone: 'This goal no longer exists.',
+    goneHint: 'Remove the filter to see all numbers again.',
+    unsupported: 'This page cannot filter by a goal. Remove the filter to see its numbers.',
+    needsEvent: 'Revenue can only be filtered by a goal that an event reaches, not by one for a page. Remove the filter to see the numbers.',
+    segment: 'Filters by a goal, which this page cannot do',
+  },
   replay: {
     empty: 'The replay response was empty.',
     invalidEvent: fmt('Invalid replay event on line {line}', (line: number) => ({ line })),

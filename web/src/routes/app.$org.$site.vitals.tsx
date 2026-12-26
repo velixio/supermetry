@@ -13,6 +13,9 @@ import {
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { GoalFilterPage } from '@/features/goals/GoalFilterNotice'
+import { isGoalFilter } from '@/features/goals/goalNames'
+import { pagesReportVitals } from '@/messages/pagesReportVitals'
 
 export const Route = createFileRoute('/app/$org/$site/vitals')({
   validateSearch: (search) => dashboardSearch.parse(search),
@@ -40,6 +43,7 @@ function VitalsRoute() {
         canEdit={membership?.role !== 'viewer'}
         filters={filters}
         dropped={dropped}
+        goals={false}
         invalidNotice={en.dashboard.invalidFilter}
         onApply={(nextFilters) => updateSearch(replaceFilters(search, nextFilters))}
         onRemove={(index) => updateSearch(removeFilter(search, index))}
@@ -47,6 +51,9 @@ function VitalsRoute() {
       <DatePicker timezone={site.timezone || 'UTC'} search={search} labels={en.dashboard} onChange={updateSearch} />
     </>
   )
+
+  // The server answers this report only without a filter by a goal.
+  if (filters.some(isGoalFilter)) return <GoalFilterPage title={pagesReportVitals.title} toolbar={toolbar} problem="unsupported" />
 
   return (
     <div className="flex min-w-0 flex-col gap-3" data-filter-count={filters.length}>

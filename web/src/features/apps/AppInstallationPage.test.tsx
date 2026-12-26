@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -138,6 +138,30 @@ describe('AppInstallationPage', () => {
     expect(request).toHaveBeenCalledWith('POST', '/api/private/sites/19/app/dsn-keys', { orgId: 1, body: { label: '', allowed_origins: [] } })
     expect(screen.queryByRole('button', { name: 'Create DSN' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Your DSN' })).toHaveFocus())
+  })
+
+  it.each(['Create DSN', 'Create key'])('makes one DSN from two clicks without a pause: %s', async (name) => {
+    let keys: unknown[] = []
+    let answer = () => {}
+    request.mockImplementation(async (method: string, path: string) => {
+      if (!path.endsWith('/app/dsn-keys')) return { keys: [] }
+      if (method === 'GET') return { keys }
+      await new Promise<void>((resolve) => { answer = resolve })
+      keys = [dsnKey]
+      return dsnKey
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppInstallationPage org="acme" site="desktop" orgId={1} siteId={19} publicId="6quqxuelthfz" timezone="UTC" />
+      </QueryClientProvider>,
+    )
+    const button = await screen.findByRole('button', { name })
+    // In one batch, so that nothing is drawn between the two.
+    act(() => { button.click(); button.click() })
+    await waitFor(() => expect(button).toBeDisabled())
+    answer()
+    expect(await screen.findByLabelText('DSN')).toHaveTextContent(dsnKey.dsn)
+    expect(request.mock.calls.filter(([method]) => method === 'POST')).toHaveLength(1)
   })
 
   it('restarts the first-report check when the app changes', async () => {

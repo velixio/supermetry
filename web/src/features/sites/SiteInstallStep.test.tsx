@@ -99,6 +99,24 @@ describe('SiteInstallStep', () => {
     expect(screen.queryByRole('complementary', { name })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['192.168.1.5:8787', ['example.com'], true],
+    ['nas:8787', ['example.com'], true],
+    ['192.168.1.5:8787', ['intranet'], false],
+    ['192.168.1.5:8787', ['192.168.1.5'], false],
+    ['192.168.1.5:8787', ['example.com', 'localhost'], false],
+    ['192.168.1.5:8787', [], false],
+  ])('says that a snippet from %s works only in the own network, if the website %j is a public one: %s', async (host, allowed_hosts, shown) => {
+    privateRequest.mockImplementation((_method: string, path: string) => Promise.resolve(path.endsWith('/snippet')
+      ? { snippet: snippet.snippet.replace('https://stats.example.com', `http://${host}`), full_snippet: '' }
+      : { id: 7, install_status: 'waiting', allowed_hosts }))
+    await mount()
+    expect(await screen.findByLabelText('HTML snippet')).toHaveTextContent(host)
+    const notice = screen.queryByRole('complementary', { name: 'This snippet works only in your own network' })
+    if (shown) expect(notice).toHaveTextContent(host)
+    else expect(notice).not.toBeInTheDocument()
+  })
+
   it('names the common causes while nothing has arrived, and links to the domains', async () => {
     await renderWithRouter(
       <SiteInstallStep orgId={1} siteId={7} publicId="pub_1" dashboardHref="/app/acme/example" domainsHref="/app/acme/example/settings/general" />,

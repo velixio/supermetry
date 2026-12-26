@@ -88,6 +88,9 @@ describe('buildCrumbs', () => {
     expect(crumbs.at(-1)?.to).toBeUndefined()
     expect(crumbs[0]).toMatchObject({ label: 'Funnels', to: '/app/$org/$site/funnels', params: { org: 'acme', site: 'docs' } })
   })
+  it('has no link to a list of traces, which does not exist', () => {
+    expect(buildCrumbs('/app/acme/desk/traces/4bf9', appMembership)).toEqual([{ label: 'Traces' }, { label: 'Detail' }])
+  })
   it('links tail crumbs to routes that render', () => {
     const site = { org: 'acme', site: 'docs' }
     expect(buildCrumbs('/app/acme/docs/settings/general', membership)[0]).toEqual({

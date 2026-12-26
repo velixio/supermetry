@@ -46,6 +46,7 @@ import { AddFilterPicker } from './AddFilterPicker'
 import { HeaderControlTip, headerIconButton, headerIconLabel } from './HeaderControlTip'
 import { ui } from '@/messages/ui'
 import { interpolate } from '@/lib/i18n'
+import { dataErrors } from '@/messages/dataErrors'
 import { shellFilters } from '@/messages/shellFilters'
 
 type FilterBarProps = {
@@ -61,6 +62,8 @@ type FilterBarProps = {
   onAdd?: (filter: Filter) => void
   /** The page shows the active filters and the notice itself (FilterChips, InvalidFilterNotice). */
   controlsOnly?: boolean
+  /** False on a page whose reports take no filter by a goal: segments with one cannot be chosen there. */
+  goals?: boolean
 }
 
 function sameFilters(left: Filter[], right: Filter[]): boolean {
@@ -164,6 +167,7 @@ export function FilterBar({
   dateRange,
   onAdd,
   controlsOnly = false,
+  goals = true,
 }: FilterBarProps) {
   const t = shellFilters.bar
   const segments = useSegments(siteId)
@@ -239,9 +243,15 @@ export function FilterBar({
         <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">
           <DropdownMenuLabel>{ui.segments.saved}</DropdownMenuLabel>
           <DropdownMenuGroup>
-            {segments.data?.map((segment) => (
+            {segments.data?.map((segment) => goals || !segment.filters.some(isGoalFilter) ? (
               <DropdownMenuItem key={segment.id} onSelect={() => onApply(segment.filters)}>
                 {segment.name}
+              </DropdownMenuItem>
+            ) : (
+              // Not `disabled`, which the keyboard skips: then a screen reader would never say why.
+              <DropdownMenuItem key={segment.id} aria-disabled className="flex-col items-start gap-0" onSelect={(event) => event.preventDefault()}>
+                <span className="text-muted-foreground">{segment.name}</span>
+                <span className="max-w-64 text-xs whitespace-normal text-muted-foreground">{dataErrors.goalFilter.segment}</span>
               </DropdownMenuItem>
             ))}
             {segments.isPending ? <DropdownMenuItem disabled>{ui.segments.loading}</DropdownMenuItem> : null}

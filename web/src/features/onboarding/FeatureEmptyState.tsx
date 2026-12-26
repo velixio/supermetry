@@ -7,6 +7,7 @@ import type { ComponentType, SVGProps } from 'react'
 
 import { EmptyState } from '@/components/EmptyState'
 import { useSite } from '@/features/settings/routeContext'
+import { appsCore } from '@/messages/appsCore'
 import { uiOnboarding } from '@/messages/uiOnboarding'
 
 import { useSiteInstalled } from './useSiteInstalled'
@@ -60,13 +61,14 @@ function RoutedEmptyState(props: EmptyProps) {
 
 function InstallAwareContent(props: EmptyProps & { base?: string; org?: string; site?: string }) {
   const { org, site, ...rest } = props
-  const { site: project } = useSite(org ?? '', site ?? '')
+  const { site: project, membership } = useSite(org ?? '', site ?? '')
   if (project?.kind === 'app' && isAppKind(props.kind)) {
     const text = uiOnboarding.emptyApp
+    const canManage = membership?.role === 'owner' || membership?.role === 'admin'
     return (
       <EmptyState
-        icon={icons[props.kind]} title={uiOnboarding.empty[props.kind].title} description={text[props.kind]} docsHref={docsHref}
-        action={props.base ? { label: text.action, href: `${props.base}/settings/installation` } : undefined}
+        icon={icons[props.kind]} title={uiOnboarding.empty[props.kind].title} description={canManage ? text[props.kind] : `${text[props.kind]} ${appsCore.emptyState.askManager}`} docsHref={docsHref}
+        action={props.base && canManage ? { label: text.action, href: `${props.base}/settings/installation` } : undefined}
       />
     )
   }

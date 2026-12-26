@@ -147,6 +147,10 @@ export const uiFlows = {
     body: fmt('It loads the script from {host}, which other visitors cannot reach. Give this server a public address with SUPERMETRY_BASE_URL first, then copy the new snippet.', (host: string) => ({ host })),
     link: 'How to go live',
   },
+  networkServer: {
+    title: 'This snippet works only in your own network',
+    body: fmt('It loads the script from {host}, which visitors from the internet cannot reach. Give this server a public address with SUPERMETRY_BASE_URL first, then copy the new snippet.', (host: string) => ({ host })),
+  },
   refusedHosts: {
     title: 'Refused events',
     body: 'In the last 24 hours, this server refused events from these hosts because they are not in the allowed domains.',

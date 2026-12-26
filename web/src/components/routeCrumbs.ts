@@ -72,7 +72,11 @@ function pushTail(crumbs: Crumb[], segments: string[], base: string, params?: Re
     let to = [base, ...segments.slice(0, index + 1)].join('/')
     // The site settings layout has no index route; its first tab is the landing page.
     if (segment === 'settings' && base === '/app/$org/$site') to += '/general'
-    if (known) {
+    // A trace is opened from an issue, a transaction or a log entry; there is no list of traces.
+    if (siteScoped && segment === 'traces') {
+      crumbs.push({ label: known ?? segment })
+      previousKnown = segment
+    } else if (known) {
       crumbs.push({ label: known, to, ...(params && { params }) })
       previousKnown = segment
     } else if (previousKnown && previousKnown !== 'settings') {

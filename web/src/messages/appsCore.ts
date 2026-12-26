@@ -13,6 +13,7 @@ export const appsCore = {
     // Below an empty list: "Is the app not sending yet? <link>Open the setup steps</link>"
     notSending: 'Is the app not sending yet?',
     setupSteps: 'Open the setup steps',
+    askManager: 'An owner or admin of the organization can set it up.',
   },
   filters: {
     period: 'Period',
