@@ -136,10 +136,13 @@ func (r *ConcatReader) keepWholeEvents() {
 	}
 	if known {
 		r.part.Reset()
-		size, _ := r.unpack(bytes.NewReader(r.source.kept[:end]))
-		r.wasted += size
+		_, _ = r.unpack(bytes.NewReader(r.source.kept[:end])) // no more than what was counted
 	}
 	events, size := wholeEvents(r.part.Bytes())
+	if !known && events > 0 { // the last one may be made of what does not belong to this part
+		events--
+		size = bytes.LastIndexByte(r.part.Bytes()[:size-1], '\n') + 1
+	}
 	r.part.Truncate(size)
 	r.skipped.Events += events
 }
@@ -194,16 +197,26 @@ func (s *partSource) pass(n int) {
 }
 
 // cutAt looks for the end of a part that is not complete in what was read of it: another part
-// begins there, or there is no data.
+// begins there, or there is no data, or the recording ends. Less than that can be there too:
+// the first one or two bytes of a part that was cut off as well, or some bytes without data.
+// They do not belong to this one, and could make another event of its last one.
 func (s *partSource) cutAt() (at int, found bool) {
 	end := s.at + len(noData) - 1 // it can have been read only in part
 	for len(s.kept) < end && s.fill() == nil {
 	}
-	at = min(end, len(s.kept))
+	at, found = min(end, len(s.kept)), len(s.kept) < end
 	for _, sign := range [][]byte{gzipStart, noData} {
 		if i := bytes.Index(s.kept[1:at], sign); i >= 0 {
 			at, found = i+1, true
 		}
+	}
+	for found && at > 1 {
+		rest := bytes.TrimRight(s.kept[:at], "\x00")
+		rest = bytes.TrimSuffix(bytes.TrimSuffix(rest, gzipStart[:2]), gzipStart[:1])
+		if len(rest) == at {
+			break
+		}
+		at = max(len(rest), 1)
 	}
 	return at, found
 }

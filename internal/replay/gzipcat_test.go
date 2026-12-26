@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -286,7 +287,8 @@ func TestFilesWithPartsThatAreNotComplete(t *testing.T) {
 			part := gzipBody(t, []byte(text))
 			switch r.IntN(4) {
 			case 0:
-				cut := bytes.TrimRight(part[:r.IntN(len(part))], "\x00")
+				// Its last bytes can look like what does not belong to it, so they are left out.
+				cut := bytes.TrimRight(part[:r.IntN(len(part))], "\x00\x1f\x8b")
 				file = append(append(file, cut...), noData...)
 				want.WriteString(readable(t, cut))
 			case 1:
@@ -334,4 +336,83 @@ func TestAnErrorOfTheStorageIsNotTheEnd(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Behind the cut there can be the first bytes of another part that was cut off too, or a few
+// bytes without data. With them, the last event could become another one.
+func TestNoEventIsMadeOfWhatFollowsACut(t *testing.T) {
+	next := packedPart(`{"type":3,"id":"next"}` + "\n")
+	events := func(n int) string {
+		var text strings.Builder
+		for i := range n {
+			fmt.Fprintf(&text, `{"type":3,"data":{"source":1,"x":%d,"id":%d},"timestamp":%d}`+"\n", i*977%2000, i*31%500, 1798245066251+i*7919)
+		}
+		return text.String()
+	}
+	for name, tail := range map[string][]byte{
+		"nothing": nil, "one byte of a part": gzipStart[:1], "two bytes of a part": gzipStart[:2],
+		"one zero": make([]byte, 1), "15 zeros": make([]byte, 15), "zeros and a byte of a part": {0, 0, 0, 0x1f},
+		"two cut parts": {0x1f, 0x1f, 0x8b}, "a byte of a part and zeros": append([]byte{0x1f}, make([]byte, 9)...),
+	} {
+		for _, last := range []bool{true, false} {
+			shown := 0
+			for n := 1; n <= 12; n++ {
+				text := events(n)
+				var packed bytes.Buffer
+				zw := gzip.NewWriter(&packed)
+				_, _ = io.WriteString(zw, text)
+				_ = zw.Close()
+				for cut := 1; cut < packed.Len(); cut++ {
+					file := append(bytes.Clone(packed.Bytes()[:cut]), tail...)
+					if !last {
+						file = append(file, next...)
+					}
+					got, err := io.ReadAll(NewConcatReader(bytes.NewReader(file)))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !last {
+						whole, err := io.ReadAll(NewConcatReader(bytes.NewReader(next)))
+						if err != nil || !bytes.HasSuffix(got, whole) {
+							t.Fatalf("%s, cut at %d: the next part is missing, %v", name, cut, err)
+						}
+						got = got[:len(got)-len(whole)]
+					}
+					if !strings.HasPrefix(text, string(got)) {
+						t.Fatalf("%s, last %v, %d events cut at %d: nobody sent %q", name, last, n, cut, got)
+					}
+					shown += bytes.Count(got, []byte("\n"))
+				}
+			}
+			if shown == 0 {
+				t.Errorf("%s: no event at all", name)
+			}
+		}
+	}
+}
+
+// The limit is for what cannot be read. Two large parts that were cut off are not that.
+func TestTwoLargeCutPartsDoNotEndTheRecording(t *testing.T) {
+	var large bytes.Buffer
+	zw := gzip.NewWriter(&large)
+	for size := 0; size < 10<<20; {
+		n, _ := fmt.Fprintf(zw, `{"type":3,"pad":"%s","n":%d}`+"\n", strings.Repeat("a", 1000), size)
+		size += n
+	}
+	_ = zw.Close()
+	cut := large.Bytes()[:large.Len()-20]
+	next := packedPart(`{"type":3,"id":"next"}` + "\n")
+	reader := NewConcatReader(bytes.NewReader(slices.Concat(cut, cut, next)))
+	size, err := io.Copy(io.Discard, reader)
+	if skipped := reader.Skipped(); err != nil || skipped.Limit || skipped.Places != 1 || size < 19<<20 || reader.complete == 0 {
+		t.Errorf("read %d bytes, %+v, %v", size, skipped, err)
+	}
+}
+
+func packedPart(text string) []byte {
+	var packed bytes.Buffer
+	zw := gzip.NewWriter(&packed)
+	_, _ = io.WriteString(zw, text)
+	_ = zw.Close()
+	return packed.Bytes()
 }
