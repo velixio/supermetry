@@ -17,7 +17,7 @@ import {
   type StarsGranularity, type StarsPoint, type StarsRepo, type StarsSummary,
 } from './githubStarsApi'
 import { ImportProgress } from './ImportProgress'
-import { RepoZone } from './RepoZone'
+import { OtherZone } from '@/components/TimesIn'
 import { RepoPanel, RevealPanel, type Reveal } from './StarsRepos'
 import { StarsAlerts } from './StarsAlerts'
 import { StarsAnnotations } from './StarsAnnotations'
@@ -85,7 +85,7 @@ function Counters({ summary, timeZone }: { summary: StarsSummary; timeZone: stri
         <Counter label={mainGithubStars.openIssues} value={fmt.full(summary.open_issues)} />
       </div>
       <p className="text-xs text-muted-foreground">{summary.updated_at ? mainGithubStars.updatedAt(fmt.dateTime(summary.updated_at, timeZone)) : mainGithubStars.notUpdated}</p>
-      {summary.updated_at ? <RepoZone timeZone={timeZone} /> : null}
+      {summary.updated_at ? <OtherZone timeZone={timeZone} /> : null}
     </section>
   )
 }

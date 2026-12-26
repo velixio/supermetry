@@ -229,9 +229,14 @@ at all, and the UI disables the trigger controls without rewriting stored values
 Replay start, chunk and CSS upload admission recheck cached project permission,
 origin, GPC/DNT, required consent assertion and current settings. The recorder
 receives a policy fingerprint of the masking, consent and trigger settings and sends
-it with uploads; missing/stale fingerprints are rejected after one of these changes,
-until the visitor loads a page again. This prevents an older recorder from
-continuing under superseded settings. It is not a secret or proof of user consent.
+it with uploads; missing/stale fingerprints are rejected after one of these changes.
+This prevents an older recorder from continuing under superseded settings. It is not a
+secret or proof of user consent. The recorder then drops what it has not sent and records
+nothing for 35 to 95 seconds. After that it checks opt-out, consent, GPC and DNT and asks
+for the new settings, as when a page loads, and begins with a new snapshot of the page. In
+the list this goes on in the recording of the same visit. A page asks at most three times
+until it is loaded again. Text that is still visible after the wait is in the new recording.
+A page that was recorded with masking is recorded without it only after the next page load.
 Other settings do not end a running recording: retention and quota apply to it when
 the cleanup runs, and the sample rate is checked for every upload. A lower rate ends
 only the recordings that it no longer selects; a rate of zero ends all.

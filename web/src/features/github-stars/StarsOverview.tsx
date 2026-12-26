@@ -12,7 +12,7 @@ import { fmt } from '@/lib/format'
 import { focusInstead } from '@/lib/returnFocus'
 import { mainGithubStars } from '@/messages/mainGithubStars'
 import { useStarsRepos, useStarsSeries, useStarsSummary, type StarsPoint, type StarsRepo } from './githubStarsApi'
-import { RepoZone } from './RepoZone'
+import { OtherZone } from '@/components/TimesIn'
 import { ImportProgress } from './ImportProgress'
 import { StarsOrgProvider, useStarsOrg } from './starsOrg'
 import { AddRepoDialog, RevealPanel, type Reveal } from './StarsRepos'
@@ -73,7 +73,7 @@ export function RepoCard({ org, repo }: { org: string; repo: StarsRepo }) {
       {summary.data ? <ImportProgress recorded={summary.data.recorded} stars={summary.data.stars} hasToken={repo.has_token} historyComplete={repo.history_complete} className="text-xs text-muted-foreground" /> : null}
       {series.isPending ? <Skeleton aria-hidden="true" className="h-10 w-full" /> : series.isError ? null : <Sparkline points={series.data.data} />}
       <span className="truncate text-xs text-muted-foreground" title={repo.last_error ?? undefined}>{statusLine(repo)}</span>
-      {repo.enabled && !repo.last_error && repo.last_reconcile_at ? <RepoZone timeZone={repo.time_zone} /> : null}
+      {repo.enabled && !repo.last_error && repo.last_reconcile_at ? <OtherZone timeZone={repo.time_zone} /> : null}
     </Link>
   )
 }

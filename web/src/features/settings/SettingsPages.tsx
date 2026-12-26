@@ -557,7 +557,8 @@ export function SharesPage({
 		  <FieldGroup>
 			<FieldSet>
 			  <FieldLegend>{en.shares.content}</FieldLegend>
-			  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+			  {/* One column where two would cut a long word, such as the German "Wochenrhythmus". */}
+			  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(9.5rem,100%),1fr))] gap-3 sm:grid-cols-3">
 				{shareSectionOptions.map((section) => (
 				  <label className="flex min-h-9 items-center gap-2 rounded-md bg-muted/40 px-3 text-sm max-sm:min-h-11" key={section.value}>
 					<Checkbox
@@ -566,7 +567,7 @@ export function SharesPage({
 						? [...current, section.value]
 						: current.filter((value) => value !== section.value))}
 					/>
-					{m.sections[section.value]}
+					<span className="min-w-0 wrap-anywhere">{m.sections[section.value]}</span>
 				  </label>
 				))}
 			  </div>

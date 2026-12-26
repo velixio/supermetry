@@ -14,7 +14,7 @@ import { useLoadMore } from '@/lib/useLoadMore'
 import { mainGithubStars } from '@/messages/mainGithubStars'
 import { ErrorLine, rowFocusClass } from '@/features/admin/AdminCommon'
 import { useEraseStarsUser, useStarsEvents } from './githubStarsApi'
-import { RepoZone } from './RepoZone'
+import { OtherZone } from '@/components/TimesIn'
 import { useStarsOrg } from './starsOrg'
 
 const loginPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
@@ -41,7 +41,7 @@ export function StarsEvents({ repoId, timeZone }: { repoId: number; timeZone: st
   return (
     <section aria-labelledby="stars-events" className="flex min-w-0 flex-col gap-3">
       <h2 id="stars-events" className="text-base font-semibold">{mainGithubStars.events}</h2>
-      {rows.length > 0 ? <RepoZone timeZone={timeZone} /> : null}
+      {rows.length > 0 ? <OtherZone timeZone={timeZone} /> : null}
       <ErrorLine error={listError} />
       {events.isSuccess && rows.length === 0 ? (
         <Empty><EmptyHeader><EmptyTitle>{mainGithubStars.eventsEmpty}</EmptyTitle><EmptyDescription>{mainGithubStars.eventsEmptyHint}</EmptyDescription></EmptyHeader></Empty>

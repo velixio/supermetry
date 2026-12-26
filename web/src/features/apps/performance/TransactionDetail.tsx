@@ -5,6 +5,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { fmt } from '@/lib/format'
@@ -59,6 +60,7 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
     <PageContainer>
       {header}
       {back}
+      <OtherZone timeZone={timezone} />
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4" aria-label={t.common.keyFigures}>
         <Figure label="p50">{formatMs(data.summary.p50_ms)}</Figure>
         <Figure label="p95">{formatMs(data.summary.p95_ms)}</Figure>
