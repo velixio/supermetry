@@ -5,16 +5,10 @@ import { NotFoundPage } from './components/NotFound'
 import { RoutePending } from './components/RoutePending'
 import { routeTree } from './routeTree.gen'
 
+/** Text stays as it is, also when it looks like JSON. Lists are repeated parameters; no page has objects in its address. */
 function parseValue(value: string): unknown {
   if (value === 'true') return true
   if (value === 'false') return false
-  if (value.startsWith('{') || value.startsWith('[')) {
-    try {
-      return JSON.parse(value) as unknown
-    } catch {
-      return value
-    }
-  }
   return value
 }
 

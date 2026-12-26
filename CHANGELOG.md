@@ -35,6 +35,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Exports, imports and the calendar of the reports take today from the time zone of the project, and the Search Console report takes it from Pacific time, in which Google counts. Before, they used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
 - GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
 - GitHub stars: when the clocks are set back, a marker in the repeated hour is on the bar that counts its stars, also in Europe and New Zealand. Before, it was one bar too far left. The hour that is skipped in spring has no bar any more.
+- Search text that looks like JSON, for example `[1]` or `{}`, stays in the address of the page. Before, it was lost.
 
 ## v0.2.0 (2026-12-25)
 
