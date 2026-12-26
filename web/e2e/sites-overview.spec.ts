@@ -59,8 +59,11 @@ async function runOverview(page: import('@playwright/test').Page, owner: { login
   await request
   await expect(page).toHaveURL(/period=7d/)
 
+  // The table is there before the server has the choice, and a reload would abort the request.
+  const saved = page.waitForResponse((response) => response.request().method() === 'PATCH' && new URL(response.url()).pathname === '/api/private/me')
   await page.getByRole('radio', { name: 'Table view' }).click()
   await expect(page.getByRole('table', { name: 'Projects overview' })).toBeVisible()
+  expect((await saved).ok()).toBe(true)
   await page.reload()
   await expect(page.getByRole('radio', { name: 'Table view' })).toHaveAttribute('aria-checked', 'true')
   await page.getByRole('radio', { name: 'Card view' }).click()
