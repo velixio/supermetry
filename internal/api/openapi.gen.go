@@ -4946,6 +4946,9 @@ type AuditResponse struct {
 // ChangeShareExpiryRequest defines model for ChangeShareExpiryRequest.
 type ChangeShareExpiryRequest struct {
 	ExpiresInDays *ShareExpiryDays `json:"expires_in_days,omitempty"`
+
+	// ShowGoalNames Show goal names in the goals section. Omit to keep the current setting.
+	ShowGoalNames *bool `json:"show_goal_names,omitempty"`
 }
 
 // Cohort defines model for Cohort.
@@ -7205,7 +7208,10 @@ type ShareConfig struct {
 	Filters   *[]Filter        `json:"filters,omitempty"`
 	Sections  []ShareSection   `json:"sections"`
 	SegmentId *int64           `json:"segment_id,omitempty"`
-	Theme     ShareTheme       `json:"theme"`
+
+	// ShowGoalNames Show current goal names in the goals section. Defaults to false and is omitted when off. Goal definitions are never shared.
+	ShowGoalNames *bool      `json:"show_goal_names,omitempty"`
+	Theme         ShareTheme `json:"theme"`
 }
 
 // ShareDateConfig defines model for ShareDateConfig.
@@ -9788,7 +9794,7 @@ type ServerInterface interface {
 	// RevokeSharedLink Revoke a shared dashboard link
 	// (DELETE /api/private/sites/{site_id}/shares/{share_id})
 	RevokeSharedLink(w http.ResponseWriter, r *http.Request, siteId SitePathID, shareId int64)
-	// ChangeSharedLinkExpiry Change a shared dashboard link expiry
+	// ChangeSharedLinkExpiry Change the expiry of a shared dashboard link, or whether it shows the names of goals
 	// (PATCH /api/private/sites/{site_id}/shares/{share_id})
 	ChangeSharedLinkExpiry(w http.ResponseWriter, r *http.Request, siteId SitePathID, shareId int64)
 	// ListAlertSilences List silences and maintenance windows of a site

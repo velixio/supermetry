@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- You can now show goal names on individual shared dashboards. Names are hidden by default.
+
 ### Fixed
 
 - The audit log of the instance administration shows who caused each entry, like that of an organization: the user with name and email address, a deleted user, the API key of the administration, or the system. Before, it had only the number of the user. The answer of the API has the new field `actor`.

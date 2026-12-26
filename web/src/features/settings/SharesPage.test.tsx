@@ -48,6 +48,37 @@ describe('share settings expiry', () => {
     vi.unstubAllGlobals()
   })
 
+  it('only shares goal names after opting in and resets for the next link', async () => {
+    renderPage()
+    const toggle = await screen.findByRole('switch', { name: 'Show the names of goals' })
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/Goal rules stay private/)
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith(
+      'POST', '/api/private/sites/10/shares',
+      { orgId: 2, body: expect.objectContaining({ config: expect.objectContaining({ show_goal_names: true }) }) },
+    ))
+    await waitFor(() => expect(toggle).not.toBeChecked())
+  })
+
+  it('shows and changes the setting on just one existing link without changing expiry', async () => {
+    let show = true
+    vi.mocked(privateRequest).mockImplementation(async (method) => {
+      if (method === 'PATCH') show = false
+      return { data: [{ id: 4, config: { sections: ['goals'], theme: 'system', show_goal_names: show } }] } as never
+    })
+    renderPage()
+    const toggle = await screen.findByRole('switch', { name: /Show the names of goals.*link 4/i })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/Goal rules stay private/)
+    fireEvent.click(toggle)
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith(
+      'PATCH', '/api/private/sites/10/shares/4', { orgId: 2, body: { show_goal_names: false } },
+    ))
+    await waitFor(() => expect(toggle).not.toBeChecked())
+  })
+
   it('shows days in the zone of the project', async () => {
     renderPage('Pacific/Kiritimati')
     expect(await screen.findByText(/Nov 10, 2026, 2:00\sAM/)).toBeVisible()

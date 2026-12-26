@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "Установка",
   "pagesSettingsSite.installation.demoTitle": "Демо-проект",
   "pagesSettingsSite.installation.demoBody": "Демо-проекты не принимают реальный трафик.",
+  "pagesSettingsSite.shares.goalNamesHint": "Все, кто откроет эту ссылку, увидят названия в разделе «Цели». Условия достижения целей останутся скрытыми.",
+  "pagesSettingsSite.shares.showGoalNames": "Показывать названия целей",
   "pagesSettingsSite.shares.title": "Общие дашборды",
   "pagesSettingsSite.shares.sections.kpis": "Ключевые показатели",
   "pagesSettingsSite.shares.sections.chart": "График",

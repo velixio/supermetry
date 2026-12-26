@@ -92,6 +92,18 @@ func ChangeSharedLinkExpiry(ctx context.Context, tx pgx.Tx, orgID, id int64, exp
 	return nil
 }
 
+// ShowSharedLinkGoalNames changes only this setting of the stored config.
+func ShowSharedLinkGoalNames(ctx context.Context, tx pgx.Tx, id int64, show bool) error {
+	_, err := tx.Exec(ctx, `
+		update shared_links
+		set config = case when $2 then config || '{"show_goal_names": true}' else config - 'show_goal_names' end
+		where id = $1`, id, show)
+	if err != nil {
+		return fmt.Errorf("change goal names of shared link: %w", err)
+	}
+	return nil
+}
+
 func RevokeSharedLink(ctx context.Context, tx pgx.Tx, orgID, id int64) error {
 	command, err := tx.Exec(ctx, `
 		update shared_links l

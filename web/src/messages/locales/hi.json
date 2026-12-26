@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "इंस्टॉलेशन",
   "pagesSettingsSite.installation.demoTitle": "डेमो प्रोजेक्ट",
   "pagesSettingsSite.installation.demoBody": "डेमो प्रोजेक्ट असली ट्रैफ़िक स्वीकार नहीं करते।",
+  "pagesSettingsSite.shares.goalNamesHint": "इस लिंक को खोलने वाला कोई भी व्यक्ति लक्ष्य अनुभाग में लक्ष्यों के नाम देख सकता है। लक्ष्यों के नियम निजी रहते हैं।",
+  "pagesSettingsSite.shares.showGoalNames": "लक्ष्यों के नाम दिखाएँ",
   "pagesSettingsSite.shares.title": "शेयर किए गए डैशबोर्ड",
   "pagesSettingsSite.shares.sections.kpis": "KPI",
   "pagesSettingsSite.shares.sections.chart": "चार्ट",

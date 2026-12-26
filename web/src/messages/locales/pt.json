@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "Instalação",
   "pagesSettingsSite.installation.demoTitle": "Projeto de demonstração",
   "pagesSettingsSite.installation.demoBody": "Projetos de demonstração não aceitam tráfego real.",
+  "pagesSettingsSite.shares.goalNamesHint": "Quem abrir este link poderá ver os nomes na seção Metas. As regras das metas continuarão privadas.",
+  "pagesSettingsSite.shares.showGoalNames": "Mostrar os nomes das metas",
   "pagesSettingsSite.shares.title": "Painéis compartilhados",
   "pagesSettingsSite.shares.sections.kpis": "KPIs",
   "pagesSettingsSite.shares.sections.chart": "Gráfico",

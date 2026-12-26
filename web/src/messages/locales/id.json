@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "Pemasangan",
   "pagesSettingsSite.installation.demoTitle": "Proyek demo",
   "pagesSettingsSite.installation.demoBody": "Proyek demo tidak menerima lalu lintas nyata.",
+  "pagesSettingsSite.shares.goalNamesHint": "Siapa pun yang membuka tautan ini dapat melihat nama sasaran di bagian Sasaran. Aturan sasaran tetap bersifat pribadi.",
+  "pagesSettingsSite.shares.showGoalNames": "Tampilkan nama sasaran",
   "pagesSettingsSite.shares.title": "Dasbor yang dibagikan",
   "pagesSettingsSite.shares.sections.kpis": "KPI",
   "pagesSettingsSite.shares.sections.chart": "Grafik",

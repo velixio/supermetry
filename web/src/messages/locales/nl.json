@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "Installatie",
   "pagesSettingsSite.installation.demoTitle": "Demoproject",
   "pagesSettingsSite.installation.demoBody": "Demoprojecten accepteren geen echt verkeer.",
+  "pagesSettingsSite.shares.goalNamesHint": "Iedereen die deze link opent, kan de namen zien in het onderdeel Doelen. De regels voor doelen blijven privé.",
+  "pagesSettingsSite.shares.showGoalNames": "Namen van doelen tonen",
   "pagesSettingsSite.shares.title": "Gedeelde dashboards",
   "pagesSettingsSite.shares.sections.kpis": "KPI’s",
   "pagesSettingsSite.shares.sections.chart": "Grafiek",

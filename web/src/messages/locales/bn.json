@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "ইনস্টলেশন",
   "pagesSettingsSite.installation.demoTitle": "ডেমো প্রকল্প",
   "pagesSettingsSite.installation.demoBody": "ডেমো প্রকল্প আসল ট্র্যাফিক গ্রহণ করে না।",
+  "pagesSettingsSite.shares.goalNamesHint": "এই লিঙ্ক খুললে যে কেউ লক্ষ্য বিভাগে লক্ষ্যগুলোর নাম দেখতে পাবেন। লক্ষ্যগুলোর নিয়ম গোপন থাকবে।",
+  "pagesSettingsSite.shares.showGoalNames": "লক্ষ্যগুলোর নাম দেখান",
   "pagesSettingsSite.shares.title": "শেয়ার করা ড্যাশবোর্ড",
   "pagesSettingsSite.shares.sections.kpis": "KPI",
   "pagesSettingsSite.shares.sections.chart": "চার্ট",

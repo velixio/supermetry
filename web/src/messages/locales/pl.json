@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "Instalacja",
   "pagesSettingsSite.installation.demoTitle": "Projekt demonstracyjny",
   "pagesSettingsSite.installation.demoBody": "Projekty demonstracyjne nie przyjmują prawdziwego ruchu.",
+  "pagesSettingsSite.shares.goalNamesHint": "Każdy, kto otworzy ten link, zobaczy nazwy w sekcji Cele. Reguły celów pozostaną prywatne.",
+  "pagesSettingsSite.shares.showGoalNames": "Pokaż nazwy celów",
   "pagesSettingsSite.shares.title": "Udostępnione pulpity",
   "pagesSettingsSite.shares.sections.kpis": "KPI",
   "pagesSettingsSite.shares.sections.chart": "Wykres",

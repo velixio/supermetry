@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "安装",
   "pagesSettingsSite.installation.demoTitle": "演示项目",
   "pagesSettingsSite.installation.demoBody": "演示项目不接收真实流量。",
+  "pagesSettingsSite.shares.goalNamesHint": "任何打开此链接的人都可以在“目标”部分看到目标名称。目标规则仍然保密。",
+  "pagesSettingsSite.shares.showGoalNames": "显示目标名称",
   "pagesSettingsSite.shares.title": "共享仪表板",
   "pagesSettingsSite.shares.sections.kpis": "关键指标",
   "pagesSettingsSite.shares.sections.chart": "图表",

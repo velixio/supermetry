@@ -54,6 +54,8 @@ export const pagesSettingsSite = {
     segment: 'Saved segment',
     segmentTip: 'The segment is snapshotted when the link is created.',
     noSegment: 'No saved segment',
+    showGoalNames: 'Show the names of goals',
+    goalNamesHint: 'Anyone who opens this link can see goal names in the Goals section. Goal rules stay private.',
     allowEmbedding: 'Allow embedding',
     allowedOrigins: 'Allowed origins',
     anyOrigin: 'Allow embedding on any origin',

@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldLegend,
@@ -90,6 +91,7 @@ type Share = {
 };
 type ShareSection = "kpis" | "chart" | "pages" | "sources" | "locations" | "devices" | "where" | "weekly_rhythm" | "goals";
 type ShareConfig = {
+  show_goal_names?: boolean;
   sections: ShareSection[];
   filters: { dimension: string; operator: "is"; values: string[] }[];
   segment_id?: number;
@@ -483,6 +485,34 @@ export function InstallationPage({
   );
 }
 
+function GoalNamesSwitch({ linkId, checked, disabled, onChange }: {
+  linkId?: number;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const m = pagesSettingsSite.shares;
+  const id = `share-goal-names-${linkId ?? "new"}`;
+  return (
+    <Field>
+      <div className="flex items-center gap-2">
+        <Switch
+          id={id}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onChange}
+          aria-describedby={`${id}-hint`}
+        />
+        <FieldLabel className="min-h-9" htmlFor={id}>
+          {m.showGoalNames}
+          {linkId !== undefined && <span className="sr-only">{m.link(linkId)}</span>}
+        </FieldLabel>
+      </div>
+      <FieldDescription id={`${id}-hint`}>{m.goalNamesHint}</FieldDescription>
+    </Field>
+  );
+}
+
 export function SharesPage({
   siteId,
   orgId,
@@ -508,6 +538,7 @@ export function SharesPage({
   const [fixedTo, setFixedTo] = useState("");
   const [country, setCountry] = useState("");
   const [segmentId, setSegmentId] = useState<number | null>(null);
+  const [showGoalNames, setShowGoalNames] = useState(false);
   const [embedding, setEmbedding] = useState(false);
   const [allowedOrigins, setAllowedOrigins] = useState("");
   const [confirmWildcard, setConfirmWildcard] = useState(false);
@@ -540,6 +571,7 @@ export function SharesPage({
     onSuccess: (data) => {
       setCreatedLink(`${window.location.origin}/share/${data.slug}`);
       setCreatedId(data.share?.id);
+      setShowGoalNames(false);
       void queryClient.invalidateQueries({ queryKey: key });
     },
   });
@@ -555,6 +587,16 @@ export function SharesPage({
       if (id === createdId) setCreatedLink("");
       return queryClient.invalidateQueries({ queryKey: key });
     },
+  });
+  const changeGoalNames = useMutation({
+    mutationFn: ({ id, show }: { id: number; show: boolean }) =>
+      privateRequest<void>(
+        "PATCH",
+        `/api/private/sites/${siteId}/shares/${id}`,
+        { orgId, body: { show_goal_names: show } },
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
+    onError: toastError,
   });
   const extend = useMutation({
     mutationFn: (id: number) =>
@@ -587,6 +629,7 @@ export function SharesPage({
               expiresInDays,
               config: {
                 sections,
+                show_goal_names: showGoalNames,
                 filters: segmentId === null && country.trim()
                   ? [{ dimension: "country", operator: "is", values: [country.trim().toUpperCase()] }]
                   : [],
@@ -616,6 +659,7 @@ export function SharesPage({
 				))}
 			  </div>
 			</FieldSet>
+			<GoalNamesSwitch checked={showGoalNames} onChange={setShowGoalNames} />
 			<div className="grid gap-4 sm:grid-cols-2">
 			  <Field>
 				<FieldLabel htmlFor="share-theme">{m.theme}</FieldLabel>
@@ -778,6 +822,12 @@ export function SharesPage({
                   />
                 )}
               </div>
+              <GoalNamesSwitch
+                linkId={share.id}
+                checked={share.config?.show_goal_names ?? false}
+                disabled={!!share.revoked_at || changeGoalNames.isPending}
+                onChange={(show) => changeGoalNames.mutate({ id: share.id, show })}
+              />
             </li>
           ))}
         </ul>

@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "Installation",
   "pagesSettingsSite.installation.demoTitle": "Demoprojekt",
   "pagesSettingsSite.installation.demoBody": "Demoprojekte nehmen keinen echten Traffic an.",
+  "pagesSettingsSite.shares.goalNamesHint": "Wer diesen Link öffnet, sieht im Abschnitt „Ziele“ die Namen der Ziele. Die Zielregeln bleiben privat.",
+  "pagesSettingsSite.shares.showGoalNames": "Namen der Ziele anzeigen",
   "pagesSettingsSite.shares.title": "Geteilte Dashboards",
   "pagesSettingsSite.shares.sections.kpis": "KPIs",
   "pagesSettingsSite.shares.sections.chart": "Diagramm",

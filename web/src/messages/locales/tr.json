@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "Kurulum",
   "pagesSettingsSite.installation.demoTitle": "Demo projesi",
   "pagesSettingsSite.installation.demoBody": "Demo projeleri gerçek trafik kabul etmez.",
+  "pagesSettingsSite.shares.goalNamesHint": "Bu bağlantıyı açan herkes Hedefler bölümünde hedef adlarını görebilir. Hedef kuralları gizli kalır.",
+  "pagesSettingsSite.shares.showGoalNames": "Hedeflerin adlarını göster",
   "pagesSettingsSite.shares.title": "Paylaşılan paneller",
   "pagesSettingsSite.shares.sections.kpis": "KPI'lar",
   "pagesSettingsSite.shares.sections.chart": "Grafik",

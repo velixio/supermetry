@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "Installation",
   "pagesSettingsSite.installation.demoTitle": "Projet de démonstration",
   "pagesSettingsSite.installation.demoBody": "Les projets de démonstration n’acceptent pas de trafic réel.",
+  "pagesSettingsSite.shares.goalNamesHint": "Toute personne qui ouvre ce lien peut voir les noms dans la section Objectifs. Les règles des objectifs restent privées.",
+  "pagesSettingsSite.shares.showGoalNames": "Afficher les noms des objectifs",
   "pagesSettingsSite.shares.title": "Tableaux de bord partagés",
   "pagesSettingsSite.shares.sections.kpis": "KPI",
   "pagesSettingsSite.shares.sections.chart": "Graphique",

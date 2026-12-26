@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "التثبيت",
   "pagesSettingsSite.installation.demoTitle": "مشروع تجريبي",
   "pagesSettingsSite.installation.demoBody": "لا تقبل المشاريع التجريبية زيارات حقيقية.",
+  "pagesSettingsSite.shares.goalNamesHint": "يمكن لكل من يفتح هذا الرابط رؤية أسماء الأهداف في قسم الأهداف. تظل قواعد الأهداف خاصة.",
+  "pagesSettingsSite.shares.showGoalNames": "عرض أسماء الأهداف",
   "pagesSettingsSite.shares.title": "لوحات المعلومات المشتركة",
   "pagesSettingsSite.shares.sections.kpis": "مؤشرات الأداء",
   "pagesSettingsSite.shares.sections.chart": "الرسم البياني",

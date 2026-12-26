@@ -3467,6 +3467,8 @@
   "pagesSettingsSite.installation.title": "설치",
   "pagesSettingsSite.installation.demoTitle": "데모 프로젝트",
   "pagesSettingsSite.installation.demoBody": "데모 프로젝트는 실제 트래픽을 받지 않습니다.",
+  "pagesSettingsSite.shares.goalNamesHint": "이 링크를 여는 사람은 누구나 목표 섹션에서 목표 이름을 볼 수 있습니다. 목표 조건은 비공개로 유지됩니다.",
+  "pagesSettingsSite.shares.showGoalNames": "목표 이름 표시",
   "pagesSettingsSite.shares.title": "공유 대시보드",
   "pagesSettingsSite.shares.sections.kpis": "KPI",
   "pagesSettingsSite.shares.sections.chart": "차트",

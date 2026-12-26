@@ -1290,8 +1290,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a shared dashboard link expiry
-         * @description The new expiry is counted from now. Null removes the expiry.
+         * Change the expiry of a shared dashboard link, or whether it shows the names of goals
+         * @description Send at least one setting. Omitted settings stay unchanged. The new expiry is counted from now. Null removes the expiry.
          */
         patch: operations["changeSharedLinkExpiry"];
         trace?: never;
@@ -1347,7 +1347,7 @@ export interface paths {
         put?: never;
         /**
          * Query one enabled shared dashboard section
-         * @description The chart has a row for every hour, day, week or month of the range, in order; the length of the range chooses which. An hour or a day that has not begun is null. The rows of the other sections are sorted by their first metric.
+         * @description The chart has a row for every hour, day, week or month of the range, in order; the length of the range chooses which. An hour or a day that has not begun is null. The rows of the other sections are sorted by their first metric. The rows of the goals have the number of the goal as `goal`, and its name as `goal_name` if the link shows the names of goals.
          */
         post: operations["querySharedDashboardSection"];
         delete?: never;
@@ -6435,6 +6435,8 @@ export interface components {
         };
         ChangeShareExpiryRequest: {
             expires_in_days?: components["schemas"]["ShareExpiryDays"] | null;
+            /** @description Show goal names in the goals section. Omit to keep the current setting. */
+            show_goal_names?: boolean;
         };
         OpenShareRequest: {
             /** Format: password */
@@ -6484,6 +6486,8 @@ export interface components {
             date: components["schemas"]["ShareDateConfig"];
             theme: components["schemas"]["ShareTheme"];
             embed: components["schemas"]["ShareEmbedConfig"];
+            /** @description Show current goal names in the goals section. Defaults to false and is omitted when off. Goal definitions are never shared. */
+            show_goal_names?: boolean;
         };
         ShareSectionRequest: {
             section: components["schemas"]["ShareSection"];
@@ -12183,7 +12187,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Expiry changed. */
+            /** @description Link changed. */
             204: {
                 headers: {
                     [name: string]: unknown;
