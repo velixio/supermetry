@@ -56,7 +56,7 @@ export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, can
     enabled: waiting && canManage && orgId !== undefined,
     retry: false,
   })
-  const noCompletedImports = canManage && orgId !== undefined && imports.isSuccess
+  const knownEmpty = canManage && orgId !== undefined && imports.isSuccess
     && imports.data.every((item) => item.status !== 'completed')
 
   const [waitingSite, setWaitingSite] = useState<number>()
@@ -75,7 +75,8 @@ export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, can
     const queryKey = ['stats', siteId]
     const refresh = () => void queryClient.invalidateQueries({ queryKey })
     // The event can arrive several seconds before its visit is written.
-    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    // Imported visitors are there from the start and say nothing about it, so then all refreshes are made.
+    const unsubscribe = !knownEmpty ? undefined : queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated' || event.action.type !== 'success') return
       const [kind, id] = event.query.queryKey
       if (kind !== 'stats' || id !== siteId) return
@@ -90,13 +91,13 @@ export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, can
     }, 5_000)
     return () => {
       window.clearInterval(timer)
-      unsubscribe()
+      unsubscribe?.()
     }
-  }, [refreshing, queryClient, siteId])
+  }, [refreshing, knownEmpty, queryClient, siteId])
 
   const fallback = waiting ? <NoDataBanner href={href} /> : null
   return (
-    <WaitingForEvent.Provider value={noCompletedImports && (waiting || refreshing)}>
+    <WaitingForEvent.Provider value={knownEmpty && (waiting || refreshing)}>
       {setup ? setup(fallback) : fallback}
       {arrived ? <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-sm font-medium">{uiFlows.install.firstEvent}</p> : null}
       {children}
