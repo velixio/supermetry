@@ -4,9 +4,9 @@ Each project has one permanent three-letter revenue currency. New projects
 select it during setup. Revenue events may omit `currency`; the server fills in
 the project currency. A supplied currency must match exactly.
 
-Revenue totals and averages always include an internal project-currency filter.
-Callers may keep sending the same explicit filter for compatibility. A different
-filter is rejected instead of combining or converting monetary values.
+Revenue totals and averages count only amounts in the project currency. A query
+may filter by that currency (`revenue_currency`). A filter for another currency
+is rejected instead of combining or converting monetary values.
 
 Without a project currency, a query with `total_revenue` or `average_revenue` is
 answered with status 400, also when it asks for other metrics too. An amount
