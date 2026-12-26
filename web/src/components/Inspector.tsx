@@ -33,12 +33,13 @@ export function inspectorDimensionLabel(dimension: string): string {
   return ui.inspector.dimensions[dimension] ?? dimension
 }
 
-export function inspectorTitle(target: InspectTarget, sourcesKept = true): string {
+export function inspectorTitle(target: InspectTarget, sourcesKept = true, goalName?: (id: string) => string): string {
   if (target.dimension === 'weekday_hour') {
     const weekday = orderedWeekdays().find((day) => day.index === Number(target.values[0]))?.name ?? target.values[0]
     return `${weekday} ${hourLabel(Number(target.values[1]))}`
   }
   const [value, country] = target.values
+  if (target.dimension === 'goal' && goalName) return goalName(value)
   const label = breakdownLabel(target.dimension, value, sourcesKept)
   return country === undefined ? label : `${label}, ${countryLabel(country)}`
 }

@@ -20,6 +20,13 @@ describe('settings sub-navigation', () => {
     expect(within(nav).queryByRole('tab')).not.toBeInTheDocument()
   })
 
+  it('does not mark the overview as well on a page below it', async () => {
+    renderWithRouter(<SettingsNav org="acme" current="audit" />, '/app/acme/settings/audit')
+    const nav = await screen.findByRole('navigation', { name: 'Organization settings' })
+    const open = within(nav).getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
+    expect(open.map((link) => link.textContent)).toEqual(['Audit log'])
+  })
+
   it('keeps every old URL as a link target and adds the new pages', async () => {
     renderWithRouter(<SettingsNav org="acme" current="settings" showReplay importsSite="main" />)
     const nav = await screen.findByRole('navigation', { name: 'Organization settings' })

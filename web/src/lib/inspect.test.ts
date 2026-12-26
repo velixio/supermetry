@@ -61,6 +61,7 @@ describe('inspect search value', () => {
 
   it('turns a value into the same is filter a row click adds', () => {
     expect(inspectFilter({ dimension: 'city', values: ['Springfield', 'US'] })).toEqual({ dimension: 'city', operator: 'is', values: ['Springfield', 'US'] })
+    expect(inspectFilter({ dimension: 'goal', values: ['12'] })).toEqual({ dimension: 'goal_id', operator: 'is', values: ['12'] })
     expect(inspectFilter({ dimension: 'weekday_hour', values: ['1', '13'] })).toBeUndefined()
   })
 })

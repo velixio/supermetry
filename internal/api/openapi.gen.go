@@ -4302,7 +4302,9 @@ type AppIssueDetail struct {
 	Priority          AppIssueDetailPriority `json:"priority"`
 	ResolvedInRelease string                 `json:"resolved_in_release"`
 	ResolvedNext      bool                   `json:"resolved_next"`
-	Series            []struct {
+
+	// Series Every day of the range, in the site's time zone, with the events counted so far. The release, environment and platform filters do not apply.
+	Series []struct {
 		Day      openapi_types.Date `json:"day"`
 		Events   int64              `json:"events"`
 		Installs int64              `json:"installs"`

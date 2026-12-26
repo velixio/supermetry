@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
+import { InlineCode } from '@/components/InlineCode'
 import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
@@ -69,7 +70,7 @@ export function LogSearch({ org, site, siteId, timezone, initialQuery = '', onQu
       {logs.isPending ? <Skeleton className="h-40 w-full" aria-label={t.loading} /> : null}
       {listError && !problem ? <ErrorState detail={listError.message} onRetry={() => void logs.refetch()} /> : null}
       {logs.isSuccess && rows.length === 0 ? (
-        <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{q.trim() ? t.emptyFiltered : t.emptyNone}</p>
+        <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{q.trim() ? t.emptyFiltered : <InlineCode text={t.emptyNone} />}</p>
       ) : null}
       {rows.length > 0 ? <OtherZone timeZone={timezone} /> : null}
       {rows.length > 0 ? (

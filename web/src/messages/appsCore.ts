@@ -10,6 +10,10 @@ export const appsCore = {
     title: 'No reports yet',
     description: 'Crashes, errors and compatibility reports from your app will appear here.',
     setUp: 'Set up this app',
+    // Below an empty list: "Is the app not sending yet? <link>Open the setup steps</link>"
+    notSending: 'Is the app not sending yet?',
+    setupSteps: 'Open the setup steps',
+    askManager: 'An owner or admin of the organization can set it up.',
   },
   filters: {
     period: 'Period',
@@ -28,7 +32,8 @@ export const appsCore = {
       title: 'Your DSN',
       intro: 'Point any Sentry SDK at Supermetry by changing its DSN. The DSN is public by design: it can only send reports, so it is safe to ship inside your app.',
       loading: 'Loading DSN…',
-      none: 'No DSN key yet. Create one below.',
+      noneYet: 'This app has no DSN yet. Create one, then copy the setup code for your platform.',
+      create: 'Create DSN',
     },
     traces: {
       title: 'Performance and traces',
@@ -87,8 +92,9 @@ export const appsCore = {
       ingestKey: 'Ingest key',
       validUntil: fmt('valid until {date}', (date: string) => ({ date })),
       noActiveKey: 'No active key.',
+      createKey: 'Create one in App settings',
       lostKey: {
-        beforeLink: 'The full key is shown only once, when the app is created or its key is rotated. Lost it?',
+        beforeLink: 'The full key is shown only once, when it is created. Lost it?',
         link: 'Rotate the key in App settings',
         afterLink: '. The old key keeps working for 7 days.',
       },

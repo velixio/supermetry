@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { AppListEmpty } from '@/features/apps/AppEmptyState'
 import { obsMetrics as t } from '@/messages/obsMetrics'
 
 import { useObsMetricQuery, useObsMetrics } from './api'
@@ -22,6 +23,8 @@ const none = '__none'
 const auto = 'auto'
 
 type Props = {
+  org: string
+  site: string
   siteId: number
   timezone: string
   initial?: Partial<ExplorerState>
@@ -53,7 +56,7 @@ function Pick({ id, label, value, onChange, options, placeholder }: {
 const floorMinute = (date: Date) => new Date(Math.floor(date.getTime() / 60_000) * 60_000)
 
 /** The metric explorer: pick a metric, an aggregation, up to two group-by keys and filters, and chart the result. */
-export function MetricExplorer({ siteId, timezone, initial }: Props) {
+export function MetricExplorer({ org, site, siteId, timezone, initial }: Props) {
   const metrics = useObsMetrics(siteId)
   const [state, setState] = useState<ExplorerState>({ ...initialState, ...initial })
   const [now, setNow] = useState(() => floorMinute(new Date()))
@@ -86,7 +89,7 @@ export function MetricExplorer({ siteId, timezone, initial }: Props) {
 
   if (metrics.isPending) return <Skeleton aria-busy="true" aria-label={t.loading} className="h-64 w-full" role="status" />
   if (metrics.isError) return <ErrorState detail={metrics.error.message} onRetry={() => void metrics.refetch()} />
-  if (metrics.data.length === 0) return <p className="text-sm text-muted-foreground">{t.noMetrics}</p>
+  if (metrics.data.length === 0) return <AppListEmpty text={t.noMetrics} org={org} site={site} />
 
   return (
     <div className="flex flex-col gap-4">

@@ -50,3 +50,10 @@ describe.each(Object.keys(languages))('%s', (code) => {
     expect(same / total).toBeLessThan(0.25)
   })
 })
+
+describe('de', () => {
+  it('addresses the reader as "Sie" in every text', () => {
+    const informal = Object.entries(languages.de!).filter(([, value]) => [value].flat().some((text) => /(?<![\p{L}])(du|dich|dir|dein\p{L}*)(?![\p{L}])/iu.test(text)))
+    expect(informal.map(([path]) => path)).toEqual([])
+  })
+})

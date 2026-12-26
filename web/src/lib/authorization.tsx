@@ -4,7 +4,7 @@ import { shell } from '@/messages/shell'
 
 export type Capability =
   'profiles.read' | 'replay.read' | 'data.export' | 'billing.manage'
-export type Authorization = { effective_capabilities?: readonly string[] }
+export type Authorization = { effective_capabilities?: readonly string[]; role?: string }
 
 // The server computes role defaults and additive grants. Missing policy data denies
 // access; the UI must never recreate role policy or grant itself a fallback.
@@ -33,6 +33,12 @@ export function AuthorizationProvider({
 
 export function useCapability(capability: Capability): boolean {
   return hasCapability(useContext(AuthorizationContext), capability)
+}
+
+/** Whether the person may set up a project: make its keys and change its settings. */
+export function useCanManage(): boolean {
+  const role = useContext(AuthorizationContext)?.role
+  return role === 'owner' || role === 'admin'
 }
 
 export function AccessDenied({ subject }: { subject: string }) {

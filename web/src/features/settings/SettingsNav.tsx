@@ -77,6 +77,8 @@ export function SettingsNav({ org, current, showReplay = false, canManage = true
                 <Link
                   key={entry.to}
                   to={entry.to}
+                  // Otherwise the overview counts as open on every page below it.
+                  activeOptions={{ exact: true }}
                   className={cn(linkClass)}
                   aria-current={entry.kind === 'org' && entry.value === current ? 'page' : undefined}
                 >

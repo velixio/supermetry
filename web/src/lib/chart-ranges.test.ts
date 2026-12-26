@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { lastBucketIsPartial, noDataBucketCount, splitSeries } from './chart-ranges'
+import { hasLonePoint, lastBucketIsPartial, noDataBucketCount, splitSeries } from './chart-ranges'
 
 describe('noDataBucketCount', () => {
   it('marks the zero run before the first event', () => {
@@ -49,5 +49,17 @@ describe('splitSeries', () => {
     const split = splitSeries(series, false)
     expect(split.map((point) => point.partial)).toEqual([null, null, null, null, null, null])
     expect(split[5]!.solid).toBe(2)
+  })
+})
+
+describe('hasLonePoint', () => {
+  const day = (value: number | null, index: number) => ({ time: `2026-12-0${index + 1}`, value })
+  it('is true on the first day of a project, after days without data or alone', () => {
+    expect(hasLonePoint(splitSeries([0, 0, 0, 1].map(day), true))).toBe(true)
+    expect(hasLonePoint(splitSeries([1].map(day), true))).toBe(true)
+  })
+  it('is false once two days make a line, and without data', () => {
+    expect(hasLonePoint(splitSeries([0, 0, 4, 1].map(day), true))).toBe(false)
+    expect(hasLonePoint(splitSeries([], false))).toBe(false)
   })
 })

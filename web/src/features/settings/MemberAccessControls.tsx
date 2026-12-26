@@ -7,6 +7,11 @@ export const projectGrants = ['profiles.read', 'replay.read', 'data.export'] as 
 /** Their labels and descriptions in pagesSettingsMembers.access.grants, read when rendering. A message key cannot contain a dot. */
 const grantMessages = { 'profiles.read': 'profilesRead', 'replay.read': 'replayRead', 'data.export': 'dataExport' } as const
 
+/** The name of a permission; one that this version does not know keeps its own. */
+export function grantLabel(grant: string): string {
+  return grant in grantMessages ? pagesSettingsMembers.access.grants[grantMessages[grant as keyof typeof grantMessages]].label : grant
+}
+
 export type MemberAccess = {
   role: MemberRole
   site_ids: number[] | null

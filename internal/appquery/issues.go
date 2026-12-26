@@ -10,6 +10,7 @@ import (
 	"supermetry/internal/appquery/search"
 	"supermetry/internal/approllup"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/sites"
 )
 
 // IssueQuery is the issue list request.
@@ -199,7 +200,7 @@ where site_id = $1 and issue_id = any($2) and day >= $3 and day <= $4 and day >=
 	return out, rows.Err()
 }
 
-// IssueDay is one day of an issue's series (from app_issue_daily).
+// IssueDay is one day of an issue's series.
 type IssueDay struct {
 	Day      string `json:"day"`
 	Events   int64  `json:"events"`
@@ -339,15 +340,48 @@ where site_id = $1 and issue_id = $2 and day >= $3 and day <= $4 and day >= $5`,
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	rows.Close()
+	recent, err := q.recentIssueDays(ctx, w, id)
+	if err != nil {
+		return nil, err
+	}
 	series := make([]IssueDay, 0, len(w.days))
-	for _, day := range w.days {
-		p, ok := by[day]
-		if !ok {
-			p = IssueDay{Day: day}
-		}
-		series = append(series, p)
+	for i, day := range w.days {
+		p, now := by[day], recent[i]
+		series = append(series, IssueDay{Day: day, Events: max(p.Events, now.Events), Installs: max(p.Installs, now.Installs)})
 	}
 	return series, nil
+}
+
+// recentIssueDays counts the events of an issue on the days that can still get
+// some, by position in w.days. The daily totals follow only every
+// approllup.Every, and until then a new issue would have none.
+func (q *Querier) recentIssueDays(ctx context.Context, w window, id int64) (map[int]IssueDay, error) {
+	from := q.now().AddDate(0, 0, -sites.MaxReportAgeDaysLimit-1)
+	if from.Before(w.start) {
+		from = w.start
+	}
+	out := map[int]IssueDay{}
+	if !from.Before(w.end) {
+		return out, nil
+	}
+	rows, err := q.db.Query(ctx, `
+select width_bucket(ts, $5::timestamptz[]) - 1, coalesce(sum(occurrences), 0), count(distinct install_hash)
+from app_events where site_id = $1 and issue_id = $2 and ts >= $3 and ts < $4 and kind <> 'session'
+group by 1`, w.scope.SiteID, id, from, w.end, w.dayStarts)
+	if err != nil {
+		return nil, fmt.Errorf("count recent issue events: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i int
+		var p IssueDay
+		if err := rows.Scan(&i, &p.Events, &p.Installs); err != nil {
+			return nil, err
+		}
+		out[i] = p
+	}
+	return out, rows.Err()
 }
 
 // tagBreakdowns adds a "tag:<key>" entry per tag key, top values each.

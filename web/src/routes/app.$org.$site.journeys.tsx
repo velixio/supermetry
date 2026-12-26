@@ -7,6 +7,9 @@ import { boundedSearchInteger, parseDashboardSearch, parseFilters, removeFilter,
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { GoalFilterPage } from '@/features/goals/GoalFilterNotice'
+import { isGoalFilter } from '@/features/goals/goalNames'
+import { mainJourneys } from '@/messages/mainJourneys'
 
 function parseJourneysSearch(value: unknown) {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -42,6 +45,7 @@ function JourneysRoute() {
     <>
       <FilterBar
         dropped={dropped}
+        goals={false}
         filters={filters}
         invalidNotice={en.dashboard.invalidFilter}
         onRemove={(index) => void navigate({ search: { ...search, ...removeFilter(search, index) } })}
@@ -57,6 +61,9 @@ function JourneysRoute() {
       />
     </>
   )
+
+  // The server answers this report only without a filter by a goal.
+  if (filters.some(isGoalFilter)) return <GoalFilterPage title={mainJourneys.title} toolbar={toolbar} problem="unsupported" />
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
