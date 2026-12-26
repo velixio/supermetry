@@ -54,6 +54,9 @@ tools/**/node_modules/
 
 # Internal specs and plans (agent working docs, kept local)
 docs/superpowers/
+docs/plans/
+# Written by make api-inventory
+docs/api/
 tools/sentry-fixtures/**/.venv/
 tools/sentry-fixtures/**/dist/
 web/i18n-todo.json

@@ -1,6 +1,6 @@
 # bench/gen: notes
 
-Deterministic synthetic web-analytics event generator with ground truth, per [../CONTRACT.md](../CONTRACT.md).
+Deterministic synthetic web-analytics event generator with ground truth, per [../bench/CONTRACT.md](../bench/CONTRACT.md).
 This is throwaway benchmark code. Go 1.26, stdlib plus `klauspost/compress/zstd`.
 
 ## Usage

@@ -322,7 +322,7 @@ Rules worth knowing:
 
 ## Stripe revenue
 
-Record Stripe payments as revenue through a per-site webhook. Setup, attribution and privacy are in the [Stripe guide](guide/stripe.md); the design is in `docs/superpowers/specs/2026-11-03-stripe-revenue-design.md`.
+Record Stripe payments as revenue through a per-site webhook. Setup, attribution and privacy are in the [Stripe guide](guide/stripe.md).
 
 | Method | Path | Purpose |
 |---|---|---|
