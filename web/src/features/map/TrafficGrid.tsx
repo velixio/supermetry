@@ -176,7 +176,8 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
             {maximum === 0 ? <div className="text-sm text-muted-foreground" role="status"><p>{en.map.noTraffic}</p><p>{en.polish.noTrafficNext}</p></div> : null}
             <div aria-describedby={summaryId} aria-label={pagesReportMap.weekly.gridLabel} className="relative min-w-0" role="grid">
               <div ref={axisRef} className="grid grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px pb-1" role="row">
-                <span className="sr-only" role="columnheader">{pagesReportMap.weekly.weekday}</span>
+                {/* The cell itself is not sr-only: without a place in the grid, every hour would move one column forward. */}
+                <span role="columnheader"><span className="sr-only">{pagesReportMap.weekly.weekday}</span></span>
                 {Array.from({ length: 24 }, (_, hour) => (
                   <span key={hour} className="min-w-0 text-center text-xs leading-4 text-muted-foreground" role="columnheader">
                     <span className="sr-only">{hourLabel(hour, locale)}</span>
@@ -239,7 +240,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
                 </div>
               ))}
               <div className="mt-1 grid min-h-10 grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px" role="row">
-                <span className="sr-only" role="rowheader">{pagesReportMap.weekly.hourlyTotals}</span>
+                <span role="rowheader"><span className="sr-only">{pagesReportMap.weekly.hourlyTotals}</span></span>
                 {totals.hour.map((value, hour) => (
                   <span key={hour} aria-label={pagesReportMap.weekly.total(hourLabel(hour, locale), pagesReportMap.count[metric](fmt.number(value)))} className="relative min-h-10 rounded-sm bg-muted" role="gridcell">
                     <span aria-hidden="true" className="absolute inset-x-0 bottom-0 rounded-sm bg-chart-1/50" style={{ height: `${Math.max(...totals.hour) > 0 ? (value / Math.max(...totals.hour)) * 100 : 0}%` }} />
