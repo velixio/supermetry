@@ -112,6 +112,8 @@ export const ui = {
     detail: 'Detail',
     appOverview: 'Overview',
     siteSegments: { install: 'Installation', issues: 'Issues', feedback: 'User feedback', compatibility: 'Compatibility', releases: 'Releases', app: 'App' } as Record<string, string>,
+    // Pages below a section. A project may have one of these names, so they never name the first part of an address.
+    pageSegments: { mcp: 'MCP', exports: 'Exports', email: 'Email', system: 'System', traces: 'Traces' } as Record<string, string>,
     account: 'Account',
     admin: 'Admin',
     segments: {

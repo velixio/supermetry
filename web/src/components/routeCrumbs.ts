@@ -1,12 +1,21 @@
 import { matchesSite } from '@/lib/matchSite'
 import type { Membership } from '@/lib/me'
+import { en } from '@/messages/en'
 import { ui } from '@/messages/ui'
 
 export type Crumb = { label: string; to?: string; params?: Record<string, string> }
 
 const labelOf = (segment: string) => ui.crumbs.segments[segment]
 // Section names that only exist under a site, so they cannot shadow an organization-level page.
-const siteLabelOf = (segment: string) => ui.crumbs.siteSegments[segment] ?? labelOf(segment)
+const siteLabelOf = (segment: string) => ui.crumbs.siteSegments[segment] ?? labelOf(segment) ?? menuLabelOf(segment) ?? ui.crumbs.pageSegments[segment]
+
+/** Pages of an app that have their name in the sidebar. */
+function menuLabelOf(segment: string): string | undefined {
+  if (segment === 'performance') return en.navigation.performance
+  if (segment === 'logs') return en.navigation.logs
+  if (segment === 'metrics') return en.navigation.metrics
+  return ui.sidebar.subPages[segment]
+}
 
 /** True for pages that belong to the organization rather than a site: settings, sites list, health, GitHub stars, account and admin. */
 export function isOrgScopedPath(pathname: string): boolean {
@@ -57,7 +66,9 @@ function pushTail(crumbs: Crumb[], segments: string[], base: string, params?: Re
   const siteScoped = base === '/app/$org/$site'
   let previousKnown: string | undefined
   for (const [index, segment] of segments.entries()) {
-    const known = segment === 'dashboard' && dashboardLabel ? dashboardLabel : siteScoped ? siteLabelOf(segment) : labelOf(segment)
+    // Logs and metrics share this part of the address; it is not a page.
+    if (siteScoped && segment === 'obs') continue
+    const known = segment === 'dashboard' && dashboardLabel ? dashboardLabel : siteScoped ? siteLabelOf(segment) : labelOf(segment) ?? ui.crumbs.pageSegments[segment]
     let to = [base, ...segments.slice(0, index + 1)].join('/')
     // The site settings layout has no index route; its first tab is the landing page.
     if (segment === 'settings' && base === '/app/$org/$site') to += '/general'
