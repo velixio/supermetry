@@ -63,16 +63,25 @@ func (c *ClientReports) Add(siteID int32, day time.Time, reason, category string
 	c.pending[k] = min(c.pending[k]+quantity, 1_000_000_000_000)
 }
 
-// Flush upserts and adds the buffered counts in one transaction.
+func compareReports(a, b reportKey) int {
+	return cmp.Or(cmp.Compare(a.siteID, b.siteID), a.day.Compare(b.day), cmp.Compare(a.reason, b.reason), cmp.Compare(a.category, b.category))
+}
+
+// Flush adds the buffered counts to the stored ones in several writes. After an error the
+// rest stays for the next one.
 func (c *ClientReports) Flush(ctx context.Context) error {
 	c.mu.Lock()
-	taken := c.pending
-	c.pending = map[reportKey]int64{}
+	keys := slices.Collect(maps.Keys(c.pending))
 	c.mu.Unlock()
-	if len(taken) == 0 {
-		return nil
+	slices.SortFunc(keys, compareReports)
+	if err := dbretry.StoreCounts(&c.mu, &c.pending, keys, func(taken map[reportKey]int64) error { return c.store(ctx, taken) }); err != nil {
+		return fmt.Errorf("flush client reports: %w", err)
 	}
-	err := dbretry.Add(ctx, c.pool, func(tx pgx.Tx) error {
+	return nil
+}
+
+func (c *ClientReports) store(ctx context.Context, taken map[reportKey]int64) error {
+	return dbretry.Add(ctx, c.pool, func(tx pgx.Tx) error {
 		ids := map[int32]struct{}{}
 		for k := range taken {
 			ids[k.siteID] = struct{}{}
@@ -100,9 +109,7 @@ func (c *ClientReports) Flush(ctx context.Context) error {
 		}
 		batch := &pgx.Batch{}
 		// In one order: two servers that lock the same rows in different orders deadlock.
-		for _, k := range slices.SortedFunc(maps.Keys(taken), func(a, b reportKey) int {
-			return cmp.Or(cmp.Compare(a.siteID, b.siteID), a.day.Compare(b.day), cmp.Compare(a.reason, b.reason), cmp.Compare(a.category, b.category))
-		}) {
+		for _, k := range slices.SortedFunc(maps.Keys(taken), compareReports) {
 			if _, ok := live[k.siteID]; !ok {
 				continue
 			}
@@ -112,15 +119,6 @@ on conflict (site_id, day, reason, category) do update set quantity = app_client
 		}
 		return tx.SendBatch(ctx, batch).Close()
 	})
-	if err != nil {
-		c.mu.Lock()
-		for k, q := range taken {
-			c.pending[k] += q
-		}
-		c.mu.Unlock()
-		return fmt.Errorf("flush client reports: %w", err)
-	}
-	return nil
 }
 
 // Run flushes periodically and once more when ctx ends.

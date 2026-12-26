@@ -25,6 +25,7 @@ const (
 	maxBotRules        = 20
 	maxRuleBytes       = 160
 	maxBatchStatements = 500
+	ruleCost           = 4 // the statement of a bot rule takes about as long as that many others
 	botRuleFlushLock   = int64(0x5355504552445250)
 )
 
@@ -338,7 +339,8 @@ type ruleDelta struct {
 	count  uint64
 }
 
-// Flush atomically detaches current deltas and upserts them in one transaction.
+// Flush detaches the current deltas and adds them to the stored ones in several transactions.
+// After an error the rest goes back to wait for the next flush.
 func (r *Recorder) Flush(ctx context.Context) error {
 	if r == nil || r.pool == nil {
 		return nil
@@ -346,14 +348,42 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
 	drops, rules := r.take()
-	if len(drops) == 0 && len(rules) == 0 {
-		return nil
-	}
-	if err := dbretry.Add(ctx, r.pool, func(tx pgx.Tx) error { return persist(ctx, tx, drops, rules) }); err != nil {
-		r.restore(drops, rules)
-		return fmt.Errorf("flush drop stats: %w", err)
+	sortDrops(drops)
+	sortRules(rules)
+	for len(drops)+len(rules) > 0 {
+		someDrops := drops[:min(len(drops), dbretry.CountRows)]
+		someRules := rules[:min(len(rules), (dbretry.CountRows-len(someDrops))/ruleCost)]
+		if err := dbretry.Add(ctx, r.pool, func(tx pgx.Tx) error { return persist(ctx, tx, someDrops, someRules) }); err != nil {
+			r.restore(drops, rules)
+			return fmt.Errorf("flush drop stats: %w", err)
+		}
+		drops, rules = drops[len(someDrops):], rules[len(someRules):]
 	}
 	return nil
+}
+
+func sortDrops(drops []dropDelta) {
+	sort.Slice(drops, func(i, j int) bool {
+		if drops[i].siteID != drops[j].siteID {
+			return drops[i].siteID < drops[j].siteID
+		}
+		if !drops[i].day.Equal(drops[j].day) {
+			return drops[i].day.Before(drops[j].day)
+		}
+		return drops[i].reason < drops[j].reason
+	})
+}
+
+func sortRules(rules []ruleDelta) {
+	sort.Slice(rules, func(i, j int) bool {
+		if rules[i].siteID != rules[j].siteID {
+			return rules[i].siteID < rules[j].siteID
+		}
+		if !rules[i].day.Equal(rules[j].day) {
+			return rules[i].day.Before(rules[j].day)
+		}
+		return rules[i].rule < rules[j].rule
+	})
 }
 
 func (r *Recorder) take() ([]dropDelta, []ruleDelta) {
@@ -391,20 +421,13 @@ func (r *Recorder) take() ([]dropDelta, []ruleDelta) {
 	return drops, rules
 }
 
+// persist takes the deltas in the order of sortDrops and sortRules: two servers that lock the
+// same rows in different orders deadlock.
 func persist(ctx context.Context, tx pgx.Tx, drops []dropDelta, rules []ruleDelta) error {
 	drops, rules, err := keepExistingSites(ctx, tx, drops, rules)
 	if err != nil {
 		return err
 	}
-	sort.Slice(drops, func(i, j int) bool {
-		if drops[i].siteID != drops[j].siteID {
-			return drops[i].siteID < drops[j].siteID
-		}
-		if !drops[i].day.Equal(drops[j].day) {
-			return drops[i].day.Before(drops[j].day)
-		}
-		return drops[i].reason < drops[j].reason
-	})
 	for start := 0; start < len(drops); start += maxBatchStatements {
 		end := min(start+maxBatchStatements, len(drops))
 		batch := &pgx.Batch{}
@@ -423,15 +446,6 @@ on conflict(site_id,day,reason) do update set count=site_drop_daily.count+exclud
 			return fmt.Errorf("lock bot rule flush: %w", err)
 		}
 	}
-	sort.Slice(rules, func(i, j int) bool {
-		if rules[i].siteID != rules[j].siteID {
-			return rules[i].siteID < rules[j].siteID
-		}
-		if !rules[i].day.Equal(rules[j].day) {
-			return rules[i].day.Before(rules[j].day)
-		}
-		return rules[i].rule < rules[j].rule
-	})
 	for start := 0; start < len(rules); start += maxBatchStatements {
 		end := min(start+maxBatchStatements, len(rules))
 		batch := &pgx.Batch{}

@@ -217,9 +217,9 @@ func (r *Recorder) snapshot() (map[clickKey]int64, map[impressionKey]int64) {
 	return clicks, impressions
 }
 
-// Flush writes the buffered aggregates in one transaction. On failure the
-// counts are merged back so the next flush retries them. Rows whose link or
-// site was deleted meanwhile are skipped by the insert's existence guard.
+// Flush writes the buffered aggregates in several transactions. After an error the rest stays
+// for the next flush. Rows whose link or site was deleted meanwhile are skipped by the
+// insert's existence guard.
 func (r *Recorder) Flush(ctx context.Context) error {
 	if r.pool == nil {
 		return nil
@@ -228,15 +228,19 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	defer r.flushMu.Unlock()
 
 	r.mu.Lock()
-	clicks, impressions := r.clicks, r.impressions
-	if len(clicks) == 0 && len(impressions) == 0 {
-		r.mu.Unlock()
-		return nil
-	}
-	r.clicks = make(map[clickKey]int64)
-	r.impressions = make(map[impressionKey]int64)
+	clicks, impressions := slices.Collect(maps.Keys(r.clicks)), slices.Collect(maps.Keys(r.impressions))
 	r.mu.Unlock()
+	slices.SortFunc(clicks, compareClicks)
+	slices.SortFunc(impressions, compareImpressions)
+	if err := dbretry.StoreCounts(&r.mu, &r.clicks, clicks, func(clicks map[clickKey]int64) error { return r.storeClicks(ctx, clicks) }); err != nil {
+		return err
+	}
+	return dbretry.StoreCounts(&r.mu, &r.impressions, impressions, func(impressions map[impressionKey]int64) error {
+		return r.storeImpressions(ctx, impressions)
+	})
+}
 
+func (r *Recorder) storeClicks(ctx context.Context, clicks map[clickKey]int64) error {
 	perLink := make(map[int64]int64)
 	batch := &pgx.Batch{}
 	// Each table in one order: two servers that lock the same rows in different orders deadlock.
@@ -253,6 +257,21 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	for _, id := range slices.Sorted(maps.Keys(perLink)) {
 		batch.Queue(`update links set clicks = clicks + $2 where id=$1`, id, perLink[id])
 	}
+	if err := r.send(ctx, batch); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, n := range perLink {
+		if r.pending[id] -= n; r.pending[id] <= 0 {
+			delete(r.pending, id)
+		}
+	}
+	return nil
+}
+
+func (r *Recorder) storeImpressions(ctx context.Context, impressions map[impressionKey]int64) error {
+	batch := &pgx.Batch{}
 	hourly := make(map[hourKey]int64)
 	for _, key := range slices.SortedFunc(maps.Keys(impressions), compareImpressions) {
 		n := impressions[key]
@@ -277,50 +296,11 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			key.siteID, key.campaign, key.hour, hourly[key])
 	}
 
-	err := dbretry.Add(ctx, r.pool, func(tx pgx.Tx) error {
-		results := tx.SendBatch(ctx, batch)
-		for range batch.Len() {
-			if _, err := results.Exec(); err != nil {
-				_ = results.Close()
-				return err
-			}
-		}
-		return results.Close()
-	})
-	if err != nil {
-		r.restore(clicks, impressions)
-		return err
-	}
-	r.mu.Lock()
-	for id, n := range perLink {
-		if r.pending[id] -= n; r.pending[id] <= 0 {
-			delete(r.pending, id)
-		}
-	}
-	r.mu.Unlock()
-	return nil
+	return r.send(ctx, batch)
 }
 
-// restore merges counts from a failed flush back into the buffers, dropping
-// whatever no longer fits within the key bound.
-func (r *Recorder) restore(clicks map[clickKey]int64, impressions map[impressionKey]int64) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for key, n := range clicks {
-		if _, ok := r.clicks[key]; !ok && len(r.clicks)+len(r.impressions) >= r.maxKeys {
-			r.dropped.Add(n)
-			r.pending[key.linkID] -= n
-			continue
-		}
-		r.clicks[key] += n
-	}
-	for key, n := range impressions {
-		if _, ok := r.impressions[key]; !ok && len(r.clicks)+len(r.impressions) >= r.maxKeys {
-			r.dropped.Add(n)
-			continue
-		}
-		r.impressions[key] += n
-	}
+func (r *Recorder) send(ctx context.Context, batch *pgx.Batch) error {
+	return dbretry.Add(ctx, r.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, batch).Close() })
 }
 
 func truncateRunes(s string, n int) string {

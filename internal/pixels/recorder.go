@@ -29,6 +29,10 @@ type ViewKey struct {
 	Via     string
 }
 
+func compareViews(a, b ViewKey) int {
+	return cmp.Or(cmp.Compare(a.PixelID, b.PixelID), cmp.Compare(a.Day, b.Day), cmp.Compare(a.Country, b.Country), cmp.Compare(a.Via, b.Via))
+}
+
 type WriteFunc func(ctx context.Context, rows map[ViewKey]int64) error
 
 type Recorder struct {
@@ -61,29 +65,15 @@ func (r *Recorder) View(k ViewKey) {
 	r.totals.AddDay(k.PixelID, k.Day, 1)
 }
 
+// Flush stores the views in several writes. After an error the rest stays for the next one.
 func (r *Recorder) Flush(ctx context.Context) error {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
 	r.mu.Lock()
-	rows := r.rows
-	r.rows = map[ViewKey]int64{}
+	keys := slices.Collect(maps.Keys(r.rows))
 	r.mu.Unlock()
-	if len(rows) == 0 {
-		return nil
-	}
-	if err := r.write(ctx, rows); err != nil {
-		r.mu.Lock()
-		for k, n := range rows {
-			if _, ok := r.rows[k]; ok || len(r.rows) < maxKeys {
-				r.rows[k] += n
-			} else {
-				r.dropped.Add(n)
-			}
-		}
-		r.mu.Unlock()
-		return err
-	}
-	return nil
+	slices.SortFunc(keys, compareViews)
+	return dbretry.StoreCounts(&r.mu, &r.rows, keys, func(rows map[ViewKey]int64) error { return r.write(ctx, rows) })
 }
 
 func (r *Recorder) Run(ctx context.Context) error {
@@ -107,9 +97,7 @@ func PoolWriter(pool *pgxpool.Pool) WriteFunc {
 	return func(ctx context.Context, rows map[ViewKey]int64) error {
 		batch := &pgx.Batch{}
 		// In one order: two servers that lock the same rows in different orders deadlock.
-		for _, k := range slices.SortedFunc(maps.Keys(rows), func(a, b ViewKey) int {
-			return cmp.Or(cmp.Compare(a.PixelID, b.PixelID), cmp.Compare(a.Day, b.Day), cmp.Compare(a.Country, b.Country), cmp.Compare(a.Via, b.Via))
-		}) {
+		for _, k := range slices.SortedFunc(maps.Keys(rows), compareViews) {
 			batch.Queue(`
 				with counted as (
 					update pixels set total_views = total_views + $5 where id=$1 returning id

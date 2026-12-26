@@ -1,7 +1,6 @@
 package opencounters
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -19,9 +18,7 @@ func PoolStore(pool *pgxpool.Pool) Store { return poolStore{pool: pool} }
 func (s poolStore) Upsert(ctx context.Context, rows map[ViewKey]int64) error {
 	batch := &pgx.Batch{}
 	// In one order: two servers that lock the same rows in different orders deadlock.
-	for _, key := range slices.SortedFunc(maps.Keys(rows), func(a, b ViewKey) int {
-		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Day, b.Day))
-	}) {
+	for _, key := range slices.SortedFunc(maps.Keys(rows), compareViews) {
 		batch.Queue(`
 			with counter as (
 				insert into open_counters(key,last_seen_day) values ($1,$2::date)

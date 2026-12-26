@@ -20,6 +20,7 @@ type Link struct {
 	mu   sync.Mutex
 	down bool
 	open map[*linkedConn]bool
+	skip int // how many times a message of arm or mute may still pass
 	arm  []byte
 	cuts int
 	off  bool // the database stays away after the cut
@@ -33,6 +34,7 @@ type Link struct {
 
 // Messages for Cut.
 var (
+	Begin    = []byte("begin")
 	Commit   = []byte("commit\x00")
 	CopyDone = []byte{'c', 0, 0, 0, 4} // the end of a COPY, which commits when it has no transaction around it
 )
@@ -91,6 +93,25 @@ func (l *Link) Cut(message []byte) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.arm = message
+}
+
+// Skip lets the first n messages pass that the next Cut, CutOff or SilenceAt is about.
+func (l *Link) Skip(n int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.skip = n
+}
+
+// hits tells whether p has the message, and it is the one to act at.
+func (l *Link) hits(p, message []byte) bool {
+	if message == nil || !bytes.Contains(p, message) {
+		return false
+	}
+	if l.skip > 0 {
+		l.skip--
+		return false
+	}
+	return true
 }
 
 // CutOff is Cut, and the database stays away until Set(false).
@@ -214,11 +235,11 @@ func (c *linkedConn) Close() error {
 
 func (c *linkedConn) Write(p []byte) (int, error) {
 	c.l.mu.Lock()
-	if c.l.arm != nil && bytes.Contains(p, c.l.arm) {
+	if c.l.hits(p, c.l.arm) {
 		c.l.arm = nil
 		c.cut.Store(true)
 	}
-	if c.l.mute != nil && bytes.Contains(p, c.l.mute) {
+	if c.l.hits(p, c.l.mute) {
 		c.l.mute = nil
 		if c.l.late {
 			c.l.late = false
