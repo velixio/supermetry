@@ -28,6 +28,13 @@ describe('RetentionHeatmap', () => {
     expect(within(table).getByRole('cell', { name: '2 visitors, 25%' })).toBeVisible()
   })
 
+  it('never makes a cell so dark that its number cannot be read', () => {
+    render(<RetentionHeatmap identityWindow="day" interval="day" cohorts={[{ start: '2026-10-06', size: 1, retained: [1] }]} />)
+    const cell = screen.getByRole('cell', { name: '1 visitor, 100%' })
+    expect(cell.getAttribute('style')).toContain('var(--primary) 40%')
+    expect(within(cell).getByText('1')).not.toHaveClass('text-muted-foreground')
+  })
+
   it('describes cross-day identity when the API returns a profile window', () => {
     render(
       <RetentionHeatmap
