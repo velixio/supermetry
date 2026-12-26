@@ -72,19 +72,18 @@ export function applyLocalePreference(code: LocaleCode | ''): void {
   window.location.reload()
 }
 
-/** Follows the account preference after sign-in; reloads at most once per session to avoid loops. */
+/** Follows each change of the account preference at most once per tab. */
 export function syncAccountLocale(preference: string | undefined): void {
   if (preference === undefined) return
-  const wanted = preference === '' ? undefined : isLocaleCode(preference) ? preference : undefined
-  const stored = (() => { try { return window.localStorage.getItem(storageKey) } catch { return null } })()
-  if ((wanted ?? null) === stored) return
-  if (wanted === undefined && stored === null) return
+  const wanted = isLocaleCode(preference) ? preference : ''
   const flag = 'supermetry.locale.synced'
   try {
-    if (window.sessionStorage.getItem(flag) === `${wanted ?? ''}`) return
-    window.sessionStorage.setItem(flag, `${wanted ?? ''}`)
+    if (window.sessionStorage.getItem(flag) === wanted) return
+    // Also when the choice in this tab is already the same: the account has confirmed it, so a later change back counts.
+    window.sessionStorage.setItem(flag, wanted)
+    if ((window.localStorage.getItem(storageKey) ?? '') === wanted) return
   } catch {
     return
   }
-  applyLocalePreference(wanted ?? '')
+  applyLocalePreference(wanted)
 }
