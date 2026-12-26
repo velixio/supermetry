@@ -15,15 +15,21 @@ func TestLiveSnapshotsMatchRealtimeSnapshot(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 34, 56, 0, time.UTC)
 	memory := NewMemory(4, nil)
 	random := rand.New(rand.NewPCG(1, 2))
+	other := rand.New(rand.NewPCG(3, 4)) // leaves the sequence of the rest as it is
 	countries := []string{"US", "DE", "FR", ""}
 	for range 4000 {
 		// Up to 40 minutes old and a little into the future, on both window edges.
 		at := now.Add(time.Minute - time.Duration(random.IntN(41*60))*time.Second)
-		hit := Hit{SiteID: int32(1 + random.IntN(3)), TS: at, VisitorID: int64(1 + random.IntN(400)), Kind: int16(random.IntN(2)), PathID: int32(1 + random.IntN(15)), Country: countries[random.IntN(4)]}
+		hit := Hit{SiteID: int32(1 + random.IntN(3)), TS: at, VisitorID: int64(1 + random.IntN(400)), Kind: int16(random.IntN(2)), PathID: int32(1 + random.IntN(15)), Country: countries[random.IntN(4)],
+			Region: int32(other.IntN(14)), City: int32(other.IntN(14)), Device: int16(other.IntN(4)), Browser: int32(other.IntN(12)), OS: int32(other.IntN(5)), Source: int32(other.IntN(13))}
 		result := memory.Touch(hit)
-		memory.RecordActivity(Activity{SiteID: hit.SiteID, Timestamp: at, VisitorID: result.VisitorID, Kind: hit.Kind, PathID: hit.PathID, Country: hit.Country})
+		memory.RecordActivity(Activity{SiteID: hit.SiteID, Timestamp: at, VisitorID: result.VisitorID, Kind: hit.Kind, PathID: hit.PathID, NameID: int32(1 + other.IntN(12)), Country: hit.Country,
+			CityID: hit.City, Device: hit.Device, BrowserID: hit.Browser, SourceID: hit.Source})
 	}
-	live := memory.LiveSnapshots([]LiveQuery{{SiteID: 1}, {SiteID: 2}, {SiteID: 3}, {SiteID: 4}}, testLiveWindow, now)
+	if live := memory.LiveSnapshots([]LiveQuery{{SiteID: 1}}, testLiveWindow, now); live[0].Details != nil {
+		t.Error("details that nobody asked for")
+	}
+	live := memory.LiveSnapshots([]LiveQuery{{SiteID: 1, Details: true}, {SiteID: 2, Details: true}, {SiteID: 3, Details: true}, {SiteID: 4, Details: true}}, testLiveWindow, now)
 	for i, got := range live {
 		siteID := int32(i + 1)
 		want := memory.RealtimeSnapshot(siteID, now)
@@ -54,9 +60,13 @@ func TestLiveSnapshotsMatchRealtimeSnapshot(t *testing.T) {
 			t.Errorf("site %d: no entry ahead of now", siteID)
 		}
 		want.RecentActivity = want.RecentActivity[:min(len(want.RecentActivity), recentActivityLimit-len(ahead))]
+		if want.Events == nil { // a site without any activity
+			want.Events = []ActiveEvent{}
+		}
 		for name, pair := range map[string][2]any{
 			"pages": {got.Pages, want.Pages}, "countries": {got.Countries, want.Countries},
 			"minutes": {got.VisitorsPerMinute, want.VisitorsPerMinute}, "recent": {got.Recent, want.RecentActivity},
+			"details": {*got.Details, LiveDetails{want.EntryPages, want.Sources, want.Regions, want.Cities, want.Devices, want.Browsers, want.OperatingSystems, want.Events}},
 		} {
 			if !reflect.DeepEqual(pair[0], pair[1]) {
 				t.Errorf("site %d: %s=%v, want %v", siteID, name, pair[0], pair[1])

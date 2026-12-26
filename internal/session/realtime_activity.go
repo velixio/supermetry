@@ -223,14 +223,8 @@ func (m *Memory) RealtimeSnapshot(siteID int32, now time.Time) RealtimeSnapshot 
 	sinceNS := now.Add(-IdleTimeout).UnixNano()
 	result := RealtimeSnapshot{}
 	pageCounts := make(map[int32]int)
-	entryCounts := make(map[int32]int)
-	sourceCounts := make(map[int32]int)
 	countryCounts := make(map[string]int)
-	regionCounts := make(map[locationKey]int)
-	cityCounts := make(map[locationKey]int)
-	deviceCounts := make(map[int32]int)
-	browserCounts := make(map[int32]int)
-	osCounts := make(map[int32]int)
+	details := newDetailCounts()
 	for i := range m.shards {
 		sh := &m.shards[i]
 		sh.mu.Lock()
@@ -240,35 +234,57 @@ func (m *Memory) RealtimeSnapshot(siteID int32, now time.Time) RealtimeSnapshot 
 			}
 			result.ActiveVisitors++
 			incrementID(pageCounts, s.exit)
-			incrementID(entryCounts, s.entry)
-			incrementID(sourceCounts, s.source)
-			country := decodeCountry(s.country)
-			if country != "" {
+			if country := decodeCountry(s.country); country != "" {
 				countryCounts[country]++
 			}
-			if s.region != 0 {
-				regionCounts[locationKey{s.region, country}]++
-			}
-			if s.city != 0 {
-				cityCounts[locationKey{s.city, country}]++
-			}
-			deviceCounts[int32(s.device)]++
-			incrementID(browserCounts, s.browser)
-			incrementID(osCounts, s.os)
+			details.add(s)
 		}
 		sh.mu.Unlock()
 	}
 	result.Pages = rankActiveValuesLimit(pageCounts, realtimeTopLimit)
-	result.EntryPages = rankActiveValuesLimit(entryCounts, realtimeTopLimit)
-	result.Sources = rankActiveValuesLimit(sourceCounts, realtimeTopLimit)
 	result.Countries = rankCountries(countryCounts)
-	result.Regions = rankLocations(regionCounts)
-	result.Cities = rankLocations(cityCounts)
-	result.Devices = rankActiveValuesLimit(deviceCounts, realtimeTopLimit)
-	result.Browsers = rankActiveValuesLimit(browserCounts, realtimeTopLimit)
-	result.OperatingSystems = rankActiveValuesLimit(osCounts, realtimeTopLimit)
+	ranked := details.rank()
+	result.EntryPages, result.Sources = ranked.EntryPages, ranked.Sources
+	result.Regions, result.Cities = ranked.Regions, ranked.Cities
+	result.Devices, result.Browsers, result.OperatingSystems = ranked.Devices, ranked.Browsers, ranked.OperatingSystems
 	m.snapshotActivity(siteID, now, &result)
 	return result
+}
+
+// detailCounts are the breakdowns of LiveDetails that count sessions.
+type detailCounts struct {
+	entries, sources, devices, browsers, systems map[int32]int
+	regions, cities                              map[locationKey]int
+}
+
+func newDetailCounts() *detailCounts {
+	return &detailCounts{
+		entries: make(map[int32]int), sources: make(map[int32]int), devices: make(map[int32]int), browsers: make(map[int32]int), systems: make(map[int32]int),
+		regions: make(map[locationKey]int), cities: make(map[locationKey]int),
+	}
+}
+
+func (c *detailCounts) add(s *memorySession) {
+	incrementID(c.entries, s.entry)
+	incrementID(c.sources, s.source)
+	if s.region != 0 {
+		c.regions[locationKey{s.region, decodeCountry(s.country)}]++
+	}
+	if s.city != 0 {
+		c.cities[locationKey{s.city, decodeCountry(s.country)}]++
+	}
+	c.devices[int32(s.device)]++
+	incrementID(c.browsers, s.browser)
+	incrementID(c.systems, s.os)
+}
+
+func (c *detailCounts) rank() *LiveDetails {
+	return &LiveDetails{
+		EntryPages: rankActiveValuesLimit(c.entries, realtimeTopLimit), Sources: rankActiveValuesLimit(c.sources, realtimeTopLimit),
+		Regions: rankLocations(c.regions), Cities: rankLocations(c.cities),
+		Devices: rankActiveValuesLimit(c.devices, realtimeTopLimit), Browsers: rankActiveValuesLimit(c.browsers, realtimeTopLimit),
+		OperatingSystems: rankActiveValuesLimit(c.systems, realtimeTopLimit),
+	}
 }
 
 func incrementID(counts map[int32]int, id int32) {
@@ -382,17 +398,19 @@ func (m *Memory) snapshotActivity(siteID int32, now time.Time, result *RealtimeS
 	result.RecentActivity = site.recentLocked(site.length, cutoff, now)
 	site.mu.Unlock()
 	result.RecentActivity = newestActivity(result.RecentActivity)
-	result.Events = make([]ActiveEvent, 0, len(eventCounts))
-	for name, count := range eventCounts {
-		result.Events = append(result.Events, ActiveEvent{name, count})
+	result.Events = rankEvents(eventCounts)
+}
+
+func rankEvents(counts map[int32]int) []ActiveEvent {
+	events := make([]ActiveEvent, 0, len(counts))
+	for name, count := range counts {
+		events = append(events, ActiveEvent{name, count})
 	}
-	sort.Slice(result.Events, func(i, j int) bool {
-		if result.Events[i].Count != result.Events[j].Count {
-			return result.Events[i].Count > result.Events[j].Count
+	sort.Slice(events, func(i, j int) bool {
+		if events[i].Count != events[j].Count {
+			return events[i].Count > events[j].Count
 		}
-		return result.Events[i].NameID < result.Events[j].NameID
+		return events[i].NameID < events[j].NameID
 	})
-	if len(result.Events) > realtimeTopLimit {
-		result.Events = result.Events[:realtimeTopLimit]
-	}
+	return events[:min(len(events), realtimeTopLimit)]
 }

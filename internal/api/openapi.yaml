@@ -5552,7 +5552,9 @@ paths:
         data. A stream starts with one snapshot per site; a snapshot replaces
         everything known about its site and also comes every 30 seconds and after
         a client fell behind. A delta carries only changed fields: lists are
-        complete, visitors_per_minute holds only the minutes to update. In
+        complete, visitors_per_minute holds only the minutes to update.
+        top_entry_pages, top_sources, regions, cities, devices, browsers,
+        operating_systems and events come at most every 5 seconds. In
         anonymous tracking mode frames carry only active_visitors and
         visitors_last_30m, and there are no event frames. Access is checked again
         every 15 seconds; the stream ends when it is lost, and the reconnect gets
@@ -10364,6 +10366,14 @@ components:
         top_pages: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopPage' } }
         countries: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeCountry' } }
         visitors_per_minute: { type: array, minItems: 30, maxItems: 30, items: { $ref: '#/components/schemas/RealtimeMinute' } }
+        top_entry_pages: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopPage' } }
+        top_sources: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopSource' } }
+        regions: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLocation' } }
+        cities: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLocation' } }
+        devices: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLabel' } }
+        browsers: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLabel' } }
+        operating_systems: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLabel' } }
+        events: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeEvent' } }
         recent_activity: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/RealtimeStreamActivity' } }
     RealtimeStreamDelta:
       description: Changed fields of one site since the previous frame.
@@ -10380,6 +10390,14 @@ components:
         top_pages: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopPage' } }
         countries: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeCountry' } }
         visitors_per_minute: { type: array, description: Minutes to add or replace; keep the latest 30., items: { $ref: '#/components/schemas/RealtimeMinute' } }
+        top_entry_pages: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopPage' } }
+        top_sources: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopSource' } }
+        regions: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLocation' } }
+        cities: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLocation' } }
+        devices: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLabel' } }
+        browsers: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLabel' } }
+        operating_systems: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLabel' } }
+        events: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeEvent' } }
     RealtimeStreamEvent:
       description: |
         Activity recorded since the previous update, newest first. Each accepted pageview or custom event is reported
@@ -10397,11 +10415,17 @@ components:
     RealtimeStreamActivity:
       type: object
       additionalProperties: false
-      required: [kind, page, country_code, seconds_ago]
+      required: [kind, page, event_name, country_code, city, device, browser, source, timestamp, seconds_ago]
       properties:
         kind: { type: string, description: pageview or custom. }
         page: { type: string }
+        event_name: { type: string }
         country_code: { type: string }
+        city: { type: string }
+        device: { type: string }
+        browser: { type: string }
+        source: { type: string }
+        timestamp: { type: string, format: date-time, description: 'When it happened, or when the server received it if the clock of the visitor is ahead.' }
         seconds_ago: { type: integer, description: "Age relative to the at of the frame; 0 for a visitor whose clock is ahead." }
     RealtimeStreamHeartbeat:
       description: Sent every 15 seconds so that proxies and clients see a live connection.

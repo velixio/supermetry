@@ -6644,24 +6644,40 @@ type RealtimeResponse struct {
 
 // RealtimeStreamActivity defines model for RealtimeStreamActivity.
 type RealtimeStreamActivity struct {
+	Browser     string `json:"browser"`
+	City        string `json:"city"`
 	CountryCode string `json:"country_code"`
+	Device      string `json:"device"`
+	EventName   string `json:"event_name"`
 
 	// Kind pageview or custom.
 	Kind string `json:"kind"`
 	Page string `json:"page"`
 
 	// SecondsAgo Age relative to the at of the frame; 0 for a visitor whose clock is ahead.
-	SecondsAgo int `json:"seconds_ago"`
+	SecondsAgo int    `json:"seconds_ago"`
+	Source     string `json:"source"`
+
+	// Timestamp When it happened, or when the server received it if the clock of the visitor is ahead.
+	Timestamp time.Time `json:"timestamp"`
 }
 
 // RealtimeStreamDelta Changed fields of one site since the previous frame.
 type RealtimeStreamDelta struct {
-	ActiveVisitors   *int64             `json:"active_visitors,omitempty"`
-	At               time.Time          `json:"at"`
-	Countries        *[]RealtimeCountry `json:"countries,omitempty"`
-	PageviewsLast30m *int64             `json:"pageviews_last_30m,omitempty"`
-	SiteId           int32              `json:"site_id"`
-	TopPages         *[]TopPage         `json:"top_pages,omitempty"`
+	ActiveVisitors   *int64              `json:"active_visitors,omitempty"`
+	At               time.Time           `json:"at"`
+	Browsers         *[]RealtimeLabel    `json:"browsers,omitempty"`
+	Cities           *[]RealtimeLocation `json:"cities,omitempty"`
+	Countries        *[]RealtimeCountry  `json:"countries,omitempty"`
+	Devices          *[]RealtimeLabel    `json:"devices,omitempty"`
+	Events           *[]RealtimeEvent    `json:"events,omitempty"`
+	OperatingSystems *[]RealtimeLabel    `json:"operating_systems,omitempty"`
+	PageviewsLast30m *int64              `json:"pageviews_last_30m,omitempty"`
+	Regions          *[]RealtimeLocation `json:"regions,omitempty"`
+	SiteId           int32               `json:"site_id"`
+	TopEntryPages    *[]TopPage          `json:"top_entry_pages,omitempty"`
+	TopPages         *[]TopPage          `json:"top_pages,omitempty"`
+	TopSources       *[]TopSource        `json:"top_sources,omitempty"`
 
 	// V Frame version, now 1.
 	V               int    `json:"v"`
@@ -6698,11 +6714,19 @@ type RealtimeStreamHeartbeat struct {
 type RealtimeStreamSnapshot struct {
 	ActiveVisitors   int64                     `json:"active_visitors"`
 	At               time.Time                 `json:"at"`
+	Browsers         *[]RealtimeLabel          `json:"browsers,omitempty"`
+	Cities           *[]RealtimeLocation       `json:"cities,omitempty"`
 	Countries        *[]RealtimeCountry        `json:"countries,omitempty"`
+	Devices          *[]RealtimeLabel          `json:"devices,omitempty"`
+	Events           *[]RealtimeEvent          `json:"events,omitempty"`
+	OperatingSystems *[]RealtimeLabel          `json:"operating_systems,omitempty"`
 	PageviewsLast30m *int64                    `json:"pageviews_last_30m,omitempty"`
 	RecentActivity   *[]RealtimeStreamActivity `json:"recent_activity,omitempty"`
+	Regions          *[]RealtimeLocation       `json:"regions,omitempty"`
 	SiteId           int32                     `json:"site_id"`
+	TopEntryPages    *[]TopPage                `json:"top_entry_pages,omitempty"`
 	TopPages         *[]TopPage                `json:"top_pages,omitempty"`
+	TopSources       *[]TopSource              `json:"top_sources,omitempty"`
 
 	// V Frame version, now 1.
 	V                 int               `json:"v"`

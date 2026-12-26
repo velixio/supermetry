@@ -458,9 +458,11 @@ func TestHubMergesDurableMinutesInTheBackground(t *testing.T) {
 	})
 }
 
-func TestFramesCarryOnlyCountsPathsAndCountries(t *testing.T) {
+func TestFramesCarryOnlyWhatTheRealtimeAPIHas(t *testing.T) {
 	allowed := []string{"v", "site_id", "at", "active_visitors", "visitors_last_30m", "pageviews_last_30m", "top_pages", "countries",
-		"visitors_per_minute", "recent_activity", "items", "skipped", "page", "visitors", "country_code", "minute", "kind", "seconds_ago"}
+		"visitors_per_minute", "recent_activity", "items", "skipped", "page", "visitors", "country_code", "minute", "kind", "seconds_ago",
+		"top_entry_pages", "top_sources", "regions", "cities", "devices", "browsers", "operating_systems", "events", "source", "label", "name", "count",
+		"event_name", "city", "device", "browser", "timestamp"}
 	var walk func(value any)
 	walk = func(value any) {
 		switch value := value.(type) {
@@ -490,6 +492,70 @@ func TestFramesCarryOnlyCountsPathsAndCountries(t *testing.T) {
 			if text := fmt.Sprint(frame.data); strings.Contains(text, "98765432") {
 				t.Errorf("frame contains a visitor ID: %s", text)
 			}
+		}
+	})
+}
+
+// The lists that change with nearly every event come at most every five seconds, and the last
+// change is not lost when nothing follows it.
+func TestHubSendsDetailsLessOften(t *testing.T) {
+	inBubble(t, HubOptions{}, func(f *fixture) {
+		f.source.view(1, 1, 1)
+		sub := f.subscribe("a", 1)
+		f.ticks(1)
+		has := func(frame parsedFrame) bool { return frame.data["top_entry_pages"] != nil }
+		if got := data(f.take(sub)); len(got) != 1 || !has(got[0]) || len(got[0].data["events"].([]any)) != 0 {
+			t.Fatalf("frames=%v, want a snapshot with every list", got)
+		}
+		var sent []int
+		for second := 1; second <= 12; second++ {
+			f.source.view(1, int64(second+1), int32(second+1))
+			f.ticks(1)
+			for _, frame := range data(f.take(sub)) {
+				if has(frame) {
+					sent = append(sent, second)
+				}
+			}
+		}
+		if !slices.Equal(sent, []int{5, 10}) {
+			t.Fatalf("lists came after seconds %v, want 5 and 10", sent)
+		}
+		f.ticks(2)
+		if got := data(f.take(sub)); len(got) != 0 {
+			t.Fatalf("frames=%v before the lists are due", got)
+		}
+		f.ticks(1)
+		got := data(f.take(sub))
+		// Ten pages are already in the other lists, so only the devices differ.
+		if len(got) != 1 || got[0].event != frameDelta || got[0].data["devices"] == nil || has(got[0]) || got[0].data["top_pages"] != nil {
+			t.Fatalf("frames=%v, want the changed list alone", got)
+		}
+		builds := f.source.builds.Load()
+		f.ticks(8)
+		if f.source.builds.Load() != builds {
+			t.Error("a site was built again although nothing changed")
+		}
+		// After a pause the first event has them at once.
+		f.source.view(1, 100, 100)
+		f.ticks(1)
+		if got := data(f.take(sub)); len(got) != 2 || got[1].data["devices"] == nil {
+			t.Fatalf("frames=%v, want an event and a delta with the lists", got)
+		}
+	})
+}
+
+// A visitor's clock that is ahead must not hold the top of a feed that is sorted by time.
+func TestFeedTimesAreNotAhead(t *testing.T) {
+	inBubble(t, HubOptions{}, func(f *fixture) {
+		sub := f.subscribe("a", 1)
+		f.ticks(1)
+		f.take(sub)
+		now := time.Now()
+		f.source.RecordActivity(session.Activity{SiteID: 1, Timestamp: now.Add(3 * time.Minute), ReceivedAt: now, VisitorID: 1, PathID: 1})
+		f.ticks(1)
+		item := data(f.take(sub))[0].data["items"].([]any)[0].(map[string]any)
+		if got := item["timestamp"]; got != now.UTC().Format(time.RFC3339Nano) {
+			t.Errorf("timestamp=%v, want %v", got, now.UTC())
 		}
 	})
 }

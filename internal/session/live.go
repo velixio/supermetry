@@ -10,6 +10,20 @@ import (
 type LiveQuery struct {
 	SiteID int32
 	After  uint64
+	// Details asks for LiveSnapshot.Details.
+	Details bool
+}
+
+// LiveDetails are the breakdowns that a stream sends less often than the rest.
+type LiveDetails struct {
+	EntryPages       []ActiveValue
+	Sources          []ActiveValue
+	Regions          []ActiveLocation
+	Cities           []ActiveLocation
+	Devices          []ActiveValue
+	Browsers         []ActiveValue
+	OperatingSystems []ActiveValue
+	Events           []ActiveEvent
 }
 
 // LiveSnapshot is the part of RealtimeSnapshot that the realtime stream
@@ -24,6 +38,7 @@ type LiveSnapshot struct {
 	Pages             []ActiveValue
 	Countries         []ActiveCountry
 	VisitorsPerMinute []MinuteVisitors
+	Details           *LiveDetails // nil unless LiveQuery asked for them
 	// Recent is the feed of the last 30 minutes, New the part of it recorded
 	// since After; both newest first. A visitor's clock can be fast, so an entry
 	// can be stamped later than now. The realtime API hides it until then. Here
@@ -79,14 +94,19 @@ func (m *Memory) LiveSnapshots(queries []LiveQuery, liveWindow time.Duration, no
 	type counts struct {
 		pages     map[int32]int
 		countries map[uint16]int
+		details   *detailCounts
+		events    map[int32]int
 	}
 	result := make([]LiveSnapshot, len(queries))
 	rankings := make([]counts, len(queries))
 	index := make(map[int32]int, len(queries))
 	seen := make(map[int64]bool)
 	for i, query := range queries {
-		result[i] = m.liveActivity(query, liveWindow, now, seen)
 		rankings[i] = counts{pages: make(map[int32]int), countries: make(map[uint16]int)}
+		if query.Details {
+			rankings[i].details, rankings[i].events = newDetailCounts(), make(map[int32]int)
+		}
+		result[i] = m.liveActivity(query, liveWindow, now, seen, rankings[i].events)
 		index[query.SiteID] = i
 	}
 	sinceNS, nowNS := now.Add(-IdleTimeout).UnixNano(), now.UnixNano()
@@ -106,6 +126,9 @@ func (m *Memory) LiveSnapshots(queries []LiveQuery, liveWindow time.Duration, no
 			if s.country != 0 {
 				rankings[at].countries[s.country]++
 			}
+			if details := rankings[at].details; details != nil {
+				details.add(s)
+			}
 		}
 		sh.mu.Unlock()
 	}
@@ -116,14 +139,19 @@ func (m *Memory) LiveSnapshots(queries []LiveQuery, liveWindow time.Duration, no
 			countries[decodeCountry(code)] += visitors
 		}
 		result[i].Countries = rankCountries(countries)
+		if rankings[i].details != nil {
+			result[i].Details = rankings[i].details.rank()
+			result[i].Details.Events = rankEvents(rankings[i].events)
+		}
 	}
 	return result
 }
 
 // liveActivity reads one site's minute ring and feed. It locks the site once
 // per minute bucket rather than for the whole read, so intake for a busy site
-// never waits for the full 30-minute count. seen is scratch space.
-func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now time.Time, seen map[int64]bool) LiveSnapshot {
+// never waits for the full 30-minute count. seen is scratch space, and events
+// gets the custom events by name unless it is nil.
+func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now time.Time, seen map[int64]bool, events map[int32]int) LiveSnapshot {
 	current := now.UTC().Truncate(time.Minute)
 	first := current.Add(-(realtimeMinutes - 1) * time.Minute)
 	result := LiveSnapshot{SiteID: query.SiteID, VisitorsPerMinute: make([]MinuteVisitors, realtimeMinutes)}
@@ -169,6 +197,11 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 		if at := int((bucket.minute - first.Unix()) / 60); bucket.minute >= first.Unix() {
 			result.VisitorsPerMinute[at].Visitors = len(bucket.visitors)
 			result.Pageviews += bucket.pageviews
+			if events != nil {
+				for name, count := range bucket.events {
+					events[name] += count
+				}
+			}
 		}
 		for visitorID, span := range bucket.visitors {
 			if span.firstNS > nowNS {
