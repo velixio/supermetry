@@ -225,3 +225,16 @@ func TestSessionsAreStoredInOneOrder(t *testing.T) {
 		t.Errorf("30 rows in one order: %t, %v", sorted, err)
 	}
 }
+
+func TestSessionNotifiesAfterStorage(t *testing.T) {
+	pool := fixture(t)
+	var stored int32
+	w := NewWriter(pool, WriterConfig{Stored: func(id int32) { stored = id }}, &counts{})
+	if !w.Enqueue(upd("exited", 0)) {
+		t.Error("enqueue refused")
+	}
+	w.Close()
+	if stored != 7 || rows(t, pool).N != 1 {
+		t.Fatal("missing session or notification", stored)
+	}
+}

@@ -8,6 +8,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
+- On small apps, new errors usually appear in the issue list charts and the app overview within about a minute.
 - Supermetry now compresses the dashboard and the tracking scripts itself, so they load faster also without a proxy that does it.
 - The installer accepts `--version` with or without a leading v.
 - App Monitoring now shows the issue and its stack trace while tags and other breakdowns load. You can retry the breakdowns separately.

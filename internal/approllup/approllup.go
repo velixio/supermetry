@@ -302,6 +302,10 @@ type Target struct {
 // joined errors. Active installs of days whose raw data may have expired are only
 // added to, as in RecomputeAll.
 func RecomputeRecent(ctx context.Context, pool *pgxpool.Pool, targets []Target, now time.Time) (int, error) {
+	return recomputeRecent(ctx, pool, targets, now, nil)
+}
+
+func recomputeRecent(ctx context.Context, pool *pgxpool.Pool, targets []Target, now time.Time, light *Light) (int, error) {
 	var errs []error
 	done := 0
 	for _, t := range targets {
@@ -333,7 +337,16 @@ func RecomputeRecent(ctx context.Context, pool *pgxpool.Pool, targets []Target, 
 					done++
 				}
 			}
-			if err := recomputeDay(ctx, pool, t.SiteID, d, true, back > completeDays, back-1 > completeDays); err != nil {
+			run := func() error {
+				return recomputeDay(ctx, pool, t.SiteID, d, true, back > completeDays, back-1 > completeDays)
+			}
+			var err error
+			if back == 0 && light != nil {
+				err = light.fullDay(t.SiteID, run)
+			} else {
+				err = run()
+			}
+			if err != nil {
 				errs = append(errs, fmt.Errorf("site %d day %s: %w", t.SiteID, d.Format(time.DateOnly), err))
 				continue
 			}
@@ -345,6 +358,10 @@ func RecomputeRecent(ctx context.Context, pool *pgxpool.Pool, targets []Target, 
 
 // Job returns the scheduler job that refreshes every live app project.
 func Job(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time) scheduler.Job {
+	return job(pool, registry, now, nil)
+}
+
+func job(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time, l *Light) scheduler.Job {
 	return scheduler.Job{Name: "app-rollups", Every: Every, Run: func(ctx context.Context) error {
 		var targets []Target
 		for _, s := range registry.All() {
@@ -353,7 +370,7 @@ func Job(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time) sche
 			}
 			targets = append(targets, Target{SiteID: s.ID, TZ: s.TZ, LookbackDays: s.App.MaxReportAgeDays})
 		}
-		days, err := RecomputeRecent(ctx, pool, targets, now())
+		days, err := recomputeRecent(ctx, pool, targets, now(), l)
 		if err != nil {
 			slog.Error("app rollups", "days", days, "error", err)
 		}

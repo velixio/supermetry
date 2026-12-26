@@ -639,9 +639,10 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if electronSymbols != nil {
 		remoteSymbols = electronSymbols
 	}
+	light := approllup.NewLight(pool, registry, settings.clock.Now)
 	appIntake := appingest.NewIntake(appIntakeConfig(cfg, dropRecorder))
 	appProduct := appproduct.New(w, sessions, dictionary, dropRecorder, settings.clock.Now)
-	appWriter := appingest.NewWriter(pool, appIntake, appingest.WriterConfig{FlushEvery: settings.every(time.Second)})
+	appWriter := appingest.NewWriter(pool, appIntake, appingest.WriterConfig{Stored: light.Stored, FlushEvery: settings.every(time.Second)})
 	countLost := countDrop(registry, appIntake)
 	appBodies := appingest.NewBodyWriter(pool, appingest.BodyWriterConfig{FlushEvery: settings.every(time.Second), Drop: countLost})
 	appReports := appingest.NewClientReports(pool, settings.every(30*time.Second))
@@ -701,7 +702,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 			Misses: symbolMisses,
 		})
 		sentryHandler.WithSymbolicator(symbolicator).WithSpans(spanWriter, spanBudget).WithLogs(logWriter, obsQuota)
-		appSessions = appsessions.NewWriter(pool, appsessions.WriterConfig{Drop: countLost}, sentryHandler.Stats())
+		appSessions = appsessions.NewWriter(pool, appsessions.WriterConfig{Stored: light.Stored, Drop: countLost}, sentryHandler.Stats())
 		sentryHandler.WithSessions(appSessions).WithProductSessions(appProduct)
 		appCheckins = newCheckInWriter(appMonitorStore, registry, appIntake, sentryHandler.Stats())
 		sentryHandler.WithCheckIns(appCheckins)
@@ -807,6 +808,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	feedback := work.start("app feedback", appFeedback.Run)
 	dropStats := work.start("drop statistics", dropRecorder.Run)
 	independent := []*backgroundPart{
+		work.start("app totals", light.Run),
 		work.start("link statistics", linkRecorder.Run),
 		work.start("pixel statistics", pixelRecorder.Run),
 		work.start("pixel registry", func(ctx context.Context) error {
@@ -846,7 +848,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		storageScanners = append(storageScanners, storageusage.NewReplayScanner(pool, replayStore))
 	}
 	storageReconciler := storageusage.NewReconciler(storageStore, storageusage.MeasurementVersion, storageScanners...)
-	jobs = append(jobs, storageUsageJob(storageReconciler, settings.clock), metricRollup.Job(registry))
+	jobs = append(jobs, light.FullJob(), storageUsageJob(storageReconciler, settings.clock), metricRollup.Job(registry))
 	jobs = append(jobs, issueWebhookJob(appissues.New(pool, settings.clock.Now), issueWebhookSender{channels: alertService, dispatcher: alertDispatcher, history: alertService}, cfg.BaseURL))
 	jobs = append(jobs, scheduler.Job{Name: "app-details-without-event", Every: 24 * time.Hour, Run: func(ctx context.Context) error {
 		return appWriter.DeleteDetailsWithoutEvent(ctx, settings.clock.Now())
@@ -1473,7 +1475,6 @@ func scheduledJobs(
 		{Name: "close-days", Every: time.Minute, Run: func(ctx context.Context) error {
 			return closeDueDays(ctx, pool, registry, closed, clk.Now(), closeInvalidators...)
 		}},
-		approllup.Job(pool, registry, clk.Now),
 		spanrollup.Job(pool, registry, clk.Now),
 		{Name: "salts", Every: 10 * time.Minute, Run: func(ctx context.Context) error {
 			if err := saltStore.Refresh(ctx); err != nil {
