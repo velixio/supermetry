@@ -181,6 +181,7 @@ export const uiFlows = {
     emailNotConfigured: fmt('Invitation for {email} created. This server does not send email: copy the link and pass it on.', (email: string) => ({ email })),
     emailFailed: fmt('Invitation for {email} created, but the email could not be sent. Copy the link and pass it on.', (email: string) => ({ email })),
     oldLink: 'The old link no longer works.',
+    olderOpen: 'An older invitation to this address is still open. You can revoke it in the list below.',
     link: 'Invitation link',
     copyLink: 'Copy invitation link',
     heading: 'Sent invitations',
@@ -198,7 +199,6 @@ export const uiFlows = {
     revokedNotice: fmt('Invitation for {email} revoked.', (email: string) => ({ email })),
     resend: 'Resend',
     resendAria: fmt('Resend invitation to {email}', (email: string) => ({ email })),
-    resent: fmt('New invitation sent to {email}. The old link no longer works.', (email: string) => ({ email })),
   },
   errors: {
     notFoundTitle: 'Page not found',

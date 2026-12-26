@@ -196,7 +196,8 @@ describe('member permission requests', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith('POST', '/api/private/orgs/1/invitations', {
       orgId: 1, body: { email: 'late@example.test', role: 'editor', site_ids: [7], capabilities: ['replay.read'] },
     }))
-    expect(await screen.findByText(/New invitation sent to late@example.test/)).toBeVisible()
+    expect(await screen.findByText(/^Invitation for late@example.test created\. Copy its link/)).toBeVisible()
+    expect(screen.queryByText(/sent to/)).not.toBeInTheDocument()
   })
 
   it.each([
@@ -213,25 +214,67 @@ describe('member permission requests', () => {
     expect(screen.getByRole('button', { name: 'Copy invitation link' })).toBeVisible()
   })
 
-  const resend = async (revoke: () => Promise<unknown>) => {
-    request.mockImplementation(async (method) => (method === 'GET'
-      ? { data: [{ id: 9, email: 'late@example.test', role: 'viewer', site_ids: null, capabilities: [], billing_admin: false, expires_at: '2026-10-20T00:00:00Z' }] }
-      : method === 'POST' ? { link: 'https://supermetry.example/invite?token=new', email: 'failed' } : revoke()) as never)
-    provider(<InvitationsPage orgId={1} actorRole="owner" sites={sites} now={Date.parse('2026-10-17T12:00:00Z')} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Resend invitation to late@example.test' }))
-    expect(await screen.findByText('https://supermetry.example/invite?token=new')).toBeVisible()
-  }
+  describe('sending an invitation again', () => {
+    type Row = { id: number; email: string; role: string; revoked_at?: string }
+    const link = 'https://supermetry.example/invite?token=new'
+    const open = async (email: string | undefined, options: { serverRevokes?: boolean; refuse?: ApiProblem } = {}) => {
+      const rows: Row[] = [{ id: 9, email: 'late@example.test', role: 'admin' }]
+      request.mockImplementation((async (method: string) => {
+        if (method === 'GET') return { data: rows.map((row) => ({ site_ids: null, capabilities: [], billing_admin: false, expires_at: '2026-10-20T00:00:00Z', ...row })) }
+        if (method === 'POST') {
+          if (options.serverRevokes) rows[0]!.revoked_at = '2026-10-17T11:00:00Z'
+          rows.push({ id: 10, email: 'late@example.test', role: 'admin' })
+          return { link, email }
+        }
+        if (options.refuse) throw options.refuse
+        rows[0]!.revoked_at = '2026-10-17T12:00:00Z'
+      }) as never)
+      provider(<InvitationsPage orgId={1} actorRole="owner" sites={sites} now={Date.parse('2026-10-17T12:00:00Z')} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Resend invitation to late@example.test' }))
+    }
+    const deleted = () => request.mock.calls.filter(([method]) => method === 'DELETE').map(([, path]) => path)
+    const old = '/api/private/orgs/1/invitations/9'
 
-  it('shows the new link when the email of a resent invitation failed, also if the server has already revoked the old one', async () => {
-    await resend(() => Promise.reject(new ApiProblem(404)))
-    expect(await screen.findByText('Invitation for late@example.test created, but the email could not be sent. Copy the link and pass it on. The old link no longer works.')).toBeVisible()
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
+    it('keeps the old one after a failed email, and says that it is still open', async () => {
+      await open('failed')
+      expect(await screen.findByText('Invitation for late@example.test created, but the email could not be sent. Copy the link and pass it on. An older invitation to this address is still open. You can revoke it in the list below.')).toBeVisible()
+      expect(screen.getByText(link)).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Copy invitation link' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Copy invitation link' })).toBeEnabled())
+      expect(deleted()).toEqual([])
+      expect(screen.queryByText(/old link|sent to/)).not.toBeInTheDocument()
+    })
 
-  it('keeps the new link, and does not call the old one dead, when that could not be revoked', async () => {
-    await resend(() => Promise.reject(new ApiProblem(500, { detail: 'No.' })))
-    expect(await screen.findByRole('alert')).toHaveTextContent('No.')
-    expect(screen.getByText('https://supermetry.example/invite?token=new')).toBeVisible()
-    expect(screen.queryByText(/old link/)).not.toBeInTheDocument()
+    it('revokes the old one once the email is sent, also if the server was faster', async () => {
+      await open('sent', { serverRevokes: true, refuse: new ApiProblem(404) })
+      expect(await screen.findByText('Invitation sent to late@example.test. The old link no longer works.')).toBeVisible()
+      expect(deleted()).toEqual([old])
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('does not call the old link dead when it could not be revoked', async () => {
+      await open('sent', { refuse: new ApiProblem(500, { detail: 'No.' }) })
+      expect(await screen.findByRole('alert')).toHaveTextContent('No.')
+      expect(await screen.findByText(/^Invitation sent to late@example.test\. An older invitation to this address is still open/)).toBeVisible()
+      expect(screen.queryByText(/old link/)).not.toBeInTheDocument()
+    })
+
+    it('without email, revokes the old one only when the new link is copied', async () => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } })
+      await open('not_configured')
+      expect(await screen.findByText(/pass it on\. An older invitation to this address is still open/)).toBeVisible()
+      expect(deleted()).toEqual([])
+      fireEvent.click(screen.getByRole('button', { name: 'Copy invitation link' }))
+      expect(await screen.findByText(/pass it on\. The old link no longer works\.$/)).toBeVisible()
+      expect(deleted()).toEqual([old])
+    })
+
+    it('says and revokes nothing on its own when an older server does not tell about the email', async () => {
+      await open(undefined)
+      expect(await screen.findByText(/^Invitation for late@example.test created\. Copy its link if email is not set up\./)).toBeVisible()
+      expect(screen.getByText(link)).toBeVisible()
+      expect(deleted()).toEqual([])
+      expect(screen.queryByText(/sent to/)).not.toBeInTheDocument()
+    })
   })
 })

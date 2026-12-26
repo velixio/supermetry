@@ -54,13 +54,13 @@ type Invitation = {
 /** An older server says nothing about the email. */
 type CreatedInvitation = { link: string; email?: 'sent' | 'not_configured' | 'failed' }
 
-function createdNotice(created: CreatedInvitation, email: string): string | undefined {
+function createdNotice(created: CreatedInvitation, email: string): string {
   const t = uiFlows.invitations
   switch (created.email) {
     case 'sent': return t.emailSent(email)
     case 'not_configured': return t.emailNotConfigured(email)
     case 'failed': return t.emailFailed(email)
-    default: return undefined
+    default: return t.sent(email)
   }
 }
 
@@ -329,11 +329,11 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
     if (focusInvite) document.getElementById('invite-email')?.focus()
   }, [focusInvite])
   const queryClient = useQueryClient()
-  const [created, setCreated] = useState<CreatedInvitation | null>(null)
+  const [created, setCreated] = useState<{ answer: CreatedInvitation; address: string; replaces?: Invitation } | null>(null)
   const [notice, setNotice] = useState('')
   const linkBox = useRef<HTMLDivElement>(null)
-  // Nobody gets the link by email, so it has to be seen, also after "Resend" further down the page.
-  const passOn = created?.email === 'not_configured' || created?.email === 'failed'
+  // Unless the email was sent, somebody has to pass the link on, so it has to be seen, also after "Resend" further down.
+  const passOn = created !== null && created.answer.email !== 'sent'
   useEffect(() => { if (passOn) linkBox.current?.scrollIntoView?.({ block: 'center' }) }, [created, passOn])
   const [revoking, setRevoking] = useState<Invitation | null>(null)
   const [access, setAccess] = useState<MemberAccess>({ role: 'viewer', site_ids: null, capabilities: [] })
@@ -350,46 +350,50 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
       orgId,
       body: { email, role: grant.role, site_ids: grant.site_ids, capabilities: grant.capabilities },
     })
+  const list = invitations.data?.data ?? []
+  // What became of older invitations to the same address is said only from the list of the server, read after the new one was made.
+  const settled = created !== null && invitations.isSuccess && !invitations.isFetching
+  const older = settled
+    ? list.filter((item) => item.email.toLowerCase() === created.address.toLowerCase() && invitationState(item, now) === 'pending').sort((a, b) => b.id - a.id).slice(1)
+    : []
+  const oldLinkDead = settled && list.some((item) => item.id === created.replaces?.id && invitationState(item, now) === 'revoked')
+  const refresh = () => queryClient.invalidateQueries({ queryKey: key })
   const create = useMutation({
     mutationFn: (email: string) => createInvitation(email, access),
-    onSuccess: (data, email) => {
-      setCreated(data)
-      setNotice(createdNotice(data, email) ?? uiFlows.invitations.sent(email))
-      void queryClient.invalidateQueries({ queryKey: key })
+    onSuccess: (answer, address) => {
+      setCreated({ answer, address })
+      void refresh()
     },
   })
+  const revokeInvitation = (invitation: Invitation) => privateRequest<void>('DELETE', `/api/private/orgs/${orgId}/invitations/${invitation.id}`, { orgId })
   const revoke = useMutation({
-    mutationFn: (invitation: Invitation) => privateRequest<void>('DELETE', `/api/private/orgs/${orgId}/invitations/${invitation.id}`, { orgId }),
+    mutationFn: revokeInvitation,
     onSuccess: (_, invitation) => {
       setRevoking(null)
-      setCreated(null)
+      // The new link goes with its invitation, but stays when an older one to the same address is revoked.
+      const isOlder = invitation.id === created?.replaces?.id || older.some((item) => item.id === invitation.id)
+      if (invitation.email.toLowerCase() === created?.address.toLowerCase() && !isOlder) setCreated(null)
       setNotice(uiFlows.invitations.revokedNotice(invitation.email))
-      void queryClient.invalidateQueries({ queryKey: key })
+      void refresh()
     },
   })
-  // A fresh invitation with the same access replaces the old link, which is then revoked.
+  // The person has the new link now. The server may have revoked the old one itself: then it is not found.
+  const retire = async (invitation?: Invitation) => {
+    if (!invitation || invitationState(invitation, now) === 'revoked') return
+    await revokeInvitation(invitation).catch((error: unknown) => {
+      if (!(error instanceof ApiProblem && error.status === 404)) throw error
+    })
+  }
   const resend = useMutation({
     mutationFn: async (invitation: Invitation) => {
       const answer = await createInvitation(invitation.email, { role: invitation.role, site_ids: invitation.site_ids ?? null, capabilities: invitation.capabilities ?? [] })
-      // Shown at once: the new link works, also if the old one cannot be revoked.
-      setCreated(answer)
-      setNotice(createdNotice(answer, invitation.email) ?? '')
-      if (!invitation.revoked_at && !invitation.accepted_at) {
-        // The server revokes it itself, unless the email failed. Then it is not found here.
-        await privateRequest<void>('DELETE', `/api/private/orgs/${orgId}/invitations/${invitation.id}`, { orgId }).catch((error: unknown) => {
-          if (!(error instanceof ApiProblem && error.status === 404)) throw error
-        })
-      }
-      return answer
+      setCreated({ answer, address: invitation.email, replaces: invitation })
+      if (answer.email === 'sent') await retire(invitation)
     },
-    onSuccess: (answer, invitation) => {
-      const text = createdNotice(answer, invitation.email)
-      setNotice(text ? `${text} ${uiFlows.invitations.oldLink}` : uiFlows.invitations.resent(invitation.email))
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+    onSettled: refresh,
   })
+  const handOver = useMutation({ mutationFn: retire, onSettled: refresh })
   if (!canManage) return <p role="alert">{pagesSettingsMembers.invitations.unauthorized}</p>
-  const list = invitations.data?.data ?? []
   return (
     <Page title={pagesSettingsMembers.invitations.title} description={pagesSettingsMembers.invitations.description}>
       <div className="flex flex-col gap-6">
@@ -431,17 +435,20 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
             <Button className="self-start" type="submit" disabled={create.isPending}>{create.isPending ? uiFlows.common.saving : pagesSettingsMembers.invitations.invite}</Button>
           </form>
           {notice ? <Notice>{notice}</Notice> : null}
+          {created ? <Notice>{[createdNotice(created.answer, created.address), oldLinkDead ? uiFlows.invitations.oldLink : '', older.length ? uiFlows.invitations.olderOpen : ''].filter(Boolean).join(' ')}</Notice> : null}
           {created ? (
             <div ref={linkBox} className="flex min-w-0 flex-wrap items-center gap-3">
-              {passOn ? <code dir="ltr" className="min-w-0 basis-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs select-all" aria-label={uiFlows.invitations.link}>{created.link}</code> : null}
-              <Button className="self-start" variant="outline" onClick={() => void copy(created.link)}>{uiFlows.invitations.copyLink}</Button>
+              {passOn ? <code dir="ltr" className="min-w-0 basis-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs select-all" aria-label={uiFlows.invitations.link}>{created.answer.link}</code> : null}
+              <Button className="self-start" variant="outline" onClick={async () => {
+                if (await copy(created.answer.link) && created.answer.email === 'not_configured') handOver.mutate(created.replaces)
+              }}>{uiFlows.invitations.copyLink}</Button>
               {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
             </div>
           ) : null}
         </Surface>
         <Surface label={uiFlows.invitations.heading}>
           <h2 className="text-base font-semibold">{uiFlows.invitations.heading}</h2>
-          <ErrorLine error={invitations.error || resend.error} />
+          <ErrorLine error={invitations.error || resend.error || handOver.error} />
           {invitations.isSuccess && list.length === 0 ? <p className="text-sm text-muted-foreground">{uiFlows.invitations.empty}</p> : null}
           <ul className="flex flex-col gap-2">
             {list.map((invitation) => {
@@ -461,7 +468,7 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {state === 'pending' || state === 'expired' ? (
-                      <Button size="sm" variant="outline" aria-label={uiFlows.invitations.resendAria(invitation.email)} disabled={resend.isPending} onClick={() => { setNotice(''); setCreated(null); resend.mutate(invitation) }}>
+                      <Button size="sm" variant="outline" aria-label={uiFlows.invitations.resendAria(invitation.email)} disabled={resend.isPending} onClick={() => { setNotice(''); setCreated(null); handOver.reset(); resend.mutate(invitation) }}>
                         {uiFlows.invitations.resend}
                       </Button>
                     ) : null}
