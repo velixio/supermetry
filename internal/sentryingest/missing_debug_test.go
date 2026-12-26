@@ -2,6 +2,7 @@ package sentryingest
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -98,8 +99,15 @@ func (silentCache) CacheFor(ctx context.Context, _ int32, _, _ string) (string, 
 	return "", false, ctx.Err()
 }
 
-// An event whose lookups are cut off does not say that debug files are missing: they may be there.
-func TestALookupThatIsCutOffNamesNoMissingFiles(t *testing.T) {
+// failingCache cannot reach the database.
+type failingCache struct{}
+
+func (failingCache) CacheFor(context.Context, int32, string, string) (string, bool, error) {
+	return "", false, errors.New("no connection")
+}
+
+// An event whose lookups have no answer does not say that debug files are missing: they may be there.
+func TestALookupWithoutAnAnswerNamesNoMissingFiles(t *testing.T) {
 	native := appingest.DebugImage{Type: "elf", DebugID: "7a3c9e10-55b2-4b8e-8a53-2f0c8d4e9a01", CodeFile: "/data/app/libfix.so", ImageAddr: 0x1000, ImageSize: 0x1000}
 	mapping := appingest.DebugImage{Type: "proguard", UUID: "6A1B8C0E-3D5F-3E2A-9B47-0C1D2E3F4A5B"}
 	for name, test := range map[string]struct {
@@ -111,24 +119,26 @@ func TestALookupThatIsCutOffNamesNoMissingFiles(t *testing.T) {
 		"while it lists them":  {failNative{}, ""},
 		"partly resolved code": {failNative{partial: true}, "partial"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			miss := &nativeMissRecorder{}
-			s, col := newSymb(t, newFakeArtifacts(), newMemBlobs(), func(c *SymbolicatorConfig) {
-				c.Resolvers, c.DebugFiles, c.Misses = []Resolver{test.resolver}, silentCache{}, miss
+		for reason, files := range map[string]DebugFileStore{"cut off": silentCache{}, "failed": failingCache{}} {
+			t.Run(name+", "+reason, func(t *testing.T) {
+				t.Parallel()
+				miss := &nativeMissRecorder{}
+				s, col := newSymb(t, newFakeArtifacts(), newMemBlobs(), func(c *SymbolicatorConfig) {
+					c.Resolvers, c.DebugFiles, c.Misses = []Resolver{test.resolver}, files, miss
+				})
+				ev, body := nativeEvent([]appingest.DebugImage{native, mapping}, false, appingest.Frame{InstructionAddr: "0x1100", Module: "a.b", Function: "c"})
+				if !s.Submit(ev, body, nil) {
+					t.Fatal("not queued")
+				}
+				s.CloseWithin(50 * time.Millisecond)
+				ev, body = col.wait(t)
+				if !body.Unfinished || len(body.MissingDebug) != 0 || len(miss.seen) != 0 {
+					t.Errorf("unfinished %v, missing %+v, reported %+v", body.Unfinished, body.MissingDebug, miss.seen)
+				}
+				if ev.Symbolication != test.status || body.Symbolication != test.status {
+					t.Errorf("status %q and %q, want %q", ev.Symbolication, body.Symbolication, test.status)
+				}
 			})
-			ev, body := nativeEvent([]appingest.DebugImage{native, mapping}, false, appingest.Frame{InstructionAddr: "0x1100", Module: "a.b", Function: "c"})
-			if !s.Submit(ev, body, nil) {
-				t.Fatal("not queued")
-			}
-			s.CloseWithin(50 * time.Millisecond)
-			ev, body = col.wait(t)
-			if !body.Unfinished || len(body.MissingDebug) != 0 || len(miss.seen) != 0 {
-				t.Errorf("unfinished %v, missing %+v, reported %+v", body.Unfinished, body.MissingDebug, miss.seen)
-			}
-			if ev.Symbolication != test.status || body.Symbolication != test.status {
-				t.Errorf("status %q and %q, want %q", ev.Symbolication, body.Symbolication, test.status)
-			}
-		})
+		}
 	}
 }

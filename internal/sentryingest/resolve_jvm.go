@@ -80,7 +80,7 @@ func (jvmResolver) Resolve(ctx context.Context, ev appingest.Event, b *appingest
 	}
 	if ix == nil {
 		// Every image lacks a mapping: tell the banner, leave frames as they are.
-		if s.cfg.Misses != nil && ctx.Err() == nil {
+		if s.cfg.Misses != nil && !unanswered(ctx) {
 			at := b.TS
 			if at.IsZero() {
 				at = time.Now()

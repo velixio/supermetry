@@ -224,10 +224,14 @@ func stopServerWithWork(t *testing.T, state string) {
 
 	now := time.Now().UTC()
 	today, day := now.Format(time.DateOnly), now.Truncate(24*time.Hour)
+	// Each request has a connection of its own. Otherwise the client can open one that it then
+	// does not use, because another one is free again, and a server that stops waits five
+	// seconds for the first request of such a connection.
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 	envelope := func(body string) {
 		request, _ := http.NewRequest(http.MethodPost, base+"/api/42/envelope/?sentry_key="+intakeTestKey, strings.NewReader(body))
 		request.Header.Set("User-Agent", "sentry.go/0.30.0")
-		if response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request); err == nil {
+		if response, err := client.Do(request); err == nil {
 			_ = response.Body.Close()
 		} else if healthy {
 			t.Error(err)
@@ -322,13 +326,19 @@ func stopServerWithWork(t *testing.T, state string) {
 	} else if err != nil || took > 5*time.Second || strings.Contains(logged.String(), "does not wait longer") {
 		t.Errorf("a stop with a working database took %s and ended with %v\n%s", took, err, logged)
 	}
+	misses := `select coalesce(sum(events),0) from app_missing_debug_files`
+	if returns {
+		// A lookup without an answer does not know whether the file is missing. Its event counts
+		// as one without full details instead.
+		misses = `select (` + misses + `) + (select coalesce(sum(count),0) from site_drop_daily where reason='app_details_skipped')`
+	}
 	for _, query := range []string{
+		misses,
 		`select count(*) from events`, `select count(*) from sessions`, `select coalesce(sum(clicks),0) from heatmap_cells`,
 		`select count(*) from app_events`, `select count(*) from spans`, `select count(*) from metric_points`, `select count(*) from app_feedback`,
 		`select coalesce(sum(quantity),0) from app_client_reports`, `select coalesce(sum(count),0) from site_drop_daily where reason='app_invalid'`,
 		`select coalesce(sum(clicks),0) from link_clicks_daily`, `select coalesce(sum(views),0) from pixel_views_daily`,
 		`select count(*) from replay_sessions`, `select coalesce(sum(views),0) from open_counter_views_daily`,
-		`select coalesce(sum(events),0) from app_missing_debug_files`,
 	} {
 		var stored int
 		if err := pool.QueryRow(ctx, query).Scan(&stored); err != nil || stored != rounds {

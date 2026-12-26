@@ -355,6 +355,7 @@ func scriptKeys(abs string) []string {
 }
 
 func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body appingest.Body, sdkFP []string) (appingest.Event, appingest.Body) {
+	ctx = context.WithValue(ctx, failedLookup{}, new(atomic.Bool))
 	// Frames are copied before they are changed: the caller's body is not shared.
 	work := body
 	exceptions := make([]appingest.Exception, len(body.Exceptions))
@@ -375,9 +376,9 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 		attempted += a
 		resolved += rs
 	}
-	// A lookup that was cut off, by the stop or by its limit, has not found out whether there
-	// is a file. So the event does not say that one is missing.
-	cut := ctx.Err() != nil && resolved < attempted
+	// A lookup without an answer, for example because of the stop, has not found out whether
+	// there is a file. So the event does not say that one is missing.
+	cut := unanswered(ctx) && resolved < attempted
 	if dump {
 		// The minidump resolver built the exception, images and contexts; they
 		// are kept whether or not any frame resolved.
@@ -607,6 +608,16 @@ func sameScript(a, b string) bool {
 	return a == b || urlPathOf(a) == urlPathOf(b)
 }
 
+// failedLookup is the key of what symbolicate notes in the context of an event.
+type failedLookup struct{}
+
+// unanswered reports whether the time of the event is over, or the database could not answer
+// one of its lookups.
+func unanswered(ctx context.Context) bool {
+	failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool)
+	return ctx.Err() != nil || ok && failed.Load()
+}
+
 func (s *Symbolicator) lookup(ctx context.Context, cacheKey string, fn func() (string, bool, error)) (string, bool) {
 	ttl := s.cfg.LookupTTL
 	now := time.Now()
@@ -624,6 +635,9 @@ func (s *Symbolicator) lookup(ctx context.Context, cacheKey string, fn func() (s
 			slog.Warn("sentryingest: source map lookup", "err", err)
 		}
 		s.cfg.Stats.Add("symbolication_error", 1)
+		if failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool); ok {
+			failed.Store(true)
+		}
 		return "", false
 	}
 	if ttl > 0 {
