@@ -99,10 +99,15 @@ type fakeQueryer struct {
 	goals     queryengine.GoalLookup
 
 	lastDayErr error
+	earlier    func(time.Time, int) (float64, error)
 }
 
 func (f *fakeQueryer) LastDayVisitors(context.Context, sites.Site, time.Time) (last, before float64, err error) {
 	return 0, 0, f.lastDayErr
+}
+
+func (f *fakeQueryer) EarlierDayVisitors(_ context.Context, _ sites.Site, now time.Time, weeks int) (float64, error) {
+	return f.earlier(now, weeks)
 }
 
 func (f *fakeQueryer) SetGoalLookup(definitions queryengine.GoalLookup) { f.goals = definitions }
@@ -117,3 +122,47 @@ func (f *fakeQueryer) Query(_ context.Context, request api.QueryRequest) (api.Qu
 type staticGoals struct{ values []goals.Goal }
 
 func (g staticGoals) Goals(int32) []goals.Goal { return append([]goals.Goal(nil), g.values...) }
+
+func TestEarlierVisitors(t *testing.T) {
+	now := time.Date(2026, 11, 4, 3, 45, 0, 0, time.UTC)
+	site := sites.Site{ID: 9, TZ: mustLocation(t, "America/St_Johns")}
+	failed := errors.New("database is away")
+	query := &fakeQueryer{earlier: func(to time.Time, weeks int) (float64, error) {
+		if !to.Equal(now) {
+			t.Fatalf("window ends at %v, want %v", to, now)
+		}
+		switch weeks {
+		case 2:
+			return 0, &api.RawRangeError{}
+		case 3:
+			return 42, nil
+		default:
+			return 0, failed
+		}
+	}}
+	source := NewEngineSource(query, staticGoals{})
+	for i, want := range []float64{0, 42, 0} {
+		got, err := source.EarlierVisitors(t.Context(), site, VisitorDrop{To: now}, i+2)
+		if got != want || (i == 2 && !errors.Is(err, failed)) || (i != 2 && err != nil) {
+			t.Errorf("%d weeks ago = %v, %v", i+2, got, err)
+		}
+	}
+	query.lastDayErr = &api.RawRangeError{}
+	query.responses = make([]api.QueryResponse, 5)
+	for i := range query.responses {
+		query.responses[i].Totals = map[string]float64{"visitors": float64(100 + i)}
+	}
+	drop, err := source.VisitorDrop(t.Context(), site, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"2026-10-20", "2026-10-13", "2026-10-06"} {
+		if got, err := source.EarlierVisitors(t.Context(), site, drop, i+2); err != nil || got != float64(102+i) {
+			t.Fatalf("%d weeks ago = %v, %v, want %d, nil", i+2, got, err, 102+i)
+		}
+		r := query.requests[i+2].DateRange
+		if r.From.String() != want || r.To.String() != want {
+			t.Errorf("%d weeks ago = %v, want %s", i+2, r, want)
+		}
+	}
+}

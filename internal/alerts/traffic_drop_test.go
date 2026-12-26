@@ -2,7 +2,9 @@ package alerts
 
 import (
 	"context"
+	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -267,5 +269,74 @@ func TestTrafficDropHeldBackDoesNotStartThePause(t *testing.T) {
 		if hour < 19 && (repo.alerts[0].LastFiredAt != nil || repo.alerts[0].DeliveryState != nil) {
 			t.Fatalf("hour %d: a drop that was held back is stored as fired", hour)
 		}
+	}
+}
+
+func TestTrafficDropChecksEarlierWeeks(t *testing.T) {
+	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	failed := errors.New("earlier visits unavailable")
+	for _, test := range []struct {
+		name                       string
+		value, baseline, threshold float64
+		earlier                    [3]float64
+		calls                      []int
+		fire                       bool
+		err                        error
+	}{
+		{"viral last week", 100, 1000, 50, [3]float64{100, 90, 110}, []int{2, 3, 4}, false, nil},
+		{"real drop", 40, 100, 50, [3]float64{90, 100, 110}, []int{2, 3, 4}, true, nil},
+		{"outage", 0, 100, 50, [3]float64{90, 100, 110}, []int{2, 3, 4}, true, nil},
+		{"only last week", 40, 100, 50, [3]float64{}, []int{2, 3, 4}, true, nil},
+		{"empty weeks", 40, 100, 50, [3]float64{0, 0, 80}, []int{2, 3, 4}, true, nil},
+		{"exactly half", 50, 200, 50, [3]float64{80, 120, 10}, []int{2, 3, 4}, false, nil},
+		{"exactly 7 percent", 7, 200, 7, [3]float64{100, 100, 100}, []int{2, 3, 4}, false, nil},
+		{"half visitor", 50, 200, 50, [3]float64{81, 120, 10}, []int{2, 3, 4}, true, nil},
+		{"chance at median", 1, 100, 50, [3]float64{15, 15, 0}, []int{2, 3, 4}, false, nil},
+		{"beyond chance at 15.5", 1, 100, 50, [3]float64{15, 16, 10}, []int{2, 3, 4}, true, nil},
+		{"last week too low", 50, 100, 50, [3]float64{500, 500, 500}, nil, false, nil},
+		{"chance last week", 0, 12, 50, [3]float64{500, 500, 500}, nil, false, nil},
+		{"query error", 0, 100, 50, [3]float64{}, []int{2}, false, failed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repo := &fakeRepository{alerts: []Alert{{ID: 1, SiteID: 1, Kind: AlertTrafficDrop, Threshold: test.threshold, ChannelIDs: []int64{1}, Enabled: true}}}
+			source := &fakeMetricSource{drop: VisitorDrop{Value: test.value, Baseline: test.baseline, From: now.Add(-24 * time.Hour), To: now}, earlier: test.earlier, earlierErr: test.err}
+			registry := staticRegistry{site: sites.Site{ID: 1, TZ: time.UTC}}
+			deliverer := &fakeDeliverer{}
+			err := NewEvaluator(repo, source, registry, &fakeActiveVisitors{}, deliverer, func() time.Time { return now }).Run(t.Context())
+			if !errors.Is(err, test.err) || !slices.Equal(source.weeks, test.calls) {
+				t.Fatalf("weeks %v, error %v, want %v, %v", source.weeks, err, test.calls, test.err)
+			}
+			if (len(repo.marked) > 0) != test.fire || (len(deliverer.notifications) > 0) != test.fire || repo.alerts[0].DeliveryState != nil {
+				t.Fatalf("marked %v, notifications %v, want fire %t", repo.marked, deliverer.notifications, test.fire)
+			}
+			if test.fire {
+				n := deliverer.notifications[0]
+				if n.Value != test.value || n.From != source.drop.From || n.To != now {
+					t.Errorf("notification = %+v", n)
+				}
+			}
+		})
+	}
+}
+
+func TestTrafficDropAfterOneBusyDay(t *testing.T) {
+	now := time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)
+	site := newDropSite(t, "UTC", now.AddDate(0, 0, -29), func(at time.Time) time.Duration {
+		if at.Day() == 22 {
+			return 10 * time.Minute
+		}
+		if at.Before(now) {
+			return time.Hour
+		}
+		return 0
+	})
+	if err := db.EnsurePartitions(t.Context(), site.pool, now.AddDate(0, 0, -10), now.AddDate(0, 0, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if site.fires(t, now, 50) {
+		t.Error("one busy day a week ago caused an alert")
+	}
+	if !site.fires(t, now.Add(24*time.Hour), 50) {
+		t.Error("a day without visitors did not cause an alert")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
+	"slices"
 	"time"
 
 	"supermetry/internal/localday"
@@ -66,16 +67,44 @@ type VisitorDrop struct {
 // beyondChance reports whether a fall from before to now visitors is too large to be
 // chance: (before-now)² > 12.25 × (before+now).
 func beyondChance(before, now uint64) bool {
+	return beyondChanceTwice(2*before, 2*now)
+}
+
+// Doubling both counts keeps half visitors in an even sample's median.
+// The inequality becomes (before-now)² > 49 × (before+now) / 2.
+func beyondChanceTwice(before, now uint64) bool {
 	if now >= before {
 		return false
 	}
 	// 12.25 is 3.5²: with unchanged traffic, a fall of 3.5 standard deviations happens by chance about once in 4,000 comparisons.
-	twice := 2 * (before - now)
-	high, low := bits.Mul64(twice, twice)
-	return high > 0 || low > 49*(before+now)
+	high, low := bits.Mul64(before-now, before-now)
+	return high > 0 || low > 49*(before+now)/2
+}
+
+// belowMedian compares also with the weeks before, so that one unusual day a week ago does not make
+// a normal day look like a drop. Weeks without visitors, or whose visits are gone, do not count.
+func (e *Evaluator) belowMedian(ctx context.Context, site sites.Site, drop VisitorDrop, threshold float64) (bool, error) {
+	counts := []uint64{uint64(drop.Baseline)}
+	for weeks := 2; weeks <= 4; weeks++ {
+		count, err := e.metrics.EarlierVisitors(ctx, site, drop, weeks)
+		if err != nil {
+			return false, err
+		}
+		if count > 0 {
+			counts = append(counts, uint64(count))
+		}
+	}
+	if len(counts) == 1 {
+		return true, nil
+	}
+	slices.Sort(counts)
+	twiceMedian := counts[(len(counts)-1)/2] + counts[len(counts)/2]
+	twiceNow := 2 * uint64(drop.Value)
+	return float64(twiceNow) < float64(twiceMedian)*threshold/100 && beyondChanceTwice(twiceMedian, twiceNow), nil
 }
 
 type MetricSource interface {
+	EarlierVisitors(context.Context, sites.Site, VisitorDrop, int) (float64, error)
 	VisitorDrop(ctx context.Context, site sites.Site, now time.Time) (VisitorDrop, error)
 	Conversions(context.Context, sites.Site, int64, time.Time, time.Time) (float64, error)
 }
@@ -250,11 +279,14 @@ func (e *Evaluator) evaluate(ctx context.Context, alert Alert, now time.Time) er
 		}
 		var drop VisitorDrop
 		drop, err = e.metrics.VisitorDrop(ctx, site, now)
-		if drop.WholeDay && firedOnLocalDay(alert.LastFiredAt, now.In(site.TZ), site.TZ) {
+		if err != nil || drop.WholeDay && firedOnLocalDay(alert.LastFiredAt, now.In(site.TZ), site.TZ) {
 			return err
 		}
 		from, to, value = drop.From, drop.To, drop.Value
 		fire = value < drop.Baseline*alert.Threshold/100 && beyondChance(uint64(drop.Baseline), uint64(value))
+		if fire {
+			fire, err = e.belowMedian(ctx, site, drop, alert.Threshold)
+		}
 	case AlertGoalReached:
 		if alert.GoalID == nil {
 			return errors.New("goal alert has no goal")
