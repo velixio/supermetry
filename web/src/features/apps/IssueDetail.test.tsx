@@ -109,7 +109,7 @@ describe('IssueDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('beta')).toBeVisible()
     expect(cards).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('heading', { name: 'Tags' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Tags' })).toHaveFocus())
     expect(privateRequest.mock.calls.filter(([, path]) => path.includes('/issues/11?'))).toHaveLength(1)
   })
 
