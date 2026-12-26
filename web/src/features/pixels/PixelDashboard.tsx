@@ -3,6 +3,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -67,6 +68,7 @@ export function PixelDashboard({ site, homepage }: { site: Site; homepage: strin
   return (
     <PageContainer>
       <PageHeader title={site.name} description={t.description} actions={<CreatePixelDialog siteId={site.id} />} />
+      <OtherZone timeZone={site.timezone ?? 'UTC'} />
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4" aria-label={t.summaryLabel}>
         {([[t.summary.today, summary?.today], [t.summary.last7, summary?.last_7], [t.summary.last30, summary?.last_30], [t.summary.total, summary?.total]] as const).map(([label, value]) => (
           <Card key={label}><CardHeader><CardDescription>{label}</CardDescription><CardTitle className="text-2xl tabular-nums">{value === undefined ? '–' : formatViews(value)}</CardTitle></CardHeader></Card>

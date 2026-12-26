@@ -45,18 +45,19 @@ func OrgReplayRetentionCap(ctx context.Context, data *Store, orgID int64) (*int,
 	return capDays, nil
 }
 
-func SetSiteReplaySettings(ctx context.Context, data *Store, orgID int64, id int32, settings []byte) error {
-	tag, err := data.Pool.Exec(ctx, `
-		update sites
-		set settings=jsonb_set(settings, '{replay}', $3::jsonb)
-		where id=$1 and org_id=$2 and deleted_at is null`, id, orgID, settings)
+// SetSiteReplaySettings saves the settings and returns those stored before.
+func SetSiteReplaySettings(ctx context.Context, tx pgx.Tx, orgID int64, id int32, settings []byte) ([]byte, error) {
+	var before []byte
+	err := tx.QueryRow(ctx, `
+		select coalesce(settings->'replay', '{}'::jsonb)
+		from sites where id=$1 and org_id=$2 and deleted_at is null for no key update`, id, orgID).Scan(&before)
 	if err != nil {
-		return fmt.Errorf("update site replay settings: %w", err)
+		return nil, fmt.Errorf("load site replay settings: %w", err)
 	}
-	if tag.RowsAffected() != 1 {
-		return pgx.ErrNoRows
+	if _, err := tx.Exec(ctx, `update sites set settings=jsonb_set(settings, '{replay}', $2::jsonb) where id=$1`, id, settings); err != nil {
+		return nil, fmt.Errorf("update site replay settings: %w", err)
 	}
-	return nil
+	return before, nil
 }
 
 func InstanceReplayStorage(ctx context.Context, data *Store) ([]byte, error) {

@@ -40,6 +40,25 @@ describe('MonitorsPage', () => {
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('PATCH', '/api/private/sites/7/app/monitors/4', { body: { disabled: true } }))
   })
 
+  it('names the zone of the project once if a check-in is shown, and always that of a cron schedule', async () => {
+    const cron = { ...monitor, schedule_type: 'crontab', schedule: '0 3 * * *', timezone: 'Europe/Berlin' }
+    const show = async (...monitors: object[]) => {
+      cleanup()
+      privateRequest.mockResolvedValue({ monitors })
+      renderPage()
+      await screen.findAllByRole('region')
+      return screen.queryAllByText('Times in Asia/Kathmandu').length
+    }
+    expect(await show(cron, { ...cron, id: 5, slug: 'own', timezone: 'Asia/Kathmandu' })).toBe(1)
+    expect(screen.getByText(/0 3 \* \* \* \(Europe\/Berlin\)/)).toBeInTheDocument()
+    expect(screen.getByText(/0 3 \* \* \* \(Asia\/Kathmandu\)/)).toBeInTheDocument()
+    expect(await show({ ...cron, last_checkin_at: null })).toBe(1)
+    expect(await show({ ...cron, next_expected_at: null })).toBe(1)
+    expect(await show({ ...cron, last_checkin_at: null, next_expected_at: null })).toBe(0)
+    // Disabled: the next check-in is not shown.
+    expect(await show({ ...cron, last_checkin_at: null, status: 'disabled' })).toBe(0)
+  })
+
   it('asks before it deletes a monitor, and says what goes with it', async () => {
     renderPage()
     expect(screen.getByRole('status')).toHaveTextContent('Loading monitors…')

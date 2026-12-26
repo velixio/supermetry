@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { LocalTimeInput } from '@/components/LocalTimeInput'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
@@ -52,6 +53,8 @@ export function SilencesPage({ siteId, orgId, siteTimezone, canEdit }: { siteId:
       <PageHeader title={t.silences.title} description={t.silences.description} />
       {failure ? <p role="alert" className="text-sm text-destructive">{failure.message}</p> : null}
       {silences.data && items.length === 0 ? <p className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{t.silences.empty}</p> : null}
+      {/* A maintenance window names the zone of its own. */}
+      {items.some((s) => s.kind === 'silence') ? <OtherZone timeZone={siteTimezone} /> : null}
       <ul aria-label={t.silences.title} className="flex flex-col gap-3">
         {items.map((s) => (
           <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-card p-4" key={s.id}>
