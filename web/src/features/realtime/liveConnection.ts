@@ -30,6 +30,12 @@ export function setLiveState(next: LiveState) {
   listeners.forEach((listener) => listener())
 }
 
+/** The site whose page the frames keep fresh in full. */
+let livePage: number | undefined
+export function setPageLive(siteId: number | undefined) { livePage = siteId }
+/** Whether opening the page or coming back to it needs no request. */
+export const pageIsLive = (siteId: number) => livePage === siteId
+
 export function setOverlay(next: Overlay | undefined) { overlay = next }
 
 /** When the request of the newest finished poll started (performance.now()), or -Infinity. */

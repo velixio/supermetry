@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { fakeTime, FakeServer, setHidden, shareBrowser, snapshot } from './fakes'
+import { activity, fakeTime, FakeServer, setHidden, shareBrowser, snapshot, wholeSnapshot } from './fakes'
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { GET: get } }))
@@ -127,6 +127,136 @@ describe('live stream in the dashboard', () => {
     for (let i = 0; i < 10; i++) { await send('event', { site_id: 7, items: [], skipped: 1 }); await wait(1_000) }
     expect(pagePolls()).toBeLessThanOrEqual(before + 3)
     unmount()
+  })
+
+  describe('with a server that sends the whole page', () => {
+    async function liveWhole() {
+      const view = setup()
+      await wait(10)
+      await send('snapshot', wholeSnapshot(7, 1, { recent_activity: [activity('/first')] }))
+      return view
+    }
+
+    it('asks for nothing after the first answer', async () => {
+      const { result, unmount } = await liveWhole()
+      const before = pagePolls()
+      expect(before).toBe(1)
+      for (let i = 0; i < 20; i++) {
+        await send('event', { site_id: 7, items: [activity(`/${i}`)], skipped: 0 })
+        await send('delta', { site_id: 7, active_visitors: i, top_sources: [{ source: 'from a frame', visitors: i }] })
+        await wait(3_000)
+      }
+      await waitConnected(60_000)
+      expect(pagePolls()).toBe(before)
+      expect(result.current.page).toMatchObject({ active_visitors: 19, top_sources: [{ source: 'from a frame', visitors: 19 }] })
+      unmount()
+    })
+
+    it('puts new activity on top of the feed and keeps 50 entries', async () => {
+      const { result, unmount } = await liveWhole()
+      const feed = () => result.current.page!.recent_activity
+      await send('event', { site_id: 7, items: [activity('/newest'), activity('/newer')], skipped: 0 })
+      expect(feed().map((item) => item.page)).toEqual(['/newest', '/newer', '/first'])
+      expect(feed()[0]).toMatchObject({ city: 'Berlin', device: 'Mobile', browser: 'Safari', source: 'google.com' })
+      for (let i = 0; i < 3; i++) await send('event', { site_id: 7, items: Array.from({ length: 20 }, () => activity(`/${i}`)), skipped: 5 })
+      expect(feed()).toHaveLength(50)
+      expect(feed()[0]!.page).toBe('/2')
+      await send('snapshot', wholeSnapshot(7, 1, { recent_activity: [activity('/only')] }))
+      expect(feed().map((item) => item.page)).toEqual(['/only'])
+      unmount()
+    })
+
+    it('asks for nothing after a reconnect or when the page is opened again', async () => {
+      const { client, result, unmount } = await liveWhole()
+      const before = pagePolls()
+      server.last.end()
+      await wait()
+      for (let i = 0; i < 100 && server.open.length === 0; i++) await wait(100)
+      await send('snapshot', wholeSnapshot(7, 4))
+      await wait(12_000)
+      expect(result.current.page!.active_visitors).toBe(4)
+      const again = renderHook(() => useRealtimePage(7), { wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+      await wait(200)
+      expect(again.result.current.data!.active_visitors).toBe(4)
+      expect(pagePolls()).toBe(before)
+      again.unmount()
+      unmount()
+    })
+
+    it('polls again without the stream, and asks when the page is opened then', async () => {
+      const { client, unmount } = await liveWhole()
+      const before = pagePolls()
+      server.refuse = 'offline'
+      server.last.end()
+      await wait(7_000)
+      const again = renderHook(() => useRealtimePage(7), { wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+      await wait(100)
+      expect(pagePolls()).toBe(before + 1)
+      again.unmount()
+      await wait(20_000)
+      expect(pagePolls()).toBeGreaterThanOrEqual(before + 3)
+      unmount()
+    })
+
+    it('asks when the page is opened and the server is an older one', async () => {
+      const { client, unmount } = setup()
+      await wait(10)
+      await send('snapshot', snapshot(7, 1))
+      await wait(12_000)
+      const before = pagePolls()
+      const again = renderHook(() => useRealtimePage(7), { wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+      await wait(200)
+      expect(pagePolls()).toBe(before + 1)
+      again.unmount()
+      unmount()
+    })
+
+    it('recovers without a visit when the first answer fails, and then asks no more', async () => {
+      const works = get.getMockImplementation()!
+      get.mockImplementation(failing)
+      const { result, unmount } = setup()
+      await wait(10)
+      await send('snapshot', wholeSnapshot(7, 5))
+      await wait(12_000)
+      get.mockImplementation(works)
+      await send('delta', { site_id: 7, active_visitors: 6 })
+      await wait(6_000)
+      expect(result.current.page).toBeDefined()
+      const before = pagePolls()
+      await send('delta', { site_id: 7, active_visitors: 7 })
+      expect(result.current.page).toMatchObject({ active_visitors: 7, top_sources: [] })
+      await waitConnected(12_000)
+      expect(pagePolls()).toBe(before)
+      unmount()
+    })
+
+    it('counts a frame as a fresh answer', async () => {
+      const { client, unmount } = await liveWhole()
+      await wait(20_000)
+      await send('delta', { site_id: 7, active_visitors: 2 })
+      expect(Date.now() - client.getQueryState(realtimePageKey(7))!.dataUpdatedAt).toBeLessThan(1_000)
+      unmount()
+    })
+
+    it('asks again when an older server takes over', async () => {
+      const { result, unmount } = await liveWhole()
+      await wait(6_000)
+      const before = pagePolls()
+      server.last.end()
+      polled = 2
+      await wait()
+      for (let i = 0; i < 100 && server.open.length === 0; i++) await wait(100)
+      await send('snapshot', snapshot(7, 1))
+      await wait(200)
+      expect(pagePolls()).toBe(before + 1)
+      expect(result.current.page!.top_sources).toEqual([{ source: 'source 2', visitors: 2 }])
+      await wait(6_000)
+      await send('event', { site_id: 7, items: [{ kind: 'pageview', page: '/x', country_code: '', seconds_ago: 0 }], skipped: 0 })
+      await wait(200)
+      expect(pagePolls()).toBe(before + 2)
+      expect(result.current.page!.recent_activity).toEqual([])
+      unmount()
+    })
   })
 
   const failing = async (path: string) => path.endsWith('summary')

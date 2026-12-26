@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Changed
+
+- Realtime: while the live connection is up, the page takes everything from it: also sources, entry pages, regions, cities, devices, browsers, operating systems, events and the details of the activity list. Before, it asked the server for them every 5 seconds. Without the live connection, or with an older server, it asks as before. The frames of `/api/private/realtime/stream` have new optional fields for this.
+
 ### Fixed
 
 - The audit log of the instance administration shows who caused each entry, like that of an organization: the user with name and email address, a deleted user, the API key of the administration, or the system. Before, it had only the number of the user. The answer of the API has the new field `actor`.

@@ -138,3 +138,12 @@ export const snapshot = (siteId: number, active: number, more: object = {}) => (
   site_id: siteId, active_visitors: active, visitors_last_30m: active, pageviews_last_30m: active,
   top_pages: [{ page: '/', visitors: active }], countries: [], visitors_per_minute: [], recent_activity: [], ...more,
 })
+
+/** The same with the lists that servers after 0.2.1 send, so with all that the page shows. */
+export const wholeSnapshot = (siteId: number, active: number, more: object = {}) => snapshot(siteId, active, {
+  top_entry_pages: [], top_sources: [], regions: [], cities: [], devices: [], browsers: [], operating_systems: [], events: [], ...more,
+})
+
+export const activity = (page: string) => ({
+  kind: 'pageview', page, event_name: '', country_code: 'DE', city: 'Berlin', device: 'Mobile', browser: 'Safari', source: 'google.com', timestamp: new Date().toISOString(), seconds_ago: 0,
+})
