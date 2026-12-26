@@ -73,6 +73,7 @@ export function useCopyStatus(resetAfterMs = 3_000) {
     const ok = await copyText(value)
     setCopied(ok ? 'yes' : 'manual')
     if (ok) timer.current = setTimeout(() => setCopied(null), resetAfterMs)
+    return ok
   }
   return { copied, copy }
 }

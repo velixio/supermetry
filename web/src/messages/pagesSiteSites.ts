@@ -87,12 +87,6 @@ export const pagesSiteSites = {
     createProject: 'Create project',
     skip: 'Skip for now',
   },
-  appCreate: {
-    keyFailed: 'The ingest key could not be created.',
-    creatingKey: 'Creating the ingest key…',
-    noKeyYet: fmt('The app “{name}” was created, but it has no ingest key yet.', (name: string) => ({ name })),
-    createKey: 'Create key',
-  },
   appKey: {
     title: "Your app's ingest key",
     description: "Shown once. Store it in your app's build configuration.",
