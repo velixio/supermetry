@@ -2177,7 +2177,7 @@
   "mainGithubStars.erase": "Hapus data pengguna",
   "mainGithubStars.eraseDescription": "Menghapus peristiwa bintang seorang pengguna GitHub. Total tetap pada angkanya.",
   "mainGithubStars.eraseLogin": "Login GitHub",
-  "mainGithubStars.eraseRow": "Hapus peristiwa milik {login}",
+  "mainGithubStars.eraseRow": "Hapus data pengguna ({login})",
   "mainGithubStars.eraseTitle": "Hapus peristiwa milik {login}?",
   "mainGithubStars.eraseBody": "Menghapus secara permanen peristiwa bintang dan pencabutan bintang pengguna ini, serta mengabaikan bintang mereka di masa depan. Tidak dapat dibatalkan.",
   "mainGithubStars.eraseConfirm": "Hapus peristiwa",

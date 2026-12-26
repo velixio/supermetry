@@ -62,9 +62,86 @@ function mockApi(patch: () => Promise<unknown>) {
 }
 const props = { org: 'acme', site: 'desk', siteId: 7, issueId: 11, timezone: 'UTC', search: { period: '30d' as const }, onSearch: vi.fn() }
 
+function splitIssue(breakdowns: () => Promise<unknown>, issue: () => Promise<unknown> = async () => ({ ...detail(), breakdowns: {} })) {
+  mockApi(async () => ({}))
+  const answer = privateRequest.getMockImplementation()!
+  privateRequest.mockImplementation((method: string, path: string) => {
+    if (path.includes('/issues/11/breakdowns?')) return breakdowns()
+    if (path.includes('/issues/11?')) return issue()
+    return answer(method, path)
+  })
+}
+
 describe('IssueDetail', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
+
+  it('starts both reads together and shows the issue while tags are pending', async () => {
+    let showIssue!: (value: unknown) => void
+    let showCards!: (value: unknown) => void
+    splitIssue(() => new Promise((resolve) => { showCards = resolve }), () => new Promise((resolve) => { showIssue = resolve }))
+    const { container } = renderWithQuery(<IssueDetail {...props} canEdit />)
+    const paths = privateRequest.mock.calls.map(([, path]) => path as string)
+    const path = paths.find((path) => path.includes('/issues/11?'))!
+    expect(path).toContain('&breakdowns=false')
+    expect(paths).toContain(path.replace('/11?', '/11/breakdowns?').replace('&breakdowns=false', ''))
+    showIssue({ ...detail(), breakdowns: {} })
+    expect(await screen.findByRole('heading', { name: 'Segfault in renderer' })).toBeVisible()
+    expect(screen.getByText('Events per day')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Resolve' })).toBeEnabled()
+    expect(await screen.findByText(/render::paint/)).toBeVisible()
+    expect(container.querySelector('[aria-busy="true"] [data-slot="skeleton"]')).toBeInTheDocument()
+    showCards({ breakdowns: detail().breakdowns })
+    expect(await screen.findByText('beta')).toBeVisible()
+    expect(screen.getByText('beta').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false')
+  })
+
+  it('retries just the failed breakdowns', async () => {
+    const cards = vi.fn().mockRejectedValueOnce(new Error('Tags timed out')).mockResolvedValue({ breakdowns: detail().breakdowns })
+    splitIssue(cards)
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    expect(await screen.findByText('Tags timed out')).toBeVisible()
+    expect(screen.getByText('Events per day')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('beta')).toBeVisible()
+    expect(cards).toHaveBeenCalledTimes(2)
+    expect(privateRequest.mock.calls.filter(([, path]) => path.includes('/issues/11?'))).toHaveLength(1)
+  })
+
+  it('uses inline tags when an older server has no breakdown endpoint', async () => {
+    const cards = vi.fn().mockRejectedValue(new Error('404'))
+    splitIssue(cards, async () => detail())
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    expect(await screen.findByText('beta')).toBeVisible()
+    expect(cards).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
+  it('refreshes the issue without counting tags again after resolving or assigning', async () => {
+    const cards = vi.fn().mockResolvedValue({ breakdowns: detail().breakdowns })
+    const issue = vi.fn().mockResolvedValue({ ...detail(), breakdowns: {} })
+    splitIssue(cards, issue)
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    await screen.findByText('beta')
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
+    await waitFor(() => expect(issue).toHaveBeenCalledTimes(2))
+    await choose('Assignee', 'Grace')
+    await waitFor(() => expect(issue).toHaveBeenCalledTimes(3))
+    expect(cards).toHaveBeenCalledOnce()
+    expect(screen.getByText('beta')).toBeVisible()
+  })
+
+  it('replaces an in-flight count when a merge moves events', async () => {
+    const cards = vi.fn().mockImplementationOnce(() => new Promise(() => undefined)).mockResolvedValue({ breakdowns: detail().breakdowns })
+    splitIssue(cards)
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    fireEvent.change(await screen.findByLabelText('Numbers of the issues to merge in'), { target: { value: '12' } })
+    const first = privateRequest.mock.calls.find(([, path]) => path.includes('/breakdowns?'))!
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }))
+    expect(await screen.findByText('beta')).toBeVisible()
+    expect(first[2].signal.aborted).toBe(true)
+    expect(cards).toHaveBeenCalledTimes(2)
+  })
 
   it('keeps the filters and offers another try when the server refuses the issue', async () => {
     mockApi(() => Promise.resolve({}))

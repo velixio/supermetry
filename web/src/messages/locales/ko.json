@@ -2177,7 +2177,7 @@
   "mainGithubStars.erase": "사용자 데이터 삭제",
   "mainGithubStars.eraseDescription": "GitHub 사용자의 스타 이벤트를 삭제합니다. 합계는 그대로 유지됩니다.",
   "mainGithubStars.eraseLogin": "GitHub 로그인",
-  "mainGithubStars.eraseRow": "{login}의 이벤트 삭제",
+  "mainGithubStars.eraseRow": "사용자 데이터 삭제 ({login})",
   "mainGithubStars.eraseTitle": "{login}의 이벤트를 삭제할까요?",
   "mainGithubStars.eraseBody": "이 사용자의 스타 및 스타 취소 이벤트를 영구적으로 삭제하고 이후의 스타는 무시합니다. 되돌릴 수 없습니다.",
   "mainGithubStars.eraseConfirm": "이벤트 삭제",

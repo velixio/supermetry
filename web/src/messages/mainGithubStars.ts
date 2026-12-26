@@ -65,7 +65,7 @@ export const mainGithubStars = {
   erase: 'Erase user data',
   eraseDescription: 'Deletes a GitHub user\'s star events. Totals keep their numbers.',
   eraseLogin: 'GitHub login',
-  eraseRow: fmt('Erase events of {login}', (login: string) => ({ login })),
+  eraseRow: fmt('Erase user data ({login})', (login: string) => ({ login })),
   eraseTitle: fmt('Erase events of {login}?', (login: string) => ({ login })),
   eraseBody: 'Permanently deletes this user\'s star and unstar events, and ignores their future stars. Cannot be undone.',
   eraseConfirm: 'Erase events',

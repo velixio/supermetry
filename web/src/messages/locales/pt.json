@@ -2177,7 +2177,7 @@
   "mainGithubStars.erase": "Apagar dados do usuário",
   "mainGithubStars.eraseDescription": "Exclui os eventos de estrelas de um usuário do GitHub. Os totais mantêm seus números.",
   "mainGithubStars.eraseLogin": "Login do GitHub",
-  "mainGithubStars.eraseRow": "Apagar eventos de {login}",
+  "mainGithubStars.eraseRow": "Apagar dados do usuário ({login})",
   "mainGithubStars.eraseTitle": "Apagar eventos de {login}?",
   "mainGithubStars.eraseBody": "Exclui permanentemente os eventos de estrela e de remoção de estrela deste usuário e ignora as estrelas futuras dele. Isso não pode ser desfeito.",
   "mainGithubStars.eraseConfirm": "Apagar eventos",

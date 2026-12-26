@@ -170,6 +170,14 @@ func (h *handler) listAppIssues(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) getAppIssue(w http.ResponseWriter, r *http.Request) {
+	h.readAppIssue(w, r, false)
+}
+
+func (h *handler) getAppIssueBreakdowns(w http.ResponseWriter, r *http.Request) {
+	h.readAppIssue(w, r, true)
+}
+
+func (h *handler) readAppIssue(w http.ResponseWriter, r *http.Request, onlyBreakdowns bool) {
 	site, ok := h.appReadSite(w, r)
 	if !ok {
 		return
@@ -183,7 +191,26 @@ func (h *handler) getAppIssue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := h.appQuerier().Issue(r.Context(), appScope(site), id, f)
+	q := h.appQuerier()
+	if onlyBreakdowns {
+		rows, err := q.IssueBreakdowns(r.Context(), appScope(site), id, f)
+		if err != nil {
+			appQueryError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"breakdowns": rows})
+		return
+	}
+	read := q.Issue
+	switch r.URL.Query().Get("breakdowns") {
+	case "", "true":
+	case "false":
+		read = q.IssueWithoutBreakdowns
+	default:
+		writeProblem(w, http.StatusBadRequest, "Bad request", "breakdowns must be true or false")
+		return
+	}
+	out, err := read(r.Context(), appScope(site), id, f)
 	if err != nil {
 		appQueryError(w, r, err)
 		return

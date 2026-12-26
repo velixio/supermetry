@@ -10,12 +10,13 @@ import { PageHeader } from '@/components/PageHeader'
 import { OtherZone } from '@/components/TimesIn'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { fmt } from '@/lib/format'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
-import { useAppIssue, useSetIssueStatus, useUpdateIssue, type AppIssueDetailData } from './api'
+import { useAppIssue, useIssueBreakdowns, useSetIssueStatus, useUpdateIssue, type AppIssueBreakdowns } from './api'
 import { IssueActions } from './IssueActions'
 import { IssueActivity } from './IssueActivity'
 import { IssueComments } from './IssueComments'
@@ -33,7 +34,7 @@ const DIMENSIONS = ['release', 'platform', 'os_version', 'arch', 'device_class',
 // The Electron process (main, renderer, ...) is an event tag; it gets its own card instead of a generic tag card.
 const PROCESS_KEY = 'tag:process'
 
-function BarList({ title, rows }: { title: string; rows: AppIssueDetailData['breakdowns'][string] }) {
+function BarList({ title, rows }: { title: string; rows: AppIssueBreakdowns['breakdowns'][string] }) {
   const max = Math.max(...rows.map((row) => row.events), 1)
   return (
     <Card>
@@ -53,10 +54,21 @@ function BarList({ title, rows }: { title: string; rows: AppIssueDetailData['bre
   )
 }
 
+function BreakdownCards({ breakdowns: rows }: AppIssueBreakdowns) {
+  const tags = Object.keys(rows).filter((key) => key.startsWith('tag:') && key !== PROCESS_KEY).sort()
+  const dimensions = [
+    ...DIMENSIONS.map((key) => [key, t.detail.dimensions[key]] as const),
+    [PROCESS_KEY, t.detail.process] as const,
+    ...tags.map((key) => [key, key.slice(4)] as const),
+  ]
+  return dimensions.map(([key, title]) => rows[key]?.length ? <BarList key={key} title={title} rows={rows[key]} /> : null)
+}
+
 export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSearch, canEdit }: {
   org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const issue = useAppIssue(siteId, issueId, search, timezone)
+  const cards = useIssueBreakdowns(siteId, issueId, search, timezone)
   // While other filters load, or when the server refuses them, the issue stays on the page as it was last loaded:
   // taking it away would also throw away a comment that is being written.
   const [loadedSearch, setLoadedSearch] = useState(search)
@@ -83,11 +95,9 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       </PageContainer>
     )
   }
-  const breakdowns = [
-    ...DIMENSIONS.map((key) => [t.detail.dimensions[key], data.breakdowns[key]] as const),
-    [t.detail.process, data.breakdowns[PROCESS_KEY]] as const,
-    ...Object.keys(data.breakdowns).filter((key) => key.startsWith('tag:') && key !== PROCESS_KEY).sort().map((key) => [key.slice(4), data.breakdowns[key]] as const),
-  ].filter(([, rows]) => rows && rows.length > 0)
+  // An older server ignores the parameter and sends them with the issue. A complete answer always has some keys.
+  const inline = Object.keys(data.breakdowns).length > 0
+  const rows = inline ? data.breakdowns : cards.isError ? undefined : cards.data?.breakdowns
   const facts = (
     <span className="flex flex-wrap items-center gap-2">
       <Badge variant="outline">{issueKindLabel(data.kind)}</Badge>
@@ -123,7 +133,6 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       {issue.isError
         ? <ErrorState level="page" detail={issue.error.message} onRetry={() => void issue.refetch()} />
         : !issue.data ? <p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p> : (
-          <>
           <Card>
             <CardHeader><CardTitle>{t.detail.eventsPerDay} <InfoTip label={t.detail.aboutEventsPerDay}>{t.detail.eventsPerDayTip}</InfoTip></CardTitle></CardHeader>
             <CardContent>
@@ -142,10 +151,6 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
               )}
             </CardContent>
           </Card>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {breakdowns.map(([title, rows]) => <BarList key={title} title={title} rows={rows} />)}
-          </div>
-          </>
         )}
       {data.introduced_in ? (
         <p className="text-sm wrap-anywhere" data-testid="introduced-in">
@@ -169,6 +174,20 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
         </Card>
       ) : null}
       <IssueEvents key={JSON.stringify(search)} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} search={search} />
+      {/* How many cards come is not known before: below the stack trace they do not move it. */}
+      {issue.data && !issue.isError ? (
+        <div className="grid min-h-56 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy={!rows && cards.isFetching}>
+          {rows ? <BreakdownCards breakdowns={rows} /> : cards.isError ? (
+            <div className="col-span-full"><ErrorState detail={cards.error.message} onRetry={() => void cards.refetch()} /></div>
+          ) : (
+            <>
+              <Skeleton className="motion-reduce:animate-none" />
+              <Skeleton className="hidden motion-reduce:animate-none md:block" />
+              <Skeleton className="hidden motion-reduce:animate-none xl:block" />
+            </>
+          )}
+        </div>
+      ) : null}
       <IssueFeedback siteId={siteId} timezone={timezone} issueId={issueId} />
       <IssueMerge siteId={siteId} issueId={issueId} canEdit={canEdit} />
       <IssueComments siteId={siteId} timezone={timezone} issueId={issueId} canEdit={canEdit} />

@@ -274,7 +274,7 @@ describe('StarsRepoPage', () => {
     const erase = mutation()
     ready({ erase })
     render(<Detail />)
-    fireEvent.click(screen.getByRole('button', { name: 'Erase events of alice' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Erase user data (alice)' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Erase events of alice?' })
     expect(erase.mutate).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Erase events' }))
@@ -478,7 +478,7 @@ describe('StarsRepoPage', () => {
     expect(screen.getByRole('table', { name: 'Star changes per bucket' })).toBeVisible()
     expect(screen.getByText('Launch', { selector: 'strong' })).toBeVisible()
     expect(screen.getByText('alice')).toBeVisible()
-    for (const name of ['Sync now', 'Settings', 'Rotate secret', 'Remove', 'Add annotation', 'Erase user data', 'Delete annotation Launch', 'Erase events of alice']) {
+    for (const name of ['Sync now', 'Settings', 'Rotate secret', 'Remove', 'Add annotation', 'Erase user data', 'Delete annotation Launch', 'Erase user data (alice)']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
     expect(screen.queryByRole('switch', { name: 'Enabled' })).not.toBeInTheDocument()

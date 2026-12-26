@@ -59,6 +59,8 @@ func TestAppReadsNeedAPlace(t *testing.T) {
 		{"viewer", "GET", site + "/app/issues", ""},
 		{"editor", "POST", site + "/app/issues/bulk", `{"query":"is:unresolved","change":{"status":"resolved"}}`},
 		{"viewer", "GET", issue, ""},
+		{"viewer", "GET", issue + "?breakdowns=false", ""},
+		{"viewer", "GET", issue + "/breakdowns", ""},
 		{"viewer", "GET", issue + "/events", ""},
 		{"viewer", "GET", issue + "/feedback", ""},
 		{"viewer", "GET", issue + "/merged", ""},

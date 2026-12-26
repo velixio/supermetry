@@ -32,6 +32,10 @@ describe('English catalogues', () => {
 })
 
 const buttonNames = [
+  ['mainGithubStars', 'erase', 'eraseRow'],
+  ['mainLinks', 'pixelCopyUrl', 'pixelCopyImageUrl'],
+  ['importWizard.undo', 'action', 'actionFor'],
+  ['importWizard.history', 'review', 'reviewFor'],
   ['uiFlows.invitations', 'resend', 'resendAria'],
   ['uiFlows.invitations', 'revoke', 'revokeAria'],
   ['uiFlows.members', 'remove', 'removeAria'],

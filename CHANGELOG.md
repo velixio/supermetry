@@ -8,6 +8,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
+- App Monitoring now shows the issue and its stack trace while tags and other breakdowns load. You can retry the breakdowns separately.
 - Data health now explains that refused attempts still count when a retried app report is saved later.
 - Realtime: while the live connection is up, the page takes everything from it: also sources, entry pages, regions, cities, devices, browsers, operating systems, events and the details of the activity list. Before, it asked the server for them every 5 seconds. Without the live connection, or with an older server, it asks as before. The frames of `/api/private/realtime/stream` have new optional fields for this. When more than 20 events come within a second, the activity list can miss some of them for up to 30 seconds.
 
@@ -17,7 +18,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
-- Voice control finds the buttons for invitations, sessions, alert channels and some others by their visible labels in all languages.
+- Voice control finds the buttons for invitations, sessions, alert channels, GitHub stars, pixels, imports and some others by their visible labels in all languages.
 - After a language change and reload, the dashboard follows a switch back to the previous language in another tab.
 - The live visitor count in the header stays up to date after the computer wakes from sleep.
 - Breakdowns: a name that is only a number, like the OS version 18 for past days or such a source in imported data, is no longer counted under another name.

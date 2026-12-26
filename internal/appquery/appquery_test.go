@@ -601,3 +601,14 @@ func TestCrashFreeSessionsSumsOccurrencesOfSessionRows(t *testing.T) {
 		t.Errorf("rollup sessions=%d crashed=%d, want 8 and 2", sessions, crashed)
 	}
 }
+
+func TestIssuePartsValidateRange(t *testing.T) {
+	q := appquery.New(nil, time.Now)
+	ctx := context.Background()
+	if _, err := q.IssueWithoutBreakdowns(ctx, appquery.Scope{}, 1, appquery.Filter{}); !errors.Is(err, appquery.ErrRange) {
+		t.Errorf("detail: %v", err)
+	}
+	if _, err := q.IssueBreakdowns(ctx, appquery.Scope{}, 1, appquery.Filter{}); !errors.Is(err, appquery.ErrRange) {
+		t.Errorf("breakdowns: %v", err)
+	}
+}
