@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Opgeslagen segment",
   "pagesSettingsSite.shares.segmentTip": "Het segment wordt vastgelegd op het moment dat de link wordt gemaakt.",
   "pagesSettingsSite.shares.noSegment": "Geen opgeslagen segment",
+  "pagesSettingsSite.shares.showGoalNames": "Namen van doelen tonen",
+  "pagesSettingsSite.shares.goalNamesHint": "Als deze optie aanstaat, kan iedereen die deze link opent de namen zien in het onderdeel Doelen. De regels voor doelen blijven privé.",
   "pagesSettingsSite.shares.allowEmbedding": "Inbedden toestaan",
   "pagesSettingsSite.shares.allowedOrigins": "Toegestane origins",
   "pagesSettingsSite.shares.anyOrigin": "Inbedden toestaan op elke origin",

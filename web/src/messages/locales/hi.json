@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "सेव किया गया सेगमेंट",
   "pagesSettingsSite.shares.segmentTip": "लिंक बनाते समय सेगमेंट का स्नैपशॉट ले लिया जाता है।",
   "pagesSettingsSite.shares.noSegment": "कोई सेव किया गया सेगमेंट नहीं",
+  "pagesSettingsSite.shares.showGoalNames": "लक्ष्यों के नाम दिखाएँ",
+  "pagesSettingsSite.shares.goalNamesHint": "यह विकल्प चालू होने पर इस लिंक को खोलने वाला कोई भी व्यक्ति लक्ष्य अनुभाग में लक्ष्यों के नाम देख सकता है। लक्ष्यों के नियम निजी रहते हैं।",
   "pagesSettingsSite.shares.allowEmbedding": "एम्बेड करने दें",
   "pagesSettingsSite.shares.allowedOrigins": "अनुमत ओरिजिन",
   "pagesSettingsSite.shares.anyOrigin": "किसी भी ओरिजिन पर एम्बेड करने दें",

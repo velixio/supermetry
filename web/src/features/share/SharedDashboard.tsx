@@ -63,7 +63,9 @@ function columnLabel(column: string): string {
 }
 
 /** A cell of a section. Weekdays, hours and countries come as numbers and codes. */
-function cellValue(column: string, value: unknown): string {
+function cellValue(column: string, row: Record<string, unknown>): string {
+  const value = row[column]
+  if (column === 'goal' && typeof row.goal_name === 'string' && row.goal_name.trim()) return row.goal_name
   if (column === 'weekday') return orderedWeekdays().find((day) => day.index === Number(value))?.name ?? displayValue(value)
   if (column === 'hour_of_day' && Number(value) >= 0 && Number(value) < 24) return hourLabel(Number(value))
   if (column === 'country' && typeof value === 'string' && value) return countryLabel(value)
@@ -78,7 +80,8 @@ function displayValue(value: unknown): string {
 
 function SectionPanel({ section, result, pending, failed, range }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean; failed: boolean; range?: SharedRange }) {
   const t = pagesSitePixels.share
-  const columns = result?.columns ?? []
+  if (section === 'goals' && failed) result = undefined
+  const columns = result?.columns.filter((column) => column !== 'goal_name') ?? []
   const rows = result?.rows ?? []
   // The server sorts all of them by size, except the days of the chart, which are never cut.
   const top = rows.slice(0, 8)
@@ -92,7 +95,13 @@ function SectionPanel({ section, result, pending, failed, range }: { section: Ex
           <table className="w-full text-start text-sm">
             <caption className="sr-only">{t.sectionData(sectionLabel(section))}</caption>
             <thead><tr>{columns.map((column) => <th className="pb-2 pe-4 font-medium text-muted-foreground" key={column}>{columnLabel(column)}</th>)}</tr></thead>
-            <tbody>{top.map((row, index) => <tr key={index}>{columns.map((column) => <td className="py-2 pe-4 tabular-nums" key={column}>{cellValue(column, row[column])}</td>)}</tr>)}</tbody>
+            <tbody>{top.map((row, index) => (
+              <tr key={index}>{columns.map((column) => (
+                <td className={`py-2 pe-4 tabular-nums ${column === 'goal' ? 'wrap-anywhere' : section === 'goals' ? 'whitespace-nowrap' : ''}`} key={column}>
+                  {cellValue(column, row)}
+                </td>
+              ))}</tr>
+            ))}</tbody>
           </table>
           {rows.length > top.length ? (
             <p className="mt-2 text-xs text-muted-foreground">{(result?.next_cursor ? t.topOfMore : t.topOf)(fmt.number(top.length), fmt.number(rows.length))}</p>
@@ -202,6 +211,7 @@ export function SharedDashboard({
     queries: enabledSections.map((section) => ({
       queryKey: ['share', slug, 'section', section],
       queryFn: () => loadSection(slug, section),
+      ...(section === 'goals' ? { gcTime: 0, staleTime: 0 } : {}),
       retry,
       retryDelay,
     })),

@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Kayıtlı segment",
   "pagesSettingsSite.shares.segmentTip": "Segmentin anlık görüntüsü, bağlantı oluşturulurken alınır.",
   "pagesSettingsSite.shares.noSegment": "Kayıtlı segment yok",
+  "pagesSettingsSite.shares.showGoalNames": "Hedeflerin adlarını göster",
+  "pagesSettingsSite.shares.goalNamesHint": "Bu seçenek açıkken bu bağlantıyı açan herkes Hedefler bölümünde hedef adlarını görebilir. Hedef kuralları gizli kalır.",
   "pagesSettingsSite.shares.allowEmbedding": "Gömmeye izin ver",
   "pagesSettingsSite.shares.allowedOrigins": "İzin verilen kaynaklar",
   "pagesSettingsSite.shares.anyOrigin": "Herhangi bir kaynakta gömmeye izin ver",

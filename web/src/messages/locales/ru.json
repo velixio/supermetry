@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Сохранённый сегмент",
   "pagesSettingsSite.shares.segmentTip": "Состояние сегмента фиксируется при создании ссылки.",
   "pagesSettingsSite.shares.noSegment": "Без сохранённого сегмента",
+  "pagesSettingsSite.shares.showGoalNames": "Показывать названия целей",
+  "pagesSettingsSite.shares.goalNamesHint": "Если эта настройка включена, все, кто откроет эту ссылку, увидят названия в разделе «Цели». Условия достижения целей останутся скрытыми.",
   "pagesSettingsSite.shares.allowEmbedding": "Разрешить встраивание",
   "pagesSettingsSite.shares.allowedOrigins": "Разрешённые источники (origin)",
   "pagesSettingsSite.shares.anyOrigin": "Разрешить встраивание с любого источника",
