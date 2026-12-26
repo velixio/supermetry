@@ -26,6 +26,14 @@ import (
 	"supermetry/internal/testpg"
 )
 
+// withoutIconSearch creates projects without the search for their icon. The search goes on after
+// the request, for up to 15 seconds: it would reach for the network and log into a later test.
+type withoutIconSearch struct{ platformhttp.Services }
+
+func (withoutIconSearch) RefreshSiteIcon(context.Context, authz.Principal, int32) (coresites.Site, error) {
+	return coresites.Site{}, nil
+}
+
 func TestCreateSiteAcceptsPixelKind(t *testing.T) {
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
@@ -49,7 +57,7 @@ func TestCreateSiteAcceptsPixelKind(t *testing.T) {
 	principal := authz.Principal{UserID: userID, OrgID: orgID, Role: authz.RoleOwner}
 	handler := platformhttp.New(platformhttp.Deps{StepUp: freshSession{},
 		Authenticator: actorAuthenticator{"owner": principal}, Sites: registry,
-		Mutations: platformhttp.Services{Sites: service}, Store: data,
+		Mutations: withoutIconSearch{platformhttp.Services{Sites: service}}, Store: data,
 	})
 	request := authenticatedRequest(http.MethodPost, "/api/private/sites", `{"name":"Views","kind":"pixel","timezone":"UTC","retention_days":365}`)
 	response := httptest.NewRecorder()
@@ -663,7 +671,7 @@ func appKindHandler(t *testing.T, slug string, requireDomain bool) (http.Handler
 	principal := authz.Principal{UserID: userID, OrgID: orgID, Role: authz.RoleOwner}
 	return platformhttp.New(platformhttp.Deps{StepUp: freshSession{},
 		Authenticator: actorAuthenticator{"owner": principal}, Sites: registry,
-		Mutations: platformhttp.Services{Sites: service}, Store: data,
+		Mutations: withoutIconSearch{platformhttp.Services{Sites: service}}, Store: data,
 	}), pool
 }
 

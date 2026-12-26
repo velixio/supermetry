@@ -39,7 +39,7 @@ func TestCreateSiteManagedRejectsSingleLabelHost(t *testing.T) {
 	principal := authz.Principal{UserID: userID, OrgID: orgID, Role: authz.RoleOwner}
 	handler := platformhttp.New(platformhttp.Deps{
 		Authenticator: actorAuthenticator{"owner": principal}, Sites: registry,
-		Mutations: platformhttp.Services{Sites: service}, Store: data,
+		Mutations: withoutIconSearch{platformhttp.Services{Sites: service}}, Store: data,
 	})
 	post := func(host string) *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()
