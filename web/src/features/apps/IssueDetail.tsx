@@ -23,7 +23,7 @@ import { IssueEvents } from './IssueEvents'
 import { IssueFeedback } from './IssueFeedback'
 import { IssueMerge } from './IssueMerge'
 import { IssueWorkflow } from './IssueWorkflow'
-import { dayInZone, tooltipStyles } from './format'
+import { formatDay, tooltipStyles } from './format'
 import type { AppSearch } from './search'
 import { issueKindLabel } from './labels'
 import { StatusBadge } from './IssuesTable'
@@ -93,7 +93,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       <Badge variant="outline">{issueKindLabel(data.kind)}</Badge>
       <StatusBadge status={data.status} />
       <span>{data.error_type}</span>
-      <span>{t.detail.summary(data.event_count, dayInZone(data.first_seen, timezone), dayInZone(data.last_seen, timezone))}</span>
+      <span>{t.detail.summary(data.event_count, fmt.date(data.first_seen, timezone), fmt.date(data.last_seen, timezone))}</span>
       {data.resolved_next ? <span>{t.detail.resolvedNext}</span> : null}
       {data.resolved_in_release ? <span className="min-w-0 whitespace-normal wrap-anywhere">{t.detail.resolvedIn(data.resolved_in_release)}</span> : null}
     </span>
@@ -132,9 +132,9 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart accessibilityLayer data={data.series}>
                       <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                      <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
+                      <XAxis tickFormatter={formatDay} dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                       <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
-                      <Tooltip {...tooltipStyles} />
+                      <Tooltip labelFormatter={formatDay} {...tooltipStyles} />
                       <Area dataKey="events" name={t.detail.eventsSeries} fill="var(--chart-1)" stroke="var(--chart-1)" />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -150,7 +150,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       {data.introduced_in ? (
         <p className="text-sm wrap-anywhere" data-testid="introduced-in">
           {t.detail.introduced.beforeRelease}<span className="font-medium">{data.introduced_in.release}</span>{t.detail.introduced.afterRelease}
-          {data.introduced_in.deploy_at ? t.detail.deployed(dayInZone(data.introduced_in.deploy_at, timezone)) : null}
+          {data.introduced_in.deploy_at ? t.detail.deployed(fmt.date(data.introduced_in.deploy_at, timezone)) : null}
         </p>
       ) : null}
       {(data.suspect_commits ?? []).length > 0 ? (

@@ -49,7 +49,7 @@ describe('the stack of an event on the issue page', () => {
   it('lists the events with their time in the time zone of the project', async () => {
     serve(null)
     show('America/New_York')
-    expect(await screen.findByRole('button', { name: /^2026-11-14 05:00:00 · newest/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Nov 14, 2026, 5:00:00 AM · newest/ })).toBeInTheDocument()
   })
 
   it('starts with the frames of the app and shows the others on request', async () => {

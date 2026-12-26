@@ -72,6 +72,8 @@ export function WhereCard({ query, metric, onFilter, inspect }: WhereCardProps) 
           <div className="min-h-80 p-4"><ErrorState detail={countries.error?.detail} onRetry={() => void countries.refetch()} /></div>
         ) : ranked.length === 0 ? (
           <div className="min-h-80" role="status"><EmptyState /></div>
+        ) : !ranked.some((row) => normalizeCountryCode(row.country)) ? (
+          <p role="status" className="p-4 text-sm text-muted-foreground">{pagesReportMap.where.unknown}</p>
         ) : (
           <div className="grid min-h-80 min-w-0 items-start gap-4 p-4 xl:grid-cols-[minmax(60%,1fr)_minmax(14rem,40%)]">
             <div className="min-w-0 lg:min-h-[260px]" data-map-column>

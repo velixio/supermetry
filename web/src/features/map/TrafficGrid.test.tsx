@@ -2,12 +2,19 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { WaitingForEvent } from '@/components/EmptyState'
 import { switchLocale } from '@/lib/i18n'
 
 import { TrafficGrid } from './TrafficGrid'
 
 describe('TrafficGrid', () => {
   afterEach(cleanup)
+
+  it('waits for the first event before suggesting other dates', () => {
+    render(<WaitingForEvent.Provider value><TrafficGrid metric="visitors" rows={[]} timezone="UTC" /></WaitingForEvent.Provider>)
+    expect(screen.getByText('Waiting for the first event')).toBeVisible()
+    expect(screen.queryByText('Widen the range or check tracking.')).toBeNull()
+  })
 
   it('names the weekdays in the language of the page, not that of the browser', async () => {
     await switchLocale('ko')

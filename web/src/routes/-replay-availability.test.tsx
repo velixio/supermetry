@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { availability, me } = vi.hoisted(() => ({ availability: vi.fn(), me: vi.fn() }))
+const { availability, me, replayList } = vi.hoisted(() => ({ availability: vi.fn(), me: vi.fn(), replayList: vi.fn() }))
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: { component: () => React.ReactNode }) => ({
     options,
@@ -13,7 +13,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('./app.$org', () => ({ useMe: me }))
 vi.mock('@/components/replay/api', () => ({ useReplayAvailability: availability }))
-vi.mock('@/features/replays/ReplaysPage', () => ({ ReplaysPage: () => <div>Historical replay list</div> }))
+vi.mock('@/features/replays/ReplaysPage', () => ({ ReplaysPage: replayList }))
 vi.mock('@/components/replay/ReplayPlayerPage', () => ({ ReplayPlayerPage: () => <div>Historical replay player</div> }))
 vi.mock('@/components/replay/ReplaySettingsPage', () => ({ ReplaySettingsPage: () => <div>Replay settings form</div> }))
 vi.mock('@/components/DatePicker', () => ({ DatePicker: () => null }))
@@ -28,8 +28,16 @@ const routes = [
 
 afterEach(cleanup)
 beforeEach(() => {
+  replayList.mockReset().mockReturnValue(<div>Historical replay list</div>)
   me.mockReturnValue({ data: { memberships: [{ org: { slug: 'acme' }, role: 'owner', effective_capabilities: ['replay.read'], sites: [{ id: 7, slug: 'example', timezone: 'UTC' }] }] } })
   availability.mockReturnValue({ enabled: false, isPending: false, isError: false, data: { enabled: false, instance_enabled: true, configured_enabled: false, restrictions: ['project_replay_disabled'] }, refetch: vi.fn() })
+})
+
+it('tells users what to check before opening settings if server permission is unknown', () => {
+  availability.mockReturnValue({ isPending: false, data: { enabled: false } })
+  const List = ListRoute.options.component!
+  render(<List />)
+  expect(replayList.mock.calls[0][0].offReason).toBe('Ask the server administrator to check that SUPERMETRY_REPLAY_ENABLED=true and restart the server after any change.')
 })
 
 describe.each(routes)('replay %s route', (_name, Component, history) => {
@@ -44,6 +52,7 @@ describe.each(routes)('replay %s route', (_name, Component, history) => {
     availability.mockReturnValue({ enabled: false, isPending: false, data: { enabled: false, instance_enabled: false, configured_enabled: true, restrictions: ['instance_replay_disabled'] } })
     render(<Component />)
     expect(screen.getByText(history)).toBeVisible()
+    expect(screen.getByText(/The instance does not permit new recording.*SUPERMETRY_REPLAY_ENABLED=true/)).toBeVisible()
     expect(screen.getByText(/The instance does not permit new recording/)).toBeVisible()
   })
   it.each([
@@ -67,6 +76,10 @@ describe.each(routes)('replay %s route', (_name, Component, history) => {
     availability.mockReturnValue({ enabled: false, isPending: true, data: undefined })
     render(<Component />)
     expect(screen.getByText('Loading recording settings…')).toBeVisible()
+    if (_name === 'list') {
+      expect(replayList.mock.calls[0][0].offReason).toBeUndefined()
+      expect(replayList.mock.calls[0][0].settingsPending).toBe(true)
+    }
     expect(screen.getByText(history)).toBeVisible()
   })
   it('shows a meaningful settings error with recovery actions', () => {
@@ -74,6 +87,8 @@ describe.each(routes)('replay %s route', (_name, Component, history) => {
     render(<Component />)
     expect(screen.getByText('Recording settings could not be loaded.')).toBeVisible()
     expect(screen.getByText('Settings unavailable')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveClass('max-sm:flex-wrap')
+    if (_name === 'list') expect(replayList.mock.calls[0][0].offReason).toContain('SUPERMETRY_REPLAY_ENABLED=true')
     expect(screen.getByRole('button', { name: 'Retry recording settings' })).toBeVisible()
     expect(screen.getByRole('link', { name: 'Replay settings' })).toHaveAttribute('href', '/app/acme/example/settings/replay')
     expect(screen.getByText(history)).toBeVisible()

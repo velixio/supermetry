@@ -3,7 +3,7 @@ import { shellFilters } from '@/messages/shellFilters'
 
 import { AgentLabel } from './AgentLabel'
 
-function deviceName(value: string): string {
+export function deviceName(value: string): string {
   const names: Record<string, string> = shellFilters.screenSizes
   return names[value.toLowerCase()] ?? value.charAt(0).toUpperCase() + value.slice(1)
 }

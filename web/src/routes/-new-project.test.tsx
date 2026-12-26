@@ -50,7 +50,7 @@ afterEach(() => { cleanup(); queryClient.clear(); vi.unstubAllGlobals() })
 
 it.each([
   ['another project', ['docs.example'], '/app/acme/sites/new', 'Add project'],
-  ['the first project', [], '/app', 'Create project'],
+  ['the first project', [], '/app', 'Add project'],
 ])('opens the snippet of %s at its own address, which a reload keeps', async (_case, existing, start, submit) => {
   const { posts } = server(existing)
   const { router, view } = open(start)

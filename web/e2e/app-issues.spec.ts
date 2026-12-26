@@ -129,6 +129,7 @@ test('app project: an event and its breadcrumbs show the time of the project, no
   const timezone = 'Asia/Kathmandu' // 5 hours 45 minutes ahead of UTC: hardly the zone of a test server.
   const at = Math.floor(Date.now() / 1000) - 60
   const site = await openNewIssue(page, owner, 'Zone app', timezone, { timestamp: at, breadcrumbs: [{ timestamp: at - 2, category: 'http', message: 'POST /cart' }] })
+  const displayed = (seconds: number) => new Intl.DateTimeFormat('en-US', { timeZone: timezone, dateStyle: 'medium', timeStyle: 'medium' }).format(seconds * 1000)
   const local = (seconds: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short', timeStyle: 'medium' }).format(seconds * 1000)
 
   // What the server really sends: the right moment, written in another zone than the project's.
@@ -136,9 +137,9 @@ test('app project: an event and its breadcrumbs show the time of the project, no
   expect(new Date(answer.ts).getTime()).toBe(at * 1000)
   expect(answer.ts.slice(0, 19).replace('T', ' ')).not.toBe(local(at))
 
-  await expect(page.getByRole('list', { name: 'Events', exact: true }).getByRole('button').first()).toContainText(local(at))
+  await expect(page.getByRole('list', { name: 'Events', exact: true }).getByRole('button').first()).toContainText(displayed(at))
   await page.getByRole('link', { name: 'Full event detail' }).click()
-  await expect(page.getByText(local(at))).toBeVisible()
+  await expect(page.getByText(displayed(at))).toBeVisible()
   await expect(page.getByRole('list', { name: 'Breadcrumbs' })).toContainText(local(at - 2).slice(11))
 })
 
@@ -148,19 +149,20 @@ test('app project: the days and times of an issue are those of the project', asy
   const at = Math.floor(Date.now() / 86_400_000) * 86_400 - 340 * 60
   const site = await openNewIssue(page, owner, 'Issue days app', timezone, { timestamp: at })
   const local = (moment: number | string) => new Intl.DateTimeFormat('sv-SE', { timeZone: timezone, dateStyle: 'short', timeStyle: 'medium' }).format(new Date(moment))
-  const today = local(at * 1000).slice(0, 10)
+  const today = new Intl.DateTimeFormat('en-US', { timeZone: timezone, dateStyle: 'medium' }).format(at * 1000)
+  const displayed = (moment: string) => new Intl.DateTimeFormat('en-US', { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(moment))
 
   const { issues } = await (await page.request.get(`/api/private/sites/${site.id}/app/issues?period=7d`, { headers: owner.apiHeaders })).json() as { issues: { id: number; first_seen: string }[] }
   expect(new Date(issues[0]!.first_seen).getTime()).toBe(at * 1000)
-  expect(issues[0]!.first_seen.slice(0, 10)).not.toBe(today)
+  expect(issues[0]!.first_seen.slice(0, 10)).not.toBe(local(at * 1000).slice(0, 10))
   await expect(page.locator('main')).toContainText(`first ${today}, last ${today}`)
 
   const comment = await page.request.post(`/api/private/sites/${site.id}/app/issues/${issues[0]!.id}/comments`, { headers: owner.apiHeaders, data: { body: 'Looking at it' } })
   expect(comment.ok(), await comment.text()).toBe(true)
   const { created_at: written } = await comment.json() as { created_at: string }
   await page.reload()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Looking at it' })).toContainText(local(written).slice(0, 16))
-  await expect(page.getByRole('list', { name: 'Activity timeline' }).getByRole('listitem').filter({ hasText: 'commented' })).toContainText(local(written).slice(0, 16))
+  await expect(page.getByRole('listitem').filter({ hasText: 'Looking at it' })).toContainText(displayed(written))
+  await expect(page.getByRole('list', { name: 'Activity timeline' }).getByRole('listitem').filter({ hasText: 'commented' })).toContainText(displayed(written))
 
   await page.getByRole('link', { name: 'Issues', exact: true }).first().click()
   await expect(page.getByRole('row').filter({ hasText: 'TypeError' })).toContainText(`${today} / ${today}`)

@@ -48,7 +48,7 @@ export function RetentionHeatmap({
           <tbody>
             {cohorts.map((cohort) => (
               <tr key={cohort.start}>
-                <th className="whitespace-nowrap px-3 py-2 text-start font-medium">{cohort.start}</th>
+                <th scope="row" className="whitespace-nowrap px-3 py-2 text-start font-medium">{fmt.date(cohort.start, 'UTC')}</th>
                 <td className="px-3 py-2 text-end tabular-nums">{fmt.number(cohort.size)}</td>
                 {Array.from({ length: columns }, (_, index) => {
                   const count = cohort.retained[index]

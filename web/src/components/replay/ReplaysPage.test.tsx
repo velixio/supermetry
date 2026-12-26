@@ -58,6 +58,14 @@ describe('ReplaysPage', () => {
     expect(mutate).toHaveBeenCalledWith({ sessionId: '401', saved: true })
   })
 
+  it('keeps the empty list loading until recording settings are known', () => {
+    useReplays.mockReturnValue({ data: { items: [] }, isPending: false, isError: false })
+    useSetReplaySaved.mockReturnValue({ mutate, isPending: false, isError: false })
+    render(<ReplaysPage timeZone="UTC" {...props()} settingsPending />)
+    expect(screen.getByLabelText('Loading replays')).toBeVisible()
+    expect(screen.queryByText('No replays yet')).not.toBeInTheDocument()
+  })
+
   it('says why the list is empty when a setting switches recording off', () => {
     useReplays.mockReturnValue({ data: { items: [], total: 0, total_capped: false }, isPending: false, isError: false, isFetching: false })
     useSetReplaySaved.mockReturnValue({ mutate, isPending: false, isError: false })

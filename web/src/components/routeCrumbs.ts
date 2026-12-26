@@ -7,7 +7,10 @@ export type Crumb = { label: string; to?: string; params?: Record<string, string
 
 const labelOf = (segment: string) => ui.crumbs.segments[segment]
 // Section names that only exist under a site, so they cannot shadow an organization-level page.
-const siteLabelOf = (segment: string) => ui.crumbs.siteSegments[segment] ?? labelOf(segment) ?? menuLabelOf(segment) ?? ui.crumbs.pageSegments[segment]
+function siteLabelOf(segment: string) {
+  if (segment === 'users') return en.navigation.usersAndSessions
+  return ui.crumbs.siteSegments[segment] ?? labelOf(segment) ?? menuLabelOf(segment) ?? ui.crumbs.pageSegments[segment]
+}
 
 /** Pages of an app that have their name in the sidebar. */
 function menuLabelOf(segment: string): string | undefined {

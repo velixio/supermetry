@@ -317,7 +317,7 @@ describe('IssueDetail', () => {
     const answer = privateRequest.getMockImplementation()!
     privateRequest.mockImplementation((method: string, path: string) => path.includes('/issues/11?') ? Promise.resolve({ ...detail('ignored'), snooze_until: '2026-11-15T10:30:00+02:00' }) : answer(method, path))
     renderWithQuery(<IssueDetail {...props} canEdit />)
-    expect(await screen.findByText(/^Snoozed until 2026-11-15 08:30/)).toBeInTheDocument()
+    expect(await screen.findByText(/^Snoozed until Nov 15, 2026, 8:30 AM/)).toBeInTheDocument()
   })
 
   it('resolves in the next release and ignores', async () => {
@@ -398,7 +398,7 @@ describe('IssueDetail', () => {
     const text = timeline.textContent ?? ''
     for (const expected of [
       'changed the status from Open to Resolved in the next release', 'assigned the issue to Grace', 'removed the assignee',
-      'changed the priority from Medium to High', 'snoozed the issue until 2026-11-15 08:30 or for 10 more users',
+      'changed the priority from Medium to High', 'snoozed the issue until Nov 15, 2026, 8:30 AM or for 10 more users',
       'archived the issue until it escalates', 'commented', 'regressed in 1.2.0', 'first seen in 1.0.0',
     ]) expect(text).toContain(expected)
     expect(text).toContain('System regressed')

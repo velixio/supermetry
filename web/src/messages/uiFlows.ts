@@ -115,7 +115,7 @@ export const uiFlows = {
   },
   install: {
     steps: 'Setup progress',
-    stepCreate: 'Create project',
+    stepCreate: 'Add project',
     stepInstall: 'Install the snippet',
     stepVerify: 'Receive the first event',
     stepDone: 'done',
