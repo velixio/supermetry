@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "Hanya proyek ini",
   "mainApiKeys.sitesRequired": "Pilih setidaknya satu proyek",
   "mainApiKeys.expiry": "Tanggal kedaluwarsa",
-  "mainApiKeys.expiryDescription": "Opsional. Kunci berhenti berfungsi pada awal tanggal ini (UTC).",
+  "mainApiKeys.expiryDescription": "Kunci berhenti berfungsi pada awal tanggal ini (UTC).",
   "mainApiKeys.expiryFuture": "Tanggal kedaluwarsa harus di masa depan",
   "mainApiKeys.never": "Tidak pernah",
   "mainApiKeys.active": "Aktif",

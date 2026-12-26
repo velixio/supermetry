@@ -112,6 +112,28 @@ func TestDaysThatDoNotBeginAtMidnight(t *testing.T) {
 	}
 }
 
+// The hours around every change of the clock from 2024 to 2027, in every zone.
+func TestHourIsTheFirstTimeThatTheClockShowsIt(t *testing.T) {
+	end := time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)
+	changes := 0
+	for _, loc := range zones(t) {
+		_, change := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC).In(loc).ZoneBounds()
+		for ; !change.IsZero() && change.Before(end); _, change = change.ZoneBounds() {
+			changes++
+			year, month, day := change.Date()
+			for hour := change.Hour() - 3; hour <= change.Hour()+3; hour++ {
+				shown := time.Date(year, month, day, hour, 0, 0, 0, time.UTC)
+				if got, want := Hour(shown, loc), firstMinute(shown, loc); !got.Equal(want) {
+					t.Errorf("%s: %s begins at %s, want %s", loc, shown.Format("2006-01-02 15h"), got, want.In(loc))
+				}
+			}
+		}
+	}
+	if changes < 500 {
+		t.Errorf("only %d changes", changes)
+	}
+}
+
 func BenchmarkStart(b *testing.B) {
 	loc, err := time.LoadLocation("America/Santiago")
 	if err != nil {
