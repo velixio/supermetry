@@ -75,6 +75,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Weekly rhythm: the labels of the hours and the totals below the grid stand at their own hour. Before, they stood one hour too early. The values of the cells, their tooltips and the busiest hour were right.
 - Weekly rhythm: the labels of the hours no longer overlap in a narrow widget of a saved dashboard. How many there are depends on the width of the widget, not of the window.
 - Alerts: the peak and the threshold of an incident are written like the numbers in the description of a rule, with separators and in the language of the dashboard.
+- Shared dashboards: the days of the traffic chart are written like those of the dashboard, in the language of the page.
 
 ## v0.2.0 (2026-12-25)
 

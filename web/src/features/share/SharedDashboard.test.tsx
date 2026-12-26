@@ -122,6 +122,19 @@ describe('shared dashboard', () => {
     expect(screen.queryByLabelText('Analytics summary')).not.toBeInTheDocument()
   })
 
+  it('writes the days of the traffic chart in the language of the page', async () => {
+    const days = vi.fn().mockResolvedValue({ totals: {}, columns: ['time', 'visitors', 'pageviews'], rows: [{ time: '2026-10-12', visitors: 12, pageviews: 24 }] })
+    await switchLocale('de')
+    try {
+      renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['chart'] }), undefined, days)
+      expect(await screen.findByText('12. Okt.')).toBeVisible()
+      expect(screen.getByRole('row', { name: '12. Okt. 2026 12 24' })).toBeInTheDocument()
+      expect(screen.queryByText('2026-10-12')).not.toBeInTheDocument()
+    } finally {
+      await switchLocale('en')
+    }
+  })
+
   it('shows the same unavailable state for inaccessible links without expiry details', async () => {
     renderDashboard(
       vi.fn().mockRejectedValue(

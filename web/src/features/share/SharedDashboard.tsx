@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { hourLabel, orderedWeekdays } from '@/features/map/trafficGrid'
 import { metricLabel } from '@/lib/breakdown-metrics'
 import { countryLabel } from '@/lib/country'
+import { axisBucketLabel, timeBucketLabel } from '@/lib/bucketLabel'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
 import { pagesReportMap } from '@/messages/pagesReportMap'
@@ -79,6 +80,11 @@ function numericValue(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
+/** A day of the chart, as `label` of the dashboard's own charts writes it. */
+function dayLabel(value: unknown, label: typeof axisBucketLabel): string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? label(value, 'day', 'UTC') : displayValue(value)
+}
+
 function TrafficChart({ result }: { result: ShareQueryResult }) {
   const t = pagesSitePixels.share
   const rows = result.rows.slice(0, 8)
@@ -92,7 +98,7 @@ function TrafficChart({ result }: { result: ShareQueryResult }) {
       <div className="grid gap-2" aria-hidden="true">
         {rows.map((row, index) => (
           <div className="grid grid-cols-[6rem_1fr] items-center gap-2" key={index}>
-            <span className="truncate text-xs text-muted-foreground">{displayValue(row.time)}</span>
+            <span className="truncate text-xs text-muted-foreground">{dayLabel(row.time, axisBucketLabel)}</span>
             <div className="grid gap-1">
               <span className="h-2 min-w-px rounded-sm bg-chart-1" style={{ width: `${numericValue(row.visitors) / maximum * 100}%` }} />
               <span className="h-2 min-w-px rounded-sm bg-chart-2" style={{ width: `${numericValue(row.pageviews) / maximum * 100}%` }} />
@@ -103,7 +109,7 @@ function TrafficChart({ result }: { result: ShareQueryResult }) {
       <ScreenReaderTable>
         <caption>{t.chartCaption}</caption>
         <thead><tr><th>{t.time}</th><th>{t.visitors}</th><th>{t.pageviews}</th></tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={index}><td>{displayValue(row.time)}</td><td>{displayValue(row.visitors)}</td><td>{displayValue(row.pageviews)}</td></tr>)}</tbody>
+        <tbody>{rows.map((row, index) => <tr key={index}><td>{dayLabel(row.time, timeBucketLabel)}</td><td>{displayValue(row.visitors)}</td><td>{displayValue(row.pageviews)}</td></tr>)}</tbody>
       </ScreenReaderTable>
     </figure>
   )
