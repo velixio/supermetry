@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"supermetry/internal/appingest"
-	"supermetry/internal/debugfile"
 )
 
 // failNative attempts every frame and resolves none, as a native resolver does
@@ -206,57 +205,5 @@ func TestAPartlyResolvedScriptErrorWithoutAnAnswerIsUnfinished(t *testing.T) {
 				t.Error("the frame with a source map is not resolved")
 			}
 		})
-	}
-}
-
-func TestUnreadableSymbolsAreUnfinished(t *testing.T) {
-	for _, name := range []string{"mapping", "broken mapping", "native", "broken native", "source map", "dump"} {
-		t.Run(name, func(t *testing.T) {
-			store, blobs := newFakeArtifacts(), newMemBlobs()
-			if strings.HasPrefix(name, "broken") {
-				blobs.files["key"] = []byte("broken")
-			}
-			miss := &missRecorder{}
-			files := onlyCache{}
-			s, _ := newSymb(t, store, blobs, func(c *SymbolicatorConfig) {
-				c.Resolvers = []Resolver{JSResolver(), JVMResolver(), MinidumpResolver(), NativeResolver()}
-				c.DebugFiles, c.Misses = files, miss
-				c.Disk = debugfile.NewDiskCache(t.TempDir(), 1<<20)
-			})
-			var ev appingest.Event
-			var b appingest.Body
-			switch name {
-			case "mapping", "broken mapping":
-				ev, b = fixtureEvent(t, "android/jvm-crash")
-				files["proguard|"+jvmMappingUUID] = "key"
-			case "native", "broken native":
-				im := appingest.DebugImage{Type: "elf", DebugID: jvmMappingUUID, ImageAddr: 0x1000, ImageSize: 0x1000}
-				ev, b = nativeEvent([]appingest.DebugImage{im}, false, appingest.Frame{InstructionAddr: "0x1100"})
-				files["elf|"+im.DebugID] = "key"
-			case "source map":
-				v := loadVite(t)
-				store.addDebug(42, v.debugID, "key")
-				ev, b = jsEvent(t, v, "https://shop.example.com/assets/app.js", "1.0.0", v.debugID)
-			case "dump":
-				ev, b = dumpEvent(appDump())
-				files["breakpad|"+appBreakpadID] = "key"
-			}
-			ev, b = s.symbolicate(context.Background(), ev, b, nil)
-			if !b.Unfinished || ev.Symbolication != "" || b.Symbolication != "" || len(b.MissingDebug) != 0 || len(miss.seen) != 0 || s.Stats().Snapshot()["symbolication_error"] == 0 {
-				t.Errorf("unfinished %v, status %q/%q, missing %v, reported %v, stats %v", b.Unfinished, ev.Symbolication, b.Symbolication, b.MissingDebug, miss.seen, s.Stats().Snapshot())
-			}
-		})
-	}
-}
-
-func TestNativeMissAfterUnreadableImage(t *testing.T) {
-	first := appingest.DebugImage{Type: "elf", DebugID: jvmMappingUUID, ImageAddr: 0x1000, ImageSize: 0x1000}
-	second := appingest.DebugImage{Type: "elf", DebugID: appBreakpadID, ImageAddr: 0x2000, ImageSize: 0x1000}
-	s, _, miss := nativeSymbolicator(t)
-	s.cfg.DebugFiles = onlyCache{"elf|" + first.DebugID: "unavailable"}
-	ev, b := nativeEvent([]appingest.DebugImage{first, second}, false, appingest.Frame{InstructionAddr: "0x1100"}, appingest.Frame{InstructionAddr: "0x2100"})
-	ev, b = s.symbolicate(context.Background(), ev, b, nil)
-	if !b.Unfinished || ev.Symbolication != "" || len(miss.seen) != 1 || miss.seen[0] != second {
-		t.Errorf("unfinished %v, status %q, reported %v", b.Unfinished, ev.Symbolication, miss.seen)
 	}
 }

@@ -116,14 +116,6 @@ func (r *rig) lookup(t *testing.T, m appingest.DebugImage) (string, bool) {
 	return key, found
 }
 
-func (r *rig) unavailable(t *testing.T, m appingest.DebugImage) {
-	t.Helper()
-	key, found, err := r.e.CacheFor(context.Background(), testSiteID, m)
-	if key != "" || found || err != errUnavailable {
-		t.Fatalf("key %q, found %v, err %v", key, found, err)
-	}
-}
-
 func TestFetchStoresCacheOnce(t *testing.T) {
 	r := newRig(t, nil, nil)
 	key, found := r.lookup(t, image(testElectron, testID))
@@ -211,14 +203,14 @@ func TestMissingIsNegativelyCached(t *testing.T) {
 func TestErrorRetriedAfterAnHour(t *testing.T) {
 	r := newRig(t, func(w http.ResponseWriter, req *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) }, nil)
 	m := image(testElectron, testID)
-	r.unavailable(t, m)
+	r.lookup(t, m)
 	r.clk.Advance(30 * time.Minute)
-	r.unavailable(t, m)
+	r.lookup(t, m)
 	if r.hits.Load() != 1 {
 		t.Fatalf("error retried inside the hour (%d)", r.hits.Load())
 	}
 	r.clk.Advance(31 * time.Minute)
-	r.unavailable(t, m)
+	r.lookup(t, m)
 	if r.hits.Load() != 2 {
 		t.Fatalf("hits = %d, want 2", r.hits.Load())
 	}
@@ -263,7 +255,9 @@ func TestOversizedDownloadIsAnErrorAndLeavesNoBlob(t *testing.T) {
 		w.(http.Flusher).Flush()
 		_, _ = io.WriteString(w, big)
 	}, func(c *ElectronConfig) { c.MaxDownload = 4096 })
-	r.unavailable(t, image(testElectron, testID))
+	if _, found := r.lookup(t, image(testElectron, testID)); found {
+		t.Fatal("oversized download reported as found")
+	}
 	var state string
 	if err := r.pool.QueryRow(context.Background(), `select state from app_remote_symbols`).Scan(&state); err != nil || state != "error" {
 		t.Fatalf("state = %q, %v", state, err)
@@ -278,7 +272,9 @@ func TestGarbageBodyIsAnError(t *testing.T) {
 	r := newRig(t, func(w http.ResponseWriter, req *http.Request) {
 		_, _ = io.WriteString(w, "<html>not a symbol file</html>")
 	}, nil)
-	r.unavailable(t, image(testElectron, testID))
+	if _, found := r.lookup(t, image(testElectron, testID)); found {
+		t.Fatal("garbage reported as found")
+	}
 	blobs, _ := r.blobs.List(context.Background(), "remote-symbols/")
 	if len(blobs) != 0 {
 		t.Fatalf("blobs left behind: %v", blobs)
@@ -307,7 +303,9 @@ func TestRedirectToAnotherHostIsRefused(t *testing.T) {
 	r := newRig(t, func(w http.ResponseWriter, req *http.Request) {
 		http.Redirect(w, req, other.URL+"/x", http.StatusFound)
 	}, nil)
-	r.unavailable(t, image(testElectron, testID))
+	if _, found := r.lookup(t, image(testElectron, testID)); found {
+		t.Fatal("redirect target accepted")
+	}
 	if elsewhere.Load() != 0 {
 		t.Fatal("followed a redirect to another host")
 	}
@@ -396,11 +394,7 @@ func TestFetchRateLimit(t *testing.T) {
 	r := newRig(t, nil, nil)
 	for i := range fetchBurst + 5 {
 		id := "00000000-0000-0000-0000-0000000000" + twoDigits(i)
-		if i >= fetchBurst {
-			r.unavailable(t, image(testElectron, id))
-		} else {
-			r.lookup(t, image(testElectron, id))
-		}
+		_, _, _ = r.e.CacheFor(context.Background(), testSiteID, image(testElectron, id))
 	}
 	if n := r.hits.Load(); n != fetchBurst {
 		t.Fatalf("%d requests started, want the burst of %d", n, fetchBurst)

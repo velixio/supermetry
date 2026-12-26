@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
@@ -355,7 +357,7 @@ func scriptKeys(abs string) []string {
 }
 
 func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body appingest.Body, sdkFP []string) (appingest.Event, appingest.Body) {
-	ctx = context.WithValue(ctx, failedLookup{}, new(atomic.Int64))
+	ctx = context.WithValue(ctx, failedLookup{}, new(atomic.Bool))
 	// Frames are copied before they are changed: the caller's body is not shared.
 	work := body
 	exceptions := make([]appingest.Exception, len(body.Exceptions))
@@ -393,7 +395,6 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 	}
 	switch {
 	case attempted == 0 && !dump:
-		body.Unfinished = lookupFailures(ctx) > 0
 		return ev, body
 	case resolved == 0 && !dump:
 		if !cut {
@@ -505,39 +506,9 @@ func (s *Symbolicator) Cache(ctx context.Context, key string) (*os.File, int64, 
 	if s.cfg.Disk == nil {
 		return nil, 0, errors.New("sentryingest: no symbol cache configured")
 	}
-	return s.cfg.Disk.Open(ctx, key, func(ctx context.Context) (io.ReadCloser, error) { return s.blobs.Open(ctx, key) })
-}
-
-// Indexes read records lazily and return a non-match on I/O errors.
-type cacheReader struct {
-	io.ReaderAt
-	ctx context.Context
-	s   *Symbolicator
-}
-
-func (r cacheReader) ReadAt(p []byte, off int64) (int, error) {
-	n, err := r.ReaderAt.ReadAt(p, off)
-	if err != nil && n < len(p) {
-		r.s.lookupFailed(r.ctx)
-	}
-	return n, err
-}
-
-func openIndex[T any](ctx context.Context, s *Symbolicator, key string, open func(io.ReaderAt, int64) (*T, error)) (*os.File, *T) {
-	f, size, err := s.Cache(ctx, key)
-	if err != nil {
-		slog.Warn("sentryingest: open debug file", "key", key, "err", err)
-		s.lookupFailed(ctx)
-		return nil, nil
-	}
-	index, err := open(cacheReader{f, ctx, s}, size)
-	if err != nil {
-		f.Close()
-		slog.Warn("sentryingest: read debug file", "key", key, "err", err)
-		s.lookupFailed(ctx)
-		return nil, nil
-	}
-	return f, index
+	f, size, err := s.cfg.Disk.Open(ctx, key, func(ctx context.Context) (io.ReadCloser, error) { return s.blobs.Open(ctx, key) })
+	noteUnread(ctx, err)
+	return f, size, err
 }
 
 // cacheFor looks up the cache blob key of a debug id, reusing the lookup TTL
@@ -649,34 +620,28 @@ func sameScript(a, b string) bool {
 // failedLookup is the key of what symbolicate notes in the context of an event.
 type failedLookup struct{}
 
-// Count failures so a resolver can distinguish a miss on this image from
-// an earlier failure on a different image of the same event.
-func lookupFailures(ctx context.Context) int64 {
-	if failed, ok := ctx.Value(failedLookup{}).(*atomic.Int64); ok {
-		return failed.Load()
+func noteFailure(ctx context.Context) {
+	if failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool); ok {
+		failed.Store(true)
 	}
-	return 0
 }
 
-func (s *Symbolicator) recordMiss(ctx context.Context, before int64, siteID int32, kind string, im appingest.DebugImage, at time.Time) {
-	if s.cfg.Misses == nil || ctx.Err() != nil || lookupFailures(ctx) != before {
-		return
+// noteUnread notes that the storage did not hand out a file that it has. A file that is gone
+// is missing: uploading it again helps.
+func noteUnread(ctx context.Context, err error) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		noteFailure(ctx)
 	}
-	if at.IsZero() {
-		at = time.Now()
-	}
-	s.cfg.Misses.Missing(siteID, kind, im, at)
 }
 
+// errUnread marks an error of the storage, unlike one of the content of a file.
+var errUnread = errors.New("read from the storage")
+
+// unanswered reports whether the time of the event is over, or the database or the storage could
+// not answer one of its lookups.
 func unanswered(ctx context.Context) bool {
-	return ctx.Err() != nil || lookupFailures(ctx) > 0
-}
-
-func (s *Symbolicator) lookupFailed(ctx context.Context) {
-	s.cfg.Stats.Add("symbolication_error", 1)
-	if failed, ok := ctx.Value(failedLookup{}).(*atomic.Int64); ok {
-		failed.Add(1)
-	}
+	failed, ok := ctx.Value(failedLookup{}).(*atomic.Bool)
+	return ctx.Err() != nil || ok && failed.Load()
 }
 
 func (s *Symbolicator) lookup(ctx context.Context, cacheKey string, fn func() (string, bool, error)) (string, bool) {
@@ -695,7 +660,8 @@ func (s *Symbolicator) lookup(ctx context.Context, cacheKey string, fn func() (s
 		if !errors.Is(err, context.Canceled) {
 			slog.Warn("sentryingest: source map lookup", "err", err)
 		}
-		s.lookupFailed(ctx)
+		s.cfg.Stats.Add("symbolication_error", 1)
+		noteFailure(ctx)
 		return "", false
 	}
 	if ttl > 0 {
@@ -719,16 +685,11 @@ func (s *Symbolicator) load(ctx context.Context, key string, minified minifiedFn
 	s.lmu.Lock()
 	if c, ok := s.loading[key]; ok {
 		s.lmu.Unlock()
-		select {
-		case <-c.done:
-			if c.err != nil {
-				s.lookupFailed(ctx)
-			}
-			return c.m
-		case <-ctx.Done():
-			s.lookupFailed(ctx)
-			return nil
+		<-c.done
+		if errors.Is(c.err, errUnread) {
+			noteUnread(ctx, c.err)
 		}
+		return c.m
 	}
 	c := &loadCall{done: make(chan struct{})}
 	s.loading[key] = c
@@ -738,7 +699,10 @@ func (s *Symbolicator) load(ctx context.Context, key string, minified minifiedFn
 	c.m, cost, c.err = s.read(ctx, key, minified)
 	if c.err != nil {
 		slog.Warn("sentryingest: load source map", "key", key, "err", c.err)
-		s.lookupFailed(ctx)
+		s.cfg.Stats.Add("symbolication_error", 1)
+		if errors.Is(c.err, errUnread) {
+			noteUnread(ctx, c.err)
+		}
 	} else {
 		s.cache.put(key, c.m, cost)
 	}
@@ -752,12 +716,12 @@ func (s *Symbolicator) load(ctx context.Context, key string, minified minifiedFn
 func (s *Symbolicator) read(ctx context.Context, key string, minified minifiedFn) (*sourcemap.Map, int64, error) {
 	rc, err := s.blobs.Open(ctx, key)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("%w: %w", errUnread, err)
 	}
 	defer rc.Close()
 	raw, err := io.ReadAll(io.LimitReader(rc, maxMapBytes+1))
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("%w: %w", errUnread, err)
 	}
 	if len(raw) > maxMapBytes {
 		return nil, 0, errors.New("source map too large")

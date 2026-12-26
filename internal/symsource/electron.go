@@ -61,7 +61,7 @@ const (
 // RemoteSymbols finds a symbol cache for a module the project has not
 // uploaded. found is false when no source has it (or the source is off);
 // cacheKey then is empty. An error means "unknown right now": callers treat it
-// as unfinished and still keep the event.
+// like a miss and must not fail the event over it.
 type RemoteSymbols interface {
 	CacheFor(ctx context.Context, siteID int32, m appingest.DebugImage) (cacheKey string, found bool, err error)
 }
@@ -183,10 +183,7 @@ func (e *Electron) Close() {
 // CacheKey is the blob key of a remote symbol cache.
 func CacheKey(source, debugID string) string { return blobPrefix + source + "/" + debugID }
 
-var errUnavailable = errors.New("remote symbols unavailable")
-
 type outcome struct {
-	err   error
 	key   string
 	found bool
 }
@@ -215,7 +212,7 @@ func (e *Electron) CacheFor(ctx context.Context, siteID int32, m appingest.Debug
 					slog.Warn("symsource: touch remote symbol", "error", err)
 				}
 			}
-			return out.key, out.found, out.err
+			return out.key, out.found, nil
 		}
 	}
 	// One fetch per key at a time. The fetch runs under the fetcher's own
@@ -233,7 +230,7 @@ func (e *Electron) CacheFor(ctx context.Context, siteID int32, m appingest.Debug
 			return "", false, res.Err
 		}
 		out := res.Val.(outcome)
-		return out.key, out.found, out.err
+		return out.key, out.found, nil
 	}
 }
 
@@ -246,7 +243,7 @@ func (e *Electron) decide(r row, now time.Time) (outcome, bool) {
 	case stateMissing:
 		return outcome{}, now.Before(r.FetchedAt.Add(e.cfg.MissingTTL))
 	case stateError:
-		return outcome{err: errUnavailable}, now.Before(r.FetchedAt.Add(e.cfg.ErrorTTL))
+		return outcome{}, now.Before(r.FetchedAt.Add(e.cfg.ErrorTTL))
 	}
 	return outcome{}, false
 }
@@ -267,13 +264,13 @@ func (e *Electron) fill(file, id string) (any, error) {
 	// the number of fetches started is bounded globally. A refused start is not
 	// recorded: the lookup simply happens later.
 	if !e.limit.allow() {
-		return nil, errUnavailable
+		return outcome{}, nil
 	}
 	select {
 	case e.sem <- struct{}{}:
 		defer func() { <-e.sem }()
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return outcome{}, nil
 	}
 	state, size, err := e.fetch(ctx, file, id)
 	if err != nil && e.ctx.Err() != nil {
@@ -293,7 +290,6 @@ func (e *Electron) fill(file, id string) (any, error) {
 	}
 	if err != nil {
 		slog.Warn("symsource: electron symbol fetch failed", "debug_file", file, "debug_id", id, "error", err)
-		return nil, errUnavailable
 	}
 	return outcome{key: key, found: state == stateOK}, nil
 }
