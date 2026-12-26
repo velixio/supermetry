@@ -179,3 +179,36 @@ test('the site default dashboard opens on its own and failures stay inside their
   await page.getByRole('button', { name: 'Open the standard dashboard' }).click()
   await expect(page).toHaveURL(/dash=builtin/)
 })
+
+test('the hours of the weekly rhythm keep apart in a widget of every width', async ({ page, request, owner }) => {
+  test.setTimeout(120_000)
+  const spans = [3, 6, 12]
+  const id = await createDashboard(request, owner, 'Rhythms', { schema_version: 1, period: '30d', widgets: spans.map((w, y) => ({ id: `rhythm-${w}`, kind: 'weekly_rhythm', x: 0, y: y * 6, w, h: 6, config: { metric: 'visitors' } })) })
+  const path = `/app/${owner.orgSlug}/${owner.siteSlug}?dash=${id}&period=custom&from=${range.from}&to=${range.to}`
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await owner.login(page, path)
+  const problems: string[] = []
+  for (const locale of ['en', 'ar', 'de', 'ko']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.goto(path)
+    await expect(page.locator('html')).toHaveAttribute('lang', locale)
+    for (const width of [1440, 1280, 1024, 390]) {
+      await page.setViewportSize({ width, height: 1000 })
+      for (const span of spans) {
+        const grid = page.locator(`[data-widget-id="rhythm-${span}"] [role="grid"]`)
+        await expect(grid).toBeVisible()
+        const labels = await grid.locator('[role="row"]').first().locator('[aria-hidden="true"]').evaluateAll((all) => all.filter((label) => label.getClientRects().length > 0).map((label) => {
+          const { left, right } = label.getBoundingClientRect()
+          return { text: label.textContent, left, right }
+        }).sort((a, b) => a.left - b.left))
+        const where = `${span} columns at ${width} px, ${locale}`
+        labels.slice(1).forEach((label, i) => { if (label.left - labels[i]!.right < 2) problems.push(`${where}: ${labels[i]!.text} and ${label.text}`) })
+        // The narrowest widget has room for one label only when its cells are about a pixel wide.
+        if (labels.length < (span === 3 && width === 1024 ? 1 : 2)) problems.push(`${where}: ${labels.length} labels`)
+        if (span === 12 && width >= 1024 && labels.length !== 8) problems.push(`${where}: ${labels.length} labels instead of 8`)
+      }
+    }
+  }
+  expect(problems).toEqual([])
+})

@@ -15,6 +15,7 @@ import { ui } from '@/messages/ui'
 
 import {
   hourLabel,
+  wideHours,
   marginTotals,
   orderedWeekdays,
   peakTrafficCell,
@@ -139,6 +140,11 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
     cellRefs.current[next]?.focus()
   }
 
+  // The room for the labels follows from the width of the grid, not of the window: a widget can be narrow on a wide screen.
+  const [noon, sixth, third] = wideHours(locale)
+    ? ['hidden @min-[12.5rem]/rhythm:inline', 'hidden @min-[21rem]/rhythm:inline', 'hidden @min-[36rem]/rhythm:inline']
+    : ['hidden @min-[10.5rem]/rhythm:inline', 'hidden @min-[15.5rem]/rhythm:inline', 'hidden @min-[25rem]/rhythm:inline']
+
   const summary = selectedCell
     ? cellLabel(selectedCell, weekdays[Math.floor(touchedIndex! / 24)].name, metric, locale)
     : peak
@@ -174,18 +180,14 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
         ) : (
           <>
             {maximum === 0 ? <div className="text-sm text-muted-foreground" role="status"><p>{en.map.noTraffic}</p><p>{en.polish.noTrafficNext}</p></div> : null}
-            <div aria-describedby={summaryId} aria-label={pagesReportMap.weekly.gridLabel} className="relative min-w-0" role="grid">
+            <div aria-describedby={summaryId} aria-label={pagesReportMap.weekly.gridLabel} className="@container/rhythm relative min-w-0" role="grid">
               <div ref={axisRef} className="grid grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px pb-1" role="row">
                 {/* The cell itself is not sr-only: without a place in the grid, every hour would move one column forward. */}
                 <span role="columnheader"><span className="sr-only">{pagesReportMap.weekly.weekday}</span></span>
                 {Array.from({ length: 24 }, (_, hour) => (
                   <span key={hour} className="min-w-0 text-center text-xs leading-4 text-muted-foreground" role="columnheader">
                     <span className="sr-only">{hourLabel(hour, locale)}</span>
-                    {hour % 6 === 0
-                      ? <span aria-hidden="true">{hourLabel(hour, locale).replace(/\s/g, '')}</span>
-                      : hour % 3 === 0
-                        ? <span aria-hidden="true" className="hidden xl:inline">{hourLabel(hour, locale).replace(/\s/g, '')}</span>
-                        : ''}
+                    {hour % 3 === 0 ? <span aria-hidden="true" className={hour === 0 ? undefined : hour === 12 ? noon : hour % 6 === 0 ? sixth : third}>{hourLabel(hour, locale).replace(/\s/g, '')}</span> : null}
                   </span>
                 ))}
                 <span className="sr-only" role="columnheader">{pagesReportMap.weekly.dayTotal}</span>
