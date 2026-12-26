@@ -155,8 +155,9 @@ func TestActivityAheadOfTheTickIsNeverLost(t *testing.T) {
 				t.Fatalf("%d entries in the last full feed, want 1", client.feedHits)
 			}
 			// 12 half-minute snapshots, the update itself and at most the start of
-			// the hit's minute and the hit's own time.
-			if source.builds > 12+4 {
+			// the hit's minute and the hit's own time. Each of those four can be too
+			// early for the detail lists, which then follow once.
+			if source.builds > 12+2*4 {
 				t.Fatalf("%d builds in 340 ticks: the site was rebuilt without need", source.builds)
 			}
 		})
@@ -212,8 +213,11 @@ func TestLateActivityIsListedOrCounted(t *testing.T) {
 		if delta := got[1].data; delta["active_visitors"] != nil || delta["visitors_last_30m"] != 1.0 || delta["pageviews_last_30m"] != 1.0 {
 			f.t.Fatalf("delta=%v", delta)
 		}
-		builds := f.source.builds.Load()
+		// The detail lists follow once, at most five seconds later.
 		f.ticks(5)
+		synctest.Wait()
+		builds := f.source.builds.Load()
+		f.ticks(12)
 		synctest.Wait()
 		if f.source.builds.Load() != builds {
 			f.t.Fatal("late activity kept the site due")

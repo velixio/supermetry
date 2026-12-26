@@ -4906,7 +4906,7 @@ export interface paths {
         };
         /**
          * Stream live updates as server-sent events
-         * @description On unless SUPERMETRY_REALTIME_STREAM is false. Each frame has an opaque id, an event name (snapshot, delta, event or heartbeat) and one JSON object in data. A stream starts with one snapshot per site; a snapshot replaces everything known about its site and also comes every 30 seconds and after a client fell behind. A delta carries only changed fields: lists are complete, visitors_per_minute holds only the minutes to update. In anonymous tracking mode frames carry only active_visitors and visitors_last_30m, and there are no event frames. Access is checked again every 15 seconds; the stream ends when it is lost, and the reconnect gets the matching error status.
+         * @description On unless SUPERMETRY_REALTIME_STREAM is false. Each frame has an opaque id, an event name (snapshot, delta, event or heartbeat) and one JSON object in data. A stream starts with one snapshot per site; a snapshot replaces everything known about its site and also comes every 30 seconds and after a client fell behind. A delta carries only changed fields: lists are complete, visitors_per_minute holds only the minutes to update. top_entry_pages, top_sources, regions, cities, devices, browsers, operating_systems and events come at most every 5 seconds. In anonymous tracking mode frames carry only active_visitors and visitors_last_30m, and there are no event frames. Access is checked again every 15 seconds; the stream ends when it is lost, and the reconnect gets the matching error status.
          */
         get: operations["realtimeStream"];
         put?: never;
@@ -9045,6 +9045,14 @@ export interface components {
             top_pages?: components["schemas"]["TopPage"][];
             countries?: components["schemas"]["RealtimeCountry"][];
             visitors_per_minute?: components["schemas"]["RealtimeMinute"][];
+            top_entry_pages?: components["schemas"]["TopPage"][];
+            top_sources?: components["schemas"]["TopSource"][];
+            regions?: components["schemas"]["RealtimeLocation"][];
+            cities?: components["schemas"]["RealtimeLocation"][];
+            devices?: components["schemas"]["RealtimeLabel"][];
+            browsers?: components["schemas"]["RealtimeLabel"][];
+            operating_systems?: components["schemas"]["RealtimeLabel"][];
+            events?: components["schemas"]["RealtimeEvent"][];
             recent_activity?: components["schemas"]["RealtimeStreamActivity"][];
         };
         /** @description Changed fields of one site since the previous frame. */
@@ -9065,6 +9073,14 @@ export interface components {
             countries?: components["schemas"]["RealtimeCountry"][];
             /** @description Minutes to add or replace; keep the latest 30. */
             visitors_per_minute?: components["schemas"]["RealtimeMinute"][];
+            top_entry_pages?: components["schemas"]["TopPage"][];
+            top_sources?: components["schemas"]["TopSource"][];
+            regions?: components["schemas"]["RealtimeLocation"][];
+            cities?: components["schemas"]["RealtimeLocation"][];
+            devices?: components["schemas"]["RealtimeLabel"][];
+            browsers?: components["schemas"]["RealtimeLabel"][];
+            operating_systems?: components["schemas"]["RealtimeLabel"][];
+            events?: components["schemas"]["RealtimeEvent"][];
         };
         /**
          * @description Activity recorded since the previous update, newest first. Each accepted pageview or custom event is reported
@@ -9086,7 +9102,17 @@ export interface components {
             /** @description pageview or custom. */
             kind: string;
             page: string;
+            event_name: string;
             country_code: string;
+            city: string;
+            device: string;
+            browser: string;
+            source: string;
+            /**
+             * Format: date-time
+             * @description When it happened, or when the server received it if the clock of the visitor is ahead.
+             */
+            timestamp: string;
             /** @description Age relative to the at of the frame; 0 for a visitor whose clock is ahead. */
             seconds_ago: number;
         };

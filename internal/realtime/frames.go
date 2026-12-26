@@ -29,9 +29,11 @@ type Labels interface {
 	Value(dict.Kind, int32) (string, bool)
 }
 
-// The JSON types below are the whole stream contract: counts, page paths and
-// country codes. Never add visitor, session or profile identifiers, addresses,
-// User-Agent details or event properties here.
+// The JSON types below are the whole stream contract. They have what the polled
+// realtime answer has, for the same readers: counts by page, source, place,
+// device class, browser and system family, and event name. Never add visitor,
+// session or profile identifiers, addresses, User-Agent details or event
+// properties here.
 
 type pageCount struct {
 	Page     string `json:"page"`
@@ -43,16 +45,55 @@ type countryCount struct {
 	Visitors    int    `json:"visitors"`
 }
 
+type sourceCount struct {
+	Source   string `json:"source"`
+	Visitors int    `json:"visitors"`
+}
+
+type locationCount struct {
+	Label       string `json:"label"`
+	CountryCode string `json:"country_code"`
+	Visitors    int    `json:"visitors"`
+}
+
+type labelCount struct {
+	Label    string `json:"label"`
+	Visitors int    `json:"visitors"`
+}
+
+type eventCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
 type minuteCount struct {
 	Minute   time.Time `json:"minute"`
 	Visitors int       `json:"visitors"`
 }
 
 type feedItem struct {
-	Kind        string `json:"kind"`
-	Page        string `json:"page"`
-	CountryCode string `json:"country_code"`
-	SecondsAgo  int    `json:"seconds_ago"`
+	Kind        string    `json:"kind"`
+	Page        string    `json:"page"`
+	EventName   string    `json:"event_name"`
+	CountryCode string    `json:"country_code"`
+	City        string    `json:"city"`
+	Device      string    `json:"device"`
+	Browser     string    `json:"browser"`
+	Source      string    `json:"source"`
+	Timestamp   time.Time `json:"timestamp"`
+	SecondsAgo  int       `json:"seconds_ago"`
+}
+
+// detailLists are sent at most every DetailsInterval.
+type detailLists struct {
+	EntryPages       *[]pageCount     `json:"top_entry_pages,omitempty"`
+	Sources          *[]sourceCount   `json:"top_sources,omitempty"`
+	Regions          *[]locationCount `json:"regions,omitempty"`
+	Cities           *[]locationCount `json:"cities,omitempty"`
+	Devices          *[]labelCount    `json:"devices,omitempty"`
+	Browsers         *[]labelCount    `json:"browsers,omitempty"`
+	OperatingSystems *[]labelCount    `json:"operating_systems,omitempty"`
+	Events           *[]eventCount    `json:"events,omitempty"`
 }
 
 // siteFrame is a snapshot (every field the stream mode allows) or a delta (only
@@ -68,6 +109,7 @@ type siteFrame struct {
 	Countries         *[]countryCount `json:"countries,omitempty"`
 	VisitorsPerMinute *[]minuteCount  `json:"visitors_per_minute,omitempty"`
 	RecentActivity    *[]feedItem     `json:"recent_activity,omitempty"`
+	detailLists
 }
 
 type eventFrame struct {
@@ -93,6 +135,7 @@ type siteView struct {
 	countries []countryCount
 	minutes   []minuteCount
 	recent    []feedItem
+	details   detailLists // complete, or empty before the first
 }
 
 func newSiteView(live session.LiveSnapshot, closed []session.MinuteVisitors, labels Labels, now time.Time) siteView {
@@ -102,7 +145,10 @@ func newSiteView(live session.LiveSnapshot, closed []session.MinuteVisitors, lab
 		recent: feedItems(live.Recent, labels, now),
 	}
 	for i, page := range live.Pages {
-		view.pages[i] = pageCount{Page: pathLabel(labels, page.ID), Visitors: page.Visitors}
+		view.pages[i] = pageCount{Page: label(labels, dict.Path, page.ID), Visitors: page.Visitors}
+	}
+	if live.Details != nil {
+		view.details = newDetailLists(live.Details, labels)
 	}
 	for i, country := range live.Countries {
 		view.countries[i] = countryCount(country)
@@ -119,14 +165,84 @@ func newSiteView(live session.LiveSnapshot, closed []session.MinuteVisitors, lab
 	return view
 }
 
-// pathLabel matches how the realtime API renders paths, including the decimal
-// ID for a path the dictionary does not hold.
-func pathLabel(labels Labels, id int32) string {
+func newDetailLists(details *session.LiveDetails, labels Labels) detailLists {
+	named := func(kind dict.Kind) func(session.ActiveValue) labelCount {
+		return func(value session.ActiveValue) labelCount {
+			return labelCount{label(labels, kind, value.ID), value.Visitors}
+		}
+	}
+	located := func(kind dict.Kind) func(session.ActiveLocation) locationCount {
+		return func(value session.ActiveLocation) locationCount {
+			return locationCount{label(labels, kind, value.ID), value.CountryCode, value.Visitors}
+		}
+	}
+	return detailLists{
+		EntryPages: list(details.EntryPages, func(value session.ActiveValue) pageCount {
+			return pageCount{label(labels, dict.Path, value.ID), value.Visitors}
+		}),
+		Sources: list(details.Sources, func(value session.ActiveValue) sourceCount {
+			return sourceCount{label(labels, dict.Source, value.ID), value.Visitors}
+		}),
+		Regions: list(details.Regions, located(dict.Region)), Cities: list(details.Cities, located(dict.City)),
+		Devices: list(details.Devices, func(value session.ActiveValue) labelCount {
+			return labelCount{DeviceLabel(int16(value.ID)), value.Visitors}
+		}),
+		Browsers: list(details.Browsers, named(dict.Browser)), OperatingSystems: list(details.OperatingSystems, named(dict.OS)),
+		Events: list(details.Events, func(value session.ActiveEvent) eventCount {
+			return eventCount{label(labels, dict.EventName, value.NameID), value.Count}
+		}),
+	}
+}
+
+func list[From, To any](values []From, convert func(From) To) *[]To {
+	converted := make([]To, len(values))
+	for i, value := range values {
+		converted[i] = convert(value)
+	}
+	return &converted
+}
+
+// changed returns the lists of d that differ from previous, and whether any do.
+func (d detailLists) changed(previous detailLists) (lists detailLists, differ bool) {
+	lists = detailLists{
+		EntryPages: ifChanged(d.EntryPages, previous.EntryPages, &differ), Sources: ifChanged(d.Sources, previous.Sources, &differ),
+		Regions: ifChanged(d.Regions, previous.Regions, &differ), Cities: ifChanged(d.Cities, previous.Cities, &differ),
+		Devices: ifChanged(d.Devices, previous.Devices, &differ), Browsers: ifChanged(d.Browsers, previous.Browsers, &differ),
+		OperatingSystems: ifChanged(d.OperatingSystems, previous.OperatingSystems, &differ), Events: ifChanged(d.Events, previous.Events, &differ),
+	}
+	return lists, differ
+}
+
+func ifChanged[T comparable](now, before *[]T, differ *bool) *[]T {
+	if now == nil || before != nil && slices.Equal(*now, *before) {
+		return nil
+	}
+	*differ = true
+	return now
+}
+
+// DeviceLabel names a device class like the realtime API.
+func DeviceLabel(device int16) string {
+	switch device {
+	case 0:
+		return "Desktop"
+	case 1:
+		return "Mobile"
+	case 2:
+		return "Tablet"
+	default:
+		return "Unknown"
+	}
+}
+
+// label matches how the realtime API renders names, including the decimal ID
+// for one that the dictionary does not hold.
+func label(labels Labels, kind dict.Kind, id int32) string {
 	if id == 0 {
 		return ""
 	}
 	if labels != nil {
-		if value, ok := labels.Value(dict.Path, id); ok {
+		if value, ok := labels.Value(kind, id); ok {
 			return value
 		}
 	}
@@ -141,7 +257,11 @@ func feedItems(entries []session.RecentActivity, labels Labels, now time.Time) [
 		if entry.Kind == 0 {
 			kind = "pageview"
 		}
-		items[i] = feedItem{Kind: kind, Page: pathLabel(labels, entry.PathID), CountryCode: entry.CountryCode, SecondsAgo: int(max(0, now.Sub(entry.Timestamp)) / time.Second)}
+		items[i] = feedItem{
+			Kind: kind, Page: label(labels, dict.Path, entry.PathID), EventName: label(labels, dict.EventName, entry.NameID), CountryCode: entry.CountryCode,
+			City: label(labels, dict.City, entry.CityID), Device: DeviceLabel(entry.Device), Browser: label(labels, dict.Browser, entry.BrowserID),
+			Source: label(labels, dict.Source, entry.SourceID), Timestamp: entry.PlacedAt().UTC(), SecondsAgo: int(max(0, now.Sub(entry.Timestamp)) / time.Second),
+		}
 	}
 	return items
 }
@@ -150,7 +270,7 @@ func (v siteView) snapshot(siteID int32, countsOnly bool) siteFrame {
 	frame := siteFrame{Version: StreamVersion, SiteID: siteID, At: v.at, ActiveVisitors: &v.active, VisitorsLast30m: &v.last30m}
 	if !countsOnly {
 		frame.PageviewsLast30m, frame.TopPages, frame.Countries = &v.pageviews, &v.pages, &v.countries
-		frame.VisitorsPerMinute, frame.RecentActivity = &v.minutes, &v.recent
+		frame.VisitorsPerMinute, frame.RecentActivity, frame.detailLists = &v.minutes, &v.recent, v.details
 	}
 	return frame
 }
@@ -187,7 +307,9 @@ func (v siteView) delta(previous siteView, siteID int32, countsOnly bool) (siteF
 	if len(minutes) > 0 {
 		frame.VisitorsPerMinute, changed = &minutes, true
 	}
-	return frame, changed
+	lists, differ := v.details.changed(previous.details)
+	frame.detailLists = lists
+	return frame, changed || differ
 }
 
 // encodeFrame renders one server-sent event. JSON never contains a raw newline,
