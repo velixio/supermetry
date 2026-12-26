@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { DatePicker } from '@/components/DatePicker'
 import { FilterBar } from '@/components/FilterBar'
 import { JourneysPage } from '@/features/journeys/JourneysPage'
-import { boundedSearchInteger, parseDashboardSearch, parseFilters, removeFilter, replaceFilters, resolveRange, searchEnum } from '@/lib/search'
+import { boundedSearchInteger, parseDashboardSearch, parseFilters, removeFilter, replaceFilters, resolveRange, searchEnum, searchString } from '@/lib/search'
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
@@ -13,7 +13,7 @@ function parseJourneysSearch(value: unknown) {
   return {
     ...parseDashboardSearch(raw),
     direction: searchEnum(raw.direction, ['start', 'end'] as const, 'start'),
-    path: typeof raw.path === 'string' ? raw.path : '',
+    path: searchString(raw.path),
     steps: boundedSearchInteger(raw.steps, 2, 5, 3),
   }
 }

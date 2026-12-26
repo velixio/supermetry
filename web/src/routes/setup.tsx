@@ -4,12 +4,13 @@ import { AuthScreen } from '@/features/auth/AuthScreen'
 import { SetupForm } from '@/features/auth/SetupForm'
 import { SetupHelp } from '@/features/auth/SetupHelp'
 import { fetchNeedsSetupHelp } from '@/features/auth/setupStatus'
+import { optionalSearchString } from '@/lib/search'
 import { signedInRedirect } from '@/lib/signed-in'
 import { en } from '@/messages/en'
 
 const parseSetupSearch = (value: unknown): { token?: string } => {
   const search = value && typeof value === 'object' ? value as Record<string, unknown> : {}
-  return typeof search.token === 'string' ? { token: search.token } : {}
+  return { token: optionalSearchString(search.token) }
 }
 
 export const Route = createFileRoute('/setup')({

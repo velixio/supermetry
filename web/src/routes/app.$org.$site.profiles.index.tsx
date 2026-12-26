@@ -2,13 +2,13 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { ProfilesPage } from '@/features/profiles/ProfilesPage'
 import { useSite } from '@/features/settings/routeContext'
-import { currentCursor, firstPage, nextPage, parsePaginationSearch, previousPage } from '@/lib/search'
+import { currentCursor, firstPage, nextPage, optionalSearchString, parsePaginationSearch, previousPage, type PaginationSearch } from '@/lib/search'
 
-function parseProfilesSearch(value: unknown) {
+function parseProfilesSearch(value: unknown): PaginationSearch & { search?: string } {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   return {
     ...parsePaginationSearch(raw),
-    ...(typeof raw.search === 'string' ? { search: raw.search } : {}),
+    search: optionalSearchString(raw.search),
   }
 }
 

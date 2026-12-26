@@ -9,6 +9,7 @@ import { useSSOOutcome } from '@/features/auth/sso'
 import { forgetNext, parseSSOSearch, rememberedNext, rememberNext, type SSOSearch } from '@/features/auth/ssoSearch'
 import { SetupHelp } from '@/features/auth/SetupHelp'
 import { needsSetupHelp } from '@/features/auth/setupStatus'
+import { optionalSearchString } from '@/lib/search'
 import { resetAfterLogin } from '@/lib/session-lifecycle'
 import { applyPreferredTheme } from '@/lib/theme'
 import { routePagesAuth } from '@/messages/routePagesAuth'
@@ -18,7 +19,7 @@ const notices: readonly LoginNotice[] = ['reset', 'invite', 'impersonation', 'se
 const parseLoginSearch = (value: unknown): { next?: string; notice?: LoginNotice } & SSOSearch => {
   const search = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   return {
-    ...(typeof search.next === 'string' ? { next: search.next } : {}),
+    next: optionalSearchString(search.next),
     notice: notices.find((item) => item === search.notice),
     ...parseSSOSearch(value),
   }
