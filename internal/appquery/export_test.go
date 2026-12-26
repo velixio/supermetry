@@ -25,3 +25,35 @@ func (q *Querier) CompatibilityByHealth(ctx context.Context, scope Scope, f Filt
 	}
 	return rows, nil
 }
+
+// SetTagSample changes how many events decide how the tags of an issue are
+// counted, and returns the function that sets it back.
+func SetTagSample(n int) func() {
+	old := tagSample
+	tagSample = n
+	return func() { tagSample = old }
+}
+
+// PlannerSettings returns the settings that readBreakdowns changes, before and
+// after it in the same transaction.
+func (q *Querier) PlannerSettings(ctx context.Context, scope Scope, id int64, f Filter) (before, after string, err error) {
+	w, err := q.window(scope, f)
+	if err != nil {
+		return "", "", err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	defer done()
+	const settings = `select concat_ws(' ', current_setting('work_mem'), current_setting('jit'), current_setting('enable_nestloop'),
+  current_setting('enable_mergejoin'), current_setting('parallel_tuple_cost'))`
+	if err := q.db.QueryRow(ctx, settings).Scan(&before); err != nil {
+		return "", "", err
+	}
+	if err := q.issueBreakdowns(ctx, append(w.evArgs(), id), map[string][]Breakdown{}); err != nil {
+		return "", "", err
+	}
+	err = q.db.QueryRow(ctx, settings).Scan(&after)
+	return before, after, err
+}

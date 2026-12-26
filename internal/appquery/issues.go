@@ -310,28 +310,7 @@ from app_issues i left join users u on u.id = i.assignee_user_id where i.id = $1
 	}
 	d.Breakdowns = map[string][]Breakdown{}
 	args := append(w.evArgs(), id)
-	for _, dim := range breakdownDims {
-		rows, err := q.db.Query(ctx, `select `+dim+`, sum(occurrences), count(distinct install_hash) from app_events
-where `+eventWhere+` and issue_id = $7 and `+dim+` <> '' group by 1 order by 2 desc, 1 limit `+fmt.Sprint(breakdownTop), args...)
-		if err != nil {
-			return d, fmt.Errorf("read %s breakdown: %w", dim, err)
-		}
-		list := []Breakdown{}
-		for rows.Next() {
-			var b Breakdown
-			if err := rows.Scan(&b.Value, &b.Events, &b.Users); err != nil {
-				rows.Close()
-				return d, err
-			}
-			list = append(list, b)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return d, err
-		}
-		d.Breakdowns[dim] = list
-	}
-	if err := q.tagBreakdowns(ctx, args, d.Breakdowns); err != nil {
+	if err := q.issueBreakdowns(ctx, args, d.Breakdowns); err != nil {
 		return d, err
 	}
 	if d.LatestEvents, err = q.issueEvents(ctx, w, id, latestEvents, false, nil); err != nil {
