@@ -150,7 +150,7 @@ values($1,$2,$2,$3,$4,'error','error',$5,$6,$7,$8,$9,$10,$11,$12,$13)`, e.f.Site
 	}
 }
 
-// Tags are counted value by value when nearly every event has tags of its own.
+// Tags are counted value by value when nearly every event forms its own group.
 // All of the period decides, not only its end.
 func TestTheWholePeriodDecidesHowTagsAreCounted(t *testing.T) {
 	e := setup(t)
@@ -158,14 +158,17 @@ func TestTheWholePeriodDecidesHowTagsAreCounted(t *testing.T) {
 	for name, c := range map[string]struct {
 		older, latest string // expressions for one tag of event g
 		installs      int
+		device        string // expression for the release and system
 		want          bool
 	}{
-		"few values":             {`'v' || g % 20`, `'v' || g % 20`, 7, true},
-		"an install per event":   {`'v' || g % 20`, `'v' || g % 20`, 20000, false},
-		"distinct values":        {`'r' || g`, `'r' || g`, 7, false},
-		"distinct only before":   {`'r' || g`, `'same'`, 7, false},
-		"distinct only at last":  {`'same'`, `'r' || g`, 7, true},
-		"a value for ten events": {`'u' || g / 10`, `'u' || g / 10`, 1, true},
+		"few values":             {`'v' || g % 20`, `'v' || g % 20`, 7, `''`, true},
+		"an install per event":   {`'v' || g % 20`, `'v' || g % 20`, 20000, `''`, false},
+		"distinct values":        {`'r' || g`, `'r' || g`, 7, `''`, false},
+		"distinct only before":   {`'r' || g`, `'same'`, 7, `''`, false},
+		"distinct only at last":  {`'same'`, `'r' || g`, 7, `''`, true},
+		"a value for ten events": {`'u' || g / 10`, `'u' || g / 10`, 1, `''`, true},
+		"a device per event":     {`'v' || g % 20000`, `'v' || g % 20000`, 0, `g::text`, false},
+		"a device per tag set":   {`'v' || g % 20000`, `'v' || g % 20000`, 0, `(g % 20000)::text`, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var id int64
@@ -173,11 +176,15 @@ func TestTheWholePeriodDecidesHowTagsAreCounted(t *testing.T) {
 				e.f.SiteID, name, d("2026-11-12")).Scan(&id); err != nil {
 				t.Fatal(err)
 			}
-			// Of 11,000 events the latest 1,000 are the last hour's.
-			if _, err := e.f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,level,install_hash,tags)
-select $1, at, at, $2 || g, $3, 'error', 'error', sha256((g % $5)::text::bytea), jsonb_build_object('tag', case when g > 10000 then `+c.latest+` else `+c.older+` end)
-from (select g, $4::timestamptz + case when g > 10000 then interval '30 hours' + g * interval '100 ms' else g * interval '10 s' end as at from generate_series(1, 11000) g) times`,
-				e.f.SiteID, name, id, d("2026-11-13"), c.installs); err != nil {
+			// Use enough groups to distinguish five events per group from four.
+			events := 11000
+			if c.installs == 0 {
+				events = 100000
+			}
+			if _, err := e.f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,level,release,os_version,install_hash,tags)
+select $1, at, at, $2 || g, $3, 'error', 'error', device, device, sha256((g % nullif($5, 0))::text::bytea), jsonb_build_object('tag', case when g > 10000 then `+c.latest+` else `+c.older+` end)
+from (select g, `+c.device+` as device, $4::timestamptz + case when g > 10000 then interval '30 hours' + g * interval '100 ms' else g * interval '10 s' end as at from generate_series(1, $6::int) g) times`,
+				e.f.SiteID, name, id, d("2026-11-13"), c.installs, events); err != nil {
 				t.Fatal(err)
 			}
 			shared, err := e.q.SharedTags(ctx, e.scope, id, full())

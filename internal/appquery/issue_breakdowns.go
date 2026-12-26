@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// tagSample is the part of the groups with the same tags and install that is
+// tagSample is the part of the groups in the base of breakdownsQuery that is
 // counted to choose how the tags of an issue are counted: one of so many.
 const tagSample = 64
 
@@ -101,20 +101,35 @@ func (q *Querier) breakdownsBy(ctx context.Context, args []any, into map[string]
 	return q.tagBreakdowns(ctx, args, into)
 }
 
-// sharedTags reports whether the events of an issue share their tags and
-// installs. When nearly every event has tags of its own, for example the number
-// of a request, or each install sends many different ones, there is little to
-// group, and counting the tags value by value is faster. All events of the
-// period are read, because a part of it can differ from the rest, but only the
-// groups with certain hashes are counted.
+// Keep the sampling expression behind offset 0 so PostgreSQL evaluates it
+// only once per event. Unsampled events form one group with null tags, which
+// contributes to the number of events but not to count(tags).
+var sharedTagsQuery = func() string {
+	hash := "jsonb_hash(tags) # case when install_hash <> '' then get_byte(install_hash, 0) else 0 end"
+	columns := append([]string{"tags", "install_hash"}, breakdownDims...)
+	var keys, positions []string
+	for _, dim := range breakdownDims {
+		hash = "hashtextextended(" + dim + ", " + hash + ")"
+	}
+	for i, column := range columns {
+		keys = append(keys, "case when sampled then "+column+" end as "+column)
+		positions = append(positions, fmt.Sprint(i+1))
+	}
+	return `
+select coalesce(sum(n), 0)::bigint, count(tags) from (
+  select ` + strings.Join(keys, ", ") + `, count(*) as n
+  from (
+    select ` + strings.Join(columns, ", ") + `, (` + hash + `) % ` + fmt.Sprint(tagSample) + ` = 0 as sampled
+    from app_events where ` + eventWhere + ` and issue_id = $7 offset 0) events
+  group by ` + strings.Join(positions, ", ") + `) counted`
+}()
+
+// sharedTags reports whether enough events share a combination and install
+// to count tags by combination. All events of the period are read, because
+// a part of it can differ from the rest.
 func (q *Querier) sharedTags(ctx context.Context, args []any) (bool, error) {
 	var events, groups int64
-	if err := q.db.QueryRow(ctx, `
-select coalesce(sum(n), 0)::bigint, count(tags) from (
-  select case when sampled then tags end as tags, case when sampled then install_hash end as install_hash, count(*) as n
-  from (
-    select tags, install_hash, (jsonb_hash(tags) # case when install_hash <> '' then get_byte(install_hash, 0) else 0 end) % `+fmt.Sprint(tagSample)+` = 0 as sampled
-    from app_events where `+eventWhere+` and issue_id = $7) events group by 1, 2) counted`, args...).Scan(&events, &groups); err != nil {
+	if err := q.db.QueryRow(ctx, sharedTagsQuery, args...).Scan(&events, &groups); err != nil {
 		return false, fmt.Errorf("count the tags of an issue: %w", err)
 	}
 	return groups*tagSample*sharedBy <= events, nil
