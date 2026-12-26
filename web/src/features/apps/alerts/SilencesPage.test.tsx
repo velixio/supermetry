@@ -40,6 +40,20 @@ describe('SilencesPage', () => {
     await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('DELETE', '/api/private/sites/7/alert-silences/3', { orgId: 3 }))
   })
 
+  it('names the zone of the project only above a one-off silence, and that of a window in its row', async () => {
+    renderPage(true, 'Asia/Kathmandu')
+    const row = await screen.findByText(/weekly deploy/)
+    expect(row).toHaveTextContent('02:00 for 120 min (Europe/Berlin)')
+    expect(screen.queryByText(/^Times in/)).not.toBeInTheDocument()
+    cleanup()
+    const oneOff = { ...silence, id: 4, kind: 'silence', starts_at: '2026-11-20T10:00:00Z', ends_at: '2026-11-20T12:00:00Z', reason: 'move' }
+    privateRequest.mockImplementation((_method: string, path: string) => Promise.resolve({ data: path.endsWith('/alerts') ? [rule] : [silence, oneOff] }))
+    renderPage(true, 'Asia/Kathmandu')
+    expect(await screen.findAllByText('Times in Asia/Kathmandu')).toHaveLength(1)
+    expect(screen.getByText(/· move/)).toHaveTextContent(/20 Nov 2026, 15:45 until .*20 Nov 2026, 17:45/)
+    expect(screen.getByText(/weekly deploy/)).toHaveTextContent('02:00 for 120 min (Europe/Berlin)')
+  })
+
   it('builds a weekly maintenance window and previews the next two occurrences in the site zone', async () => {
     renderPage()
     await screen.findByText(/weekly deploy/)

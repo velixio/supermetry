@@ -5,10 +5,16 @@ import { cn } from "@/lib/utils"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { Select as SelectPrimitive } from "radix-ui"
 
+/**
+ * In a form, Radix keeps a hidden native select. When the options and the value change in one step, that select does
+ * not have the new option yet and reports '' as if someone had chosen it. No option of ours is empty, so '' is never
+ * a choice.
+ */
 function Select({
+  onValueChange,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+  return <SelectPrimitive.Root data-slot="select" onValueChange={(value) => { if (value !== '') onValueChange?.(value) }} {...props} />
 }
 
 function SelectGroup({

@@ -3,6 +3,7 @@ import { TriangleAlertIcon } from 'lucide-react'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { privateRequest } from '@/features/settings/privateApi'
 import { uiAlerts as t } from '@/messages/uiAlerts'
@@ -47,6 +48,9 @@ function when(value: string | null, timezone: string): string {
 /** The same job can report from several environments, so its name alone does not tell two monitors apart. */
 const fullName = (m: AppMonitor) => `${m.slug} (${m.environment})`
 
+/** The time of the next check-in, unless the monitor waits for none. */
+const nextCheckin = (m: AppMonitor) => m.status === 'disabled' ? null : m.next_expected_at
+
 export function MonitorsPage({ siteId, timezone, canEdit }: { siteId: number; timezone: string; canEdit: boolean }) {
   const monitors = useMonitors(siteId)
   const client = useQueryClient()
@@ -73,13 +77,15 @@ export function MonitorsPage({ siteId, timezone, canEdit }: { siteId: number; ti
           {t.monitors.empty}
         </p>
       ) : null}
+      {/* A cron schedule names the zone of its own. */}
+      {monitors.data?.monitors.some((m) => m.last_checkin_at || nextCheckin(m)) ? <OtherZone timeZone={timezone} /> : null}
       <div className="flex flex-col gap-3">
         {monitors.data?.monitors.map((m) => (
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-card p-4" key={m.id} aria-label={t.monitors.monitorAria(fullName(m))}>
             <div>
               <h2 className="font-medium">{m.slug} <span className="text-sm font-normal text-muted-foreground">{m.environment}</span></h2>
               <p className="text-sm text-muted-foreground">{STATUS_LABEL[m.status]} · {describeSchedule(m)}</p>
-              <p className="text-xs text-muted-foreground">{t.monitors.lastCheckin(when(m.last_checkin_at, timezone), m.status === 'disabled' ? t.monitors.notScheduled : when(m.next_expected_at, timezone))}</p>
+              <p className="text-xs text-muted-foreground">{t.monitors.lastCheckin(when(m.last_checkin_at, timezone), m.status === 'disabled' ? t.monitors.notScheduled : when(nextCheckin(m), timezone))}</p>
               {m.refused_settings ? (
                 <p className="mt-1 flex items-start gap-1.5 text-sm"><TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />{t.monitors.refused[m.refused_settings]}</p>
               ) : null}

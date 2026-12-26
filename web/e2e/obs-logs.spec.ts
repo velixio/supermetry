@@ -93,3 +93,36 @@ test('app project: error event to trace to logs, and severity search', async ({ 
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('payment declined')
 })
+
+test('app project: a chosen metric is charted without touching the aggregation', async ({ page, owner }) => {
+  await owner.login(page, `/app/${owner.orgSlug}/sites`)
+  const created = await page.request.post('/api/private/sites', {
+    headers: owner.apiHeaders,
+    data: { name: 'Metrics app', kind: 'app', timezone: 'UTC', retention_days: 365 },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const site = await created.json()
+  const keyResponse = await page.request.post(`/api/private/sites/${site.id}/app/dsn-keys`, { headers: owner.apiHeaders, data: { label: 'e2e', allowed_origins: [] } })
+  expect(keyResponse.status(), await keyResponse.text()).toBe(201)
+  const { public_key: publicKey } = await keyResponse.json()
+  const point = (minutes: number, value: number) => ({ timeUnixNano: String(BigInt(Date.now() - minutes * 60_000) * 1_000_000n), asDouble: value })
+  const metrics = await page.request.post(`/api/${site.id}/otlp/v1/metrics`, {
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${publicKey}` },
+    data: { resourceMetrics: [{
+      resource: { attributes: [{ key: 'service.name', value: { stringValue: 'worker' } }] },
+      scopeMetrics: [{ metrics: [{ name: 'queue.depth', unit: '1', gauge: { dataPoints: [point(12, 4), point(6, 7), point(1, 5)] } }] }],
+    }] },
+  })
+  expect(metrics.status(), await metrics.text()).toBe(200)
+  await expect(async () => {
+    const list = await page.request.get(`/api/private/sites/${site.id}/obs/metrics`, { headers: owner.apiHeaders })
+    expect((await list.json()).metrics).toHaveLength(1)
+  }).toPass({ timeout: 30_000 })
+
+  await page.goto(`/app/${owner.orgSlug}/${site.slug}/obs/metrics`)
+  await page.getByRole('combobox', { name: 'Metric', exact: true }).click()
+  await page.getByRole('option', { name: 'queue.depth' }).click()
+  await expect(page.getByRole('region', { name: 'queue.depth' }).locator('.recharts-surface')).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Aggregation' })).toHaveText('Average')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
