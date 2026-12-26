@@ -67,6 +67,7 @@ revoke the key itself when an integration should lose access.
 Shared links remain revocable, single-site aggregate dashboards. They do not
 inherit the creator's sensitive capabilities and cannot export. Password cookies
 are bound to the particular link. Revocation is checked on each request.
+Goals appear by number unless a link manager enables names for that link. Goal definitions stay private.
 
 CSV permissions apply whether negotiated by `Accept: text/csv`, `format=csv`,
 or the streaming export path, as well as the dedicated ZIP export. APIs redact

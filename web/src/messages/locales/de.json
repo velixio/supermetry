@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Gespeichertes Segment",
   "pagesSettingsSite.shares.segmentTip": "Das Segment wird beim Erstellen des Links als Momentaufnahme gespeichert.",
   "pagesSettingsSite.shares.noSegment": "Kein gespeichertes Segment",
+  "pagesSettingsSite.shares.showGoalNames": "Namen der Ziele anzeigen",
+  "pagesSettingsSite.shares.goalNamesHint": "Wenn diese Option aktiviert ist, sieht jeder, der diesen Link öffnet, im Abschnitt „Ziele“ die Namen der Ziele. Die Zielregeln bleiben privat.",
   "pagesSettingsSite.shares.allowEmbedding": "Einbettung erlauben",
   "pagesSettingsSite.shares.allowedOrigins": "Erlaubte Origins",
   "pagesSettingsSite.shares.anyOrigin": "Einbettung auf jeder Origin erlauben",

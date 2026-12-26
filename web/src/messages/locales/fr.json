@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Segment enregistré",
   "pagesSettingsSite.shares.segmentTip": "Le segment est figé au moment de la création du lien.",
   "pagesSettingsSite.shares.noSegment": "Aucun segment enregistré",
+  "pagesSettingsSite.shares.showGoalNames": "Afficher les noms des objectifs",
+  "pagesSettingsSite.shares.goalNamesHint": "Si cette option est activée, toute personne qui ouvre ce lien peut voir les noms dans la section Objectifs. Les règles des objectifs restent privées.",
   "pagesSettingsSite.shares.allowEmbedding": "Autoriser l’intégration",
   "pagesSettingsSite.shares.allowedOrigins": "Origines autorisées",
   "pagesSettingsSite.shares.anyOrigin": "Autoriser l’intégration depuis n’importe quelle origine",

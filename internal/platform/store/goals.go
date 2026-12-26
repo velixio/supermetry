@@ -25,6 +25,28 @@ type Funnel struct {
 	Steps  []byte
 }
 
+// GoalNames returns the names of the goals of a site by ID.
+func GoalNames(ctx context.Context, data *Store, siteID int32) (map[int64]string, error) {
+	rows, err := data.Pool.Query(ctx, `select id, name from goals where site_id = $1`, siteID)
+	if err != nil {
+		return nil, fmt.Errorf("query goal names: %w", err)
+	}
+	defer rows.Close()
+	names := make(map[int64]string)
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("scan goal name: %w", err)
+		}
+		names[id] = name
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read goal names: %w", err)
+	}
+	return names, nil
+}
+
 func ActiveGoals(ctx context.Context, data *Store) ([]Goal, error) {
 	rows, err := data.Pool.Query(ctx, `
 		select g.id, g.site_id, g.kind, g.match, g.value,

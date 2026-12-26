@@ -296,11 +296,23 @@ func (s *Shares) EmbedPolicy(ctx context.Context, slug string) (string, bool) {
 	return FrameAncestors(config)
 }
 
+// Change updates only the supplied link settings.
+type Change struct {
+	Expiry        bool // set the expiry to ExpiresInDays, where nil means none
+	ExpiresInDays *int
+	ShowGoalNames *bool
+}
+
 func (s *Shares) ChangeExpiry(ctx context.Context, principal authz.Principal, id int64, expiresInDays *int) error {
+	return s.Change(ctx, principal, id, Change{Expiry: true, ExpiresInDays: expiresInDays})
+}
+
+// Change records each setting separately in the same transaction.
+func (s *Shares) Change(ctx context.Context, principal authz.Principal, id int64, change Change) error {
 	if principal.UserID == 0 {
 		return ErrForbidden
 	}
-	expiresAt, err := expiryFromDays(s.now(), expiresInDays)
+	expiresAt, err := expiryFromDays(s.now(), change.ExpiresInDays)
 	if err != nil {
 		return err
 	}
@@ -322,14 +334,36 @@ func (s *Shares) ChangeExpiry(ctx context.Context, principal authz.Principal, id
 		if !authz.Can(principal, authz.ActionSharesManage, link.SiteID) || !authz.Can(current, authz.ActionSharesManage, link.SiteID) {
 			return ErrForbidden
 		}
-		if err := store.ChangeSharedLinkExpiry(ctx, tx, principal.OrgID, id, expiresAt); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
+		if change.Expiry {
+			if err := store.ChangeSharedLinkExpiry(ctx, tx, principal.OrgID, id, expiresAt); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return ErrNotFound
+				}
+				return err
 			}
+			if err := audit.Write(ctx, tx, principal, "share.expiry_changed", "shared_link", id, map[string]any{
+				"expires_at": expiresAt,
+			}); err != nil {
+				return err
+			}
+		}
+		if change.ShowGoalNames == nil {
+			return nil
+		}
+		config, err := decodeConfig(link.Config)
+		if err != nil {
 			return err
 		}
-		return audit.Write(ctx, tx, principal, "share.expiry_changed", "shared_link", id, map[string]any{
-			"expires_at": expiresAt,
+		old, next := config.ShowGoalNames, *change.ShowGoalNames
+		if old == next {
+			return nil
+		}
+		if err := store.ShowSharedLinkGoalNames(ctx, tx, id, next); err != nil {
+			return err
+		}
+		return audit.Write(ctx, tx, principal, "share.settings_changed", "shared_link", id, map[string]any{
+			"site_id": link.SiteID,
+			"changes": []map[string]any{{"setting": "show_goal_names", "old": old, "new": next}},
 		})
 	})
 }

@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Zapisany segment",
   "pagesSettingsSite.shares.segmentTip": "Segment jest zapisywany jako migawka w chwili utworzenia linku.",
   "pagesSettingsSite.shares.noSegment": "Brak zapisanego segmentu",
+  "pagesSettingsSite.shares.showGoalNames": "Pokaż nazwy celów",
+  "pagesSettingsSite.shares.goalNamesHint": "Gdy ta opcja jest włączona, każdy, kto otworzy ten link, zobaczy nazwy w sekcji Cele. Reguły celów pozostaną prywatne.",
   "pagesSettingsSite.shares.allowEmbedding": "Zezwól na osadzanie",
   "pagesSettingsSite.shares.allowedOrigins": "Dozwolone źródła",
   "pagesSettingsSite.shares.anyOrigin": "Zezwól na osadzanie z dowolnego źródła",

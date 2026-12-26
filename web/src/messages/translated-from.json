@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Saved segment",
   "pagesSettingsSite.shares.segmentTip": "The segment is snapshotted when the link is created.",
   "pagesSettingsSite.shares.noSegment": "No saved segment",
+  "pagesSettingsSite.shares.showGoalNames": "Show the names of goals",
+  "pagesSettingsSite.shares.goalNamesHint": "When this is on, anyone who opens the link can see the names in the Goals section. Goal rules stay private.",
   "pagesSettingsSite.shares.allowEmbedding": "Allow embedding",
   "pagesSettingsSite.shares.allowedOrigins": "Allowed origins",
   "pagesSettingsSite.shares.anyOrigin": "Allow embedding on any origin",

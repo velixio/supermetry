@@ -42,12 +42,36 @@ function renderDashboard(
       />
     </QueryClientProvider>,
   )
-  return { loadSummary, openShare, loadSection }
+  return { client, loadSummary, openShare, loadSection }
 }
 
 afterEach(cleanup)
 
 describe('shared dashboard', () => {
+  it('uses current names when available and returns to goal numbers on the next request', async () => {
+    const rows = [{ goal: '41', conversions: 8 }, { goal: '42', conversions: 7 }]
+    const load = vi.fn()
+      .mockResolvedValueOnce({ totals: {}, columns: ['goal', 'goal_name', 'conversions'], rows: [{ ...rows[0], goal_name: 'Registration' }, rows[1]] })
+      .mockResolvedValueOnce({ totals: {}, columns: ['goal', 'conversions'], rows })
+    const { client } = renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['goals'] }), undefined, load)
+    expect(await screen.findByRole('cell', { name: 'Registration' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: '42' })).toBeVisible()
+    expect(screen.getAllByRole('columnheader')).toHaveLength(2)
+    await act(async () => { await client.invalidateQueries({ queryKey: ['share', 'weekly-review', 'section'] }) })
+    expect(await screen.findByRole('cell', { name: '41' })).toBeVisible()
+    expect(screen.queryByText('Registration')).not.toBeInTheDocument()
+  })
+
+  it('allows unbroken goal names to wrap while keeping counts on one line', async () => {
+    const name = 'x'.repeat(150)
+    const load = vi.fn().mockResolvedValue({
+      totals: {}, columns: ['goal', 'goal_name', 'conversions'], rows: [{ goal: '41', goal_name: name, conversions: 87 }],
+    })
+    renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['goals'] }), undefined, load)
+    expect(await screen.findByRole('cell', { name })).toHaveClass('wrap-anywhere')
+    expect(screen.getByRole('cell', { name: '87' })).toHaveClass('whitespace-nowrap')
+  })
+
   it('renders a read-only report without application navigation', async () => {
     renderDashboard()
 

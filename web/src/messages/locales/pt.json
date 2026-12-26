@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Segmento salvo",
   "pagesSettingsSite.shares.segmentTip": "O segmento é registrado no momento em que o link é criado.",
   "pagesSettingsSite.shares.noSegment": "Nenhum segmento salvo",
+  "pagesSettingsSite.shares.showGoalNames": "Mostrar os nomes das metas",
+  "pagesSettingsSite.shares.goalNamesHint": "Se esta opção estiver ativada, quem abrir este link poderá ver os nomes na seção Metas. As regras das metas continuarão privadas.",
   "pagesSettingsSite.shares.allowEmbedding": "Permitir incorporação",
   "pagesSettingsSite.shares.allowedOrigins": "Origens permitidas",
   "pagesSettingsSite.shares.anyOrigin": "Permitir incorporação em qualquer origem",

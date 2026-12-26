@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "保存済みセグメント",
   "pagesSettingsSite.shares.segmentTip": "セグメントは、リンクの作成時点のスナップショットになります。",
   "pagesSettingsSite.shares.noSegment": "保存済みセグメントなし",
+  "pagesSettingsSite.shares.showGoalNames": "目標の名前を表示する",
+  "pagesSettingsSite.shares.goalNamesHint": "この設定をオンにすると、このリンクを開いた人は誰でも「目標」セクションで目標の名前を確認できます。目標の条件は非公開のままです。",
   "pagesSettingsSite.shares.allowEmbedding": "埋め込みを許可",
   "pagesSettingsSite.shares.allowedOrigins": "許可するオリジン",
   "pagesSettingsSite.shares.anyOrigin": "任意のオリジンでの埋め込みを許可",

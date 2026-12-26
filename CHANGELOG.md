@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- You can now show goal names on individual shared dashboards. Names are hidden by default.
+
 ### Fixed
 
 - App Monitoring: the chart on the page of an issue shows new events at once. Before, a new error was missing there for up to 10 minutes, until the daily totals were made.

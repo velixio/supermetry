@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "الشريحة المحفوظة",
   "pagesSettingsSite.shares.segmentTip": "تُلتقط لقطة للشريحة عند إنشاء الرابط.",
   "pagesSettingsSite.shares.noSegment": "لا توجد شريحة محفوظة",
+  "pagesSettingsSite.shares.showGoalNames": "عرض أسماء الأهداف",
+  "pagesSettingsSite.shares.goalNamesHint": "عند تفعيل هذا الخيار، يمكن لكل من يفتح هذا الرابط رؤية أسماء الأهداف في قسم الأهداف. تظل قواعد الأهداف خاصة.",
   "pagesSettingsSite.shares.allowEmbedding": "السماح بالتضمين",
   "pagesSettingsSite.shares.allowedOrigins": "المصادر المسموح بها",
   "pagesSettingsSite.shares.anyOrigin": "السماح بالتضمين من أي مصدر",

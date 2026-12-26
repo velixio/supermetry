@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "已保存的分群",
   "pagesSettingsSite.shares.segmentTip": "创建链接时会对该分群做快照。",
   "pagesSettingsSite.shares.noSegment": "没有已保存的分群",
+  "pagesSettingsSite.shares.showGoalNames": "显示目标名称",
+  "pagesSettingsSite.shares.goalNamesHint": "启用此选项后，任何打开此链接的人都可以在“目标”部分看到目标名称。目标规则仍然保密。",
   "pagesSettingsSite.shares.allowEmbedding": "允许嵌入",
   "pagesSettingsSite.shares.allowedOrigins": "允许的来源",
   "pagesSettingsSite.shares.anyOrigin": "允许在任何来源嵌入",

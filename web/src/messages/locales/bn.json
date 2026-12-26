@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "সংরক্ষিত সেগমেন্ট",
   "pagesSettingsSite.shares.segmentTip": "লিংক তৈরির সময় সেগমেন্টের তখনকার অবস্থা ধরে রাখা হয়।",
   "pagesSettingsSite.shares.noSegment": "কোনো সংরক্ষিত সেগমেন্ট নয়",
+  "pagesSettingsSite.shares.showGoalNames": "লক্ষ্যগুলোর নাম দেখান",
+  "pagesSettingsSite.shares.goalNamesHint": "এই বিকল্পটি চালু থাকলে যাঁরা এই লিঙ্কটি খুলবেন, তাঁরা সবাই লক্ষ্য বিভাগে লক্ষ্যগুলোর নাম দেখতে পাবেন। লক্ষ্যগুলোর নিয়ম গোপন থাকবে।",
   "pagesSettingsSite.shares.allowEmbedding": "এম্বেড করার অনুমতি দিন",
   "pagesSettingsSite.shares.allowedOrigins": "অনুমোদিত অরিজিন",
   "pagesSettingsSite.shares.anyOrigin": "যেকোনো অরিজিনে এম্বেড করার অনুমতি দিন",

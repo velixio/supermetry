@@ -3504,6 +3504,8 @@
   "pagesSettingsSite.shares.segment": "Segmen tersimpan",
   "pagesSettingsSite.shares.segmentTip": "Segmen disalin sebagai snapshot saat tautan dibuat.",
   "pagesSettingsSite.shares.noSegment": "Tidak ada segmen tersimpan",
+  "pagesSettingsSite.shares.showGoalNames": "Tampilkan nama sasaran",
+  "pagesSettingsSite.shares.goalNamesHint": "Jika opsi ini diaktifkan, siapa pun yang membuka tautan ini dapat melihat nama sasaran di bagian Sasaran. Aturan sasaran tetap bersifat pribadi.",
   "pagesSettingsSite.shares.allowEmbedding": "Izinkan penyematan",
   "pagesSettingsSite.shares.allowedOrigins": "Origin yang diizinkan",
   "pagesSettingsSite.shares.anyOrigin": "Izinkan penyematan di origin mana pun",

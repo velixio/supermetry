@@ -59,12 +59,13 @@ type EmbedConfig struct {
 }
 
 type Config struct {
-	Sections  []Section    `json:"sections"`
-	Filters   []api.Filter `json:"filters,omitempty"`
-	SegmentID *int64       `json:"segment_id,omitempty"`
-	Date      DateConfig   `json:"date"`
-	Theme     Theme        `json:"theme"`
-	Embed     EmbedConfig  `json:"embed"`
+	Sections      []Section    `json:"sections"`
+	Filters       []api.Filter `json:"filters,omitempty"`
+	SegmentID     *int64       `json:"segment_id,omitempty"`
+	Date          DateConfig   `json:"date"`
+	Theme         Theme        `json:"theme"`
+	Embed         EmbedConfig  `json:"embed"`
+	ShowGoalNames bool         `json:"show_goal_names,omitempty"`
 }
 
 func LegacyConfig() Config {
