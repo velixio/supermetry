@@ -93,3 +93,25 @@ test('the chart of a shared dashboard shows a long range and fits a 320 px windo
     }
   }
 })
+
+test('a shared dashboard waits when it gets too many requests, and then loads by itself', async ({ page, owner }) => {
+  let refused = 0
+  const open = new Set<string>()
+  const refuse = (retryAfter: string) => ({ status: 429, headers: { 'Retry-After': retryAfter }, contentType: 'application/problem+json', body: JSON.stringify({ title: 'Rate limit exceeded', status: 429, detail: 'retry after the indicated delay' }) })
+  await page.route(/\/api\/private\/share\/[^/]+\/(stats\/summary|query)$/, async (route) => {
+    const what = route.request().method() === 'GET' ? 'summary' : (route.request().postDataJSON() as { section: string }).section
+    if (open.has(what)) return route.continue()
+    open.add(what)
+    refused += 1
+    return route.fulfill(refuse(what === 'summary' ? '2' : '3'))
+  })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto(`/share/${owner.shareSlug}`)
+  await expect(page.getByRole('heading', { name: 'Too many requests' })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('The missing parts load by themselves')
+  await expect(page.getByRole('status')).toBeEmpty({ timeout: 10_000 })
+  await expect(page.locator('section[aria-busy="true"]')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Shared dashboard' })).toBeVisible()
+  expect(refused).toBeGreaterThan(2)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})

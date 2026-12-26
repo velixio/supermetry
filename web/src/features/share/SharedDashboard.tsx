@@ -170,6 +170,16 @@ function PasswordPrompt({
   )
 }
 
+/** Only the limit of the server is worth another try; a wrong link stays wrong. */
+const retry = (_failures: number, error: Error) => error instanceof ShareProblem && error.status === 429
+const waitSeconds = (error: Error) => error instanceof ShareProblem && error.retryAfter ? error.retryAfter : 60
+const retryDelay = (_failures: number, error: Error) => waitSeconds(error) * 1000
+
+/** The minutes until the last of these requests is sent again, or 0 if none of them was refused. */
+function waitMinutes(queries: { isPending: boolean; failureReason: Error | null }[]): number {
+  return Math.max(0, ...queries.map(({ isPending, failureReason }) => isPending && failureReason ? Math.ceil(waitSeconds(failureReason) / 60) : 0))
+}
+
 export function SharedDashboard({
   slug,
   loadSummary = loadShareSummary,
@@ -180,14 +190,16 @@ export function SharedDashboard({
   const summary = useQuery({
     queryKey: ['share', slug, 'summary', '7d'],
     queryFn: () => loadSummary(slug),
-    retry: false,
+    retry,
+    retryDelay,
   })
   const enabledSections = (summary.data?.sections ?? []).filter((section): section is Exclude<ShareSection, 'kpis'> => section !== 'kpis')
   const sectionQueries = useQueries({
     queries: enabledSections.map((section) => ({
       queryKey: ['share', slug, 'section', section],
       queryFn: () => loadSection(slug, section),
-      retry: false,
+      retry,
+      retryDelay,
     })),
   })
 
@@ -234,6 +246,18 @@ export function SharedDashboard({
     )
   }
 
+  const pageWait = waitMinutes([summary]), sectionsWait = waitMinutes(sectionQueries)
+  if (pageWait) {
+    return (
+      <main className="grid min-h-dvh place-items-center px-6">
+        <div className="max-w-md">
+          <h1 className="text-2xl font-semibold tracking-tight">{t.tooManyTitle}</h1>
+          <p role="alert" className="mt-2 text-sm text-muted-foreground">{t.tooManyPage(pageWait)}</p>
+        </div>
+      </main>
+    )
+  }
+
   return (
     <main className={`mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-8 px-4 py-8 sm:px-6 ${summary.data?.transparent_background ? 'bg-transparent' : 'bg-background'}`}>
       <header className="flex items-end justify-between gap-4">
@@ -264,6 +288,8 @@ export function SharedDashboard({
           </div>
         ))}
       </section> : null}
+      {/* One note for all sections. It is always there, so that a screen reader reads out what comes into it. */}
+      <p role="status" className="text-sm text-muted-foreground empty:-mt-8">{sectionsWait ? t.tooManySections(sectionsWait) : null}</p>
       {enabledSections.length ? (
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           {enabledSections.map((section, index) => (
