@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
 type State = {
-  uploads: Array<{ text: string; trigger: string | null; page: string | null; sequence: string | null }>;
+  uploads: Array<{ text: string; trigger: string | null; page: string | null; sequence: string | null; version: string | null }>;
   starts: number;
+  started: Array<{ u?: string; c?: boolean }>;
   cssPuts: Array<{ hash: string; text: string }>;
   refused: Array<{ status: number; at: number }>;
 };
@@ -351,22 +352,219 @@ test("stops when the server keeps refusing", async ({ page }) => {
   expect((await state(page)).refused.length).toBe(4);
 });
 
-test("ends at once when the settings no longer allow the recording", async ({ page }) => {
+// Lets time pass in steps, so that what a page asks for can arrive.
+async function wait(page: Page, seconds: number) {
+  for (let i = 0; i < seconds; i += 5) {
+    await page.clock.runFor(5_000);
+    await page.waitForTimeout(20);
+  }
+}
+
+// The settings of the project change while the page is recorded: the server refuses the next
+// part, and answers the next starts like this.
+async function changeSettings(page: Page, next: Array<{ status?: number; m?: string; v?: string; mask?: boolean }>, answers = [403]) {
   await page.clock.install();
   await page.goto("/full");
   await page.clock.runFor(1_000);
   await pass(page, 1);
-  await page.request.post("/test/answers", { data: Array(20).fill(403) });
-  await page.locator("#ordinary").fill("first");
+  await page.request.post("/test/settings", { data: next });
+  await page.request.post("/test/answers", { data: answers });
+  await page.locator("#ordinary").fill("typed-under-the-old-settings");
   await pass(page, 2);
-  for (let i = 0; i < 6; i++) {
-    await page.locator("#ordinary").fill(`more ${i}`);
-    await page.clock.runFor(10_000);
-  }
-  await page.evaluate(() => history.pushState({}, "", "/another"));
-  await page.clock.runFor(10_000);
+}
+
+const show = (page: Page, text: string) => page.evaluate((value) => { document.querySelector("#ready")!.textContent = value; }, text);
+const consent = (page: Page, granted: boolean) => page.evaluate((value) => (window.supermetry as unknown as { consent(granted: boolean): void }).consent(value), granted);
+
+async function hide(page: Page, hidden: boolean) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+
+test("begins a new recording with the new settings", async ({ page }) => {
+  await changeSettings(page, [{ v: "new-policy", mask: true }]);
+  await show(page, "shown-while-nothing-is-recorded");
+  await wait(page, 30);
+  expect((await state(page)).starts).toBe(1);
+  await show(page, "shown-before-the-new-recording");
+  await wait(page, 70);
+  await pass(page, 3);
+  await show(page, "shown-in-the-new-recording");
+  await pass(page, 4);
+
   const { uploads, refused, starts } = await state(page);
-  expect([uploads.length, refused.length, starts]).toEqual([1, 1, 1]);
+  expect([refused.length, starts]).toEqual([1, 2]);
+  const [first, ...later] = uploads;
+  expect(first.version).toBe("test-policy");
+  expect(later.length).toBeGreaterThan(1);
+  expect(later.map((part) => part.version)).toEqual(later.map(() => "new-policy"));
+  expect([later[0].page, later[0].sequence]).toEqual(["1", "0"]);
+  expect(later.slice(1).every((part) => part.page === "0")).toBe(true);
+  expect(types(later[0].text).slice(0, 2)).toEqual([4, 2]);
+  const text = later.map((part) => part.text).join("");
+  expect(text).not.toMatch(/typed-under|shown-/);
+  expect(text).toContain("*".repeat("shown-in-the-new-recording".length));
+  // One snapshot: only one recorder is running.
+  expect(types(text).filter((type) => type === 2)).toHaveLength(1);
+});
+
+test("stays quiet when the new settings do not record the visitor", async ({ page }) => {
+  await changeSettings(page, [{ m: "off", v: "new-policy" }]);
+  await wait(page, 400);
+  await page.evaluate(() => history.pushState({}, "", "/another"));
+  await wait(page, 20);
+  const { uploads, refused, starts } = await state(page);
+  expect([uploads.length, refused.length, starts]).toEqual([1, 1, 2]);
+
+  // A consent that is given later begins a recording.
+  await consent(page, true);
+  await expect.poll(async () => (await state(page)).starts).toBe(3);
+  expect((await state(page)).started[2].c).toBe(true);
+});
+
+test("does not record while the server still has the old settings", async ({ page }) => {
+  await changeSettings(page, []);
+  await wait(page, 600);
+  const { uploads, refused, starts } = await state(page);
+  expect([uploads.length, refused.length, starts]).toEqual([1, 1, 4]);
+});
+
+test("ends quietly when parts are refused for ever", async ({ page }) => {
+  await changeSettings(page, ["a", "b", "c", "d", "e"].map((v) => ({ v })), Array(20).fill(403));
+  for (let i = 0; i < 6; i++) {
+    await show(page, `more ${i}`);
+    await wait(page, 100);
+  }
+  const { uploads, refused, starts } = await state(page);
+  expect([uploads.length, refused.length, starts]).toEqual([1, 4, 4]);
+});
+
+test("asks again when the server is away", async ({ page }) => {
+  await changeSettings(page, [{ status: 503 }, { status: 429 }, { v: "new-policy" }]);
+  await wait(page, 300);
+  const { uploads, starts } = await state(page);
+  expect(starts).toBe(4);
+  expect(uploads[1].version).toBe("new-policy");
+});
+
+test("does not ask again when the server refuses the page", async ({ page }) => {
+  await changeSettings(page, [{ status: 400 }]);
+  await wait(page, 300);
+  expect((await state(page)).starts).toBe(2);
+});
+
+test("a consent that is withdrawn ends the pause, and one that is given again starts one recorder", async ({ page }) => {
+  await changeSettings(page, [{ v: "new-policy", mask: true }]);
+  await wait(page, 10);
+  await consent(page, false);
+  await wait(page, 200);
+  expect((await state(page)).starts).toBe(1);
+
+  await consent(page, true);
+  await expect.poll(async () => (await state(page)).starts).toBe(2);
+  await wait(page, 200);
+  const { uploads, starts } = await state(page);
+  expect(starts).toBe(2);
+  expect(uploads.filter((part) => part.page === "1")).toHaveLength(2);
+});
+
+test("a consent that is withdrawn and given again while the page asks starts one recorder", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let asked = 0;
+  await changeSettings(page, [{ v: "new-policy" }, { v: "new-policy" }]);
+  await page.route("**/api/replay/start*", async (route) => {
+    if (++asked === 1) await held;
+    await route.continue();
+  });
+  await wait(page, 100);
+  expect(asked).toBe(1);
+  await consent(page, false);
+  await consent(page, true);
+  await expect.poll(() => asked).toBe(2);
+  release();
+  await expect.poll(async () => (await state(page)).starts).toBe(3);
+  await wait(page, 60);
+  const { uploads } = await state(page);
+  expect(uploads.filter((part) => part.page === "1")).toHaveLength(2);
+});
+
+for (const signal of ["globalPrivacyControl", "doNotTrack"] as const) {
+  test(`${signal} during the pause ends it`, async ({ page }) => {
+    await changeSettings(page, [{ v: "new-policy" }]);
+    await page.evaluate((name) => Object.defineProperty(navigator, name, { configurable: true, get: () => name === "globalPrivacyControl" ? true : "1" }), signal);
+    await wait(page, 300);
+    expect((await state(page)).starts).toBe(1);
+  });
+}
+
+test("a page in the background asks when it is visible again", async ({ page }) => {
+  await changeSettings(page, [{ v: "new-policy" }]);
+  await hide(page, true);
+  await wait(page, 200);
+  expect((await state(page)).starts).toBe(1);
+  await hide(page, false);
+  await expect.poll(async () => (await state(page)).starts).toBe(2);
+  await hide(page, true);
+  await hide(page, false);
+  await wait(page, 100);
+  expect((await state(page)).starts).toBe(2);
+});
+
+test("a visitor who comes back early does not shorten the pause", async ({ page }) => {
+  await changeSettings(page, [{ v: "new-policy" }]);
+  await hide(page, true);
+  await hide(page, false);
+  await wait(page, 30);
+  expect((await state(page)).starts).toBe(1);
+});
+
+test("asks for the address that a single-page app shows by then", async ({ page }) => {
+  await changeSettings(page, [{ v: "new-policy" }]);
+  await page.evaluate(() => history.pushState({}, "", "/another"));
+  await wait(page, 120);
+  const { uploads, started } = await state(page);
+  expect(started.map(({ u }) => new URL(u!).pathname)).toEqual(["/full", "/another"]);
+  expect(uploads.filter((part) => part.page === "1")).toHaveLength(2);
+});
+
+test("leaving the page ends the pause", async ({ page }) => {
+  await changeSettings(page, [{ v: "new-policy" }]);
+  await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+  await wait(page, 200);
+  expect((await state(page)).starts).toBe(1);
+});
+
+test("a recording that ended before its last part was refused does not begin again", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/full");
+  await page.clock.runFor(1_000);
+  await pass(page, 1);
+  await page.request.post("/test/answers", { data: [403] });
+  await page.locator("#ordinary").fill("last");
+  await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+  await expect.poll(async () => (await state(page)).refused.length).toBe(1);
+  await wait(page, 200);
+  expect((await state(page)).starts).toBe(1);
+});
+
+test("each tab of a visitor waits for itself", async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+  for (const [tab, random] of [[page, 0], [other, 0.9]] as const) await tab.addInitScript((value) => { Math.random = () => value; }, random);
+  await page.clock.install(); // for all tabs
+  for (const tab of [page, other]) await tab.goto("/full");
+  await expect.poll(async () => (await state(page)).starts).toBe(2);
+  await page.request.post("/test/answers", { data: [403, 403] });
+  await page.request.post("/test/settings", { data: [{ v: "new-policy" }, { v: "new-policy" }] });
+  await pass(page, 2);
+  expect((await state(page)).refused).toHaveLength(2);
+  await wait(page, 50);
+  expect((await state(page)).starts).toBe(3);
+  await wait(page, 50);
+  expect((await state(page)).starts).toBe(4);
 });
 
 test("a withdrawn consent also ends a recording that waits", async ({ page }) => {

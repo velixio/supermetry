@@ -1,7 +1,10 @@
-type Upload = { text: string; trigger: string | null; page: string | null; sequence: string | null };
+type Upload = { text: string; trigger: string | null; page: string | null; sequence: string | null; version: string | null };
 
 let uploads: Upload[] = [];
 let starts = 0;
+// What was asked at each start, and the answers of the next ones, over the usual one.
+let started: Array<{ u?: string; c?: boolean }> = [];
+let settings: Array<{ status?: number; m?: string; v?: string; mask?: boolean }> = [];
 let cssPuts: Array<{ hash: string; text: string }> = [];
 let failCSSPut = false;
 // Answers of the next parts that are not stored; 0 closes the connection.
@@ -43,7 +46,10 @@ Bun.serve({
     }
     if (url.pathname === "/api/replay/start" && request.method === "POST") {
       starts++;
-      const body = await request.json() as { u?: string };
+      const body = await request.json() as { u?: string; c?: boolean };
+      started.push(body);
+      const { status, ...changed } = settings.shift() ?? {};
+      if (status) return new Response(null, { status });
       failCSSPut = body.u?.includes("/css-fail") ?? false;
       const mode = body.u?.includes("/trigger") ? "trigger" : "full";
       return Response.json({
@@ -51,6 +57,7 @@ Bun.serve({
         v: "test-policy",
         mask: body.u?.includes("/masked") ?? false,
         t: { e: true, r: true, u: body.u?.includes("/url-spa") ? ["*checkout*"] : [], x: !body.u?.includes("/manual-off") },
+        ...changed,
       });
     }
     if (url.pathname === "/api/replay/chunk" && request.method === "POST") {
@@ -65,6 +72,7 @@ Bun.serve({
         trigger: url.searchParams.get("t"),
         page: url.searchParams.get("p"),
         sequence: url.searchParams.get("q"),
+        version: url.searchParams.get("v"),
       });
       return new Response(null, { status: 202 });
     }
@@ -79,15 +87,21 @@ Bun.serve({
     if (url.pathname === "/test/reset" && request.method === "POST") {
       uploads = [];
       starts = 0;
+      started = [];
+      settings = [];
       cssPuts = [];
       failCSSPut = false;
       answers = [];
       refused = [];
       return new Response(null, { status: 204 });
     }
-    if (url.pathname === "/test/state") return Response.json({ uploads, starts, cssPuts, refused });
+    if (url.pathname === "/test/state") return Response.json({ uploads, starts, started, cssPuts, refused });
     if (url.pathname === "/test/answers" && request.method === "POST") {
       answers = await request.json() as number[];
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/test/settings" && request.method === "POST") {
+      settings = await request.json() as typeof settings;
       return new Response(null, { status: 204 });
     }
     if (["/full", "/full/masked", "/full/css", "/full/css-fail", "/trigger", "/save-data", "/consent-always", "/trigger/manual-off", "/trigger/url-spa", "/trigger/huge"].includes(url.pathname)) return fixture(url.pathname);
