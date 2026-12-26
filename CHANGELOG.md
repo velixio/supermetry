@@ -20,6 +20,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Voice controls can now find invitation and other dashboard buttons by their visible labels in every language.
 - After a language change and reload, the dashboard follows a switch back to the previous language in another tab.
 - The live visitor count in the header stays up to date after the computer wakes from sleep.
+- Breakdowns: a name that is only a number, like the OS version 18 for past days or such a source in imported data, is no longer counted under another name.
+- Export of a project: `devices.csv` has the right device names. Before, computers had no name, phones were called desktop and tablets mobile. The numbers were right. Export again if you use this file.
 - Dashboards keep the date range tip for imported data and refresh visitor counts after the first event.
 - Dashboard cards now say when a project is waiting for its first event.
 - New dashboards show one link to the installation steps.

@@ -124,7 +124,7 @@ func (e *Engine) queryImported(ctx context.Context, req Normalized, _ *time.Time
 	} else if len(dimensions) == 0 {
 		querySQL += " having count(*)>0"
 	}
-	rows, err := e.executeAggregate(ctx, querySQL, builder.args, req.Dimensions)
+	rows, err := e.executeAggregate(ctx, querySQL, builder.args, req.Dimensions, resolvedDimensions)
 	if err != nil {
 		return nil, false, fmt.Errorf("query imported aggregates: %w", err)
 	}

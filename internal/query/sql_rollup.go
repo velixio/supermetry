@@ -66,7 +66,7 @@ func (e *Engine) queryRollup(ctx context.Context, req Normalized, part Part) ([]
 		totalSums := append([]string(nil), baseSums...)
 		totalSums[6], totalSums[7] = "0::int8", "0::int8"
 		querySQL := aggregateSQL(nil, totalSums, "rollup_day", "site_id="+siteArg+" and day between "+fromArg+"::date and "+toArg+"::date")
-		return e.executeAggregate(ctx, querySQL, builder.args, nil)
+		return e.executeAggregate(ctx, querySQL, builder.args, nil, resolvedDimensions)
 	}
 	if req.Dimensions[0] == "time" {
 		fromArg := builder.arg(dateParam(part.From))
@@ -74,7 +74,7 @@ func (e *Engine) queryRollup(ctx context.Context, req Normalized, part Part) ([]
 		timeSums := append([]string(nil), baseSums...)
 		timeSums[6], timeSums[7] = "0::int8", "0::int8"
 		querySQL := aggregateSQL([]string{"to_char(day, 'YYYY-MM-DD')"}, timeSums, "rollup_day", "site_id="+siteArg+" and day between "+fromArg+"::date and "+toArg+"::date")
-		return e.executeAggregate(ctx, querySQL, builder.args, req.Dimensions)
+		return e.executeAggregate(ctx, querySQL, builder.args, req.Dimensions, resolvedDimensions)
 	}
 	code, ok := rollupDimensionCodes[req.Dimensions[0]]
 	if !ok {
@@ -147,7 +147,7 @@ where r.site_id=`+siteArg+` and r.dim=`+dimArg)
 		where = "value_id<>0"
 	}
 	querySQL := aggregateSQL([]string{dimensionText}, baseSums, "("+strings.Join(inputs, " union all ")+") r", where)
-	return e.executeAggregate(ctx, querySQL, builder.args, req.Dimensions)
+	return e.executeAggregate(ctx, querySQL, builder.args, req.Dimensions, resolvedDimensions)
 }
 
 func rollupValueText(column, dimension string) string {

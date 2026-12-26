@@ -289,7 +289,7 @@ func (e *Engine) queryGoalRevenue(ctx context.Context, req Normalized, part Part
 		if buildErr != nil {
 			return nil, buildErr
 		}
-		if rows, err = e.executeAggregate(ctx, querySQL, args, req.Dimensions); err != nil {
+		if rows, err = e.executeAggregate(ctx, querySQL, args, req.Dimensions, resolvedDimensions); err != nil {
 			return nil, fmt.Errorf("query goal revenue: %w", err)
 		}
 	} else if rows, err = e.queryClosedChunks(ctx, req, part, buildCustomClosedSQL, "goal revenue"); err != nil {
