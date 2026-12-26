@@ -35,7 +35,7 @@ import { fmt } from '../lib/format'
 import type { Compare } from '../lib/search'
 import { useTimeseries, type StatsQuery } from '../lib/stats'
 import { en } from '../messages/en'
-import { lastBucketIsPartial, splitSeries } from '@/lib/chart-ranges'
+import { hasLonePoint, lastBucketIsPartial, splitSeries } from '@/lib/chart-ranges'
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion'
 import { dashboardView } from '@/messages/dashboardView'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
@@ -45,6 +45,9 @@ import { shellDashboard } from '@/messages/shellDashboard'
 export { autoInterval, type ChartInterval } from '@/lib/chart'
 
 type ChartMetric = StatsQuery['metrics'][number]
+
+/** Whole things: half a visitor on the axis makes no sense. */
+const countMetrics: ReadonlySet<ChartMetric> = new Set<ChartMetric>(['visitors', 'visits', 'pageviews', 'events', 'conversions'])
 
 type MainChartProps = {
   query: StatsQuery
@@ -355,6 +358,7 @@ export function MainChart({
   const lastBucket = points[points.length - 1]?.time
   const partialLast = lastBucketIsPartial(lastBucket, query.dateRange.to, resolvedInterval, now ?? new Date(), timezone)
   const drawn = splitSeries(points, partialLast)
+  const loneDot = hasLonePoint(drawn) ? { r: 4, fill: 'var(--chart-1)', strokeWidth: 0 } : false
   const noDataCount = drawn.filter((point) => point.noData).length
   const trackingStarted = noDataCount > 0 ? drawn[noDataCount]?.time : undefined
   // Annotations are placed across the drawn days only.
@@ -462,7 +466,7 @@ export function MainChart({
                 />
               ) : null}
               <XAxis dataKey="time" axisLine={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} tickLine={false} tickMargin={8} interval="preserveStartEnd" minTickGap={xTickGap(chartWidth)} tickFormatter={(value) => axisBucketLabel(String(value), resolvedInterval, timezone)} />
-              <YAxis axisLine={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} tickLine={false} tickMargin={8} width={44} />
+              <YAxis allowDecimals={!countMetrics.has(chartMetric)} axisLine={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} tickLine={false} tickMargin={8} width={44} />
               <Tooltip
                 cursor={{ stroke: 'var(--muted-foreground)', strokeWidth: 1, strokeDasharray: '3 3' }}
                 content={<ChartHoverCard metric={chartMetric} interval={resolvedInterval} timezone={timezone} showComparison={comparing} />}
@@ -470,6 +474,7 @@ export function MainChart({
               <Area
                 type="linear"
                 dataKey="solid"
+                dot={loneDot}
                 fill="url(#main-chart-fill)"
                 isAnimationActive={!reducedMotion}
                 stroke="var(--chart-1)"
@@ -480,7 +485,7 @@ export function MainChart({
                 <Line
                   type="linear"
                   dataKey="partial"
-                  dot={false}
+                  dot={loneDot}
                   isAnimationActive={!reducedMotion}
                   stroke="var(--chart-1)"
                   strokeDasharray="5 4"
