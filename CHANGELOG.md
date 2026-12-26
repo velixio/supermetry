@@ -63,6 +63,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Saved dashboards: the button to edit the dashboard is wide enough for a finger on a phone.
 - Weekly rhythm: the weekdays, hours and dates, and the first day of the week, follow the language of the dashboard. Before, they followed that of the browser.
 - Shared dashboards: the range, the column names, the weekdays, hours and countries are in the language of the page, and the page names the time zone of the project when the browser has another one. The answer of the API for a shared dashboard has the new fields `timezone` and `date`.
+- App Monitoring: the page of a crash whose dump could not be read no longer says that source maps are missing.
 
 ## v0.2.0 (2026-12-25)
 

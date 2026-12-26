@@ -75,6 +75,11 @@ describe('missing symbols banner', () => {
     expect(screen.getByRole('link', { name: 'Symbols settings' })).toHaveAttribute('href', '/app/$org/$site/settings/symbols')
   })
 
+  it('asks for no source maps when there is no frame, as for a crash dump that could not be read', () => {
+    render(<EventBodyView body={{ platform: 'native', level: 'fatal', symbolication: 'missing' }} />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('keeps the source map banner for events without missing images and shows nothing when resolved', () => {
     render(<EventBodyView body={{ ...body, symbolication: 'missing' }} />)
     expect(screen.getByRole('status', { name: 'Source maps' })).toBeInTheDocument()
