@@ -1,5 +1,6 @@
 import { render, type RenderOptions } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useState, type ReactNode } from 'react'
 import { AuthorizationProvider } from '@/lib/authorization'
 import { renderWithRouter } from './renderWithRouter'
 
@@ -11,12 +12,15 @@ export const testCapabilities = [
 ]
 
 export function Authorized({ children }: { children: ReactNode }) {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   return (
-    <AuthorizationProvider
-      membership={{ effective_capabilities: testCapabilities }}
-    >
-      {children}
-    </AuthorizationProvider>
+    <QueryClientProvider client={client}>
+      <AuthorizationProvider
+        membership={{ effective_capabilities: testCapabilities }}
+      >
+        {children}
+      </AuthorizationProvider>
+    </QueryClientProvider>
   )
 }
 

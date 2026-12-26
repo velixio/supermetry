@@ -33,6 +33,7 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { CohortMenuItems, isCohortFilter, useCohortFilterName } from '@/features/cohorts/FilterBarCohorts'
+import { isGoalFilter, namedGoalFilter, useGoalName } from '@/features/goals/goalNames'
 import { useDeleteSegment, useSaveSegment, useSegments } from '@/features/segments/api'
 import type { Segment } from '@/features/segments/types'
 import { useCapability } from '@/lib/authorization'
@@ -133,15 +134,17 @@ export function FilterChip({ filter, text, label, onRemove, size, variant, inRow
 export function FilterChips({ siteId, filters, onRemove, inRow }: Pick<FilterBarProps, 'siteId' | 'filters' | 'onRemove'> & Pick<FilterChipProps, 'inRow'>) {
   const t = shellFilters.bar
   const cohortName = useCohortFilterName(siteId, filters)
+  const goalName = useGoalName(siteId, filters.some(isGoalFilter))
   return filters.map((filter, index) => {
+    const named = namedGoalFilter(filter, goalName)
     const cohort = isCohortFilter(filter) ? { name: cohortName(filter) } : undefined
     return (
       <FilterChip
         key={`${filter.dimension}:${filter.operator}:${filter.values.join(',')}:${index}`}
         filter={filter}
         inRow={inRow}
-        label={cohort ? interpolate(t.removeCohortFilter, cohort) : removeFilterText(filter)}
-        text={cohort ? interpolate(t.cohortFilter, cohort) : filterText(filter)}
+        label={cohort ? interpolate(t.removeCohortFilter, cohort) : removeFilterText(named)}
+        text={cohort ? interpolate(t.cohortFilter, cohort) : filterText(named)}
         variant="secondary"
         onRemove={() => onRemove(index)}
       />

@@ -91,7 +91,8 @@ export function nextInspect(current: InspectTarget | undefined, target: InspectT
 
 export function inspectFilter(target: InspectTarget): Filter | undefined {
   if (target.dimension === 'weekday_hour') return undefined
-  return { dimension: target.dimension, operator: 'is', values: [...target.values] }
+  // Reports name a goal by its number, and only the filter goal_id takes one; the filter goal takes the name of an event.
+  return { dimension: target.dimension === 'goal' ? 'goal_id' : target.dimension, operator: 'is', values: [...target.values] }
 }
 
 /** Anonymous sites inspect only values they could also filter by; a Weekly rhythm cell exposes nothing the grid does not show. */

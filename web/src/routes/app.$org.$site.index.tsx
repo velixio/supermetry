@@ -19,6 +19,7 @@ import { Button } from '../components/ui/button'
 import { ViewOptionsMenu } from '../components/ViewOptionsMenu'
 import { Skeleton } from '../components/ui/skeleton'
 import { useShortcuts } from '../lib/shortcuts'
+import { isGoalFilter, namedGoalFilter, useGoalName } from '../features/goals/goalNames'
 import { filterText, removeFilterText } from '../lib/filterText'
 import { type StatsQuery } from '../lib/stats'
 import {
@@ -30,7 +31,7 @@ import {
   resolveRange,
   type Filter,
 } from '../lib/search'
-import { activeInspectTarget, inspectAllowed, nextInspect, parseInspectSearch, serializeInspect, withoutInspect, type InspectControl, type InspectTarget } from '../lib/inspect'
+import { activeInspectTarget, inspectAllowed, nextInspect, parseInspect, parseInspectSearch, serializeInspect, withoutInspect, type InspectControl, type InspectTarget } from '../lib/inspect'
 import { DashboardPanels } from '@/components/DashboardPanels'
 import { Inspector, inspectorDimensionLabel, inspectorTitle } from '@/components/Inspector'
 import { en } from '../messages/en'
@@ -182,6 +183,9 @@ function WebDashboardStateRoute() {
         compare: search.compare === 'off' ? 'previous_period' : 'off',
       }),
   })
+
+  const namesGoal = parseInspect(search.inspect)?.dimension === 'goal' || filters.some(isGoalFilter)
+  const goalName = useGoalName(site?.id ?? 0, namesGoal && site !== undefined && trackingPolicyKnown(site) && !isAnonymousTracking(site))
 
   if (!site) return <PageContainer><PageHeader title={en.navigation.dashboard} /><p className="sr-only">{en.loadingDashboard}</p></PageContainer>
 
@@ -336,7 +340,7 @@ function WebDashboardStateRoute() {
           />}
           chips={filters.length === 0 ? null : <div className="flex flex-wrap items-center gap-2">
             {anonymous
-              ? filters.map((filter, index) => <FilterChip key={index} filter={filter} label={removeFilterText(filter)} size="sm" text={filterText(filter)} variant="outline" onRemove={() => removeFilterAt(index)} />)
+              ? filters.map((filter, index) => <FilterChip key={index} filter={filter} label={removeFilterText(namedGoalFilter(filter, goalName))} size="sm" text={filterText(namedGoalFilter(filter, goalName))} variant="outline" onRemove={() => removeFilterAt(index)} />)
               : <FilterChips filters={filters} siteId={site.id} onRemove={removeFilterAt} />}
           </div>}
         />
@@ -399,7 +403,7 @@ function WebDashboardStateRoute() {
           returnFocusRef={inspectorOrigin}
           inspector={inspectTarget ? {
             key: serializeInspect(inspectTarget),
-            title: inspectorTitle(inspectTarget, sourcesKept(site)),
+            title: inspectorTitle(inspectTarget, sourcesKept(site), goalName),
             dimension: inspectorDimensionLabel(inspectTarget.dimension),
             onClose: closeInspector,
             body: (
