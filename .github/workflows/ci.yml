@@ -482,16 +482,6 @@ jobs:
           export CHROME
           bunx playwright test --reporter=list
 
-      # Traces, screenshots and videos of failed tests, also when the job hits its time limit. They hold only what the tests made up on this machine.
-      - name: Keep the traces of failed browser tests
-        if: ${{ !success() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-failures-${{ matrix.group }}
-          path: web/test-results
-          if-no-files-found: ignore
-          retention-days: 5
-
       # The server gets its sign-in provider from the settings, so these need servers of their own.
       - name: End-to-end single sign-on
         if: matrix.group == 'c'
@@ -502,6 +492,19 @@ jobs:
         run: |
           bunx playwright test e2e/sso.spec.ts --reporter=list --workers=1
           SUPERMETRY_PASSWORD_SIGNIN=false bunx playwright test e2e/sso-only.spec.ts --reporter=list --workers=1
+
+      # Traces, screenshots and videos of failed tests, also when the job hits its time limit. They hold only what the tests made up on this machine.
+      # Stays the last step, or those of the steps after it are lost.
+      - name: Keep the traces of failed browser tests
+        if: ${{ !success() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failures-${{ matrix.group }}
+          path: |
+            web/test-results
+            internal/replay/static/test-results
+          if-no-files-found: ignore
+          retention-days: 5
 
   ci-ok:
     name: CI OK

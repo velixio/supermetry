@@ -6,6 +6,7 @@ import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { StatusChip, type StatusChipVariant } from '@/components/StatusChip'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -21,7 +22,7 @@ import { ExportScheduleForm } from './ExportScheduleForm'
 import { SettingsBundle } from './SettingsBundle'
 import type { ExportRun, ExportSchedule } from './types'
 
-type Site = { id: number; name: string }
+type Site = { id: number; name: string; timezone?: string }
 
 type Chip = { label: string; variant: StatusChipVariant }
 
@@ -154,7 +155,7 @@ export function ExportsPage({ orgId, role, sites }: { orgId: number; role: strin
         onOpenChange={(open) => { if (!open) setEditing(null) }}
         onSaved={refresh}
       />
-      <RunHistory orgId={orgId} schedule={history} onClose={() => setHistory(null)} />
+      <RunHistory orgId={orgId} schedule={history} timeZone={sites.find((site) => site.id === history?.site_id)?.timezone ?? 'UTC'} onClose={() => setHistory(null)} />
       <ConfirmDangerDialog
         trigger={<span hidden />}
         open={deleting !== null}
@@ -173,7 +174,8 @@ export function ExportsPage({ orgId, role, sites }: { orgId: number; role: strin
   )
 }
 
-function RunHistory({ orgId, schedule, onClose }: { orgId: number; schedule: ExportSchedule | null; onClose: () => void }) {
+/** The times are in the zone of the project. An export of all projects has none; the server plans every run in UTC. */
+function RunHistory({ orgId, schedule, timeZone, onClose }: { orgId: number; schedule: ExportSchedule | null; timeZone: string; onClose: () => void }) {
   const t = uiSettings.exports
   const runs = useQuery({
     queryKey: ['export-runs', orgId, schedule?.id],
@@ -186,7 +188,8 @@ function RunHistory({ orgId, schedule, onClose }: { orgId: number; schedule: Exp
       <SheetContent className="sm:max-w-lg">
         <SheetHeader>
           <SheetTitle>{t.historyTitle(schedule?.name ?? '')}</SheetTitle>
-          <SheetDescription>{schedule ? t.nextRun(fmt.date(schedule.next_run_at, 'UTC')) : ''}</SheetDescription>
+          <SheetDescription>{schedule ? t.nextRun(fmt.dateTime(schedule.next_run_at, timeZone)) : ''}</SheetDescription>
+          <OtherZone timeZone={timeZone} />
         </SheetHeader>
         <div className="px-4 pb-4">
           {runs.isSuccess && runs.data.runs.length === 0 ? <p className="text-sm text-muted-foreground">{t.historyEmpty}</p> : null}
@@ -195,7 +198,7 @@ function RunHistory({ orgId, schedule, onClose }: { orgId: number; schedule: Exp
               {runs.data.runs.map((item) => (
                 <li key={item.id} className="flex flex-col gap-1 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>{fmt.date(item.started_at, 'UTC')}</span>
+                    <span>{fmt.dateTime(item.started_at, timeZone)}</span>
                     <StatusChip variant={variant[item.status]}>{t.status[item.status]}</StatusChip>
                   </div>
                   <span className="text-xs text-muted-foreground">{item.from_day && item.to_day ? `${item.from_day} → ${item.to_day} · ` : ''}{fmt.bytes(item.bytes)}</span>

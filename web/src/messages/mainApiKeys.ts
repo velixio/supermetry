@@ -17,7 +17,7 @@ export const mainApiKeys = {
   onlySites: 'Only these projects',
   sitesRequired: 'Select at least one project',
   expiry: 'Expiry date',
-  expiryDescription: 'Optional. The key stops working at the start of this date (UTC).',
+  expiryDescription: 'The key stops working at the start of this date (UTC).',
   expiryFuture: 'Expiry date must be in the future',
   never: 'Never',
   active: 'Active',

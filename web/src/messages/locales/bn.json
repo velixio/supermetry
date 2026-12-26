@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "শুধু এই প্রকল্পগুলো",
   "mainApiKeys.sitesRequired": "কমপক্ষে একটি প্রকল্প বেছে নিন",
   "mainApiKeys.expiry": "মেয়াদ শেষের তারিখ",
-  "mainApiKeys.expiryDescription": "ঐচ্ছিক। এই তারিখের শুরু থেকে কীটি আর কাজ করবে না (UTC)।",
+  "mainApiKeys.expiryDescription": "এই তারিখের শুরু থেকে কীটি আর কাজ করবে না (UTC)।",
   "mainApiKeys.expiryFuture": "মেয়াদ শেষের তারিখ ভবিষ্যতের হতে হবে",
   "mainApiKeys.never": "কখনো নয়",
   "mainApiKeys.active": "সক্রিয়",

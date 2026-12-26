@@ -65,6 +65,14 @@ describe('CreateKeyWizard', () => {
     })))
   })
 
+  it('says that a chosen date counts in UTC', async () => {
+    const { dialog } = renderWizard()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
+    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Expires' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'On a date I choose' }))
+    expect(within(dialog).getByLabelText('Expiry date')).toHaveAccessibleDescription('The key stops working at the start of this date (UTC).')
+  })
+
   it('sends selected project ids', async () => {
     const { dialog } = renderWizard()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next' }))

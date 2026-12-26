@@ -6,11 +6,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { ApiProblem } from '@/lib/apiProblem'
 
+import { uiSettings } from '@/messages/uiSettings'
+
 import { privateRequest } from '../privateApi'
 import { ExportsPage, isOverdue, scheduleChip } from './ExportsPage'
 import { SettingsBundle } from './SettingsBundle'
 import { draftOf, scheduleBody, type ExportSchedule } from './types'
 
+vi.mock('@/lib/localTime', async (original) => ({ ...await original<typeof import('@/lib/localTime')>(), browserZone: () => 'Europe/Berlin' }))
 vi.mock('../privateApi', () => ({ privateRequest: vi.fn() }))
 const request = vi.mocked(privateRequest)
 
@@ -107,6 +110,23 @@ describe('ExportsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     if (button === 'Confirm') expect(await screen.findByText('Export queued.')).toBeVisible()
     await waitFor(() => expect(menu).toHaveFocus())
+  })
+
+  it.each([
+    [10, 'Asia/Kolkata', /^Next run Nov 19, 2026, 8:30\sAM/, /^Nov 18, 2026, 8:30\sAM/],
+    [11, 'Europe/Berlin', /^Next run Nov 19, 2026, 4:00\sAM/, /^Nov 18, 2026, 4:00\sAM/],
+    [null, 'UTC', /^Next run Nov 19, 2026, 3:00\sAM/, /^Nov 18, 2026, 3:00\sAM/],
+  ])('shows the runs of project %s in %s and names the zone if the browser has another one', async (site_id, zone, next, started) => {
+    request.mockImplementation(async (_method, path) => (path.endsWith('/runs')
+      ? { runs: [{ id: 1, status: 'succeeded', started_at: '2026-11-18T03:00:00Z', from_day: '2026-11-17', to_day: '2026-11-17', bytes: 10 }] }
+      : { schedules: [{ ...schedule, site_id }] }) as never)
+    wrap(<ExportsPage orgId={1} role="owner" sites={[{ id: 10, name: 'Shop', timezone: 'Asia/Kolkata' }, { id: 11, name: 'Docs', timezone: 'Europe/Berlin' }]} />)
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'Actions for Nightly' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: uiSettings.exports.history }))
+    const sheet = within(await screen.findByRole('dialog'))
+    expect(await sheet.findByText(started)).toBeVisible()
+    expect(sheet.getByText(next)).toBeVisible()
+    expect(sheet.queryAllByText(/^Times in/).map((line) => line.textContent)).toEqual(zone === 'Europe/Berlin' ? [] : [`Times in ${zone}`])
   })
 
   it('shows since when an export is due', async () => {

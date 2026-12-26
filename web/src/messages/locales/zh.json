@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "仅这些项目",
   "mainApiKeys.sitesRequired": "请至少选择一个项目",
   "mainApiKeys.expiry": "到期日期",
-  "mainApiKeys.expiryDescription": "可选。密钥将在该日期开始时（UTC）失效。",
+  "mainApiKeys.expiryDescription": "密钥将在该日期开始时（UTC）失效。",
   "mainApiKeys.expiryFuture": "到期日期必须在未来",
   "mainApiKeys.never": "永不",
   "mainApiKeys.active": "有效",

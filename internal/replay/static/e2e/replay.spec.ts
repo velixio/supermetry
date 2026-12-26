@@ -370,13 +370,28 @@ test("ends at once when the settings no longer allow the recording", async ({ pa
 });
 
 test("a withdrawn consent also ends a recording that waits", async ({ page }) => {
+  // Counts the parts in the page: only there is it certain which ones left before the consent was withdrawn.
+  await page.addInitScript(() => {
+    const send = window.fetch;
+    const counted = window as unknown as { parts: number };
+    counted.parts = 0;
+    window.fetch = (input, init) => {
+      if (String(input).includes("/chunk")) counted.parts++;
+      return send(input, init);
+    };
+  });
+  // Every try is refused: pass() can let so much time go by that the recorder tries again.
+  await page.request.post("/test/answers", { data: Array(20).fill(503) });
   await page.clock.install();
   await page.goto("/full");
   await page.clock.runFor(1_000);
-  await page.request.post("/test/answers", { data: [503] });
   await pass(page, 1);
-  await page.evaluate(() => (window.supermetry as unknown as { _privacy(allowed: boolean): void })._privacy(false));
+  const before = await page.evaluate(() => {
+    (window.supermetry as unknown as { _privacy(allowed: boolean): void })._privacy(false);
+    return (window as unknown as { parts: number }).parts;
+  });
+  expect(before).toBeGreaterThan(0);
   for (let i = 0; i < 6; i++) await page.clock.runFor(10_000);
-  const { uploads, refused } = await state(page);
-  expect([uploads.length, refused.length]).toEqual([0, 1]);
+  expect(await page.evaluate(() => (window as unknown as { parts: number }).parts)).toBe(before);
+  expect((await state(page)).uploads).toEqual([]);
 });
