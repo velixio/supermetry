@@ -156,7 +156,7 @@ func TestLightSleepsUntilWorkAndStopsDuringRebuild(t *testing.T) {
 	})
 }
 
-func TestLightBudgetInterruptsSlowApp(t *testing.T) {
+func TestLightInterruptsOnlyTheSlowApp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := NewLight(nil, nil, time.Now)
 		var got []int32
@@ -172,13 +172,43 @@ func TestLightBudgetInterruptsSlowApp(t *testing.T) {
 		l.Stored(2)
 		start := time.Now()
 		l.Refresh(t.Context())
-		if time.Since(start) != lightBudget || !slices.Equal(got, []int32{1}) {
+		if time.Since(start) != appLimit || !slices.Equal(got, []int32{1, 2}) {
 			t.Fatal(time.Since(start), got)
 		}
 		l.Stored(1)
 		l.Refresh(t.Context())
 		if !slices.Equal(got, []int32{1, 2}) {
 			t.Fatal(got)
+		}
+	})
+}
+
+// The end of the time for all apps must not count against the app that runs then, and an app that
+// found no room is among the first of the next turn.
+func TestLightBudgetKeepsCheapApps(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLight(nil, nil, time.Now)
+		last, turn := map[int32]int{}, 0
+		l.rebuild = func(ctx context.Context, id int32, _ time.Time) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(110 * time.Millisecond):
+			}
+			last[id] = turn
+			return nil
+		}
+		for turn = 1; turn <= 15; turn++ {
+			for id := int32(1); id <= 60; id++ {
+				l.Stored(id)
+			}
+			l.Refresh(t.Context())
+			for id := int32(1); id <= 60; id++ {
+				if turn-last[id] > 1 || l.apps[id].expensive {
+					t.Fatalf("turn %d, app %d: last ran in turn %d, expensive %v", turn, id, last[id], l.apps[id].expensive)
+				}
+			}
+			time.Sleep(time.Minute)
 		}
 	})
 }

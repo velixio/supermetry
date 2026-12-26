@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	lightBudget = 5 * time.Second
+	lightBudget = 5 * time.Second        // no app starts after it
+	appLimit    = 2 * time.Second        // of one app, so a turn ends after 7 seconds at the latest
 	cheapDay    = 200 * time.Millisecond // room for 25 such projects per minute
 )
 
@@ -21,6 +22,7 @@ const (
 // or sessions of them. What other servers store, and large apps, wait for the full job. Product
 // events do not count: their reports read the open day live.
 type Light struct {
+	Pause     time.Duration // from the first stored row to the turn
 	pool      *pgxpool.Pool
 	registry  sites.Registry
 	now       func() time.Time
@@ -38,7 +40,7 @@ type activity struct {
 }
 
 func NewLight(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time) *Light {
-	l := &Light{pool: pool, registry: registry, now: now, apps: make(map[int32]*activity), wake: make(chan struct{}, 1)}
+	l := &Light{Pause: time.Minute, pool: pool, registry: registry, now: now, apps: make(map[int32]*activity), wake: make(chan struct{}, 1)}
 	l.rebuild = func(ctx context.Context, id int32, now time.Time) error {
 		s, ok := registry.Site(id)
 		if !ok || s.Kind != sites.KindApp || s.App == nil {
@@ -119,7 +121,7 @@ func (l *Light) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(time.Minute):
+		case <-time.After(l.Pause):
 			l.Refresh(ctx)
 		}
 	}
@@ -138,8 +140,6 @@ func (l *Light) Refresh(ctx context.Context) {
 	if n == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, lightBudget)
-	defer cancel()
 	end := l.now().Add(lightBudget)
 	for ; n > 0 && ctx.Err() == nil; n-- {
 		start := l.now()
@@ -150,7 +150,9 @@ func (l *Light) Refresh(ctx context.Context) {
 		if a == nil {
 			continue
 		}
-		err := l.rebuild(ctx, id, start)
+		one, cancel := context.WithTimeout(ctx, appLimit)
+		err := l.rebuild(one, id, start)
+		cancel()
 		elapsed := l.now().Sub(start)
 		l.mu.Lock()
 		a.expensive = err != nil || elapsed > cheapDay

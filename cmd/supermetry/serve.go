@@ -640,6 +640,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		remoteSymbols = electronSymbols
 	}
 	light := approllup.NewLight(pool, registry, settings.clock.Now)
+	light.Pause = settings.every(light.Pause)
 	appIntake := appingest.NewIntake(appIntakeConfig(cfg, dropRecorder))
 	appProduct := appproduct.New(w, sessions, dictionary, dropRecorder, settings.clock.Now)
 	appWriter := appingest.NewWriter(pool, appIntake, appingest.WriterConfig{Stored: light.Stored, FlushEvery: settings.every(time.Second)})

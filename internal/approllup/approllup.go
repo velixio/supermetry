@@ -275,7 +275,9 @@ cross join lateral (values ('release', e.release), ('environment', e.environment
   ('browser', case when e.platform = 'web' then e.runtime else '' end)) as k(key, value)
 where e.site_id = $1 and e.kind <> 'session' and k.value <> '' and e.issue_id in (
   select distinct issue_id from app_events where site_id = $1 and ts >= $2 and ts < $3 and issue_id is not null and kind <> 'session')
-group by e.site_id, e.issue_id, k.key, left(k.value, 200)`, []any{siteID, start, end}},
+group by e.site_id, e.issue_id, k.key, left(k.value, 200)
+-- An older issue can get its first event of today after the rows were cleared.
+on conflict (issue_id, key, value) do update set events = excluded.events, last_seen = excluded.last_seen`, []any{siteID, start, end}},
 		}
 		if health {
 			statements = append(statements, ofHealth...)
