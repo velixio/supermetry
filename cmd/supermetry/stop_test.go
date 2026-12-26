@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -249,7 +250,7 @@ func stopServerWithWork(t *testing.T, state string) {
 			if _, err := lock.Exec(ctx, `lock table events in exclusive mode`); err != nil {
 				t.Fatal(err)
 			}
-			unlock = func() { _ = lock.Rollback(context.WithoutCancel(ctx)) }
+			unlock = sync.OnceFunc(func() { _ = lock.Rollback(context.WithoutCancel(ctx)) })
 			defer unlock()
 		} else {
 			feed(0)
