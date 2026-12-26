@@ -147,4 +147,16 @@ values (1,30,'2026-10-07','2026-10-07 11:00Z',2002,202,1,20,3,11,70,4000000,'EUR
 	if got.Totals["visitors"] != 1 || got.Totals["total_revenue"] != 7.5 {
 		t.Fatalf("explicit currency: %+v", got)
 	}
+
+	// Imported visits have no revenue, but belong to the visitors.
+	insertImportedDay(t, pool, insertImport(t, pool, "completed"), "2026-10-05", 20, 21, 22, 3, 200)
+	req = queryRequestRange("2026-10-05", "2026-10-08", nil, nil)
+	req.Metrics = []api.Metric{api.Visitors, api.Pageviews}
+	base := mustQuery(t, engine, req)
+	req.Metrics = append(req.Metrics, api.TotalRevenue)
+	got = mustQuery(t, engine, req)
+	if base.Totals["visitors"] < 20 || got.Totals["visitors"] != base.Totals["visitors"] || got.Totals["pageviews"] != base.Totals["pageviews"] ||
+		got.Totals["total_revenue"] != 20.5 || !got.Meta.ImportedIncluded {
+		t.Fatalf("with imported day: %+v, without revenue: %+v", got, base)
+	}
 }
