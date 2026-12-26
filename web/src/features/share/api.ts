@@ -21,6 +21,8 @@ export type ShareSummary = {
   sections: ShareSection[]
   theme: 'light' | 'dark' | 'system'
   date_label: string
+  date?: { mode: 'rolling' | 'fixed'; days?: number; from?: string; to?: string }
+  timezone?: string
   transparent_background: boolean
   read_only: boolean
   data: ShareQueryResult
@@ -106,6 +108,7 @@ function isSummary(value: unknown): value is ShareSummary {
     value.sections.every((section) => typeof section === 'string' && (shareSections as readonly string[]).includes(section)) &&
     (value.theme === 'light' || value.theme === 'dark' || value.theme === 'system') &&
     typeof value.date_label === 'string' && typeof value.transparent_background === 'boolean' &&
+    (value.timezone === undefined || typeof value.timezone === 'string') && (value.date === undefined || isObject(value.date)) &&
     typeof value.read_only === 'boolean' && isQueryResult(value.data)
 }
 

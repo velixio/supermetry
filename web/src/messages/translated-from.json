@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Link unavailable",
   "pagesSitePixels.share.unavailable": "This shared dashboard is unavailable.",
   "pagesSitePixels.share.loadingRange": "Loading range…",
+  "pagesSitePixels.share.lastDays": "{days, plural, one {Last # day} other {Last # days}}",
   "pagesSitePixels.share.summaryLabel": "Analytics summary",
   "pagesSiteProfiles.profiles.deniedSubject": "read profiles",
   "pagesSiteProfiles.profiles.title": "Profiles",

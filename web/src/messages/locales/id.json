@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Tautan tidak tersedia",
   "pagesSitePixels.share.unavailable": "Dasbor yang dibagikan ini tidak tersedia.",
   "pagesSitePixels.share.loadingRange": "Memuat rentang…",
+  "pagesSitePixels.share.lastDays": "{days, plural, other {# hari terakhir}}",
   "pagesSitePixels.share.summaryLabel": "Ringkasan analitik",
   "pagesSiteProfiles.profiles.deniedSubject": "membaca profil",
   "pagesSiteProfiles.profiles.title": "Profil",

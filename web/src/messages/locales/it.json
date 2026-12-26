@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Link non disponibile",
   "pagesSitePixels.share.unavailable": "Questa dashboard condivisa non è disponibile.",
   "pagesSitePixels.share.loadingRange": "Caricamento dell’intervallo…",
+  "pagesSitePixels.share.lastDays": "{days, plural, one {Ultimo giorno} other {Ultimi # giorni}}",
   "pagesSitePixels.share.summaryLabel": "Riepilogo delle statistiche",
   "pagesSiteProfiles.profiles.deniedSubject": "leggere i profili",
   "pagesSiteProfiles.profiles.title": "Profili",

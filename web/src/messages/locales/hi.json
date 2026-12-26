@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "लिंक उपलब्ध नहीं",
   "pagesSitePixels.share.unavailable": "यह शेयर किया गया डैशबोर्ड उपलब्ध नहीं है।",
   "pagesSitePixels.share.loadingRange": "सीमा लोड हो रही है…",
+  "pagesSitePixels.share.lastDays": "{days, plural, one {पिछला # दिन} other {पिछले # दिन}}",
   "pagesSitePixels.share.summaryLabel": "एनालिटिक्स सारांश",
   "pagesSiteProfiles.profiles.deniedSubject": "प्रोफ़ाइल पढ़ने",
   "pagesSiteProfiles.profiles.title": "प्रोफ़ाइल",

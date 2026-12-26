@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Link nicht verfügbar",
   "pagesSitePixels.share.unavailable": "Dieses geteilte Dashboard ist nicht verfügbar.",
   "pagesSitePixels.share.loadingRange": "Zeitraum wird geladen…",
+  "pagesSitePixels.share.lastDays": "{days, plural, one {Letzter # Tag} other {Letzte # Tage}}",
   "pagesSitePixels.share.summaryLabel": "Analysezusammenfassung",
   "pagesSiteProfiles.profiles.deniedSubject": "Profile lesen",
   "pagesSiteProfiles.profiles.title": "Profile",

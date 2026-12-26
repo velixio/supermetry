@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Link indisponível",
   "pagesSitePixels.share.unavailable": "Este painel compartilhado está indisponível.",
   "pagesSitePixels.share.loadingRange": "Carregando intervalo…",
+  "pagesSitePixels.share.lastDays": "{days, plural, one {Último # dia} other {Últimos # dias}}",
   "pagesSitePixels.share.summaryLabel": "Resumo das estatísticas",
   "pagesSiteProfiles.profiles.deniedSubject": "ver perfis",
   "pagesSiteProfiles.profiles.title": "Perfis",

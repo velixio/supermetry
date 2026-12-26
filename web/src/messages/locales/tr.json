@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Bağlantı kullanılamıyor",
   "pagesSitePixels.share.unavailable": "Bu paylaşılan panel kullanılamıyor.",
   "pagesSitePixels.share.loadingRange": "Aralık yükleniyor…",
+  "pagesSitePixels.share.lastDays": "{days, plural, other {Son # gün}}",
   "pagesSitePixels.share.summaryLabel": "Analitik özeti",
   "pagesSiteProfiles.profiles.deniedSubject": "profilleri okuma",
   "pagesSiteProfiles.profiles.title": "Profiller",

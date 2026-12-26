@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Link niet beschikbaar",
   "pagesSitePixels.share.unavailable": "Dit gedeelde dashboard is niet beschikbaar.",
   "pagesSitePixels.share.loadingRange": "Periode laden…",
+  "pagesSitePixels.share.lastDays": "{days, plural, one {Laatste # dag} other {Laatste # dagen}}",
   "pagesSitePixels.share.summaryLabel": "Samenvatting van de analyses",
   "pagesSiteProfiles.profiles.deniedSubject": "profielen te lezen",
   "pagesSiteProfiles.profiles.title": "Profielen",

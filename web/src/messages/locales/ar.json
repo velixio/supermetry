@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "الرابط غير متاح",
   "pagesSitePixels.share.unavailable": "لوحة المعلومات المشتركة هذه غير متاحة.",
   "pagesSitePixels.share.loadingRange": "جارٍ تحميل النطاق…",
+  "pagesSitePixels.share.lastDays": "{days, plural, zero {آخر # يوم} one {آخر يوم} two {آخر يومين} few {آخر # أيام} many {آخر # يومًا} other {آخر # يوم}}",
   "pagesSitePixels.share.summaryLabel": "ملخص التحليلات",
   "pagesSiteProfiles.profiles.deniedSubject": "قراءة الملفات الشخصية",
   "pagesSiteProfiles.profiles.title": "الملفات الشخصية",

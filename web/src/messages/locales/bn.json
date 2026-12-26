@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "লিংক অনুপলব্ধ",
   "pagesSitePixels.share.unavailable": "এই শেয়ার করা ড্যাশবোর্ডটি অনুপলব্ধ।",
   "pagesSitePixels.share.loadingRange": "সময়সীমা লোড হচ্ছে…",
+  "pagesSitePixels.share.lastDays": "{days, plural, other {গত # দিন}}",
   "pagesSitePixels.share.summaryLabel": "অ্যানালিটিক্সের সারসংক্ষেপ",
   "pagesSiteProfiles.profiles.deniedSubject": "প্রোফাইল দেখার",
   "pagesSiteProfiles.profiles.title": "প্রোফাইল",

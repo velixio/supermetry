@@ -163,7 +163,7 @@ func TestShareViewerUsesOnlyPersistedSectionsFiltersAndRange(t *testing.T) {
 	handler := platformhttp.New(platformhttp.Deps{
 		Authenticator: keyAuthenticator{OrgID: orgID, KeyID: 1, Role: authz.RoleKey, Scopes: []string{"stats:read"}},
 		Shares:        service, Store: data, Query: queries, Now: func() time.Time { return time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC) },
-		Sites: siteRegistry{siteID: {ID: siteID, OrgID: orgID, PublicID: "configshare1", TZ: time.UTC}},
+		Sites: siteRegistry{siteID: {ID: siteID, OrgID: orgID, PublicID: "configshare1", TZ: time.FixedZone("Asia/Kathmandu", 20700)}},
 	})
 
 	response := httptest.NewRecorder()
@@ -174,6 +174,8 @@ func TestShareViewerUsesOnlyPersistedSectionsFiltersAndRange(t *testing.T) {
 	var view struct {
 		Sections []shares.Section  `json:"sections"`
 		Theme    shares.Theme      `json:"theme"`
+		Date     shares.DateConfig `json:"date"`
+		Timezone string            `json:"timezone"`
 		Data     api.QueryResponse `json:"data"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&view); err != nil {
@@ -181,6 +183,9 @@ func TestShareViewerUsesOnlyPersistedSectionsFiltersAndRange(t *testing.T) {
 	}
 	if fmt.Sprint(view.Sections) != "[kpis pages]" || view.Theme != shares.ThemeDark || view.Data.Totals["visitors"] != 7 {
 		t.Fatalf("share view = %+v", view)
+	}
+	if view.Timezone != "Asia/Kathmandu" || view.Date.Mode != shares.DateFixed || view.Date.From != "2026-10-01" || view.Date.To != "2026-10-07" {
+		t.Fatalf("time zone %q, dates %+v", view.Timezone, view.Date)
 	}
 	if len(queries.requests) != 1 {
 		t.Fatalf("query count = %d, want 1", len(queries.requests))

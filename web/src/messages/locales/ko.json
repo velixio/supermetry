@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "링크를 사용할 수 없습니다",
   "pagesSitePixels.share.unavailable": "이 공유 대시보드를 사용할 수 없습니다.",
   "pagesSitePixels.share.loadingRange": "기간을 불러오는 중…",
+  "pagesSitePixels.share.lastDays": "{days, plural, other {최근 #일}}",
   "pagesSitePixels.share.summaryLabel": "분석 요약",
   "pagesSiteProfiles.profiles.deniedSubject": "프로필 읽기",
   "pagesSiteProfiles.profiles.title": "프로필",

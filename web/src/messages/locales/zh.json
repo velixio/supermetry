@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "链接不可用",
   "pagesSitePixels.share.unavailable": "此共享仪表板不可用。",
   "pagesSitePixels.share.loadingRange": "正在加载范围…",
+  "pagesSitePixels.share.lastDays": "{days, plural, other {最近 # 天}}",
   "pagesSitePixels.share.summaryLabel": "分析摘要",
   "pagesSiteProfiles.profiles.deniedSubject": "读取用户档案",
   "pagesSiteProfiles.profiles.title": "用户档案",

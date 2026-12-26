@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Ссылка недоступна",
   "pagesSitePixels.share.unavailable": "Этот общий дашборд недоступен.",
   "pagesSitePixels.share.loadingRange": "Загрузка диапазона…",
+  "pagesSitePixels.share.lastDays": "{days, plural, one {Последний # день} few {Последние # дня} many {Последние # дней} other {Последние # дня}}",
   "pagesSitePixels.share.summaryLabel": "Сводка аналитики",
   "pagesSiteProfiles.profiles.deniedSubject": "просматривать профили",
   "pagesSiteProfiles.profiles.title": "Профили",

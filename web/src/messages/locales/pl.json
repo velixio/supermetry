@@ -3768,6 +3768,7 @@
   "pagesSitePixels.share.unavailableTitle": "Link niedostępny",
   "pagesSitePixels.share.unavailable": "Ten udostępniony pulpit jest niedostępny.",
   "pagesSitePixels.share.loadingRange": "Ładowanie zakresu…",
+  "pagesSitePixels.share.lastDays": "{days, plural, one {Ostatni # dzień} few {Ostatnie # dni} many {Ostatnie # dni} other {Ostatnie # dnia}}",
   "pagesSitePixels.share.summaryLabel": "Podsumowanie analityki",
   "pagesSiteProfiles.profiles.deniedSubject": "odczytywać profile",
   "pagesSiteProfiles.profiles.title": "Profile",
