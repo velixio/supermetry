@@ -92,14 +92,17 @@ export function errorAt(message: string | undefined, path: string): string | und
   return parsed.path === path || parsed.path.startsWith(`${path}.`) || parsed.path.startsWith(`${path}[`) ? parsed.text : undefined
 }
 
+/** The words for the values of a rule; a value that this page does not know stays as it is. */
+const words = (values: string[] | undefined, labels: Record<string, string>) => (values ?? []).map((value) => labels[value] ?? value).join(', ')
+
 export function describeRule(rule: RuleDoc | undefined): string {
   if (!rule) return ''
   const tr = rule.trigger
   const d = t.rules.describe
   switch (tr.type) {
-    case 'issue': return d.issue(tr.issue?.on.join(', ') ?? '')
-    case 'event': return tr.event?.spike ? d.spike : d.event(tr.event?.above ?? '', tr.event?.measure ?? 'events', tr.event?.window_minutes ?? '')
-    case 'metric': return d.metric(metricLabels[tr.metric!.name], tr.metric!.op, tr.metric!.critical)
-    case 'monitor': return d.monitor(tr.monitor?.slugs?.length ? tr.monitor.slugs.join(', ') : d.anyMonitor, (tr.monitor?.on ?? []).join(', '))
+    case 'issue': return d.issue(words(tr.issue?.on, t.rules.trigger.issueOn))
+    case 'event': return tr.event?.spike ? d.spike : (tr.event?.measure === 'users' ? d.users : d.events)(tr.event?.above ?? '', tr.event?.window_minutes ?? '')
+    case 'metric': return (tr.metric!.op === 'below' ? d.below : d.above)(metricLabels[tr.metric!.name], tr.metric!.critical)
+    case 'monitor': return d.monitor(tr.monitor?.slugs?.length ? tr.monitor.slugs.join(', ') : d.anyMonitor, words(tr.monitor?.on, t.rules.trigger.checkinOn))
   }
 }

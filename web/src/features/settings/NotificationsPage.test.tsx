@@ -50,6 +50,15 @@ describe('NotificationsPage', () => {
 
   afterEach(cleanup)
 
+  it('names the type of a channel as people write it', async () => {
+    get.mockResolvedValue({
+      data: { data: [{ id: 9, org_id: 3, kind: 'pagerduty', name: 'On call', enabled: true, config: { configured: true }, created_at: '2026-10-08T00:00:00Z' }] },
+      response: { ok: true, status: 200 },
+    })
+    renderPage()
+    expect((await screen.findByText('On call')).closest('li')).toHaveTextContent('PagerDuty')
+  })
+
   it('creates a webhook channel without exposing its secret afterwards', async () => {
     renderPage()
     expect(await screen.findByText('Operations')).toBeVisible()
