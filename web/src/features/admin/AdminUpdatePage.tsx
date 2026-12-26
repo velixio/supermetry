@@ -27,13 +27,21 @@ function newIdempotencyKey() {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+const parts = (version: string | null | undefined) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '')?.slice(1).map(Number)
+
 // Whether the running version is the target of the update that failed, or a newer
 // one: then someone has finished the recovery.
 function runs(version: string | null | undefined, target: string) {
-  const [running, wanted] = [version, target].map((value) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(value ?? '')?.slice(1).map(Number))
+  const [running, wanted] = [parts(version), parts(target)]
   if (!running || !wanted) return false
   const different = running.findIndex((part, index) => part !== wanted[index])
   return different < 0 || running[different]! > wanted[different]!
+}
+
+/** Whether both versions are known releases and not the same one. */
+function isOther(version: string | null | undefined, target: string) {
+  const [running, wanted] = [parts(version), parts(target)]
+  return Boolean(running && wanted && running.join() !== wanted.join())
 }
 
 function VersionValue({ value }: { value: string | null | undefined }) {
@@ -61,8 +69,10 @@ function failureReason(code: string | undefined) {
 // The installer does not help with these.
 const withoutInstaller = ['compose_changed', 'several_containers', 'database_unavailable', 'interrupted', 'interrupted_before_activation', 'interrupted_during_activation']
 
-function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpdateJob; reconnecting: boolean; updateAvailable: boolean }) {
+function UpdateJobStatus({ job, installed, reconnecting, updateAvailable }: { job: AdminUpdateJob; installed: string | null | undefined; reconnecting: boolean; updateAvailable: boolean }) {
   const active = !terminalStates.has(job.status)
+  // Someone went back to an older version, or installed a newer one by hand.
+  const replaced = !active && installed && isOther(installed, job.target_version) ? installed : undefined
   if (job.status === 'recovery_required') {
     return (
       <Alert variant="destructive">
@@ -94,13 +104,13 @@ function UpdateJobStatus({ job, reconnecting, updateAvailable }: { job: AdminUpd
     <Card role="status" aria-label={mainAdmin.updateProgress} aria-live={active ? 'polite' : 'off'}>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>{active ? en.admin.updateInProgress : mainAdmin.updateComplete}</CardTitle>
+          <CardTitle>{active ? en.admin.updateInProgress : replaced ? mainAdmin.updateReplaced : mainAdmin.updateComplete}</CardTitle>
           <Badge variant={active ? 'secondary' : 'outline'}>
             {active ? <LoaderCircleIcon aria-hidden="true" /> : null}
             {mainAdmin.updateStages[job.status]}
           </Badge>
         </div>
-        <CardDescription>{active ? mainAdmin.updateInProgressDescription : mainAdmin.updateCompleteDescription}</CardDescription>
+        <CardDescription>{active ? mainAdmin.updateInProgressDescription : replaced ? mainAdmin.updateReplacedDescription(job.target_version, replaced) : mainAdmin.updateCompleteDescription}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {active ? <UpdateProgress job={job} reconnecting={reconnecting} /> : null}
@@ -233,7 +243,7 @@ export function AdminUpdatePage() {
           </CardFooter>
         </Card>
       ) : null}
-      {job && (job.status !== 'recovery_required' || needsRecovery) ? <div className="max-w-xl"><UpdateJobStatus job={job} reconnecting={status.isError} updateAvailable={Boolean(status.data?.update_available)} /></div> : null}
+      {job && (job.status !== 'recovery_required' || needsRecovery) ? <div className="max-w-xl"><UpdateJobStatus job={job} installed={status.data?.current_version} reconnecting={status.isError} updateAvailable={Boolean(status.data?.update_available)} /></div> : null}
       {status.data ? <UpdateHistory jobs={status.data.history ?? []} /> : null}
       {status.data && !status.data.update_supported ? (
         <Alert role="status" className="max-w-xl"><InfoIcon aria-hidden="true" /><AlertTitle>{mainAdmin.installUnavailable}</AlertTitle><AlertDescription>{mainAdmin.installUnavailableDescription}</AlertDescription></Alert>

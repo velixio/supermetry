@@ -8,5 +8,5 @@ export const Route = createFileRoute("/app/$org/settings/audit")({
 function AuditRoute() {
   const { org } = Route.useParams();
   const membership = useOrganization(org);
-  return membership ? <AuditPage orgId={membership.org.id} /> : null;
+  return membership ? <AuditPage orgId={membership.org.id} orgName={membership.org.name} sites={membership.sites} /> : null;
 }

@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "Diperiksa setiap beberapa detik. Gangguan singkat mungkin terjadi saat dimulai ulang.",
   "mainAdmin.updateComplete": "Pembaruan selesai",
   "mainAdmin.updateCompleteDescription": "Pemeriksaan kesehatan pascapembaruan berhasil.",
+  "mainAdmin.updateReplaced": "Sekarang versi lain yang terpasang",
+  "mainAdmin.updateReplacedDescription": "Pembaruan ke {target} sudah selesai, tetapi sekarang yang terpasang adalah {installed}.",
   "mainAdmin.updateFailed": "Pembaruan tidak selesai",
   "mainAdmin.updateFailedDescription": "Versi sebelumnya masih aktif. Periksa log server.",
   "mainAdmin.updateFailedImage": "docker-compose.yml tidak menyebutkan image bertanda tangan yang dibutuhkan pembaruan dari sini. Penginstal akan menuliskannya.",

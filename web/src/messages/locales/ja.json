@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "数秒ごとに確認しています。再起動時に短時間の停止が発生する場合があります。",
   "mainAdmin.updateComplete": "アップデートが完了しました",
   "mainAdmin.updateCompleteDescription": "アップデート後のヘルスチェックに合格しました。",
+  "mainAdmin.updateReplaced": "現在は別のバージョンがインストールされています",
+  "mainAdmin.updateReplacedDescription": "{target}へのアップデートは完了しましたが、現在は{installed}がインストールされています。",
   "mainAdmin.updateFailed": "アップデートが完了しませんでした",
   "mainAdmin.updateFailedDescription": "以前のバージョンが引き続き有効です。サーバーのログを確認してください。",
   "mainAdmin.updateFailedImage": "docker-compose.yml に、ここからの更新に必要な署名済みイメージが書かれていません。インストーラーが書き込みます。",

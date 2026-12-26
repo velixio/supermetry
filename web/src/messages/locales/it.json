@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "Controllato ogni pochi secondi. Al riavvio è possibile una breve interruzione.",
   "mainAdmin.updateComplete": "Aggiornamento completato",
   "mainAdmin.updateCompleteDescription": "Il controllo di integrità dopo l'aggiornamento è andato a buon fine.",
+  "mainAdmin.updateReplaced": "Ora è installata un’altra versione",
+  "mainAdmin.updateReplacedDescription": "L’aggiornamento a {target} è stato completato, ma ora è installata la versione {installed}.",
   "mainAdmin.updateFailed": "L'aggiornamento non è stato completato",
   "mainAdmin.updateFailedDescription": "La versione precedente è ancora attiva. Controlla i log del server.",
   "mainAdmin.updateFailedImage": "docker-compose.yml non indica l’immagine firmata necessaria per gli aggiornamenti da qui. La scrive il programma di installazione.",

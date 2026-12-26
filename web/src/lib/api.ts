@@ -185,7 +185,7 @@ export function createApi(options: ApiOptions = {}) {
       }
       if (response.ok || !response.headers.get('Content-Type')?.includes('json')) return response
       const body: unknown = await response.clone().json().catch(() => undefined)
-      const detail = localDetail(body)
+      const detail = localDetail(body, response)
       if (!detail) return response
       const headers = new Headers(response.headers)
       headers.delete('Content-Length')

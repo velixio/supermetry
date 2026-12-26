@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "Birkaç saniyede bir denetlenir. Yeniden başlatma sırasında kısa bir kesinti olabilir.",
   "mainAdmin.updateComplete": "Güncelleme tamamlandı",
   "mainAdmin.updateCompleteDescription": "Güncelleme sonrası sağlık denetimi geçildi.",
+  "mainAdmin.updateReplaced": "Şu anda başka bir sürüm yüklü",
+  "mainAdmin.updateReplacedDescription": "{target} sürümüne güncelleme tamamlandı, ancak şu anda {installed} yüklü.",
   "mainAdmin.updateFailed": "Güncelleme tamamlanamadı",
   "mainAdmin.updateFailedDescription": "Önceki sürüm hâlâ etkin. Sunucu günlüklerini kontrol edin.",
   "mainAdmin.updateFailedImage": "docker-compose.yml, buradan yapılan güncellemelerin gerektirdiği imzalı imajı belirtmiyor. Yükleyici onu yazar.",

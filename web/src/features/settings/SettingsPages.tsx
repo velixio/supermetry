@@ -52,6 +52,7 @@ import { ProfilesSettings } from "./ProfilesSettings";
 import { LabelTip } from "./LabelTip";
 import type { Role } from "@/components/Sidebar";
 import { AuditActor, type ActorOfEntry } from '@/components/AuditActor'
+import { AuditTarget, type KnownNames } from '@/components/AuditTarget'
 import { OtherZone } from '@/components/TimesIn'
 import { lowersRetention, retentionOptions, retentionPolicy, useInstanceConfig } from '@/lib/instanceConfig'
 import { retentionLabel } from '@/features/sites/SiteForm'
@@ -111,7 +112,7 @@ type AuditEntry = {
   target_type: string;
   target_id: number;
   created_at: string;
-  metadata?: { changes?: unknown } | null;
+  metadata?: Record<string, unknown> | null;
 } & ActorOfEntry;
 
 type AuditChange = { setting: string; old: unknown; new: unknown };
@@ -799,7 +800,7 @@ export { InvitationsPage, MembersPage } from './MembersPages';
 
 export { ApiKeysPage } from './keys/ApiKeysPage';
 
-export function AuditPage({ orgId }: { orgId: number }) {
+export function AuditPage({ orgId, orgName, sites = [] }: { orgId: number; orgName?: string; sites?: { id: number; name: string }[] }) {
   const [filter, setFilter] = useState("");
   const audit = useQuery({
     queryKey: ["audit", orgId],
@@ -810,6 +811,25 @@ export function AuditPage({ orgId }: { orgId: number }) {
         { orgId },
       ),
   });
+  // Who may read the audit log may also see the list of members. Without it the number of a user stays.
+  const members = useQuery({
+    queryKey: ["members", orgId],
+    queryFn: () =>
+      privateRequest<ListResponse<{ user_id: number; name: string; email: string }>>(
+        "GET",
+        `/api/private/orgs/${orgId}/members`,
+        { orgId },
+      ),
+    enabled: audit.data?.data.some((entry) => entry.target_type === "user" || entry.target_type === "membership") ?? false,
+  });
+  const known: KnownNames = {
+    site: (id) => sites.find((site) => site.id === id)?.name,
+    organization: (id) => (id === orgId ? orgName : undefined),
+    user: (id) => {
+      const member = members.data?.data.find((item) => item.user_id === id);
+      return member?.name || member?.email;
+    },
+  };
   const entries =
     audit.data?.data.filter((entry) =>
       `${entry.action} ${entry.target_type}`
@@ -849,7 +869,7 @@ export function AuditPage({ orgId }: { orgId: number }) {
                     {auditChanges(entry.metadata?.changes).map((change, i) => <AuditChangeLine key={i} change={change} />)}
                   </td>
                   <td role="cell" className="max-sm:block">
-                    {entry.target_type} {entry.target_id}
+                    <AuditTarget entry={entry} known={known} />
                   </td>
                 </tr>
               ))}

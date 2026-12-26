@@ -112,13 +112,13 @@ export function quietestWeekday(cells: TrafficCell[]): { weekday: number; value:
 
 const hourLabels = new Map<string, string[]>()
 
-/** The grid asks for these for each of its 168 cells, so a locale's 24 labels are formatted once. */
 /** Whether an hour takes more room than "12AM" or "00:00", as in Korean, whose letters are twice as wide. */
 export function wideHours(locale = activeLocale()): boolean {
   return Array.from({ length: 24 }, (_, hour) => hourLabel(hour, locale).replace(/\s/g, ''))
     .some((label) => [...label].reduce((width, letter) => width + (letter > '\u1100' ? 2 : 1), 0) > 5)
 }
 
+/** The grid asks for these for each of its 168 cells, so a locale's 24 labels are formatted once. */
 export function hourLabel(hour: number, locale = activeLocale()): string {
   let labels = hourLabels.get(locale)
   if (!labels) {

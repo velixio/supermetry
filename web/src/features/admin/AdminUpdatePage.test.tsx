@@ -169,6 +169,7 @@ describe('AdminUpdatePage', () => {
 
   it('places the update status below the version status', () => {
     available({
+      current_version: '1.3.0',
       job: {
         id: 4, from_version: 'v1.2.0', target_version: 'v1.3.0', deployment_mode: 'binary',
         status: 'complete', created_at: '2026-10-14T09:01:00Z', updated_at: '2026-10-14T09:02:00Z', finished_at: '2026-10-14T09:02:00Z',
@@ -178,6 +179,26 @@ describe('AdminUpdatePage', () => {
     const version = screen.getByText('Version status')
     const complete = within(screen.getByRole('status', { name: 'Update progress' })).getByText('Update complete')
     expect(version.compareDocumentPosition(complete) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it.each([
+    ['an older version', 'v1.2.0', true], ['a newer version', '1.4.0', true],
+    ['the target', '1.3.0', false], ['a version of unknown order', 'dev', false], ['an unknown version', null, false],
+  ])('does not call a finished update complete unless its target is installed: %s', (_, current_version, replaced) => {
+    available({ current_version, job: {
+      id: 4, from_version: 'v1.2.0', target_version: 'v1.3.0', deployment_mode: 'binary',
+      status: 'complete', created_at: '2026-10-14T09:01:00Z', updated_at: '2026-10-14T09:02:00Z', finished_at: '2026-10-14T09:02:00Z',
+    } })
+    render(<AdminUpdatePage />)
+    const status = screen.getByRole('status', { name: 'Update progress' })
+    if (replaced) {
+      expect(status).toHaveTextContent('Another version is installed now')
+      expect(status).toHaveTextContent(`The update to v1.3.0 was completed, but ${current_version} is installed now.`)
+      expect(status).not.toHaveTextContent('Update complete')
+    } else {
+      expect(status).toHaveTextContent('Update complete')
+      expect(status).not.toHaveTextContent('Another version')
+    }
   })
 
   it('shows recovery-required instructions prominently', () => {

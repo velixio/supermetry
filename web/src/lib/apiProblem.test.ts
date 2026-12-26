@@ -31,6 +31,30 @@ describe('another limit', () => {
   })
 })
 
+describe('a request that is refused only for now', () => {
+  const text = async (status: number, body: BodyInit | null, retryAfter?: string) =>
+    (await readApiProblem(new Response(body, { status, headers: retryAfter ? { 'Retry-After': retryAfter } : {} }), 'Could not be saved.')).message
+
+  it.each([
+    ['integration_rate_limited', '600', '10 minutes'], ['channel_test_rate_limited', '60', '1 minute'], ['repository_sync_too_soon', '60', '1 minute'],
+    // No limit lasts longer than an hour, so a longer time comes from something else.
+    ['rate_limited', '86400', '60 minutes'],
+  ])('names the time of %s for Retry-After %s', async (code, retryAfter, wait) => {
+    expect(await text(429, JSON.stringify({ code, detail: 'English' }), retryAfter)).toBe(`Too many attempts. Try again in ${wait}.`)
+  })
+
+  it.each(['import_preview_running', 'export_running'] as const)('keeps the reason of %s, which does not end by itself', async (code) => {
+    expect(await text(429, JSON.stringify({ code, detail: 'English' }), '600')).toBe(serverErrors[code])
+  })
+
+  it('has a text for the answer of a proxy, which has no code', async () => {
+    expect(await text(429, '<h1>Too Many Requests</h1>', '120')).toBe('Too many attempts. Try again in 2 minutes.')
+    expect(await text(429, '<h1>Too Many Requests</h1>')).toBe(serverErrors.rate_limited)
+    expect(await text(503, '<h1>Service Unavailable</h1>', '5')).toBe('Could not be saved.')
+    expect((await readApiProblem(new Response('<h1>Service Unavailable</h1>', { status: 503 }))).message).toBe(serverErrors.server_busy)
+  })
+})
+
 describe('a query that took too long', () => {
   const answer = (type: string) => readApiProblem(new Response(JSON.stringify({ type, status: 503, detail: 'the query exceeded its execution time limit' }), { status: 503 }))
 

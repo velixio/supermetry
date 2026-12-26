@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 import { AuditActor } from '@/components/AuditActor'
+import { targetName, type KnownNames } from '@/components/AuditTarget'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { LocalTimeInput } from '@/components/LocalTimeInput'
@@ -8,7 +9,7 @@ import { browserZone, readLocalTime } from '@/lib/localTime'
 import { useLoadMore } from '@/lib/useLoadMore'
 import { mainAdmin } from '@/messages/mainAdmin'
 import { pagesAdmin } from '@/messages/pagesAdmin'
-import { useAdminAudit, type AuditFilters } from './adminApi'
+import { useAdminAudit, type AdminAuditEntry, type AuditFilters } from './adminApi'
 import { AdminPage, ErrorLine, LoadMore, formatDate } from './AdminCommon'
 
 const fields = [
@@ -17,6 +18,15 @@ const fields = [
   ['org', 'number'],
 ] as const
 const times = ['from', 'to'] as const
+/** Keeps a name or a date in one piece in a line that has another direction. */
+const isolated = (text: string) => `\u2068${text}\u2069`
+
+/** The number of the target, and its name if the entries tell it. */
+function target(entry: AdminAuditEntry, known: KnownNames) {
+  const name = targetName(entry, known)
+  return name ? `${entry.target_id} (${isolated(name)})` : entry.target_id
+}
+
 const noTimes = { from: '', to: '' }
 
 export function AdminAuditPage() {
@@ -24,6 +34,12 @@ export function AdminAuditPage() {
   const [chosen, setChosen] = useState(noTimes)
   const audit = useAdminAudit(filters)
   const { list, loadMore, loadMoreError, listError } = useLoadMore<HTMLUListElement>(audit, audit.data?.data.length ?? 0, JSON.stringify(filters))
+  const known: KnownNames = {
+    user: (id) => {
+      const actor = audit.data?.data.find((entry) => entry.actor_user_id === id && entry.actor?.kind === 'user')?.actor
+      return actor?.name || actor?.email
+    },
+  }
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -68,9 +84,9 @@ export function AdminAuditPage() {
               <AuditActor entry={entry} />
             </div>
             {/* The number of the user is what the filter takes. The name of a deleted user already has it. */}
-            <span className="text-muted-foreground">{entry.actor_user_id && entry.actor?.kind !== 'deleted_user'
-              ? pagesAdmin.audit.entryWithActor(entry.actor_user_id, entry.target_type, entry.target_id, formatDate(entry.created_at))
-              : pagesAdmin.audit.entry(entry.target_type, entry.target_id, formatDate(entry.created_at))}</span>
+            <span className="min-w-0 text-muted-foreground wrap-anywhere">{entry.actor_user_id && entry.actor?.kind !== 'deleted_user'
+              ? pagesAdmin.audit.entryWithActor(entry.actor_user_id, entry.target_type, target(entry, known), isolated(formatDate(entry.created_at)))
+              : pagesAdmin.audit.entry(entry.target_type, target(entry, known), isolated(formatDate(entry.created_at)))}</span>
           </li>
         ))}
       </ul>

@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "Wordt om de paar seconden gecontroleerd. Bij de herstart is een korte storing mogelijk.",
   "mainAdmin.updateComplete": "Update voltooid",
   "mainAdmin.updateCompleteDescription": "De gezondheidscontrole na de update is geslaagd.",
+  "mainAdmin.updateReplaced": "Nu is een andere versie geïnstalleerd",
+  "mainAdmin.updateReplacedDescription": "De update naar {target} is voltooid, maar nu is {installed} geïnstalleerd.",
   "mainAdmin.updateFailed": "De update is niet voltooid",
   "mainAdmin.updateFailedDescription": "De vorige versie is nog actief. Controleer de serverlogs.",
   "mainAdmin.updateFailedImage": "docker-compose.yml noemt niet de ondertekende image die updates vanaf hier nodig hebben. Het installatieprogramma schrijft die.",

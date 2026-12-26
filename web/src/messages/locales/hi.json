@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "हर कुछ सेकंड में जांच होती है। रीस्टार्ट पर थोड़ी देर के लिए सेवा बंद हो सकती है।",
   "mainAdmin.updateComplete": "अपडेट पूरा हुआ",
   "mainAdmin.updateCompleteDescription": "अपडेट के बाद की हेल्थ जांच पास हो गई।",
+  "mainAdmin.updateReplaced": "अभी कोई दूसरा वर्शन इंस्टॉल है",
+  "mainAdmin.updateReplacedDescription": "{target} पर अपडेट पूरा हो गया था, लेकिन अभी {installed} इंस्टॉल है।",
   "mainAdmin.updateFailed": "अपडेट पूरा नहीं हुआ",
   "mainAdmin.updateFailedDescription": "पिछला वर्शन अब भी चालू है। सर्वर लॉग जांचें।",
   "mainAdmin.updateFailedImage": "docker-compose.yml में वह साइन की हुई इमेज नहीं है जो यहाँ से अपडेट के लिए चाहिए। इंस्टॉलर उसे लिखता है।",
