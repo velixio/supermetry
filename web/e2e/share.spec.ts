@@ -81,7 +81,9 @@ test('the chart of a shared dashboard shows a long range and fits a 320 px windo
       await page.setViewportSize({ width, height: 900 })
       await page.goto(`/share/${owner.shareSlug}`)
       const chart = page.getByRole('figure')
-      await expect(chart.locator('.recharts-line-curve')).toBeVisible()
+      // Only the months reach until today: their last one is not over and gets dashed lines of its own.
+      await expect(chart.locator('.recharts-line-curve')).toHaveCount(name === 'months' ? 3 : 1)
+      await expect(chart.getByText('Period so far', { exact: true })).toHaveCount(name === 'months' ? 1 : 0)
       await expect(chart.locator('tbody tr')).toHaveCount(wanted.length)
       const ticks = chart.locator('.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value')
       await expect(ticks.nth(1)).toBeVisible()

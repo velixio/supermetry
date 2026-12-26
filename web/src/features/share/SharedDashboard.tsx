@@ -31,7 +31,7 @@ import {
   type ShareSection,
   type ShareSummary,
 } from './api'
-import { hasTraffic, TrafficChart } from './TrafficChart'
+import { hasTraffic, TrafficChart, type SharedRange } from './TrafficChart'
 
 export { ShareProblem, type ShareSummary }
 
@@ -75,7 +75,7 @@ function displayValue(value: unknown): string {
   return '—'
 }
 
-function SectionPanel({ section, result, pending }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean }) {
+function SectionPanel({ section, result, pending, range }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean; range?: SharedRange }) {
   const t = pagesSitePixels.share
   const columns = result?.columns ?? []
   const rows = result?.rows ?? []
@@ -85,7 +85,7 @@ function SectionPanel({ section, result, pending }: { section: Exclude<ShareSect
     <section className="min-w-0 rounded-lg bg-card p-4" aria-busy={pending}>
       <h2 className="text-base font-semibold">{sectionLabel(section)}</h2>
       {pending ? <Skeleton className="mt-4 h-28 w-full" /> : section === 'chart' && hasTraffic(rows) ? (
-        <TrafficChart rows={rows} />
+        <TrafficChart rows={rows} range={range} />
       ) : section !== 'chart' && rows.length ? (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-start text-sm">
@@ -267,7 +267,7 @@ export function SharedDashboard({
       {enabledSections.length ? (
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           {enabledSections.map((section, index) => (
-            <SectionPanel key={section} section={section} result={sectionQueries[index]?.data} pending={sectionQueries[index]?.isPending ?? true} />
+            <SectionPanel key={section} section={section} range={summary.data} result={sectionQueries[index]?.data} pending={sectionQueries[index]?.isPending ?? true} />
           ))}
         </div>
       ) : null}
