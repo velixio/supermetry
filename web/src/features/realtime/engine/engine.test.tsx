@@ -213,13 +213,16 @@ describe('live stream in the dashboard', () => {
 
     it('recovers without a visit when the first answer fails, and then asks no more', async () => {
       const works = get.getMockImplementation()!
-      get.mockImplementation(failing)
+      // It fails after the snapshot, and on a quiet site no other frame follows.
+      get.mockImplementation(async (path: string) => {
+        await new Promise((resolve) => { setTimeout(resolve, 500) })
+        return failing(path)
+      })
       const { result, unmount } = setup()
       await wait(10)
       await send('snapshot', wholeSnapshot(7, 5))
       await wait(12_000)
       get.mockImplementation(works)
-      await send('delta', { site_id: 7, active_visitors: 6 })
       await wait(6_000)
       expect(result.current.page).toBeDefined()
       const before = pagePolls()

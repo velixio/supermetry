@@ -76,6 +76,7 @@ export function createBridge(client: QueryClient, siteId: number) {
       // A request under way may have started before the change.
       if (query.state.fetchStatus === 'fetching' || document.hidden) return refreshDetails()
       owed = false
+      if (state && wholePage(state) && query.state.status === 'success') return
       void client.refetchQueries({ queryKey: pageKey, exact: true, type: 'active' }).then(() => {
         if (!state || query.state.status !== 'error') return
         owed = true
@@ -95,7 +96,8 @@ export function createBridge(client: QueryClient, siteId: number) {
       const whole = wholePage(next) !== undefined
       // Without the whole page in the frames it is fetched once after every connection: what happened
       // before it was not reported.
-      if (whole) owed = query?.state.status === 'error'
+      // Else only a first answer that is missing: it can still fail, and the next frame can be far away.
+      if (whole) owed = query !== undefined && query.state.status !== 'success'
       else if (!previous || frame.first || frame.event === 'event' || query?.state.status === 'error') owed = true
       const behind = previous ? Date.parse(previous.at) - Date.parse(next.at) : 0
       // Only possible right after another tab took over: a late frame of the previous leader.
