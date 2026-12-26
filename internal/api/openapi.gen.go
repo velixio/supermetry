@@ -6678,6 +6678,12 @@ type ReplayOldStorage struct {
 	// NotCopied How many files there are not copied to the new storage. The server can no longer use them once the use of this storage is stopped. A folder that cannot be read counts as one. null if it is not known, for example before the first run of the move.
 	NotCopied *int64 `json:"not_copied"`
 
+	// OtherFiles How many files stay there because the new storage has another content under the same name. They are not moved and count as not copied.
+	OtherFiles int64 `json:"other_files"`
+
+	// OtherNames Where these files are, like failed_names.
+	OtherNames []string `json:"other_names"`
+
 	// Place The folder, or endpoint, bucket and prefix.
 	Place string `json:"place"`
 
@@ -7738,6 +7744,9 @@ type ConfirmCurrentUserEmailChangeJSONBody struct {
 type StopOldReplayStorageParams struct {
 	// Place The place of old_storage, so that never another storage is meant.
 	Place string `form:"place" json:"place"`
+
+	// NotCopied The number not_copied of old_storage that the user has seen, or "unknown" for null. If it is another one now, the answer is 409. Required for a storage that is unreachable, because the server cannot compare its files then.
+	NotCopied *string `form:"not_copied,omitempty" json:"not_copied,omitempty"`
 }
 
 // IntegrationOAuthCallbackParams defines parameters for IntegrationOAuthCallback.
@@ -11626,6 +11635,19 @@ func (siw *ServerInterfaceWrapper) StopOldReplayStorage(w http.ResponseWriter, r
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "place"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "place", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "not_copied" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "not_copied", r.URL.Query(), &params.NotCopied, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "not_copied"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "not_copied", Err: err})
 		}
 		return
 	}

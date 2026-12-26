@@ -69,7 +69,13 @@ func TestAWholeStyleSheetIsNotReplacedByACutOne(t *testing.T) {
 					t.Fatal(err)
 				}
 				assertBlob(t, ctx, to, sheet, want)
+				if want != old { // one of the two can be damaged
+					assertBlob(t, ctx, from, sheet, old)
+					assertLeft(t, pool, 1)
+					return
+				}
 				assertBlobMissing(t, ctx, from, sheet)
+				assertLeft(t, pool, 0)
 			})
 		}
 	}
