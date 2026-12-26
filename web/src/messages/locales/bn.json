@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "ট্রাফিকের প্রবণতার মান",
   "pagesSitePixels.share.time": "সময়",
   "pagesSitePixels.share.noData": "এই সময়সীমায় কোনো ডেটা নেই।",
+  "pagesSitePixels.share.topOf": "{total}টির মধ্যে শীর্ষ {shown}টি",
+  "pagesSitePixels.share.topOfMore": "{total}টিরও বেশির মধ্যে শীর্ষ {shown}টি",
   "pagesSitePixels.share.metrics.visitors": "দর্শনার্থী",
   "pagesSitePixels.share.metrics.visits": "ভিজিট",
   "pagesSitePixels.share.metrics.pageviews": "পেজভিউ",

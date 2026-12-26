@@ -85,6 +85,8 @@ export const pagesSitePixels = {
     chartCaption: 'Traffic trend values',
     time: 'Time',
     noData: 'No data in this range.',
+    topOf: fmt('Top {shown} of {total}', (shown: string, total: string) => ({ shown, total })),
+    topOfMore: fmt('Top {shown} of more than {total}', (shown: string, total: string) => ({ shown, total })),
     metrics: {
       visitors: 'Visitors',
       visits: 'Visits',

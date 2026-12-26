@@ -130,7 +130,12 @@ func (h *handler) shareQuery(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
-	response, err := h.deps.Query.Query(r.Context(), request)
+	var response api.QueryResponse
+	if input.Section == shares.SectionChart {
+		response, err = api.Timeseries(r.Context(), h.deps.Query, request, h.deps.Now(), site.TZ)
+	} else {
+		response, err = h.deps.Query.Query(r.Context(), request)
+	}
 	if err != nil {
 		api.WriteQueryError(w, r, err)
 		return
@@ -218,7 +223,6 @@ func shareQueryRequest(config shares.Config, siteID int32, location *time.Locati
 		request.Metrics = []api.Metric{api.Visitors, api.Visits, api.Pageviews, api.ViewsPerVisit, api.BounceRate, api.VisitDuration, api.EngagementTime, api.ScrollDepth}
 	case shares.SectionChart:
 		request.Metrics = []api.Metric{api.Visitors, api.Pageviews}
-		request.Dimensions = stringSlicePointer("time")
 	case shares.SectionPages:
 		request.Metrics = []api.Metric{api.Visitors, api.Pageviews}
 		request.Dimensions = stringSlicePointer("page")
@@ -234,6 +238,8 @@ func shareQueryRequest(config shares.Config, siteID int32, location *time.Locati
 	case shares.SectionWeeklyRhythm:
 		request.Metrics = []api.Metric{api.Visitors, api.Visits}
 		request.Dimensions = stringSlicePointer("weekday", "hour_of_day")
+		hours := 7 * 24
+		request.Limit = &hours
 	case shares.SectionGoals:
 		request.Metrics = []api.Metric{api.Conversions}
 		request.Dimensions = stringSlicePointer("goal")

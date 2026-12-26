@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "Werte des Traffic-Trends",
   "pagesSitePixels.share.time": "Zeit",
   "pagesSitePixels.share.noData": "Keine Daten in diesem Zeitraum.",
+  "pagesSitePixels.share.topOf": "Top {shown} von {total}",
+  "pagesSitePixels.share.topOfMore": "Top {shown} von mehr als {total}",
   "pagesSitePixels.share.metrics.visitors": "Besucher",
   "pagesSitePixels.share.metrics.visits": "Besuche",
   "pagesSitePixels.share.metrics.pageviews": "Seitenaufrufe",

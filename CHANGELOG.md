@@ -77,6 +77,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Alerts: the peak and the threshold of an incident are written like the numbers in the description of a rule, with separators and in the language of the dashboard.
 - Shared dashboards: the days of the traffic chart are written like those of the dashboard, in the language of the page.
 - The audit log of the instance administration says when a password reset was started on the command line of the server. Before, it said only "System".
+- Shared dashboards: the traffic chart shows the whole range in order, by hour, day, week or month like the chart of the dashboard. Before, it showed only the 8 days with the most visitors. Tables that show only their first rows say how many there are.
 
 ## v0.2.0 (2026-12-25)
 

@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "Valori dell’andamento del traffico",
   "pagesSitePixels.share.time": "Ora",
   "pagesSitePixels.share.noData": "Nessun dato in questo intervallo.",
+  "pagesSitePixels.share.topOf": "Primi {shown} di {total}",
+  "pagesSitePixels.share.topOfMore": "Primi {shown} di oltre {total}",
   "pagesSitePixels.share.metrics.visitors": "Visitatori",
   "pagesSitePixels.share.metrics.visits": "Visite",
   "pagesSitePixels.share.metrics.pageviews": "Visualizzazioni di pagina",

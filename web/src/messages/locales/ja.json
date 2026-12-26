@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "トラフィック推移の値",
   "pagesSitePixels.share.time": "時刻",
   "pagesSitePixels.share.noData": "この範囲にデータはありません。",
+  "pagesSitePixels.share.topOf": "{total}件中の上位{shown}件",
+  "pagesSitePixels.share.topOfMore": "{total}件を超える中の上位{shown}件",
   "pagesSitePixels.share.metrics.visitors": "訪問者",
   "pagesSitePixels.share.metrics.visits": "セッション",
   "pagesSitePixels.share.metrics.pageviews": "ページビュー",

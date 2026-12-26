@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "Nilai tren lalu lintas",
   "pagesSitePixels.share.time": "Waktu",
   "pagesSitePixels.share.noData": "Tidak ada data dalam rentang ini.",
+  "pagesSitePixels.share.topOf": "{shown} teratas dari {total}",
+  "pagesSitePixels.share.topOfMore": "{shown} teratas dari lebih dari {total}",
   "pagesSitePixels.share.metrics.visitors": "Pengunjung",
   "pagesSitePixels.share.metrics.visits": "Kunjungan",
   "pagesSitePixels.share.metrics.pageviews": "Tayangan halaman",

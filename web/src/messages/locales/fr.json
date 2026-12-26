@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "Valeurs de la tendance du trafic",
   "pagesSitePixels.share.time": "Heure",
   "pagesSitePixels.share.noData": "Aucune donnée sur cette plage.",
+  "pagesSitePixels.share.topOf": "{shown} premiers sur {total}",
+  "pagesSitePixels.share.topOfMore": "{shown} premiers sur plus de {total}",
   "pagesSitePixels.share.metrics.visitors": "Visiteurs",
   "pagesSitePixels.share.metrics.visits": "Visites",
   "pagesSitePixels.share.metrics.pageviews": "Pages vues",

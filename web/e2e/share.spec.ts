@@ -62,3 +62,32 @@ test('a shared dashboard with a long time zone fits a 320 px window', async ({ p
     expect(broken, `broken words, ${locale}`).toEqual([])
   }
 })
+
+test('the chart of a shared dashboard shows a long range and fits a 320 px window', async ({ page, owner }) => {
+  let rows: { time: string; visitors: number; pageviews: number }[] = []
+  await page.route('**/api/private/share/*/query', async (route) => {
+    // The other sections are empty: real answers for six page loads would use up what the server allows a share.
+    const chart = (route.request().postDataJSON() as { section: string }).section === 'chart'
+    await route.fulfill({ json: { totals: {}, columns: ['time', 'visitors', 'pageviews'], rows: chart ? rows : [], meta: { sources_used: [], cached: false, imported_included: false } } })
+  })
+  const series = (count: number, time: (i: number) => Date, length: number) => Array.from({ length: count }, (_, i) => ({ time: time(i).toISOString().slice(0, length), visitors: 1_000_000 + i, pageviews: 2_000_000 + 1000 * i }))
+  for (const [name, wanted] of [
+    ['hours', series(48, (i) => new Date(Date.UTC(2026, 9, 11, i)), 19)],
+    ['days', series(92, (i) => new Date(Date.UTC(2026, 6, 13 + i)), 10)],
+    ['months', series(13, (i) => new Date(Date.UTC(2025, 9 + i, 1)), 10)],
+  ] as const) {
+    rows = wanted
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`/share/${owner.shareSlug}`)
+      const chart = page.getByRole('figure')
+      await expect(chart.locator('.recharts-line-curve')).toBeVisible()
+      await expect(chart.locator('tbody tr')).toHaveCount(wanted.length)
+      const ticks = chart.locator('.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value')
+      await expect(ticks.nth(1)).toBeVisible()
+      const labels = await ticks.evaluateAll((all) => all.map((label) => { const { left, right } = label.getBoundingClientRect(); return { left, right } }))
+      labels.slice(1).forEach((label, i) => expect(label.left - labels[i]!.right, `labels of ${name} at ${width} px`).toBeGreaterThan(4))
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} at ${width} px`).toBe(0)
+    }
+  }
+})

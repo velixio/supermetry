@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "트래픽 추이 값",
   "pagesSitePixels.share.time": "시간",
   "pagesSitePixels.share.noData": "이 기간에는 데이터가 없습니다.",
+  "pagesSitePixels.share.topOf": "{total}개 중 상위 {shown}개",
+  "pagesSitePixels.share.topOfMore": "{total}개가 넘는 항목 중 상위 {shown}개",
   "pagesSitePixels.share.metrics.visitors": "방문자",
   "pagesSitePixels.share.metrics.visits": "방문",
   "pagesSitePixels.share.metrics.pageviews": "페이지뷰",

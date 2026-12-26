@@ -10,7 +10,8 @@ const { useStats, useTimeseries } = vi.hoisted(() => ({ useStats: vi.fn(), useTi
 vi.mock('../lib/stats', () => ({ useStats, useTimeseries }))
 
 import { axisBucketLabel } from '@/lib/bucketLabel'
-import { autoInterval, MainChart, xTickGap } from './MainChart'
+import { xTickGap } from '@/lib/chart'
+import { autoInterval, MainChart } from './MainChart'
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn()

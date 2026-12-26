@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "ट्रैफ़िक ट्रेंड के मान",
   "pagesSitePixels.share.time": "समय",
   "pagesSitePixels.share.noData": "इस सीमा में कोई डेटा नहीं।",
+  "pagesSitePixels.share.topOf": "{total} में से शीर्ष {shown}",
+  "pagesSitePixels.share.topOfMore": "{total} से अधिक में से शीर्ष {shown}",
   "pagesSitePixels.share.metrics.visitors": "विज़िटर",
   "pagesSitePixels.share.metrics.visits": "विज़िट",
   "pagesSitePixels.share.metrics.pageviews": "पेजव्यू",

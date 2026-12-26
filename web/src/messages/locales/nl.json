@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "Waarden van de verkeerstrend",
   "pagesSitePixels.share.time": "Tijd",
   "pagesSitePixels.share.noData": "Geen gegevens in deze periode.",
+  "pagesSitePixels.share.topOf": "Top {shown} van {total}",
+  "pagesSitePixels.share.topOfMore": "Top {shown} van meer dan {total}",
   "pagesSitePixels.share.metrics.visitors": "Bezoekers",
   "pagesSitePixels.share.metrics.visits": "Bezoeken",
   "pagesSitePixels.share.metrics.pageviews": "Paginaweergaven",

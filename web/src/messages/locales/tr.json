@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "Trafik eğilimi değerleri",
   "pagesSitePixels.share.time": "Zaman",
   "pagesSitePixels.share.noData": "Bu aralıkta veri yok.",
+  "pagesSitePixels.share.topOf": "{total} içinden ilk {shown}",
+  "pagesSitePixels.share.topOfMore": "{total} üzeri kayıt içinden ilk {shown}",
   "pagesSitePixels.share.metrics.visitors": "Ziyaretçiler",
   "pagesSitePixels.share.metrics.visits": "Ziyaretler",
   "pagesSitePixels.share.metrics.pageviews": "Sayfa görüntülemeleri",

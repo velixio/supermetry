@@ -1344,7 +1344,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Query one enabled shared dashboard section */
+        /**
+         * Query one enabled shared dashboard section
+         * @description The chart has a row for every hour, day, week or month of the range, in order; the length of the range chooses which. An hour or a day that has not begun is null. The rows of the other sections are sorted by their first metric.
+         */
         post: operations["querySharedDashboardSection"];
         delete?: never;
         options?: never;

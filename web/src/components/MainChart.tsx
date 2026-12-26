@@ -29,7 +29,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import type { Annotation } from '@/features/annotations/types'
-import { intervalAllowed, resolveInterval, trimFutureBuckets, type ChartInterval } from '@/lib/chart'
+import { intervalAllowed, resolveInterval, trimFutureBuckets, xTickGap, type ChartInterval } from '@/lib/chart'
 import { axisBucketLabel, timeBucketLabel } from '@/lib/bucketLabel'
 import { fmt } from '../lib/format'
 import type { Compare } from '../lib/search'
@@ -149,13 +149,6 @@ function nullableNumeric(row: Record<string, unknown>, key: string): number | nu
 
 function timeValue(row: Record<string, unknown>): string {
   return typeof row.time === 'string' ? row.time : ''
-}
-
-/** Minimum pixel gap between x-axis labels; wider on narrow charts so labels thin out instead of touching. */
-export function xTickGap(width: number): number {
-  if (width > 0 && width < 480) return 72
-  if (width > 0 && width < 720) return 48
-  return 32
 }
 
 function chronological(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {

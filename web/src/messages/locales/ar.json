@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "قيم اتجاه الزيارات",
   "pagesSitePixels.share.time": "الوقت",
   "pagesSitePixels.share.noData": "لا توجد بيانات في هذا النطاق.",
+  "pagesSitePixels.share.topOf": "أعلى {shown} من أصل {total}",
+  "pagesSitePixels.share.topOfMore": "أعلى {shown} من أصل أكثر من {total}",
   "pagesSitePixels.share.metrics.visitors": "الزوار",
   "pagesSitePixels.share.metrics.visits": "الزيارات",
   "pagesSitePixels.share.metrics.pageviews": "مشاهدات الصفحات",

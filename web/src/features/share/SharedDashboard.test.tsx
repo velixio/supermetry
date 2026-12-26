@@ -118,7 +118,7 @@ describe('shared dashboard', () => {
     )
 
     expect(await screen.findByRole('figure', { name: 'Visitors and pageviews over time' })).toBeVisible()
-    expect(screen.getByText('Traffic trend values')).toBeInTheDocument()
+    expect(screen.getByText('Traffic trend values · Day')).toBeInTheDocument()
     expect(screen.queryByLabelText('Analytics summary')).not.toBeInTheDocument()
   })
 
@@ -127,12 +127,38 @@ describe('shared dashboard', () => {
     await switchLocale('de')
     try {
       renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['chart'] }), undefined, days)
-      expect(await screen.findByText('12. Okt.')).toBeVisible()
-      expect(screen.getByRole('row', { name: '12. Okt. 2026 12 24' })).toBeInTheDocument()
+      expect(await screen.findByRole('row', { name: '12. Okt. 2026 12 24' })).toBeInTheDocument()
       expect(screen.queryByText('2026-10-12')).not.toBeInTheDocument()
     } finally {
       await switchLocale('en')
     }
+  })
+
+  const chart = (rows: object[]) => renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['chart'] }), undefined, vi.fn().mockResolvedValue({ totals: {}, columns: ['time', 'visitors', 'pageviews'], rows }))
+  it.each([
+    ['Hour', 48, (i: number) => new Date(Date.UTC(2026, 9, 11, i)).toISOString().slice(0, 19), 'Oct 12, 2026, 11:00 PM – –'],
+    ['Day', 92, (i: number) => new Date(Date.UTC(2026, 6, 1 + i)).toISOString().slice(0, 10), 'Sep 30, 2026 92 184'],
+    ['Week', 27, (i: number) => new Date(Date.UTC(2026, 3, 13 + 7 * i)).toISOString().slice(0, 10), 'Oct 12, 2026 27 54'],
+    ['Month', 13, (i: number) => new Date(Date.UTC(2025, 9 + i, 1)).toISOString().slice(0, 10), 'Oct 1, 2026 13 26'],
+  ])('has every row of the chart in the table: %s', async (interval, count, time, last) => {
+    chart(Array.from({ length: count }, (_, i) => ({ time: time(i), visitors: interval === 'Hour' && i > 40 ? null : i + 1, pageviews: interval === 'Hour' && i > 40 ? null : 2 * i + 2 })))
+    expect(await screen.findByText(`Traffic trend values · ${interval}`)).toBeInTheDocument()
+    const rows = screen.getAllByRole('row')
+    expect(rows).toHaveLength(count + 1)
+    expect(rows.at(-1)).toHaveAccessibleName(last)
+  })
+
+  it('says that a range without a visit has no data', async () => {
+    chart([{ time: '2026-10-12', visitors: 0, pageviews: 0 }])
+    expect(await screen.findByText('No data in this range.')).toBeVisible()
+  })
+
+  it.each([[8, {}, undefined], [9, {}, 'Top 8 of 9'], [100, { next_cursor: 'MTAw' }, 'Top 8 of more than 100']])('says how many of %i pages it shows', async (count, more, note) => {
+    renderDashboard(undefined, undefined, vi.fn().mockResolvedValue({ totals: {}, columns: ['page', 'visitors'], rows: Array.from({ length: count }, (_, i) => ({ page: `/page-${i}`, visitors: count - i })), ...more }))
+    expect(await screen.findByText('/page-7')).toBeVisible()
+    expect(screen.queryByText('/page-8')).not.toBeInTheDocument()
+    if (note) expect(screen.getByText(note)).toBeVisible()
+    else expect(screen.queryByText(/^Top/)).not.toBeInTheDocument()
   })
 
   it('shows the same unavailable state for inaccessible links without expiry details', async () => {

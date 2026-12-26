@@ -3766,6 +3766,8 @@
   "pagesSitePixels.share.chartCaption": "流量趋势数值",
   "pagesSitePixels.share.time": "时间",
   "pagesSitePixels.share.noData": "此范围内没有数据。",
+  "pagesSitePixels.share.topOf": "共 {total} 项，显示前 {shown} 项",
+  "pagesSitePixels.share.topOfMore": "共超过 {total} 项，显示前 {shown} 项",
   "pagesSitePixels.share.metrics.visitors": "访客",
   "pagesSitePixels.share.metrics.visits": "访问次数",
   "pagesSitePixels.share.metrics.pageviews": "页面浏览量",
