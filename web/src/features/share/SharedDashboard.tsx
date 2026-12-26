@@ -18,6 +18,7 @@ import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
 import { pagesReportMap } from '@/messages/pagesReportMap'
 import { pagesSitePixels } from '@/messages/pagesSitePixels'
+import { shell } from '@/messages/shell'
 import { PoweredBySupermetry } from '@/components/PoweredBySupermetry'
 import { BrandLogo } from '@/components/BrandLogo'
 import { OtherZone } from '@/components/TimesIn'
@@ -75,7 +76,7 @@ function displayValue(value: unknown): string {
   return '—'
 }
 
-function SectionPanel({ section, result, pending, range }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean; range?: SharedRange }) {
+function SectionPanel({ section, result, pending, failed, range }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean; failed: boolean; range?: SharedRange }) {
   const t = pagesSitePixels.share
   const columns = result?.columns ?? []
   const rows = result?.rows ?? []
@@ -97,7 +98,7 @@ function SectionPanel({ section, result, pending, range }: { section: Exclude<Sh
             <p className="mt-2 text-xs text-muted-foreground">{(result?.next_cursor ? t.topOfMore : t.topOf)(fmt.number(top.length), fmt.number(rows.length))}</p>
           ) : null}
         </div>
-      ) : <p className="mt-3 text-sm text-muted-foreground">{t.noData}</p>}
+      ) : <p className="mt-3 text-sm text-muted-foreground">{failed && !result ? shell.errorState.fallback : t.noData}</p>}
     </section>
   )
 }
@@ -176,9 +177,12 @@ const waitSeconds = (error: Error) => error instanceof ShareProblem && error.ret
 const retryDelay = (_failures: number, error: Error) => waitSeconds(error) * 1000
 
 /** The minutes until the last of these requests is sent again, or 0 if none of them was refused. */
-function waitMinutes(queries: { isPending: boolean; failureReason: Error | null }[]): number {
-  return Math.max(0, ...queries.map(({ isPending, failureReason }) => isPending && failureReason ? Math.ceil(waitSeconds(failureReason) / 60) : 0))
+function waitMinutes(queries: { isPending: boolean; isError: boolean; failureReason: Error | null }[]): number {
+  return Math.max(0, ...queries.map(({ isPending, isError, failureReason }) => (isPending || isError) && failureReason && retry(0, failureReason) ? Math.ceil(waitSeconds(failureReason) / 60) : 0))
 }
+
+/** The link has ended or wants its password again. Only the summary says which. */
+const linkRefused = (error: Error | null) => error instanceof ShareProblem && (error.status === 401 || error.status === 404)
 
 export function SharedDashboard({
   slug,
@@ -203,6 +207,13 @@ export function SharedDashboard({
     })),
   })
 
+  const reloadSummary = summary.refetch
+  const refused = sectionQueries.some((query) => linkRefused(query.error))
+  // Once for all sections, and not again while they stay refused.
+  useEffect(() => {
+    if (refused) void reloadSummary({ cancelRefetch: false })
+  }, [refused, reloadSummary])
+
   useEffect(() => {
     const root = document.documentElement
     const wasDark = root.classList.contains('dark')
@@ -220,7 +231,8 @@ export function SharedDashboard({
     }
   }, [summary.data?.theme])
 
-  if (summary.isError) {
+  const pageWait = waitMinutes([summary]), sectionsWait = waitMinutes(sectionQueries)
+  if (summary.isError && !pageWait) {
     if (
       summary.error instanceof ShareProblem &&
       summary.error.type === 'share-password-required'
@@ -230,7 +242,7 @@ export function SharedDashboard({
           slug={slug}
           detail={summary.error.message}
           openShare={openShare}
-          onOpened={() => summary.refetch()}
+          onOpened={() => Promise.all([summary.refetch(), ...sectionQueries.filter((query) => query.isError).map((query) => query.refetch())])}
         />
       )
     }
@@ -246,7 +258,6 @@ export function SharedDashboard({
     )
   }
 
-  const pageWait = waitMinutes([summary]), sectionsWait = waitMinutes(sectionQueries)
   if (pageWait) {
     return (
       <main className="grid min-h-dvh place-items-center px-6">
@@ -293,7 +304,7 @@ export function SharedDashboard({
       {enabledSections.length ? (
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           {enabledSections.map((section, index) => (
-            <SectionPanel key={section} section={section} range={summary.data} result={sectionQueries[index]?.data} pending={sectionQueries[index]?.isPending ?? true} />
+            <SectionPanel key={section} section={section} range={summary.data} result={sectionQueries[index]?.data} pending={sectionQueries[index]?.isPending ?? true} failed={sectionQueries[index]?.isError ?? false} />
           ))}
         </div>
       ) : null}

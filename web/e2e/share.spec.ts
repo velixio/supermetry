@@ -115,3 +115,20 @@ test('a shared dashboard waits when it gets too many requests, and then loads by
   expect(refused).toBeGreaterThan(2)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 })
+
+test('a shared dashboard whose link ends while it waits says so', async ({ page, owner }) => {
+  const asked = new Map<string, number>()
+  await page.route(/\/api\/private\/share\/[^/]+\/(stats\/summary|query)$/, async (route) => {
+    const summary = route.request().method() === 'GET'
+    const what = summary ? 'summary' : (route.request().postDataJSON() as { section: string }).section
+    const times = (asked.get(what) ?? 0) + 1
+    asked.set(what, times)
+    if (summary && times === 1) return route.continue()
+    const status = !summary && times === 1 ? 429 : 404
+    return route.fulfill({ status, headers: { 'Retry-After': '2' }, contentType: 'application/problem+json', body: JSON.stringify({ status, detail: 'resource not found' }) })
+  })
+  await page.goto(`/share/${owner.shareSlug}`)
+  await expect(page.getByRole('status')).toContainText('The missing parts load by themselves')
+  await expect(page.getByRole('heading', { name: 'Link unavailable' })).toBeVisible({ timeout: 10_000 })
+  expect(asked.get('summary')).toBe(2)
+})

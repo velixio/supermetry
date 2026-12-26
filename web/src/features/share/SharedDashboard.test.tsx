@@ -204,15 +204,15 @@ describe('shared dashboard', () => {
     beforeEach(() => { vi.useFakeTimers() })
     afterEach(() => { vi.useRealTimers() })
 
-    it.each([['60', 60_000, '1 minute'], ['120', 120_000, '2 minutes'], [undefined, 60_000, '1 minute']])('says so and loads the page again after Retry-After %s', async (header, ms, text) => {
+    it.each([['60', 60_000, '1 minute'], ['120', 120_000, '2 minutes'], [undefined, 60_000, '1 minute'], ['0.001', 1_000, '1 minute'], ['2147484', 3_600_000, '60 minutes'], ['1e11', 3_600_000, '60 minutes']])('says so and loads the page again after Retry-After %s', async (header, ms, text) => {
       const { loadSummary } = renderDashboard(vi.fn().mockImplementationOnce(refused(header)).mockImplementationOnce(refused(header)).mockResolvedValue(summary))
       await wait(100)
       expect(screen.getByRole('heading', { name: 'Too many requests' })).toBeVisible()
       expect(screen.getByRole('alert')).toHaveTextContent(`tries again by itself in ${text}.`)
       expect(screen.queryByText('Link unavailable')).not.toBeInTheDocument()
-      await wait(ms - 1_000)
+      await wait(ms - 200)
       expect(loadSummary).toHaveBeenCalledTimes(1)
-      await wait(1_000)
+      await wait(150)
       expect(loadSummary).toHaveBeenCalledTimes(2)
       expect(screen.getByRole('heading', { name: 'Too many requests' })).toBeVisible()
       await wait(ms + 100)
@@ -239,6 +239,49 @@ describe('shared dashboard', () => {
       expect(screen.getByText('/devices')).toBeVisible()
       expect(screen.getByRole('status')).toBeEmptyDOMElement()
       expect(answers).toEqual({ pages: 1, sources: 2, devices: 2 })
+    })
+
+    const failing = { ...summary, sections: ['pages', 'sources', 'devices'] as ShareSummary['sections'] }
+    /** Each section is refused once, and then answers with `status`. */
+    const thenFails = (status: number) => {
+      const asked = new Set<string>()
+      return vi.fn(async (_slug: string, section: string) => {
+        if (!asked.has(section)) { asked.add(section); throw await refusal('60') }
+        throw new ShareProblem('share-unavailable', 'resource not found', status)
+      })
+    }
+
+    it('shows that the link has ended when the sections say so after the wait', async () => {
+      const { loadSummary } = renderDashboard(vi.fn().mockResolvedValueOnce(failing).mockRejectedValue(new ShareProblem('share-unavailable', 'resource not found', 404)), undefined, thenFails(404))
+      await wait(60_200)
+      expect(screen.getByRole('heading', { name: 'Link unavailable' })).toBeVisible()
+      expect(screen.queryByText('No data in this range.')).not.toBeInTheDocument()
+      await wait(200_000)
+      expect(loadSummary).toHaveBeenCalledTimes(2)
+    })
+
+    it('asks for the password when the sections want it after the wait, and then loads them', async () => {
+      const loadSection = thenFails(401)
+      const { loadSummary } = renderDashboard(vi.fn().mockResolvedValueOnce(failing).mockRejectedValueOnce(new ShareProblem('share-password-required', '', 401)).mockResolvedValue(failing), undefined, loadSection)
+      await wait(60_200)
+      expect(loadSummary).toHaveBeenCalledTimes(2)
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'x' } })
+      loadSection.mockImplementation(async (_slug, section) => ({ totals: {}, columns: ['page', 'visitors'], rows: [{ page: `/${section}`, visitors: 42 }] }) as never)
+      fireEvent.click(screen.getByRole('button', { name: 'Open dashboard' }))
+      await wait(200)
+      for (const section of failing.sections) expect(screen.getByText(`/${section}`)).toBeVisible()
+      expect(loadSummary).toHaveBeenCalledTimes(3)
+    })
+
+    it.each([[401, 2], [404, 2], [410, 1], [500, 1]])('says that a section could not be loaded after status %i', async (status, summaries) => {
+      const loadSection = thenFails(status)
+      const { loadSummary } = renderDashboard(vi.fn().mockResolvedValue(failing), undefined, loadSection)
+      await wait(60_200)
+      expect(screen.getAllByText('This data could not be loaded.')).toHaveLength(3)
+      expect(screen.queryByText('No data in this range.')).not.toBeInTheDocument()
+      await wait(400_000)
+      expect(loadSummary).toHaveBeenCalledTimes(summaries)
+      expect(loadSection).toHaveBeenCalledTimes(6)
     })
 
     it('does not send again what failed for another reason', async () => {
