@@ -17,6 +17,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When the server stops while the database is away, it tries again to store what waits in memory with pauses of half a second at most. Before, the pauses could grow so long that a database that came back late in the stop no longer got the data.
 - `supermetry recompute-rollups` finds the days with visits in one pass. Before, it could take very long on a server that has a project with many visits beside projects with many days without visits. The result is the same.
 - Shared dashboards: after too many requests the page says so and loads what is missing by itself after the time that the server asks for. Before, it said "Link unavailable". A section that could not be loaded says so and no longer that there is no data.
+- Update page: when another version than the target of the last update is installed, for example after going back to an older one, the page says so. Before, it still said "Update complete".
+- Shared dashboards: when the traffic chart has only the current, unfinished period, its dots are drawn whole. Before, they had gaps.
+- Forms of the settings: when the server or a proxy refuses a request because there were too many, the message says in the language of the dashboard how many minutes to wait, if it is a minute or more. Before, the time was missing, or only the number of the error was shown.
+- The audit logs show what an entry is about, where that is known: in an organization the name of the project, member, link, API key or repository, and the project that a goal, link or alert belongs to; in the instance administration for example the versions of an update. Before, there was only a number.
 
 ## v0.2.1 (2026-12-26)
 
