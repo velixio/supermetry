@@ -8,6 +8,7 @@ const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
 import { ApiProblem } from '@/lib/apiProblem'
+import { browserZone } from '@/lib/localTime'
 
 import { EventBodyView, EventDetail } from './EventDetail'
 import { renderWithQuery } from './testing'
@@ -121,6 +122,16 @@ describe('EventDetail', () => {
     expect(screen.getByText(/2026-11-14 05:00:02/)).toBeInTheDocument()
     expect(crumbs[0]).toHaveTextContent('05:00:01')
     expect(crumbs[1]).toHaveTextContent('00:00:00')
+  })
+
+  it('names the zone of the project once, only when the browser has another time', async () => {
+    privateRequest.mockResolvedValue({ event_id: 'abc123', ts: '2026-11-14T10:00:00Z', body })
+    const first = renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone="Asia/Kolkata" eventId="abc123" />)
+    expect(await screen.findAllByText('Times in Asia/Kolkata')).toHaveLength(1)
+    first.unmount()
+    renderWithQuery(<EventDetail org="acme" site="web" siteId={7} issueId={3} timezone={browserZone()} eventId="abc123" />)
+    expect(await screen.findByText('checkout failed')).toBeInTheDocument()
+    expect(screen.queryByText(/^Times in/)).not.toBeInTheDocument()
   })
 
   it('offers "View trace" only when the event has a trace id', async () => {

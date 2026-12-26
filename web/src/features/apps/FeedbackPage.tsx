@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { isQueryTimeout } from '@/lib/apiProblem'
@@ -63,6 +64,7 @@ export function FeedbackPage({ org, site, siteId, timezone, filter, onFilter }: 
         </div>
       ) : null}
       {rows.length > 0 ? <p className="text-sm text-muted-foreground">{t.privacy}</p> : null}
+      {rows.length > 0 ? <OtherZone timeZone={timezone} /> : null}
       {rows.length > 0 ? <FeedbackList ref={list} rows={rows} timezone={timezone} project={{ org, site }} /> : null}
       {listError && feedback.data ? <p role="alert" className="text-sm text-destructive">{errorText(listError)}</p> : null}
       {loadMoreError ? <p role="alert" className="text-sm text-destructive">{errorText(loadMoreError)}</p> : null}

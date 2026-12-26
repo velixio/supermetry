@@ -5,6 +5,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { privateRequest } from '@/features/settings/privateApi'
@@ -194,6 +195,7 @@ export function EventDetail({ org, site, siteId, issueId, eventId, timezone }: {
   return (
     <PageContainer>
       <PageHeader title={t.title} description={<span>{timeInZone(event.data.ts, timezone)} · <span className="font-mono">{event.data.event_id}</span></span>} />
+      <OtherZone timeZone={timezone} />
       {back}
       {event.data.trace_id ? (
         <div className="flex flex-wrap gap-4">
