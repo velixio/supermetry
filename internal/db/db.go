@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
+	"regexp"
 	"runtime"
 	"time"
 
@@ -19,6 +21,13 @@ const pingTimeout = 3 * time.Second
 // connect_timeout. A connection that gets no answer keeps its place in the pool, also when
 // nobody waits for it any more, and the default of the pool is two minutes.
 const connectTimeout = 10 * time.Second
+
+// noConnectTimeout is for a connect_timeout of 0, which means no limit, as in libpq. The pool
+// would take 0 as its default.
+const noConnectTimeout = 100 * 365 * 24 * time.Hour
+
+// choosesConnectTimeout finds the setting in a URL and in a list of keywords and values.
+var choosesConnectTimeout = regexp.MustCompile(`(^|[?&\s])connect_timeout\s*=`)
 
 // Open creates and verifies a PostgreSQL connection pool. When nobody chose its
 // size, it has one connection for each CPU, but at least 4.
@@ -37,12 +46,9 @@ func OpenForServer(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 }
 
 func openForServer(ctx context.Context, dsn string, cpus int) (*pgxpool.Pool, error) {
-	config, err := poolConfig(dsn, cpus)
+	config, err := serverConfig(dsn, cpus)
 	if err != nil {
 		return nil, err
-	}
-	if config.ConnConfig.ConnectTimeout == 0 {
-		config.ConnConfig.ConnectTimeout = connectTimeout
 	}
 	if wanted := defaultMaxConns(cpus); !chosenMaxConns(dsn) && wanted > config.MaxConns {
 		conn, err := pgx.ConnectConfig(ctx, config.ConnConfig.Copy())
@@ -59,6 +65,20 @@ func openForServer(ctx context.Context, dsn string, cpus int) (*pgxpool.Pool, er
 		}
 	}
 	return openPool(ctx, config)
+}
+
+func serverConfig(dsn string, cpus int) (*pgxpool.Config, error) {
+	config, err := poolConfig(dsn, cpus)
+	if err != nil {
+		return nil, err
+	}
+	if config.ConnConfig.ConnectTimeout == 0 {
+		config.ConnConfig.ConnectTimeout = connectTimeout
+		if choosesConnectTimeout.MatchString(dsn) || os.Getenv("PGCONNECT_TIMEOUT") != "" {
+			config.ConnConfig.ConnectTimeout = noConnectTimeout
+		}
+	}
+	return config, nil
 }
 
 func openPool(ctx context.Context, config *pgxpool.Config) (*pgxpool.Pool, error) {

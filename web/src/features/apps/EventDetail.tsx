@@ -116,8 +116,9 @@ function MissingSymbolsBanner({ missing, status, settings }: { missing: { kind?:
   )
 }
 
-/** Says which source maps or debug files are missing, if any. Frames that already show their source need no source map. */
+/** Says which source maps or debug files are missing, if any, or that the server could not find out. Frames that already show their source need no source map. */
 export function UnresolvedFramesBanner({ view, settings }: { view: ReturnType<typeof readBody>; settings?: { org: string; site: string } }) {
+  if (view.unfinished) return <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-sm">{appsCore.event.lookupUnfinished}</p>
   if ((view.symbolication === 'missing' || view.symbolication === 'partial') && view.missingDebug.length > 0) return <MissingSymbolsBanner missing={view.missingDebug} status={view.symbolication} settings={settings} />
   return hasReadableSource(view.exceptions) ? null : <SourceMapsBanner status={view.symbolication} release={view.release} />
 }

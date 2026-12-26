@@ -19,12 +19,17 @@ const (
 	askLogEvery = time.Minute
 )
 
+var errInProgress = errors.New("the commit is still in progress")
+
 // Once is a transaction that must not run a second time after it was committed, because
 // nothing in its table would stop the same rows from being stored twice.
 type Once struct {
 	Pool    *pgxpool.Pool
 	Options pgx.TxOptions
 	What    string // the rows, for the log
+	// Asking is told when a commit got no answer, and again after each question to the
+	// database that did not settle it. Nil is fine.
+	Asking func(error)
 }
 
 // Sample is a query for one of the rows that a transaction has written. It returns a
@@ -59,6 +64,11 @@ func (o Once) Do(ctx, work context.Context, write func(context.Context, pgx.Tx) 
 	if err == nil || sample == nil {
 		return err
 	}
+	asking := o.Asking
+	if asking == nil {
+		asking = func(error) {}
+	}
+	asking(err)
 	var logged time.Time
 	for pause := FirstPause; ; pause = min(pause*2, LongestPause) {
 		stored, known, askErr := o.ask(work, began, sample)
@@ -71,12 +81,15 @@ func (o Once) Do(ctx, work context.Context, write func(context.Context, pgx.Tx) 
 		case known:
 			return &commitError{cause: err}
 		}
+		reason := errInProgress.Error()
+		if askErr == nil {
+			askErr = errInProgress
+		} else {
+			reason = Describe(askErr)
+		}
+		asking(askErr)
 		if now := time.Now(); now.Sub(logged) >= askLogEvery {
 			logged = now
-			reason := "the commit is still in progress"
-			if askErr != nil {
-				reason = Describe(askErr)
-			}
 			slog.Warn("a commit got no answer, asking the database what became of it", "rows", o.What, "error", reason)
 		}
 		select {

@@ -605,17 +605,11 @@ func TestIndexWriterWhenAConnectionFallsSilentAtTheCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		writer := NewIndexWriter(linked, 10*time.Millisecond, func() { t.Error("a recording is left out") })
-		work, stop := context.WithCancelCause(context.Background())
-		done := make(chan error, 1)
+		start, stop := testpg.Running(t, writer.Run)
 		return testpg.Counter{
 			Add:   func() { writer.Add(IndexUpdate{SiteID: 1, SessionID: 1, Day: day, At: day, Bytes: 1}) },
-			Start: func() { go func() { done <- writer.Run(work) }() },
-			Stop: func() {
-				stop(dbretry.StopBy(time.Now().Add(30 * time.Second)))
-				if err := <-done; err != nil {
-					t.Error(err)
-				}
-			},
+			Start: start,
+			Stop:  func() { stop(dbretry.StopBy(time.Now().Add(30 * time.Second))) },
 			Count: `select coalesce(sum(bytes),0)::bigint from replay_sessions`}
 	})
 }

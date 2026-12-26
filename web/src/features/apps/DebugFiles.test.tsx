@@ -75,6 +75,16 @@ describe('missing symbols banner', () => {
     expect(screen.getByRole('link', { name: 'Symbols settings' })).toHaveAttribute('href', '/app/$org/$site/settings/symbols')
   })
 
+  it('says that the server could not look for all files instead of calling any missing', () => {
+    // Events from before have no such field, and keep their banner: see the next test.
+    for (const symbolication of ['', 'partial', 'missing']) {
+      render(<EventBodyView body={{ ...body, symbolication, unfinished: true }} />)
+      expect(screen.getByRole('status')).toHaveTextContent('The server could not look for all source maps or debug files when this error arrived. This event stays as it is.')
+      expect(screen.queryByRole('link', { name: 'Upload source maps' })).not.toBeInTheDocument()
+      cleanup()
+    }
+  })
+
   it('keeps the source map banner for events without missing images and shows nothing when resolved', () => {
     render(<EventBodyView body={{ ...body, symbolication: 'missing' }} />)
     expect(screen.getByRole('status', { name: 'Source maps' })).toBeInTheDocument()

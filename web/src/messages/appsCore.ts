@@ -290,6 +290,7 @@ export const appsCore = {
       minifiedUntilUploaded: 'Frames show minified code until maps are uploaded.',
       upload: 'Upload source maps',
     },
+    lookupUnfinished: 'The server could not look for all source maps or debug files when this error arrived. This event stays as it is.',
     missingSymbols: {
       label: 'Missing symbols',
       partial: 'Some frames could not be resolved: symbols are missing',

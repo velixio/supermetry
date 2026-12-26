@@ -203,7 +203,7 @@ func (r *Recorder) Run(ctx context.Context) error {
 			defer end()
 			return dbretry.LastWrite(work, "views of open counters", r.Flush)
 		case <-ticker.C:
-			if err := r.Flush(ctx); err != nil {
+			if err := dbretry.Within(ctx, r.Flush); err != nil {
 				slog.Warn("open counter flush failed", "err", err)
 			}
 		}

@@ -26,6 +26,8 @@ export const pagesSiteReplay = {
     unavailable: 'Replay unavailable',
     truncatedTitle: 'Recording truncated',
     truncated: 'The replay ends at the last complete event.',
+    unstyledTitle: 'Styles missing',
+    unstyled: 'Some style sheets of this recording could not be loaded, so the page may look different from what the visitor saw.',
     pause: 'Pause replay',
     play: 'Play replay',
   },

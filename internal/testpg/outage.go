@@ -210,6 +210,19 @@ type Counter struct {
 	Count string // the query for the sum of what is stored
 }
 
+// Running returns the functions of a Counter that has a Run method. stop cancels its context
+// with a cause and waits for the end.
+func Running(t *testing.T, run func(context.Context) error) (start func(), stop func(cause error)) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	done := make(chan error, 1)
+	return func() { go func() { done <- run(ctx) }() }, func(cause error) {
+		cancel(cause)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // SilentCommit takes the connection of a Counter away between its statement and the commit.
 // The database keeps the rows locked until it ends that transaction, and the next try waits
 // for them. In the end everything is counted once.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
 	"supermetry/internal/health"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
@@ -133,5 +134,69 @@ func TestALostAnswerToACommitDoesNotStoreEventsTwice(t *testing.T) {
 	var stored int
 	if err := direct.QueryRow(ctx, `select count(*) from events`).Scan(&stored); err != nil || stored != 1 || link.Cuts() != 1 {
 		t.Errorf("stored %d times, %v, %d lost answers", stored, err, link.Cuts())
+	}
+}
+
+// While the database is asked what became of a commit, Data health shows the same as while a
+// write fails, and after the same time.
+func TestDataHealthShowsACommitWithoutAnAnswer(t *testing.T) {
+	for _, rows := range []string{"event rows", "heatmap cells"} {
+		t.Run(rows, func(t *testing.T) {
+			t.Cleanup(func() { health.SetWriterProblem(rows, health.WriterFine) })
+			direct, _ := testpg.New(t)
+			ctx := context.Background()
+			if err := db.Migrate(ctx, direct); err != nil {
+				t.Fatal(err)
+			}
+			day := utcDay(time.Now())
+			if err := db.EnsurePartitions(ctx, direct, day, day.AddDate(0, 0, 1)); err != nil {
+				t.Fatal(err)
+			}
+			pool, link := testpg.Linked(t, direct)
+			link.CutOff(testpg.Commit)
+			w := New(pool, nil, 10, 10*time.Millisecond, time.Hour)
+			w.SetTrackingPolicy(privacy.Anonymous, reliabilityRegistry{site: sites.Site{ID: 1, PublicID: "site", TZ: time.UTC}})
+			running, stop := context.WithCancel(ctx)
+			done := make(chan error, 1)
+			go func() { done <- w.Run(running) }()
+			ended := false
+			defer func() {
+				link.Set(false)
+				stop()
+				if !ended {
+					<-done
+				}
+			}()
+			count := `select count(*) from events`
+			if rows == "event rows" {
+				w.Enqueue(reliabilityEvent(day))
+			} else {
+				count = `select coalesce(sum(clicks), 0) from heatmap_cells`
+				w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 1, ViewportWidth: 1200, Clicks: [][2]int{{1, 1}}})
+			}
+			until := func(limit time.Duration, what string, reached func() bool) {
+				t.Helper()
+				for deadline := time.Now().Add(limit); !reached(); time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("%s: not within %s, state %q", what, limit, health.WriterProblem())
+					}
+				}
+			}
+			until(20*time.Second, "the answer to the commit is lost", func() bool { return link.Cuts() == 1 })
+			lost := time.Now()
+			until(problemPatience+2*dbretry.LongestPause, "Data health shows it", func() bool { return health.WriterProblem() == health.WriterDatabase })
+			if took := time.Since(lost); took < problemPatience-time.Second {
+				t.Errorf("shown after %s, want %s as for other failed writes", took, problemPatience)
+			}
+			link.Set(false)
+			until(20*time.Second, "Data health is fine again", func() bool { return health.WriterProblem() == health.WriterFine })
+			stop()
+			err := <-done
+			ended = true
+			var stored int
+			if queryErr := direct.QueryRow(ctx, count).Scan(&stored); err != nil || queryErr != nil || stored != 1 {
+				t.Errorf("stored %d times, want once; %v, %v", stored, err, queryErr)
+			}
+		})
 	}
 }

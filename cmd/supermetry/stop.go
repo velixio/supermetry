@@ -43,6 +43,16 @@ func (s *stopping) begin() { s.began = time.Now() }
 type finishing struct {
 	name string
 	done chan error
+	// resumed says that the next start does what is left, from the database or the disk.
+	resumed bool
+}
+
+// resume marks parts that lose nothing when the stop does not wait for them.
+func resume(all ...*finishing) []*finishing {
+	for _, e := range all {
+		e.resumed = true
+	}
+	return all
 }
 
 func (s *stopping) start(name string, run func() error) *finishing {
@@ -68,7 +78,8 @@ func (s *stopping) part(p *backgroundPart, limit time.Duration) *finishing {
 }
 
 // wait waits until all have ended, but not longer than limit after the start of the stop.
-// The log names those that have not; the end of the process ends them.
+// The log names those that have not; the end of the process ends them. That is an error of
+// the stop only if something is lost.
 func (s *stopping) wait(limit time.Duration, all ...*finishing) {
 	ctx, cancel := s.context(limit)
 	defer cancel()
@@ -83,6 +94,11 @@ func (s *stopping) wait(limit time.Duration, all ...*finishing) {
 		case err := <-e.done:
 			s.err = errors.Join(s.err, err)
 		default:
+			if e.resumed {
+				slog.Info("the stop interrupts work that is not finished; nothing is lost, and the next start does it again or goes on with it",
+					"part", e.name, "after", time.Since(s.began).Round(time.Second))
+				continue
+			}
 			slog.Error("the stop does not wait longer for a part of the server; what it still had to do is left out",
 				"part", e.name, "after", time.Since(s.began).Round(time.Second))
 			s.err = errors.Join(s.err, fmt.Errorf("%s: not finished at the stop", e.name))

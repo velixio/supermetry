@@ -1191,6 +1191,41 @@ func TestReplayDataWhenTheStorageFails(t *testing.T) {
 	}
 }
 
+// The server breaks off an answer that takes longer than its write timeout, so a storage that
+// gives no answer must be reported before that.
+func TestASilentStorageIsReportedWithinAShortWriteTimeout(t *testing.T) {
+	for write, want := range map[time.Duration]time.Duration{time.Minute: 30 * time.Second, 40 * time.Second: 30 * time.Second, 20 * time.Second: 15 * time.Second} {
+		if got := platformhttp.ReplayOpenWait(write); got != want {
+			t.Errorf("with a write timeout of %s the storage has %s, want %s", write, got, want)
+		}
+	}
+	const write = 2 * time.Second
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	deps := f.deps
+	deps.ReplayOpenWait = platformhttp.ReplayOpenWait(write)
+	deps.ReplayStore = failingReplayStore{BlobStore: f.blobs, open: func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+	server := httptest.NewUnstartedServer(platformhttp.New(deps))
+	server.Config.WriteTimeout = write
+	server.Start()
+	defer server.Close()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fmt.Sprintf("%s/api/private/sites/%d/replays/css/%s", server.URL, f.siteID, strings.Repeat("a", 64)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("X-Test-Actor", "owner")
+	response, err := http.DefaultTransport.RoundTrip(request)
+	if err != nil {
+		t.Fatalf("the connection broke: %v", err)
+	}
+	defer response.Body.Close()
+	if body, err := io.ReadAll(response.Body); err != nil || response.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), "replay_storage_unavailable") {
+		t.Errorf("status %d, %q, %v; want 503", response.StatusCode, body, err)
+	}
+}
+
 // keepingStore refuses to delete the files of releases.
 type keepingStore struct{ *replay.DiskStore }
 
