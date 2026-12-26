@@ -5,6 +5,7 @@ import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 import { formatInZone } from './maintenance'
+import { exact } from './ruleTypes'
 
 export type AlertIncident = components['schemas']['AlertIncident']
 
@@ -37,8 +38,8 @@ export function IncidentList({ incidents, timezone }: { incidents: AlertIncident
           </div>
           <p className="text-sm text-muted-foreground">
             {incident.resolved_at
-              ? t.incidents.summaryResolved(stamp(incident.opened_at), stamp(incident.resolved_at), incident.peak_value, incident.threshold)
-              : t.incidents.summary(stamp(incident.opened_at), incident.peak_value, incident.threshold)}
+              ? t.incidents.summaryResolved(stamp(incident.opened_at), stamp(incident.resolved_at), exact(incident.peak_value), exact(incident.threshold))
+              : t.incidents.summary(stamp(incident.opened_at), exact(incident.peak_value), exact(incident.threshold))}
           </p>
           <p className="text-sm text-muted-foreground">{incident.notified_at ? t.incidents.notified(stamp(incident.notified_at)) : t.incidents.notNotified}</p>
         </li>

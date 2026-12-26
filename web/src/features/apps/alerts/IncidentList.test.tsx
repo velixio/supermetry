@@ -3,6 +3,8 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { switchLocale } from '@/lib/i18n'
+
 import { IncidentList, type AlertIncident } from './IncidentList'
 
 const base: AlertIncident = { id: 1, alert_id: 4, site_id: 2, group_key: 'metric', severity: 'critical', opened_at: '2026-11-20T10:00:00Z', last_value: 12, peak_value: 31, threshold: 10 }
@@ -36,6 +38,20 @@ describe('IncidentList', () => {
     expect(within(project!).getByText('Whole project')).toBeInTheDocument()
     expect(within(release!).getByText('Warning')).toBeInTheDocument()
     expect(within(release!).getByText('Release shop@1.4.0')).toBeInTheDocument()
+  })
+
+  it('writes the peak and the threshold in the chosen language, also of a resolved incident', async () => {
+    await switchLocale('de')
+    try {
+      const long = { ...base, peak_value: 12345.5, threshold: 10000 }
+      render(<IncidentList timezone="UTC" incidents={[long, { ...long, id: 2, resolved_at: '2026-11-20T10:40:00Z' }]} />)
+      for (const row of screen.getAllByRole('listitem')) {
+        expect(row).toHaveTextContent('12.345,5')
+        expect(row).toHaveTextContent('10.000')
+      }
+    } finally {
+      await switchLocale('en')
+    }
   })
 
   it('has an empty state', () => {

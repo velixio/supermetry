@@ -97,7 +97,7 @@ export function errorAt(message: string | undefined, path: string): string | und
 const words = (values: string[] | undefined, labels: Record<string, string>) => (values ?? []).map((value) => labels[value] ?? value).join(', ')
 
 /** A number as it was entered, never rounded: a limit of 99.995 is not 100. */
-const exact = (value: number) => new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: 10 }).format(value)
+export const exact = (value: number) => new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: 10 }).format(value)
 
 export function describeRule(rule: RuleDoc | undefined): string {
   if (!rule) return ''
