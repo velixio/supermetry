@@ -74,7 +74,7 @@ describe('TrackingSettings', () => {
     expect(screen.getByRole('textbox', { name: 'Blocked referrers' })).toBeVisible()
     expect(screen.getByText(/server-side senders and non-browser clients/i)).toBeVisible()
     expect(screen.getByText('Clicks follow Heatmaps unless changed')).toBeVisible()
-    expect(screen.getByText('Turning every extension off serves the 1 KB core script, without custom-event tags')).toBeVisible()
+    expect(screen.getByText('Turning every extension off serves the 1.4 KB core script, without custom-event tags')).toBeVisible()
     expect(screen.getByText(site.tracker_url)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Copy script URL' })).toBeEnabled()
   })
