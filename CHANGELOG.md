@@ -28,7 +28,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - App journeys no longer request website page suggestions.
 - The Where card tells you when all visitor countries are unknown.
 - The German dashboard now consistently calls analytics events “Ereignisse”.
-
 - Open tabs follow the language of the account when it was changed in another tab or on another device, also when it goes back to an earlier one. Before, a tab could keep the wrong language until it was closed.
 - App Monitoring: the chart on the page of an issue shows new events at once. Before, a new error was missing there for up to 10 minutes, until the daily totals were made.
 - Creating the first account of a server also signs the person in, with the same rules as the sign-in page. The answer of the API has the new field `authenticated`. When it is `false`, the account exists and the person signs in as before.
