@@ -471,7 +471,11 @@ func (s *stream[T]) try(waitCtx, attemptCtx context.Context, operation func(cont
 		if err := waitBackoff(waitCtx, backoff); err != nil {
 			return err
 		}
-		backoff = min(backoff*2, maximumBackoff)
+		longest := maximumBackoff
+		if s.tries != nil {
+			longest = dbretry.StopPause
+		}
+		backoff = min(backoff*2, longest)
 	}
 }
 

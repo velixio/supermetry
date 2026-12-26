@@ -91,3 +91,41 @@ func TestLastWriteTriesWhileTheDatabaseIsAway(t *testing.T) {
 		}
 	})
 }
+
+// However long the database is away, a stop tries again within StopPause after it is back, so
+// that there is time left for the write. It does not ask much more often than that.
+func TestAStopTriesSoonAfterTheDatabaseIsBack(t *testing.T) {
+	const running = 11 * time.Second // until the stop, in the middle of a long pause
+	for name, before := range map[string]time.Duration{"the last write": 0, "a write that waits when the stop begins": running} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				for away := 50 * time.Millisecond; away < 47*time.Second; away += 350 * time.Millisecond {
+					stopping := make(chan struct{})
+					began := time.Now().Add(before)
+					time.AfterFunc(before, func() { close(stopping) })
+					tries := 0
+					write := func(context.Context) error {
+						if at := time.Since(began); at < 0 {
+							return io.EOF
+						} else if tries++; at < away {
+							return io.EOF
+						}
+						return nil
+					}
+					var err error
+					if before == 0 {
+						err = LastWrite(t.Context(), "rows", write)
+					} else {
+						err = (&Keeper{Stopping: stopping}).Do(t.Context(), write)
+					}
+					if late := time.Since(began) - away; err != nil || late > 500*time.Millisecond {
+						t.Errorf("away for %s: %v, stored %s after it was back", away, err, late)
+					}
+					if most := int(away/(500*time.Millisecond)) + 5; tries > most {
+						t.Errorf("away for %s: %d tries, want at most %d", away, tries, most)
+					}
+				}
+			})
+		})
+	}
+}

@@ -21,9 +21,10 @@ import (
 const (
 	FirstPause   = 100 * time.Millisecond // doubles after each attempt
 	LongestPause = 5 * time.Second
-	FirstAttempt = 15 * time.Second // how long one attempt may take
-	LongestTry   = 2 * time.Minute  // for a large write, when the database is slow
-	StopAttempt  = 5 * time.Second  // for the first attempt during a stop, see Tries
+	StopPause    = 500 * time.Millisecond // the longest during a stop, see LongerPause
+	FirstAttempt = 15 * time.Second       // how long one attempt may take
+	LongestTry   = 2 * time.Minute        // for a large write, when the database is slow
+	StopAttempt  = 5 * time.Second        // for the first attempt during a stop, see Tries
 
 	rollbackLimit = 3 * time.Second
 	slowAttempts  = 3 // that ran out of time with the longest limit, before DoOrSplit gives up
@@ -220,7 +221,7 @@ func (k *Keeper) do(work context.Context, write func(context.Context) error, n i
 		timer := time.NewTimer(pause)
 		select {
 		case <-timer.C:
-			pause = min(pause*2, LongestPause)
+			pause = LongerPause(pause, k.Stopping)
 		case <-stopping:
 			k.stopping, pause = true, FirstPause
 		case <-work.Done():
