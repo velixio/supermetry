@@ -212,10 +212,14 @@ func stopServerWithWork(t *testing.T, state string) {
 
 	now := time.Now().UTC()
 	today, day := now.Format(time.DateOnly), now.Truncate(24*time.Hour)
+	// Each request has a connection of its own. Otherwise the client can open one that it then
+	// does not use, because another one is free again, and a server that stops waits five
+	// seconds for the first request of such a connection.
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 	envelope := func(body string) {
 		request, _ := http.NewRequest(http.MethodPost, base+"/api/42/envelope/?sentry_key="+intakeTestKey, strings.NewReader(body))
 		request.Header.Set("User-Agent", "sentry.go/0.30.0")
-		if response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request); err == nil {
+		if response, err := client.Do(request); err == nil {
 			_ = response.Body.Close()
 		} else if healthy {
 			t.Error(err)
