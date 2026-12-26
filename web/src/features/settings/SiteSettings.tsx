@@ -116,7 +116,7 @@ export function SiteSettingsTabs({ org, site, current, showReplay = false, track
           <Link
             key={value}
             aria-current={current === value ? 'page' : undefined}
-            className="inline-flex h-8 items-center rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:text-foreground aria-current-page:bg-accent aria-current-page:text-foreground max-md:min-h-11"
+            className="inline-flex h-8 items-center rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground max-md:min-h-11"
             to={to}
             params={{ org, site }}
           >
