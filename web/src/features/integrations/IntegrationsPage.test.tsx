@@ -69,6 +69,8 @@ describe('integrations pure helpers', () => {
 
   it('computes inclusive ranges, sorts and filters', () => {
     expect(rangeDates(7, new Date('2026-10-12T10:00:00Z'))).toEqual({ from: '2026-10-06', to: '2026-10-12' })
+    // Still 11 October in Pacific time, in which Google counts the days.
+    expect(rangeDates(7, new Date('2026-10-12T06:00:00Z'))).toEqual({ from: '2026-10-05', to: '2026-10-11' })
     expect(sortRows(top.rows, { key: 'position', direction: 'asc' }).map((row) => row.key)).toEqual(['analytics tool', 'privacy analytics'])
     expect(sortRows(top.rows, { key: 'clicks', direction: 'desc' })[0].key).toBe('privacy analytics')
     expect(filterRows(top.rows, ' PRIVACY ').map((row) => row.key)).toEqual(['privacy analytics'])

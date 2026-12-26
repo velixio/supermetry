@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { importKeys, importsApi, pollWhileInFlight, type SiteImport as WizardImport } from '@/features/imports/api'
 import { ImportHistory } from '@/features/imports/ImportHistory'
 import { ImportWizard, type WizardSearch } from '@/features/imports/ImportWizard'
+import { projectToday } from '@/features/imports/draft'
 import { SwitchOverPanel } from '@/features/imports/SwitchOverPanel'
 
 import { downloadSiteExport } from './privateApi'
@@ -20,10 +21,6 @@ export type SiteImport = WizardImport
 
 export function importPollInterval(imports: Array<{ status: string }>): 2_000 | false {
   return imports.some((item) => pollWhileInFlight(item) !== false) ? 2_000 : false
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10)
 }
 
 function Surface({
@@ -91,7 +88,7 @@ export function ImportsExportPage({ siteId, orgId, timezone, canImport, search, 
         <ImportHistory siteId={siteId} orgId={orgId} items={imports.data} loading={imports.isLoading} onReview={setReviewTarget} />
       </div>
       <div className="rounded-lg bg-card p-4 text-card-foreground md:p-5">
-        <SwitchOverPanel siteId={siteId} orgId={orgId} />
+        <SwitchOverPanel siteId={siteId} orgId={orgId} timezone={timezone} />
       </div>
       </> : <p className="text-sm text-muted-foreground">{pagesSettingsImports.page.onlyManagers}</p>}
 
@@ -100,11 +97,11 @@ export function ImportsExportPage({ siteId, orgId, timezone, canImport, search, 
           <FieldGroup className="sm:flex-row">
             <Field>
               <FieldLabel htmlFor="export-from">{pagesSettingsImports.export.from}</FieldLabel>
-              <Input id="export-from" name="from" type="date" required defaultValue={today()} />
+              <Input id="export-from" name="from" type="date" required defaultValue={projectToday(timezone)} />
             </Field>
             <Field>
               <FieldLabel htmlFor="export-to">{pagesSettingsImports.export.to}</FieldLabel>
-              <Input id="export-to" name="to" type="date" required defaultValue={today()} />
+              <Input id="export-to" name="to" type="date" required defaultValue={projectToday(timezone)} />
             </Field>
           </FieldGroup>
           <Button className="self-start" disabled={exportData.isPending} type="submit">

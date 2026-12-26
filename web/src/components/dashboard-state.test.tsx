@@ -72,6 +72,22 @@ describe('DatePicker', () => {
     }
   })
 
+  it.each([
+    ['America/Los_Angeles', '2026-07-01T03:00:00Z', 'June 30, 2026'],
+    ['Pacific/Auckland', '2026-06-30T13:00:00Z', 'July 1, 2026'],
+  ])('opens in the month of today in the zone of the project, %s', (timezone, now, today) => {
+    vi.useFakeTimers({ now: new Date(now), toFake: ['Date'] })
+    try {
+      render(<DatePicker timezone={timezone} search={dashboardSearch.parse({ period: '7d' })} labels={labels} onChange={vi.fn()} />)
+      fireEvent.click(screen.getByRole('button', { name: /date range/i }))
+      const month = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(new Date(`${today} 12:00`))
+      expect(screen.getByText(month)).toBeVisible()
+      expect(screen.getByRole('button', { name: `Choose ${today}` })).toBeEnabled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('starts a custom range from the days on the page', () => {
     vi.useFakeTimers({ now: new Date('2026-12-24T12:00:00Z'), toFake: ['Date'] })
     try {

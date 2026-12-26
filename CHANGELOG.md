@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- The System page of the administration shows how full each kind of stored names is, for example page addresses, sources, cities and browsers, and says what happens when one is full: new names of that kind are counted as "Other".
+
 ### Fixed
 
 - Days on which the clock skips midnight begin at the right moment, for example in Chile, Cuba, Egypt, Lebanon and the Azores. On such a day and the day before, reports, the project overview, exports, alerts and the daily counts of apps could put an hour on the wrong day or leave it out, a visit that went on over midnight could count as two, and recordings could be kept a day less than set. Daily counts of apps that are already stored stay as they are. Exports of projects with the time zone names CET, EET, MET, WET or Canada/Central now use the same day as the other reports.
@@ -14,15 +18,19 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - An error that arrives at the moment when its issue is taken out of a merged issue counts once. Before, both issues could count it.
 - When the server stops while the database is away, the log no longer says that the events of lost error details are stored. It says that they may be lost too.
 - The traffic drop alert compares the last 24 hours with the same 24 hours a week earlier, as its description says. Before, it compared yesterday and the current day so far with two complete days, so it could fire although traffic was the same, most of all in the first hours of the day, and could notice late that visitors had stopped coming. Where the single visits of that time are no longer kept, or imported numbers fall into it, the alert compares yesterday with the same day a week earlier.
+- The traffic drop alert no longer reports drops that could be chance, for example from 4 visitors to 1. Small sites get fewer alerts, and a site with only a few visitors a day may get none.
 - The overview of all projects compares 7 and 30 days with the whole period before. For projects in time zones west of UTC, the first day of that period was missing, so the change was shown too high. Stored data was right.
 - The pages of the instance administration no longer jump while they load, for example in German. Their tabs stay in one line, which scrolls sideways where there is not enough room.
 - Cohorts: the name that screen readers and voice control get for "Use as filter" now contains this text, in every language.
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
 - Values in the address of a page that do not exist, for example `?granularity=junk`, are ignored. Before, the dashboard then had no chart, and the lists of replays and of the instance administration could fail.
-- The lists of the administration can be searched for the words true and false.
+- Search fields accept the words true and false: in the lists of the administration, the overview of all projects, replays, profiles, events, issues and logs. Before, the word was lost, and the logs page could fail.
+- The metric `supermetry_dimension_dictionary_fill_ratio` and the warnings in the log at 80% and 95% also count the names that the daily cleanup has marked, until it deletes them. They take up room until then, so for a day or two the level was shown too low.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
+- Exports, imports and the calendar of the reports take today from the time zone of the project, and the Search Console report takes it from Pacific time, in which Google counts. Before, they used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
+- GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
 
 ## v0.2.0 (2026-12-25)
 
