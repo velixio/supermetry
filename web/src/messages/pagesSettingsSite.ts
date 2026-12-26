@@ -129,6 +129,7 @@ export const pagesSettingsSite = {
       adminApiKey: 'API key of the server administration',
       unknown: 'Unknown person',
       system: 'System',
+      commandLine: 'Command line of the server',
       systemOrDeletedKey: 'System or a deleted API key',
       signedInAs: 'An administrator of this server was signed in as this user',
     },

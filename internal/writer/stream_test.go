@@ -392,6 +392,32 @@ func TestAStopWaitsForThePartitionWhileTheDatabaseIsAway(t *testing.T) {
 	}
 }
 
+// Rows are stored soon after the database is back during a stop, not only when a long pause ends.
+func TestAStopTriesRowsWithShortPauses(t *testing.T) {
+	recordLog(t)
+	for away := 100 * time.Millisecond; away < 9*time.Second; away += 700 * time.Millisecond {
+		synctest.Test(t, func(t *testing.T) {
+			w := New(nil, nil, 10, 20*time.Millisecond, time.Hour)
+			w.Enqueue(Event{SessionID: 1})
+			ctx, stop := context.WithCancel(t.Context())
+			back := time.Now().Add(time.Minute + away)
+			var stored time.Time
+			time.AfterFunc(time.Minute, stop)
+			err := w.runEvents(ctx, func(context.Context, []Event) error {
+				if time.Now().Before(back) {
+					return io.EOF
+				}
+				stored = time.Now()
+				return nil
+			})
+			if late := stored.Sub(back); err != nil || stored.IsZero() || late > 500*time.Millisecond {
+				t.Errorf("away for %s: %v, stored %s after it was back", away, err, late)
+			}
+		})
+	}
+	health.SetWriterProblem("event rows", health.WriterFine)
+}
+
 // With PostgreSQL itself: the partitions of today are gone, and the role of the
 // writer lacks a permission at first.
 func TestTheWriterRepairsPartitionsInPostgreSQL(t *testing.T) {

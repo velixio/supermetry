@@ -5,6 +5,7 @@ import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 import { formatInZone } from './maintenance'
+import { exact, measured } from './ruleTypes'
 
 export type AlertIncident = components['schemas']['AlertIncident']
 
@@ -28,21 +29,21 @@ export function IncidentList({ incidents, timezone }: { incidents: AlertIncident
   if (incidents.length === 0) return <p className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{t.incidents.empty}</p>
   return (
     <ol aria-label={t.incidents.list} className="flex flex-col gap-3">
-      {incidents.map((incident) => (
-        <li key={incident.id} className="grid gap-1 rounded-lg bg-card p-4">
+      {incidents.map((incident) => {
+        const [peak, full] = [measured(incident.peak_value, incident.threshold), exact(incident.peak_value)]
+        const summary = (value: string) => incident.resolved_at
+          ? t.incidents.summaryResolved(stamp(incident.opened_at), stamp(incident.resolved_at), value, exact(incident.threshold))
+          : t.incidents.summary(stamp(incident.opened_at), value, exact(incident.threshold))
+        return <li key={incident.id} className="grid gap-1 rounded-lg bg-card p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={incident.resolved_at ? 'secondary' : 'destructive'}>{incident.resolved_at ? t.incidents.resolved : t.incidents.open}</Badge>
             <Badge variant="outline">{t.incidents.severity[incident.severity] ?? incident.severity}</Badge>
             <span className="min-w-0 text-sm wrap-anywhere text-muted-foreground">{groupName(incident.group_key)}</span>
           </div>
-          <p className="text-sm text-muted-foreground">
-            {incident.resolved_at
-              ? t.incidents.summaryResolved(stamp(incident.opened_at), stamp(incident.resolved_at), incident.peak_value, incident.threshold)
-              : t.incidents.summary(stamp(incident.opened_at), incident.peak_value, incident.threshold)}
-          </p>
+          <p className="text-sm text-muted-foreground" title={peak === full ? undefined : summary(full)}>{summary(peak)}</p>
           <p className="text-sm text-muted-foreground">{incident.notified_at ? t.incidents.notified(stamp(incident.notified_at)) : t.incidents.notNotified}</p>
         </li>
-      ))}
+      })}
     </ol>
   )
 }

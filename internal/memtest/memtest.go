@@ -21,6 +21,8 @@ const items = 2
 // The runtime and other goroutines also take and free memory now and then, for
 // example for a new thread, and one measurement can contain that. What a result
 // keeps is there each time, so Kept measures until two results in a row agree.
+// Noise is far below 64 KB for each result, so one measurement of that size counts
+// at once: a reader may keep its input only now and then.
 func Kept(parse func() any) int {
 	return agreed(func() int { return keptOnce(parse) })
 }
@@ -28,14 +30,23 @@ func Kept(parse func() any) int {
 const (
 	tolerance = 1 << 10
 	attempts  = 10
+	large     = 64 << 10 // far above the noise
 )
 
-// agreed returns the smaller of the first two values in a row that differ by no
-// more than the tolerance, or the median of all attempts.
+// agreed returns the first large value, or the smaller of the first two values in a
+// row that differ by no more than the tolerance, or the median of all attempts.
 func agreed(measure func() int) int {
-	values := []int{measure()}
+	var values []int
 	for len(values) < attempts {
-		last, next := values[len(values)-1], measure()
+		next := measure()
+		if next >= large {
+			return next
+		}
+		if len(values) == 0 {
+			values = append(values, next)
+			continue
+		}
+		last := values[len(values)-1]
 		if max(last, next)-min(last, next) <= tolerance {
 			return min(last, next)
 		}

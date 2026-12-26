@@ -81,3 +81,10 @@ export function trimFutureBuckets<T extends { time: string }>(points: T[], inter
   while (end > 0 && points[end - 1]!.time.slice(0, current.length) > current) end -= 1
   return end === points.length ? points : points.slice(0, end)
 }
+
+/** Minimum pixel gap between x-axis labels; wider on narrow charts so labels thin out instead of touching. */
+export function xTickGap(width: number): number {
+  if (width > 0 && width < 480) return 72
+  if (width > 0 && width < 720) return 48
+  return 32
+}

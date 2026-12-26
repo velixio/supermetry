@@ -20,7 +20,6 @@ import { pagesReportMap } from '@/messages/pagesReportMap'
 import { pagesSitePixels } from '@/messages/pagesSitePixels'
 import { PoweredBySupermetry } from '@/components/PoweredBySupermetry'
 import { BrandLogo } from '@/components/BrandLogo'
-import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 import { OtherZone } from '@/components/TimesIn'
 
 import {
@@ -32,6 +31,7 @@ import {
   type ShareSection,
   type ShareSummary,
 } from './api'
+import { hasTraffic, TrafficChart, type SharedRange } from './TrafficChart'
 
 export { ShareProblem, type ShareSummary }
 
@@ -75,55 +75,27 @@ function displayValue(value: unknown): string {
   return '—'
 }
 
-function numericValue(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
-}
-
-function TrafficChart({ result }: { result: ShareQueryResult }) {
-  const t = pagesSitePixels.share
-  const rows = result.rows.slice(0, 8)
-  const maximum = Math.max(1, ...rows.flatMap((row) => [numericValue(row.visitors), numericValue(row.pageviews)]))
-  return (
-    <figure className="mt-3" aria-label={t.chartLabel}>
-      <div className="mb-3 flex gap-4 text-xs text-muted-foreground" aria-hidden="true">
-        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-chart-1" />{t.visitors}</span>
-        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-chart-2" />{t.pageviews}</span>
-      </div>
-      <div className="grid gap-2" aria-hidden="true">
-        {rows.map((row, index) => (
-          <div className="grid grid-cols-[6rem_1fr] items-center gap-2" key={index}>
-            <span className="truncate text-xs text-muted-foreground">{displayValue(row.time)}</span>
-            <div className="grid gap-1">
-              <span className="h-2 min-w-px rounded-sm bg-chart-1" style={{ width: `${numericValue(row.visitors) / maximum * 100}%` }} />
-              <span className="h-2 min-w-px rounded-sm bg-chart-2" style={{ width: `${numericValue(row.pageviews) / maximum * 100}%` }} />
-            </div>
-          </div>
-        ))}
-      </div>
-      <ScreenReaderTable>
-        <caption>{t.chartCaption}</caption>
-        <thead><tr><th>{t.time}</th><th>{t.visitors}</th><th>{t.pageviews}</th></tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={index}><td>{displayValue(row.time)}</td><td>{displayValue(row.visitors)}</td><td>{displayValue(row.pageviews)}</td></tr>)}</tbody>
-      </ScreenReaderTable>
-    </figure>
-  )
-}
-
-function SectionPanel({ section, result, pending }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean }) {
+function SectionPanel({ section, result, pending, range }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean; range?: SharedRange }) {
   const t = pagesSitePixels.share
   const columns = result?.columns ?? []
+  const rows = result?.rows ?? []
+  // The server sorts all of them by size, except the days of the chart, which are never cut.
+  const top = rows.slice(0, 8)
   return (
     <section className="min-w-0 rounded-lg bg-card p-4" aria-busy={pending}>
       <h2 className="text-base font-semibold">{sectionLabel(section)}</h2>
-      {pending ? <Skeleton className="mt-4 h-28 w-full" /> : result?.rows.length && section === 'chart' ? (
-        <TrafficChart result={result} />
-      ) : result?.rows.length ? (
+      {pending ? <Skeleton className="mt-4 h-28 w-full" /> : section === 'chart' && hasTraffic(rows) ? (
+        <TrafficChart rows={rows} range={range} />
+      ) : section !== 'chart' && rows.length ? (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-start text-sm">
             <caption className="sr-only">{t.sectionData(sectionLabel(section))}</caption>
             <thead><tr>{columns.map((column) => <th className="pb-2 pe-4 font-medium text-muted-foreground" key={column}>{columnLabel(column)}</th>)}</tr></thead>
-            <tbody>{result.rows.slice(0, 8).map((row, index) => <tr key={index}>{columns.map((column) => <td className="py-2 pe-4 tabular-nums" key={column}>{cellValue(column, row[column])}</td>)}</tr>)}</tbody>
+            <tbody>{top.map((row, index) => <tr key={index}>{columns.map((column) => <td className="py-2 pe-4 tabular-nums" key={column}>{cellValue(column, row[column])}</td>)}</tr>)}</tbody>
           </table>
+          {rows.length > top.length ? (
+            <p className="mt-2 text-xs text-muted-foreground">{(result?.next_cursor ? t.topOfMore : t.topOf)(fmt.number(top.length), fmt.number(rows.length))}</p>
+          ) : null}
         </div>
       ) : <p className="mt-3 text-sm text-muted-foreground">{t.noData}</p>}
     </section>
@@ -295,7 +267,7 @@ export function SharedDashboard({
       {enabledSections.length ? (
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           {enabledSections.map((section, index) => (
-            <SectionPanel key={section} section={section} result={sectionQueries[index]?.data} pending={sectionQueries[index]?.isPending ?? true} />
+            <SectionPanel key={section} section={section} range={summary.data} result={sectionQueries[index]?.data} pending={sectionQueries[index]?.isPending ?? true} />
           ))}
         </div>
       ) : null}

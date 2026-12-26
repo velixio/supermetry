@@ -41,7 +41,7 @@ func OutlastBy(ctx context.Context, limit time.Duration) (attempt context.Contex
 }
 
 func outlast(ctx context.Context, by func() time.Duration) (work context.Context, end func()) {
-	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	work, cancel := context.WithCancel(withStopping(context.WithoutCancel(ctx), ctx.Done()))
 	forget := context.AfterFunc(ctx, func() {
 		timer := time.NewTimer(by())
 		defer timer.Stop()
@@ -52,6 +52,33 @@ func outlast(ctx context.Context, by func() time.Duration) (work context.Context
 		}
 	})
 	return work, func() { forget(); cancel() }
+}
+
+// LongerPause returns the pause that follows after one of pause. It doubles up to LongestPause,
+// but only up to StopPause once stopping is closed: a stop has little time, and a database that
+// comes back in the middle of a long pause would leave too little of it for the write. About
+// twenty writers stop side by side, and each tries on one goroutine, so together they ask a
+// database that is just starting some forty times a second at most.
+func LongerPause(pause time.Duration, stopping <-chan struct{}) time.Duration {
+	select {
+	case <-stopping:
+		return min(pause*2, StopPause)
+	default:
+		return min(pause*2, LongestPause)
+	}
+}
+
+// stoppingKey is where the context of an attempt has the channel that is closed at a stop.
+type stoppingKey struct{}
+
+func withStopping(ctx context.Context, stopping <-chan struct{}) context.Context {
+	return context.WithValue(ctx, stoppingKey{}, stopping)
+}
+
+// stoppingOf is nil when nobody has said what tells of a stop.
+func stoppingOf(ctx context.Context) <-chan struct{} {
+	stopping, _ := ctx.Value(stoppingKey{}).(<-chan struct{})
+	return stopping
 }
 
 // Tries gives each attempt of a write its time. A connection that has gone silent must not use
@@ -77,6 +104,9 @@ func StopTries() *Tries { return &Tries{Stopping: stopped} }
 // Begin returns the context of an attempt, which has limit while the server does not stop.
 // Call end after it.
 func (t *Tries) Begin(work context.Context, limit time.Duration) (attempt context.Context, end func()) {
+	if t.Stopping != nil {
+		work = withStopping(work, t.Stopping)
+	}
 	select {
 	case <-t.Stopping:
 		if t.cuts > 0 {

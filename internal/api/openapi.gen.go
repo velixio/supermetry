@@ -3236,7 +3236,10 @@ type AdminApplyUpdateRequest struct {
 
 // AdminAuditEntry defines model for AdminAuditEntry.
 type AdminAuditEntry struct {
-	Action      string                 `json:"action"`
+	Action string `json:"action"`
+
+	// Actor Who caused an entry.
+	Actor       AuditActor             `json:"actor"`
 	ActorUserId *int64                 `json:"actor_user_id,omitempty"`
 	CreatedAt   time.Time              `json:"created_at"`
 	Id          int64                  `json:"id"`
@@ -4899,20 +4902,20 @@ type AppUserErasureStatus string
 
 // AuditActor Who caused an entry.
 type AuditActor struct {
-	// Email Of a member.
+	// Email Of a user.
 	Email *string `json:"email,omitempty"`
 
-	// Kind user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry without an actor that is older than the deletion of an API key.
+	// Kind user is a member of the organization, or any existing user in the audit log of the instance administration. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry without an actor that is older than the deletion of an API key.
 	Kind AuditActorKind `json:"kind"`
 
-	// Name Of a member or an API key.
+	// Name Of a user or an API key.
 	Name *string `json:"name,omitempty"`
 
 	// Prefix Of an API key.
 	Prefix *string `json:"prefix,omitempty"`
 }
 
-// AuditActorKind user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry without an actor that is older than the deletion of an API key.
+// AuditActorKind user is a member of the organization, or any existing user in the audit log of the instance administration. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry without an actor that is older than the deletion of an API key.
 type AuditActorKind string
 
 // AuditEntry defines model for AuditEntry.

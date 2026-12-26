@@ -118,8 +118,78 @@ describe('shared dashboard', () => {
     )
 
     expect(await screen.findByRole('figure', { name: 'Visitors and pageviews over time' })).toBeVisible()
-    expect(screen.getByText('Traffic trend values')).toBeInTheDocument()
+    expect(screen.getByText('Traffic trend values · Day')).toBeInTheDocument()
     expect(screen.queryByLabelText('Analytics summary')).not.toBeInTheDocument()
+  })
+
+  it('writes the days of the traffic chart in the language of the page', async () => {
+    const days = vi.fn().mockResolvedValue({ totals: {}, columns: ['time', 'visitors', 'pageviews'], rows: [{ time: '2026-10-12', visitors: 12, pageviews: 24 }] })
+    await switchLocale('de')
+    try {
+      renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['chart'] }), undefined, days)
+      expect(await screen.findByRole('row', { name: '12. Okt. 2026 12 24' })).toBeInTheDocument()
+      expect(screen.queryByText('2026-10-12')).not.toBeInTheDocument()
+    } finally {
+      await switchLocale('en')
+    }
+  })
+
+  const chart = (rows: object[]) => renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['chart'] }), undefined, vi.fn().mockResolvedValue({ totals: {}, columns: ['time', 'visitors', 'pageviews'], rows }))
+  it('puts the days in order when the server sorted them by visitors', async () => {
+    chart([['2026-10-09', 90], ['2026-10-16', 80], ['2026-10-10', 70], ['2026-10-02', 60]].map(([time, visitors]) => ({ time, visitors, pageviews: visitors })))
+    expect(await screen.findByText('Traffic trend values · Day')).toBeInTheDocument()
+    expect(screen.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['Oct 2, 2026', 'Oct 9, 2026', 'Oct 10, 2026', 'Oct 16, 2026'])
+  })
+
+  const month = (i: number) => new Date(Date.UTC(2025, 9 + i, 1)).toISOString().slice(0, 10)
+  const rolling = { mode: 'rolling', days: 7 }
+  it.each([
+    ['today', rolling, ['2026-10-12', '2026-10-13'], 'Oct 13, 2026 · Today so far'],
+    // 20:00 UTC on October 12 is the 13th in Kathmandu.
+    ['the hour', rolling, ['2026-10-13T00:00:00', '2026-10-13T01:00:00', '2026-10-13T02:00:00'], 'Oct 13, 2026, 1:00 AM · Today so far'],
+    ['the month', rolling, Array.from({ length: 13 }, (_, i) => month(i)), 'Oct 1, 2026 · Period so far'],
+    ['the week of a range up to today', { mode: 'fixed', from: '2026-09-28', to: '2026-10-13' }, ['2026-09-28', '2026-10-05', '2026-10-12'], 'Oct 12, 2026 · Period so far'],
+    ['no week of a range that is over', { mode: 'fixed', from: '2026-09-28', to: '2026-10-12' }, ['2026-09-28', '2026-10-05', '2026-10-12'], null],
+    ['no day of a range that is over', { mode: 'fixed', from: '2026-10-11', to: '2026-10-12' }, ['2026-10-11', '2026-10-12'], null],
+    ['nothing when the server does not name the range', undefined, ['2026-10-12', '2026-10-13'], null],
+  ])('marks the period that is not over: %s', async (_, date, times, marked) => {
+    vi.useFakeTimers({ now: new Date('2026-10-12T20:00:00Z'), toFake: ['Date'] })
+    try {
+      const rows = times.map((time) => time === '2026-10-13T02:00:00' ? { time, visitors: null, pageviews: null } : { time, visitors: 5, pageviews: 9 })
+      renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['chart'], date, timezone: 'Asia/Kathmandu' }), undefined, vi.fn().mockResolvedValue({ totals: {}, columns: ['time', 'visitors', 'pageviews'], rows }))
+      await screen.findByRole('figure')
+      const headers = screen.getAllByRole('rowheader').map((cell) => cell.textContent)
+      expect(headers).toHaveLength(times.length)
+      expect(headers.filter((text) => text!.includes('so far'))).toEqual(marked ? [marked] : [])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    ['Hour', 48, (i: number) => new Date(Date.UTC(2026, 9, 11, i)).toISOString().slice(0, 19), 'Oct 12, 2026, 11:00 PM – –'],
+    ['Day', 92, (i: number) => new Date(Date.UTC(2026, 6, 1 + i)).toISOString().slice(0, 10), 'Sep 30, 2026 92 184'],
+    ['Week', 27, (i: number) => new Date(Date.UTC(2026, 3, 13 + 7 * i)).toISOString().slice(0, 10), 'Oct 12, 2026 27 54'],
+    ['Month', 13, (i: number) => new Date(Date.UTC(2025, 9 + i, 1)).toISOString().slice(0, 10), 'Oct 1, 2026 13 26'],
+  ])('has every row of the chart in the table: %s', async (interval, count, time, last) => {
+    chart(Array.from({ length: count }, (_, i) => ({ time: time(i), visitors: interval === 'Hour' && i > 40 ? null : i + 1, pageviews: interval === 'Hour' && i > 40 ? null : 2 * i + 2 })))
+    expect(await screen.findByText(`Traffic trend values · ${interval}`)).toBeInTheDocument()
+    const rows = screen.getAllByRole('row')
+    expect(rows).toHaveLength(count + 1)
+    expect(rows.at(-1)).toHaveAccessibleName(last)
+  })
+
+  it('says that a range without a visit has no data', async () => {
+    chart([{ time: '2026-10-12', visitors: 0, pageviews: 0 }])
+    expect(await screen.findByText('No data in this range.')).toBeVisible()
+  })
+
+  it.each([[8, {}, undefined], [9, {}, 'Top 8 of 9'], [100, { next_cursor: 'MTAw' }, 'Top 8 of more than 100']])('says how many of %i pages it shows', async (count, more, note) => {
+    renderDashboard(undefined, undefined, vi.fn().mockResolvedValue({ totals: {}, columns: ['page', 'visitors'], rows: Array.from({ length: count }, (_, i) => ({ page: `/page-${i}`, visitors: count - i })), ...more }))
+    expect(await screen.findByText('/page-7')).toBeVisible()
+    expect(screen.queryByText('/page-8')).not.toBeInTheDocument()
+    if (note) expect(screen.getByText(note)).toBeVisible()
+    else expect(screen.queryByText(/^Top/)).not.toBeInTheDocument()
   })
 
   it('shows the same unavailable state for inaccessible links without expiry details', async () => {

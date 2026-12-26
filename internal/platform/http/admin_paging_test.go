@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -475,5 +476,82 @@ func TestAdminSystemStatusAndAuth(t *testing.T) {
 	e.handler.ServeHTTP(w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("key status=%d", w.Code)
+	}
+}
+
+func TestAdminAuditSaysWhoCausedAnEntry(t *testing.T) {
+	e := newPagingEnv(t)
+	ctx := context.Background()
+	var deletedID int64
+	if err := e.pool.QueryRow(ctx, `insert into users(email,name,password_hash,deleted_at) values ('deleted-77@deleted.invalid','Deleted user','x',now()) returning id`).Scan(&deletedID); err != nil {
+		t.Fatal(err)
+	}
+	// Of an organization, so it says nothing about the entries of the instance.
+	if _, err := e.pool.Exec(ctx, `insert into audit_log(org_id,action,target_type,target_id) values ($1,'api_key.erased','api_key',1)`, e.orgID); err != nil {
+		t.Fatal(err)
+	}
+	// Newest last. The admin and the member belong to no organization.
+	for i, entry := range []struct {
+		actor  *int64
+		action string
+	}{
+		{nil, "instance.password_signin.opened"}, {nil, "auth.login_failed"}, {nil, "auth.totp_locked"},
+		{&deletedID, "instance.test"}, {&e.svcUser, "instance.test"}, {&e.memberID, "instance.test"}, {&e.adminID, "instance.test"},
+	} {
+		if _, err := e.pool.Exec(ctx, `insert into audit_log(org_id,actor_user_id,action,target_type,target_id,created_at) values (null,$1,$2,'instance',1,now()-interval '1 hour'+$3::int*interval '1 minute')`, entry.actor, entry.action, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type page struct {
+		Data []struct {
+			Actor       listedActor `json:"actor"`
+			ActorUserID *int64      `json:"actor_user_id"`
+		} `json:"data"`
+		Next *string `json:"next_cursor"`
+	}
+	want := []listedActor{
+		{Kind: "user", Name: "Root", Email: "root@example.test"},
+		{Kind: "user", Name: "Plain", Email: "plain@example.test"},
+		{Kind: "admin_api_key"},
+		{Kind: "deleted_user"},
+		{Kind: "unknown"},
+		{Kind: "unknown"},
+		{Kind: "system"},
+	}
+	ids := []int64{e.adminID, e.memberID, e.svcUser, deletedID, 0, 0, 0}
+	// In pages, so that the order and the cursor are checked too.
+	var got []listedActor
+	for query := "?limit=3"; ; {
+		var body page
+		if code := e.get(t, "/api/private/admin/audit"+query, &body); code != http.StatusOK {
+			t.Fatalf("status %d", code)
+		}
+		for _, entry := range body.Data {
+			var id int64
+			if entry.ActorUserID != nil {
+				id = *entry.ActorUserID
+			}
+			if len(got) < len(ids) && id != ids[len(got)] {
+				t.Errorf("entry %d has the user number %d, want %d", len(got), id, ids[len(got)])
+			}
+			got = append(got, entry.Actor)
+		}
+		if body.Next == nil {
+			break
+		}
+		query = "?limit=3&cursor=" + *body.Next
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("actors:\n%+v\nwant:\n%+v", got, want)
+	}
+	// The names are for administrators of the instance only.
+	for _, actor := range []string{"member", "nobody-in-org", "impersonated"} {
+		r := httptest.NewRequest(http.MethodGet, "/api/private/admin/audit", nil)
+		r.Header.Set("X-Test-Actor", actor)
+		w := httptest.NewRecorder()
+		e.handler.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "example.test") {
+			t.Errorf("%s: status %d, %s", actor, w.Code, w.Body)
+		}
 	}
 }

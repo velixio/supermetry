@@ -97,7 +97,25 @@ export function errorAt(message: string | undefined, path: string): string | und
 const words = (values: string[] | undefined, labels: Record<string, string>) => (values ?? []).map((value) => labels[value] ?? value).join(', ')
 
 /** A number as it was entered, never rounded: a limit of 99.995 is not 100. */
-const exact = (value: number) => new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: 10 }).format(value)
+export const exact = (value: number) => new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: 10 }).format(value)
+
+const decimals = (value: number) => {
+  for (let digits = 0; digits < 10; digits++) if (Number(value.toFixed(digits)) === value) return digits
+  return 10
+}
+
+/**
+ * A computed number next to its limit: two decimals, or two digits that count below 1, and always as many as the limit
+ * has. A number that is not the limit gets more, so that it does not look like the limit.
+ */
+export function measured(value: number, limit: number): string {
+  const size = Math.abs(value)
+  const written = (digits: number) => new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: Math.min(digits, 20) }).format(value)
+  let digits = Math.max(2, decimals(limit), size > 0 && size < 1 ? 1 - Math.floor(Math.log10(size)) : 0)
+  // The texts are compared, because they are rounded differently from toFixed. What `exact` does not show is noise.
+  while (digits < 10 && value !== limit && written(digits) === exact(limit)) digits++
+  return written(digits)
+}
 
 export function describeRule(rule: RuleDoc | undefined): string {
   if (!rule) return ''

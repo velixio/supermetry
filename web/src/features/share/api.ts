@@ -15,6 +15,8 @@ export type ShareQueryResult = {
   totals: Record<string, number>
   columns: string[]
   rows: Record<string, unknown>[]
+  /** There are more rows than these. */
+  next_cursor?: string
 }
 
 export type ShareSummary = {

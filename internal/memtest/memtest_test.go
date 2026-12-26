@@ -14,6 +14,9 @@ func TestAgreed(t *testing.T) {
 		"noise first":                {[]int{7000, 480, 480}, 480},
 		"noise second":               {[]int{480, 7000, 480, 480}, 480},
 		"noise hides a kept request": {[]int{16_000, 200, 16_000, 16_100}, 16_000},
+		"large at once":              {[]int{100_000}, 100_000},
+		"large only once":            {[]int{480, 7000, 100_000}, 100_000},
+		"just below large":           {[]int{65_535, 480, 480}, 480},
 		"never the same":             {[]int{0, 9000, 2000, 7000, 4000, 6000, 1000, 8000, 3000, 5000}, 5000},
 	} {
 		i := 0

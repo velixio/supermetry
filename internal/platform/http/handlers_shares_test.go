@@ -28,12 +28,16 @@ import (
 type recordingShareQuery struct {
 	requests []api.QueryRequest
 	err      error
+	answer   func(api.QueryRequest) (api.QueryResponse, error)
 }
 
 func (q *recordingShareQuery) Query(_ context.Context, request api.QueryRequest) (api.QueryResponse, error) {
 	q.requests = append(q.requests, request)
 	if q.err != nil {
 		return api.QueryResponse{}, q.err
+	}
+	if q.answer != nil {
+		return q.answer(request)
 	}
 	return api.QueryResponse{Columns: []string{}, Rows: []map[string]any{}, Totals: map[string]float64{"visitors": 7}, Meta: api.QueryMeta{SourcesUsed: []string{}}}, nil
 }
@@ -252,6 +256,110 @@ func TestShareViewerUsesOnlyPersistedSectionsFiltersAndRange(t *testing.T) {
 				t.Errorf("%s after %v = %d %s", route, c.err, got.Code, got.Body)
 			}
 		}
+	}
+}
+
+func TestSharedChartHasItsWholeRange(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var userID, orgID int64
+	var siteID int32
+	if err := pool.QueryRow(ctx, `insert into users(email,name,password_hash) values ('chart@example.test','Owner','hash') returning id`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `insert into orgs(name,slug) values ('Charts','charts') returning id`).Scan(&orgID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into memberships(org_id,user_id,role) values ($1,$2,'owner')`, orgID, userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `insert into sites(org_id,public_id,name,timezone,retention_class) values ($1,'chartshare01','Charts','UTC',30) returning id`, orgID).Scan(&siteID); err != nil {
+		t.Fatal(err)
+	}
+	data := &store.Store{Pool: pool}
+	service := shares.New(data, []byte("0123456789abcdef0123456789abcdef"))
+	queries := &recordingShareQuery{}
+	handler := platformhttp.New(platformhttp.Deps{
+		Shares: service, Store: data, Query: queries, Now: func() time.Time { return time.Date(2026, 10, 12, 12, 30, 0, 0, time.UTC) },
+		Sites: siteRegistry{siteID: {ID: siteID, OrgID: orgID, PublicID: "chartshare01", TZ: time.UTC}},
+	})
+	ask := func(section shares.Section, date shares.DateConfig) []map[string]any {
+		t.Helper()
+		slug, _, err := service.CreateConfigured(ctx, authz.Principal{UserID: userID, OrgID: orgID, Role: authz.RoleOwner}, siteID, "", nil, shares.Config{Sections: []shares.Section{section}, Date: date})
+		if err != nil {
+			t.Fatal(err)
+		}
+		queries.requests = nil
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/private/share/"+slug+"/query", strings.NewReader(`{"section":"`+string(section)+`"}`)))
+		var body api.QueryResponse
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("status %d, %v", response.Code, err)
+		}
+		return body.Rows
+	}
+	// Like the engine: the busiest first, and nothing for the times without visits.
+	var hoursAreGone bool
+	queries.answer = func(request api.QueryRequest) (api.QueryResponse, error) {
+		dimension := (*request.Dimensions)[0]
+		if dimension == "hour" && hoursAreGone {
+			return api.QueryResponse{}, fmt.Errorf("read: %w", &api.RawRangeError{AvailableFrom: request.DateRange.To.Time})
+		}
+		times := []string{"2026-10-11", "2026-09-20"}
+		if dimension == "hour" {
+			times = []string{"2026-10-12T09:00:00", "2026-10-11T03:00:00"}
+		}
+		return api.QueryResponse{Columns: []string{dimension, "visitors", "pageviews"}, Totals: map[string]float64{}, Rows: []map[string]any{
+			{dimension: times[0], "visitors": 9.0, "pageviews": 20.0}, {dimension: times[1], "visitors": 2.0, "pageviews": 3.0},
+		}}, nil
+	}
+	rolling := func(days int) shares.DateConfig {
+		return shares.DateConfig{Mode: shares.DateRolling, Days: days, MaxDays: days}
+	}
+	for _, c := range []struct {
+		name        string
+		days        int
+		gone        bool
+		rows        int
+		first, last string
+		busiest     string
+		queries     int
+	}{
+		{"hours", 2, false, 48, "2026-10-11T00:00:00", "2026-10-12T23:00:00", "2026-10-12T09:00:00", 1},
+		{"days without raw data", 2, true, 2, "2026-10-11", "2026-10-12", "2026-10-11", 2},
+		{"days", 30, false, 30, "2026-09-13", "2026-10-12", "2026-10-11", 1},
+		{"weeks", 180, false, 27, "2026-04-13", "2026-10-12", "2026-10-05", 1},
+		{"months", 366, false, 13, "2025-10-01", "2026-10-01", "2026-10-01", 1},
+	} {
+		hoursAreGone = c.gone
+		rows := ask(shares.SectionChart, rolling(c.days))
+		if len(rows) != c.rows || rows[0]["time"] != c.first || rows[len(rows)-1]["time"] != c.last || len(queries.requests) != c.queries {
+			t.Errorf("%s: %d rows from %v to %v with %d queries, want %+v", c.name, len(rows), rows[0]["time"], rows[len(rows)-1]["time"], len(queries.requests), c)
+		}
+		for _, request := range queries.requests {
+			if request.Limit == nil || *request.Limit < 366 {
+				t.Errorf("%s: the query has the limit %v", c.name, request.Limit)
+			}
+		}
+		for i, row := range rows {
+			if i > 0 && fmt.Sprint(row["time"]) <= fmt.Sprint(rows[i-1]["time"]) {
+				t.Errorf("%s: %v follows %v", c.name, row["time"], rows[i-1]["time"])
+			}
+			if (row["time"] == c.busiest) != (row["visitors"] == 9.0) {
+				t.Errorf("%s: %v", c.name, row)
+			}
+			if later := fmt.Sprint(row["time"]) > "2026-10-12T12:00:00"; later != (row["visitors"] == nil) {
+				t.Errorf("%s: %v has not begun, or has: %v", c.name, row["time"], row)
+			}
+		}
+	}
+
+	ask(shares.SectionWeeklyRhythm, rolling(30))
+	if limit := queries.requests[0].Limit; limit == nil || *limit != 168 {
+		t.Errorf("the weekly rhythm has the limit %v", limit)
 	}
 }
 

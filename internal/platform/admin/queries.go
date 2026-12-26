@@ -101,13 +101,14 @@ type SettingsPatch struct {
 }
 
 type AuditEntry struct {
-	ID          int64          `json:"id"`
-	ActorUserID *int64         `json:"actor_user_id,omitempty"`
-	Action      string         `json:"action"`
-	TargetType  string         `json:"target_type"`
-	TargetID    int64          `json:"target_id"`
-	Metadata    map[string]any `json:"metadata"`
-	CreatedAt   time.Time      `json:"created_at"`
+	ID          int64            `json:"id"`
+	Actor       store.AuditActor `json:"actor"`
+	ActorUserID *int64           `json:"actor_user_id,omitempty"`
+	Action      string           `json:"action"`
+	TargetType  string           `json:"target_type"`
+	TargetID    int64            `json:"target_id"`
+	Metadata    map[string]any   `json:"metadata"`
+	CreatedAt   time.Time        `json:"created_at"`
 }
 
 // ListUsers is the first page of ListUsersPage, kept for callers that do not page.

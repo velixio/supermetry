@@ -1559,6 +1559,9 @@ paths:
       operationId: querySharedDashboardSection
       security: []
       summary: Query one enabled shared dashboard section
+      description: >-
+        The chart has a row for every hour, day, week or month of the range, in order; the length of the range chooses
+        which. An hour or a day that has not begun is null. The rows of the other sections are sorted by their first metric.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ShareSectionRequest' } } }
@@ -6986,9 +6989,10 @@ components:
     AdminAuditEntry:
       type: object
       additionalProperties: false
-      required: [id, action, target_type, target_id, metadata, created_at]
+      required: [id, actor, action, target_type, target_id, metadata, created_at]
       properties:
         id: { type: integer, format: int64 }
+        actor: { $ref: '#/components/schemas/AuditActor' }
         actor_user_id: { type: integer, format: int64 }
         action: { type: string }
         target_type: { type: string }
@@ -7012,12 +7016,12 @@ components:
           type: string
           enum: [user, not_member, deleted_user, admin_api_key, api_key, unknown, system, system_or_deleted_api_key]
           description: >-
-            user is a member of the organization. not_member is a user who left it or never belonged to it, for example
+            user is a member of the organization, or any existing user in the audit log of the instance administration. not_member is a user who left it or never belonged to it, for example
             an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in
             or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry
             without an actor that is older than the deletion of an API key.
-        name: { type: string, description: Of a member or an API key. }
-        email: { type: string, description: Of a member. }
+        name: { type: string, description: Of a user or an API key. }
+        email: { type: string, description: Of a user. }
         prefix: { type: string, description: Of an API key. }
     AuditEntry:
       type: object

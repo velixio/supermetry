@@ -4,6 +4,19 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Fixed
+
+- The audit log of the instance administration shows who caused each entry, like that of an organization: the user with name and email address, a deleted user, the API key of the administration, or the system. Before, it had only the number of the user. The answer of the API has the new field `actor`.
+- Weekly rhythm: the labels of the hours no longer overlap in a narrow widget of a saved dashboard. How many there are depends on the width of the widget, not of the window.
+- Alerts: the peak and the threshold of an incident are written like the numbers in the description of a rule, with separators and in the language of the dashboard. A computed peak is rounded to what matters next to its threshold, for example 33.33.
+- Shared dashboards: the days of the traffic chart are written like those of the dashboard, in the language of the page.
+- The audit log of the instance administration says when a password reset was started on the command line of the server. Before, it said only "System".
+- Shared dashboards: the traffic chart shows the whole range in order, by hour, day, week or month like the chart of the dashboard. Before, it showed only the 8 days with the most visitors. A share of 1 or 2 days now shows its numbers by hour; this also applies to links that exist already. The current, unfinished period is dashed. Tables that show only their first rows say how many there are.
+- When the server stops while the database is away, it tries again to store what waits in memory with pauses of half a second at most. Before, the pauses could grow so long that a database that came back late in the stop no longer got the data.
+- `supermetry recompute-rollups` finds the days with visits in one pass. Before, it could take very long on a server that has a project with many visits beside projects with many days without visits. The result is the same.
+
 ## v0.2.1 (2026-12-26)
 
 ### Before you update

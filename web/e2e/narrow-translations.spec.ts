@@ -509,8 +509,8 @@ test('realtime, goals and replays fit a 320 px window while an update waits, in 
   expect(problems).toEqual({})
 })
 
-test('the audit log fits a 320 px window with the user of each entry in every language', async ({ page, owner }) => {
-  test.setTimeout(180_000)
+test('the audit logs fit a 320 px window with the user of each entry in every language', async ({ page, owner }) => {
+  test.setTimeout(300_000)
   const actors = [
     { kind: 'user', name: 'Maximiliane Oberschmidt-Hohenstein', email: 'maximiliane.oberschmidt-hohenstein@accounting.example.test' },
     { kind: 'not_member' }, { kind: 'deleted_user' }, { kind: 'admin_api_key' }, { kind: 'unknown' }, { kind: 'system' }, { kind: 'system_or_deleted_api_key' },
@@ -526,6 +526,13 @@ test('the audit log fits a 320 px window with the user of each entry in every la
     const hidden = await page.locator('tbody td').evaluateAll((cells) => cells
       .filter((cell) => { const box = cell.getBoundingClientRect(); return box.left < 0 || box.right > document.documentElement.clientWidth || cell.scrollWidth > cell.clientWidth })
       .map((cell) => cell.textContent ?? ''))
+    return [...await tooWide(page), ...hidden]
+  })
+  await page.route('**/api/private/admin/audit*', (route) => route.fulfill({ json: { next_cursor: null, data: actors.map((actor, i) => ({
+    id: 100 - i, actor_user_id: 7, actor, action: 'instance.two_factor_exemption.updated', target_type: 'organization', target_id: 1234567, created_at: '2026-12-25T20:15:00Z', metadata: {},
+  })) } }))
+  await inEveryLanguage(page, '/app/admin/audit', 'main li', async () => {
+    const hidden = await page.locator('main li').evaluateAll((rows) => rows.filter((row) => row.scrollWidth > row.clientWidth).map((row) => row.textContent ?? ''))
     return [...await tooWide(page), ...hidden]
   })
 })

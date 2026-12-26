@@ -47,5 +47,49 @@ test('a shared dashboard with a long time zone fits a 320 px window', async ({ p
     expect(await page.evaluate(() => document.documentElement.scrollWidth), locale).toBeLessThanOrEqual(320)
     const header = await page.locator('header').evaluate((element) => element.scrollWidth - element.clientWidth)
     expect(header, `header, ${locale}`).toBeLessThanOrEqual(0)
+    // Each word of the name is on one line.
+    const broken = await page.getByText('America/Argentina/Buenos_Aires').evaluate((element) => {
+      const nodes: Text[] = []
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) nodes.push(walker.currentNode as Text)
+      return nodes.flatMap((node) => [...node.data.matchAll(/America|Argentina|Buenos|Aires/g)].filter((word) => {
+        const range = document.createRange()
+        range.setStart(node, word.index)
+        range.setEnd(node, word.index + word[0].length)
+        return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1
+      }).map(([word]) => word))
+    })
+    expect(broken, `broken words, ${locale}`).toEqual([])
+  }
+})
+
+test('the chart of a shared dashboard shows a long range and fits a 320 px window', async ({ page, owner }) => {
+  let rows: { time: string; visitors: number; pageviews: number }[] = []
+  await page.route('**/api/private/share/*/query', async (route) => {
+    // The other sections are empty: real answers for six page loads would use up what the server allows a share.
+    const chart = (route.request().postDataJSON() as { section: string }).section === 'chart'
+    await route.fulfill({ json: { totals: {}, columns: ['time', 'visitors', 'pageviews'], rows: chart ? rows : [], meta: { sources_used: [], cached: false, imported_included: false } } })
+  })
+  const series = (count: number, time: (i: number) => Date, length: number) => Array.from({ length: count }, (_, i) => ({ time: time(i).toISOString().slice(0, length), visitors: 1_000_000 + i, pageviews: 2_000_000 + 1000 * i }))
+  for (const [name, wanted] of [
+    ['hours', series(48, (i) => new Date(Date.UTC(2026, 9, 11, i)), 19)],
+    ['days', series(92, (i) => new Date(Date.UTC(2026, 6, 13 + i)), 10)],
+    ['months', series(13, (i) => new Date(Date.UTC(2025, 9 + i, 1)), 10)],
+  ] as const) {
+    rows = wanted
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`/share/${owner.shareSlug}`)
+      const chart = page.getByRole('figure')
+      // Only the months reach until today: their last one is not over and gets dashed lines of its own.
+      await expect(chart.locator('.recharts-line-curve')).toHaveCount(name === 'months' ? 3 : 1)
+      await expect(chart.getByText('Period so far', { exact: true })).toHaveCount(name === 'months' ? 1 : 0)
+      await expect(chart.locator('tbody tr')).toHaveCount(wanted.length)
+      const ticks = chart.locator('.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value')
+      await expect(ticks.nth(1)).toBeVisible()
+      const labels = await ticks.evaluateAll((all) => all.map((label) => { const { left, right } = label.getBoundingClientRect(); return { left, right } }))
+      labels.slice(1).forEach((label, i) => expect(label.left - labels[i]!.right, `labels of ${name} at ${width} px`).toBeGreaterThan(4))
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} at ${width} px`).toBe(0)
+    }
   }
 })

@@ -37,6 +37,10 @@ func (s *Service) ListAudit(ctx context.Context, limit int) ([]AuditEntry, error
 	return page.Items, err
 }
 
+// Administrators of the instance see every user in the list of users, so also here. No API key of
+// an organization causes entries of the instance, so a deleted one leaves none behind.
+var auditActorOf = store.AuditActorColumns("true", "null")
+
 // ListAuditPage lists instance audit entries newest first with keyset paging on
 // (created_at, id), served by audit_log_instance_created_at_idx.
 func (s *Service) ListAuditPage(ctx context.Context, f AuditFilter) (Page[AuditEntry], error) {
@@ -52,7 +56,8 @@ func (s *Service) ListAuditPage(ctx context.Context, f AuditFilter) (Page[AuditE
 	}
 	args := []any{f.ActorUserID, action, prefix, f.OrgID, f.From, f.To}
 	query := `
-		select id,actor_user_id,action,target_type,target_id,metadata,created_at
+		with page as (
+		select id,actor_user_id,actor_key_id,action,target_type,target_id,metadata,created_at
 		from audit_log
 		where org_id is null
 		  and ($1::bigint=0 or actor_user_id=$1)
@@ -75,7 +80,12 @@ func (s *Service) ListAuditPage(ctx context.Context, f AuditFilter) (Page[AuditE
 	}
 	args = append(args, limit+1)
 	query += fmt.Sprintf(`
-		order by created_at desc,id desc limit $%d`, len(args))
+		order by created_at desc,id desc limit $%d)
+		select a.id,a.actor_user_id,a.action,a.target_type,a.target_id,a.metadata,a.created_at,%s
+		from page a
+		left join users u on u.id=a.actor_user_id
+		left join api_keys k on k.id=a.actor_key_id
+		order by a.created_at desc,a.id desc`, len(args), auditActorOf)
 	rows, err := s.store.Pool.Query(ctx, query, args...)
 	if err != nil {
 		return Page[AuditEntry]{}, err
@@ -85,7 +95,8 @@ func (s *Service) ListAuditPage(ctx context.Context, f AuditFilter) (Page[AuditE
 	for rows.Next() {
 		var item AuditEntry
 		var metadata []byte
-		if err := rows.Scan(&item.ID, &item.ActorUserID, &item.Action, &item.TargetType, &item.TargetID, &metadata, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.ActorUserID, &item.Action, &item.TargetType, &item.TargetID, &metadata, &item.CreatedAt,
+			&item.Actor.Kind, &item.Actor.Name, &item.Actor.Email, &item.Actor.Prefix); err != nil {
 			return Page[AuditEntry]{}, err
 		}
 		if err := json.Unmarshal(metadata, &item.Metadata); err != nil {
