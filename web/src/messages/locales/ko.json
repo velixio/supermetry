@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "몇 초마다 확인합니다. 다시 시작할 때 잠시 중단될 수 있습니다.",
   "mainAdmin.updateComplete": "업데이트 완료",
   "mainAdmin.updateCompleteDescription": "업데이트 후 상태 확인을 통과했습니다.",
+  "mainAdmin.updateReplaced": "지금은 다른 버전이 설치되어 있습니다",
+  "mainAdmin.updateReplacedDescription": "{target}(으)로의 업데이트는 완료되었지만 지금은 {installed} 버전이 설치되어 있습니다.",
   "mainAdmin.updateFailed": "업데이트가 완료되지 않았습니다",
   "mainAdmin.updateFailedDescription": "이전 버전이 계속 활성 상태입니다. 서버 로그를 확인하세요.",
   "mainAdmin.updateFailedImage": "docker-compose.yml에 여기서 업데이트하는 데 필요한 서명된 이미지가 없습니다. 설치 프로그램이 기록합니다.",

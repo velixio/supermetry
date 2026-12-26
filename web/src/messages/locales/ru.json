@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "Проверка каждые несколько секунд. При перезапуске возможен кратковременный простой.",
   "mainAdmin.updateComplete": "Обновление завершено",
   "mainAdmin.updateCompleteDescription": "Проверка работоспособности после обновления пройдена.",
+  "mainAdmin.updateReplaced": "Сейчас установлена другая версия",
+  "mainAdmin.updateReplacedDescription": "Обновление до {target} было завершено, но сейчас установлена версия {installed}.",
   "mainAdmin.updateFailed": "Обновление не завершилось",
   "mainAdmin.updateFailedDescription": "Прежняя версия по-прежнему активна. Проверьте логи сервера.",
   "mainAdmin.updateFailedImage": "В docker-compose.yml не указан подписанный образ, который нужен для обновлений отсюда. Его записывает установщик.",

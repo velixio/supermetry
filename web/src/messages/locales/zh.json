@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "每隔几秒检查一次。重启时可能会短暂中断。",
   "mainAdmin.updateComplete": "更新完成",
   "mainAdmin.updateCompleteDescription": "更新后的健康检查已通过。",
+  "mainAdmin.updateReplaced": "当前安装的是另一个版本",
+  "mainAdmin.updateReplacedDescription": "更新到 {target} 已完成，但当前安装的是 {installed}。",
   "mainAdmin.updateFailed": "更新未能完成",
   "mainAdmin.updateFailedDescription": "仍在使用之前的版本。请查看服务器日志。",
   "mainAdmin.updateFailedImage": "docker-compose.yml 中没有写明从这里更新所需的已签名镜像。安装程序会写入它。",

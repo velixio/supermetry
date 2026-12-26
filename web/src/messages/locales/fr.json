@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "Vérifiée toutes les quelques secondes. Une brève interruption est possible au redémarrage.",
   "mainAdmin.updateComplete": "Mise à jour terminée",
   "mainAdmin.updateCompleteDescription": "La vérification de santé après mise à jour a réussi.",
+  "mainAdmin.updateReplaced": "Une autre version est installée maintenant",
+  "mainAdmin.updateReplacedDescription": "La mise à jour vers {target} a été terminée, mais la version {installed} est installée maintenant.",
   "mainAdmin.updateFailed": "La mise à jour n'a pas abouti",
   "mainAdmin.updateFailedDescription": "La version précédente est toujours active. Consultez les journaux du serveur.",
   "mainAdmin.updateFailedImage": "docker-compose.yml n’indique pas l’image signée dont les mises à jour d’ici ont besoin. L’installateur l’inscrit.",
