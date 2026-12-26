@@ -189,6 +189,10 @@ describe('member permission requests', () => {
     expect(screen.getByRole('button', { name: 'Copy invitation link' })).toBeVisible()
 
     expect(await screen.findByText('Expired')).toBeVisible()
+    // The names of the role and the permission, not their identifiers.
+    expect(screen.getByText('late@example.test · Editor')).toBeVisible()
+    expect(screen.getByText(/Watch replays/, { selector: 'p' })).toBeVisible()
+    expect(document.body).not.toHaveTextContent('replay.read')
     expect(screen.queryByRole('button', { name: 'Revoke invitation for late@example.test' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Resend invitation to late@example.test' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('POST', '/api/private/orgs/1/invitations', {

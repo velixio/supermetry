@@ -24,7 +24,7 @@ import { activeLocale } from '@/lib/i18n/intl'
 import { uiFlows } from '@/messages/uiFlows'
 
 import { type MemberRole } from './MemberRoleSelect'
-import { MemberAccessControls, siteAccessLabel, type MemberAccess } from './MemberAccessControls'
+import { grantLabel, MemberAccessControls, siteAccessLabel, type MemberAccess } from './MemberAccessControls'
 import { useCopyStatus } from './InstallRecipes'
 import { privateRequest, type ListResponse } from './privateApi'
 
@@ -423,12 +423,12 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
                 <li className="flex flex-wrap items-center justify-between gap-3" key={invitation.id}>
                   <div className="min-w-0 text-sm">
                     <p className="flex flex-wrap items-center gap-2">
-                      <span className="break-all">{invitation.email} · {invitation.role}</span>
+                      <span className="break-all">{invitation.email} · {pagesSettingsMembers.roles[invitation.role]}</span>
                       <Badge variant={state === 'pending' ? 'secondary' : 'outline'}>{uiFlows.invitations[state]}</Badge>
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {siteAccessLabel(invitation.site_ids)}
-                      {invitation.capabilities?.length ? ` · ${invitation.capabilities.join(', ')}` : ''}
+                      {invitation.capabilities?.length ? ` · ${invitation.capabilities.map(grantLabel).join(', ')}` : ''}
                       {state === 'pending' ? ` · ${uiFlows.invitations.expires(formatDate(invitation.expires_at))}` : ''}
                     </p>
                   </div>
