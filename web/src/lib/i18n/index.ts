@@ -66,24 +66,52 @@ export function storeLocalePreference(code: LocaleCode | ''): void {
   }
 }
 
+const previousKey = 'supermetry.locale.previous'
+const reloadKey = 'supermetry.locale.reload'
+let accountId = 0
+let accountLocale: LocaleCode | '' = ''
+
 /** Remembers the choice and reloads, because a few labels are captured when modules load. */
 export function applyLocalePreference(code: LocaleCode | ''): void {
+  try {
+    // A profile request from before the save can finish after the reload.
+    if (accountLocale && accountLocale !== code) window.sessionStorage.setItem(previousKey, `${accountId}:${accountLocale}`)
+    else window.sessionStorage.removeItem(previousKey)
+    window.sessionStorage.setItem(reloadKey, `${accountId}:${code}`)
+  } catch {
+    // A manual choice still works without session storage.
+  }
   storeLocalePreference(code)
   window.location.reload()
 }
 
-/** Follows each change of the account preference at most once per tab. */
-export function syncAccountLocale(preference: string | undefined): void {
-  if (preference === undefined) return
-  const wanted = isLocaleCode(preference) ? preference : ''
-  const flag = 'supermetry.locale.synced'
+/** Called only for a loaded profile. An omitted language confirms Browser default. */
+export function syncAccountLocale(preference: string | undefined, userId = 0): void {
+  accountId = userId
+  accountLocale = isLocaleCode(preference) ? preference : ''
+  const answer = `${userId}:${accountLocale}`
   try {
-    if (window.sessionStorage.getItem(flag) === wanted) return
-    // Also when the choice in this tab is already the same: the account has confirmed it, so a later change back counts.
-    window.sessionStorage.setItem(flag, wanted)
-    if ((window.localStorage.getItem(storageKey) ?? '') === wanted) return
+    const session = window.sessionStorage
+    const previous = session.getItem(previousKey)
+    if (previous === answer) return
+    if (previous) session.removeItem(previousKey)
+
+    const attempted = session.getItem(reloadKey)
+    if (attempted && (attempted !== answer || activeLocaleCode() === accountLocale)) session.removeItem(reloadKey)
+    if (!accountLocale) return
+
+    const storage = window.localStorage
+    if (storage.getItem(storageKey) !== accountLocale) {
+      storage.setItem(storageKey, accountLocale)
+      if (storage.getItem(storageKey) !== accountLocale) return
+    }
+    if (activeLocaleCode() === accountLocale || attempted === answer) return
+
+    // Only reload if the next page can tell we already tried.
+    session.setItem(reloadKey, answer)
+    if (session.getItem(reloadKey) !== answer) return
   } catch {
     return
   }
-  applyLocalePreference(wanted)
+  window.location.reload()
 }
