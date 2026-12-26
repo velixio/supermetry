@@ -1,5 +1,6 @@
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { AlertTriangleIcon, BellOffIcon, CheckCircle2Icon, Clock3Icon, RotateCcwIcon } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
@@ -59,6 +60,7 @@ export function NotificationHistoryPage({ siteId, orgId, timezone, filters, onFi
       {listError || retry.error ? <p role="alert" className="text-sm text-destructive">{listError?.message ?? retry.error?.message}</p> : null}
       {history.isPending ? <p role="status" className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{t.history.loading}</p> : null}
       {!history.isPending && items.length === 0 ? <p className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{t.history.empty}</p> : null}
+      {items.length > 0 || incidents.data?.data.length ? <OtherZone timeZone={timezone} /> : null}
       {incidents.data && incidents.data.data.length > 0 ? (
         <section aria-label={t.history.incidentsRegion} className="flex flex-col gap-3">
           <h2 className="text-sm font-medium">{t.history.incidentsOf(filters.alertId ?? 0)}</h2>

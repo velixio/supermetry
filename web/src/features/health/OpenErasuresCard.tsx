@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
+import { OtherZone } from "@/components/TimesIn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatInZone } from "@/features/apps/alerts/maintenance";
@@ -53,6 +54,7 @@ export function OpenErasuresCard({ orgId, site }: { orgId?: number; site: Erasur
       <div>
         <h2 id={heading} className="text-lg font-semibold">{t.title(site.name)}</h2>
         <p className="text-sm text-muted-foreground">{t.description}</p>
+        <OtherZone className="mt-1" timeZone={site.timezone} />
       </div>
       <p role="status" className="sr-only">{queued}</p>
       {error ? <p role="alert" className="text-sm text-destructive">{error.message}</p> : null}

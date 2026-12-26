@@ -56,6 +56,7 @@ it("shows deletions that wait and that failed, in the time zone of the project",
   request.mockResolvedValue({ data: [waiting, failed, settling], next_cursor: null });
   show();
   const list = await screen.findByRole("list", { name: "Open profile deletions: Shop" });
+  expect(screen.getAllByText("Times in Asia/Kolkata")).toHaveLength(1);
   const [first, second, third] = within(list).getAllByRole("listitem");
   expect(first).toHaveTextContent("Deletion 1041Waiting");
   expect(first).toHaveTextContent("the storage did not answer in time");

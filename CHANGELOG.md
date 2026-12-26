@@ -48,6 +48,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Charts of GitHub stars, App Monitoring, web vitals and pixels: the grid lines are as quiet in dark mode as in the other charts.
 - GitHub stars: star events, GitHub Trending, the last webhook, the last sync and the last update are in the time zone of the repository, as in the chart and on the pages of projects. The pages name the zone when the browser has another one.
 - App Monitoring: the pages of an event, a transaction and a trace, the feedback, the logs and the metrics name the time zone of the project when the browser has another one. The feedback named it in every row.
+- Dashboards, silences, monitors, the notification history and open profile deletions also name the time zone of the project when the browser has another one.
 - Share links: on a narrow phone long words in the list of sections, for example in German, no longer stick out of the card.
 - Metrics: a chosen metric is charted at once. Before, the aggregation became empty and the page showed an error until one was chosen.
 - Saved dashboards: on a narrow phone the page is no longer wider than the window in languages with long words, for example German. The button to edit the dashboard is an icon there.
