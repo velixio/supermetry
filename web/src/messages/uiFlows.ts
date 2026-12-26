@@ -141,6 +141,12 @@ export const uiFlows = {
     viewSteps: 'View installation steps',
     firstEvent: 'Your first event arrived. The dashboard is live.',
   },
+  /** Beside a snippet whose address is localhost, for a website with a real domain. */
+  localServer: {
+    title: 'This snippet works only on this computer',
+    body: fmt('It loads the script from {host}, which other visitors cannot reach. Give this server a public address with SUPERMETRY_BASE_URL first, then copy the new snippet.', (host: string) => ({ host })),
+    link: 'How to go live',
+  },
   refusedHosts: {
     title: 'Refused events',
     body: 'In the last 24 hours, this server refused events from these hosts because they are not in the allowed domains.',

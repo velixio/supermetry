@@ -13,6 +13,7 @@ import { refetchSiteIcon } from '@/features/sites/api'
 import { AdBlockerSetup, AiInstallPrompt, InstallRecipes, SiteDetails, type VerifyResult } from './InstallRecipes'
 import { TrackingSnippet } from './TrackingSnippet'
 import { InstallStatusCard, InstallTroubleshooting, type InstallStatus } from '@/features/sites/InstallStatus'
+import { LocalServerNotice } from '@/features/sites/LocalServerNotice'
 import { uiFlows } from '@/messages/uiFlows'
 
 type CachedMe = {
@@ -190,6 +191,7 @@ export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, ins
         dashboardLink={dashboardHref ? <Button asChild><Link to={dashboardHref}>{uiFlows.install.openDashboard}</Link></Button> : undefined}
       />
       {refusedHosts}
+      <LocalServerNotice snippet={snippet} allowedHosts={allowedHosts} />
       <TrackingSnippet publicId={publicId} snippet={snippet} fullSnippet={fullSnippet} loading={snippetLoading} failed={snippetFailed} onRetry={onRetrySnippet} />
       <SiteDetails publicId={publicId} snippet={snippet} />
       <AiInstallPrompt publicId={publicId} snippet={snippet} />

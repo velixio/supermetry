@@ -22,3 +22,9 @@ export function missingTwins(hosts: string[]): string[] {
   const twins = hosts.flatMap((host) => twinHost(host) ?? [])
   return twins.filter((twin, index) => twins.indexOf(twin) === index && !hosts.some((host) => covers(host, twin)))
 }
+
+/** A name that means "this computer" wherever it is opened: localhost, 127.x.x.x, [::1] and 0.0.0.0. */
+export function isLoopback(host: string): boolean {
+  const name = host.toLowerCase().replace(/^\*\./, '').replace(/:\d+$/, '')
+  return name === 'localhost' || name.endsWith('.localhost') || name === '[::1]' || name === '0.0.0.0' || /^127(\.\d+){3}$/.test(name)
+}
