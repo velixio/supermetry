@@ -64,7 +64,7 @@ function rangeDateLabel(value: string, locale: string): string {
 }
 
 function cellLabel(cell: TrafficCell, weekday: string, metric: TrafficMetric, locale: string): string {
-  return pagesReportMap.weekly.cell(weekday, hourLabel(cell.hour, locale), pagesReportMap.count[metric](fmt.number(cell.value)))
+  return pagesReportMap.weekly.cell(weekday, hourLabel(cell.hour, locale), pagesReportMap.count[metric](cell.value))
 }
 
 export function TrafficGrid({ dateRange, rows, metric, timezone, locale = activeLocale(), isLoading = false, error, onRetry, onShorten, inspect }: TrafficGridProps) {
@@ -85,7 +85,6 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
   const [touchedIndex, setTouchedIndex] = useState<number>()
   const cellRefs = useRef<Array<HTMLButtonElement | null>>([])
   const axisRef = useRef<HTMLDivElement>(null)
-  const metricLabel = metric === 'visitors' ? en.map.visitors.toLowerCase() : en.map.pageviews.toLowerCase()
   const availableFrom = error?.available_from
   const selectedCell = touchedIndex === undefined ? undefined : cells[touchedIndex]
   const quietestName = quietest ? weekdays.find((day) => day.index === quietest.weekday)?.name : undefined
@@ -104,13 +103,13 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
       .replace('{title}', pagesReportMap.weekly.title)
       .replace('{from}', rangeLabel.from)
       .replace('{to}', rangeLabel.to)
-      .replace('{total}', pagesReportMap.count[metric](fmt.number(total)))
+      .replace('{total}', pagesReportMap.count[metric](total))
       .replace('{peak}', trafficValue(peak, peakDay))
       .replace('{low}', trafficValue(low, lowDay))
     : en.a11y2.selectedDataSummary
       .replace('{title}', pagesReportMap.weekly.title)
       .replace('{range}', rangeLabel.from)
-      .replace('{total}', pagesReportMap.count[metric](fmt.number(total)))
+      .replace('{total}', pagesReportMap.count[metric](total))
       .replace('{peak}', trafficValue(peak, peakDay))
       .replace('{low}', trafficValue(low, lowDay))
 
@@ -151,8 +150,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
       ? en.map.busiest
         .replace('{weekday}', weekdays.find((day) => day.index === peak.weekday)?.name ?? '')
         .replace('{hour}', hourLabel(peak.hour, locale))
-        .replace('{value}', fmt.number(peak.value))
-        .replace('{metric}', metricLabel)
+        .replace('{count}', pagesReportMap.count[metric](peak.value))
       : undefined
 
   return (
@@ -236,7 +234,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
                   <span className="relative h-5 overflow-hidden rounded-sm bg-muted text-end text-xs leading-5 tabular-nums" role="gridcell">
                     <span aria-hidden="true" className="absolute inset-y-0 inset-s-0 bg-chart-1/50" style={{ width: `${maximum > 0 ? (totals.weekday[row] / Math.max(...totals.weekday)) * 100 : 0}%` }} />
                     {/* Not a label over the number: some languages write a word right after it, so the label would not contain what is shown. */}
-                    <span className="sr-only">{pagesReportMap.weekly.total(weekday.name, pagesReportMap.count[metric](fmt.number(totals.weekday[row])))}</span>
+                    <span className="sr-only">{pagesReportMap.weekly.total(weekday.name, pagesReportMap.count[metric](totals.weekday[row]))}</span>
                     <span aria-hidden="true" className="relative px-1">{fmt.number(totals.weekday[row])}</span>
                   </span>
                 </div>
@@ -244,7 +242,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
               <div className="mt-1 grid min-h-10 grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px" role="row">
                 <span role="rowheader"><span className="sr-only">{pagesReportMap.weekly.hourlyTotals}</span></span>
                 {totals.hour.map((value, hour) => (
-                  <span key={hour} aria-label={pagesReportMap.weekly.total(hourLabel(hour, locale), pagesReportMap.count[metric](fmt.number(value)))} className="relative min-h-10 rounded-sm bg-muted" role="gridcell">
+                  <span key={hour} aria-label={pagesReportMap.weekly.total(hourLabel(hour, locale), pagesReportMap.count[metric](value))} className="relative min-h-10 rounded-sm bg-muted" role="gridcell">
                     <span aria-hidden="true" className="absolute inset-x-0 bottom-0 rounded-sm bg-chart-1/50" style={{ height: `${Math.max(...totals.hour) > 0 ? (value / Math.max(...totals.hour)) * 100 : 0}%` }} />
                   </span>
                 ))}
@@ -254,7 +252,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
             {tooltipIndex !== undefined ? <ChartTooltip anchor={tooltipAnchor} avoid={tooltipAvoid} className="flex items-center gap-1">
                   <span>{weekdays[Math.floor(tooltipIndex / 24)].name}</span>
                   <span>{hourLabel(cells[tooltipIndex].hour, locale)}</span>
-                  <span>{fmt.number(cells[tooltipIndex].value)} {metricLabel}</span>
+                  <span>{pagesReportMap.count[metric](cells[tooltipIndex].value)}</span>
                 </ChartTooltip> : null}
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <span>{en.map.fewer}</span>
@@ -267,7 +265,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
                 {peaks.map((window) => {
                   const weekday = weekdays.find((day) => day.index === window.weekday)?.name ?? ''
                   return <li key={`${window.weekday}:${window.hour}`} className="text-xs">
-                    <span>{pagesReportMap.weekly.peakWindow(weekday, hourLabel(window.hour, locale), pagesReportMap.count[metric](fmt.number(window.value)))}</span>
+                    <span>{pagesReportMap.weekly.peakWindow(weekday, hourLabel(window.hour, locale), pagesReportMap.count[metric](window.value))}</span>
                     <span aria-hidden="true" className="mt-1 block h-1.5 overflow-hidden rounded-full bg-muted">
                       <span className="block h-full rounded-full bg-chart-1" style={{ width: `${maximum > 0 ? (window.value / maximum) * 100 : 0}%` }} />
                     </span>

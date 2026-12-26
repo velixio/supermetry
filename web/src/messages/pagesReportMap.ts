@@ -5,11 +5,9 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 export const pagesReportMap = {
   // A number with its metric, used as one unit inside the sentences below.
   count: {
-    visitors: fmt('{value} visitors', (value: string) => ({ value })),
-    pageviews: fmt('{value} pageviews', (value: string) => ({ value })),
+    visitors: fmt('{count, plural, one {# visitor} other {# visitors}}', (count: number) => ({ count })),
+    pageviews: fmt('{count, plural, one {# pageview} other {# pageviews}}', (count: number) => ({ count })),
   },
-  // The metric as a lower-case noun, for the {metric} placeholder of en.map and en.a11y2 messages.
-  metricNoun: { visitors: 'visitors', pageviews: 'pageviews' },
   where: {
     title: 'Where',
     loading: 'Loading geography',

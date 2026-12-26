@@ -11,7 +11,7 @@ import { en } from '@/messages/en'
 import { Flag } from './Flag'
 import { activeLocale } from '@/lib/i18n/intl'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
-import { interpolate } from '@/lib/i18n'
+import { pagesReportMap } from '@/messages/pagesReportMap'
 import { shellDashboard } from '@/messages/shellDashboard'
 
 const stepClasses = ['fill-muted/40', 'fill-accent/20', 'fill-accent/40', 'fill-accent/60', 'fill-accent/80', 'fill-accent'] as const
@@ -49,7 +49,6 @@ export function WorldMap({ rows, metric = 'visitors', selectedCountry, activeCou
   }), [selectedCountry, valueByCountry])
   const activeRow = activeCode ? data.find((row) => row.country === activeCode) : undefined
   const metricLabel = metric === 'visitors' ? en.map.visitors : en.map.pageviews
-  const metricSuffix = metricLabel.toLowerCase()
 
   useLayoutEffect(() => {
     if (!activeCode) {
@@ -67,9 +66,8 @@ export function WorldMap({ rows, metric = 'visitors', selectedCountry, activeCou
           const value = valueByCountry.get(country) ?? 0
           const step = rampStep(value, maximum)
           const share = total > 0 ? (value / total) * 100 : 0
-          const label = showLegend
-            ? `${countryLabel(country)}: ${fullNumber.format(value)} ${metricSuffix}, ${percentage.format(share)} ${en.map.percent}`
-            : interpolate(shellDashboard.map.countryVisitors, { country: countryLabel(country), value: fmt.number(value) })
+          const count = `${countryLabel(country)}: ${pagesReportMap.count[metric](value)}`
+          const label = showLegend ? `${count}, ${percentage.format(share)} ${en.map.percent}` : count
           const interactive = value > 0
           const selected = country === selectedCountry
           const active = country === activeCode
@@ -129,7 +127,7 @@ export function WorldMap({ rows, metric = 'visitors', selectedCountry, activeCou
         <Flag code={activeRow.country} />
         <span>{countryLabel(activeRow.country)}</span>
         <span className="tabular-nums text-muted-foreground">
-          {showLegend ? `${fullNumber.format(activeRow[metric])} ${metricSuffix}` : fmt.number(activeRow[metric])}
+          {showLegend ? pagesReportMap.count[metric](activeRow[metric]) : fmt.number(activeRow[metric])}
           {showLegend && total > 0 ? ` · ${percentage.format((activeRow[metric] / total) * 100)}%` : ''}
         </span>
       </ChartTooltip> : null}
