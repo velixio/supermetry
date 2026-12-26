@@ -370,13 +370,13 @@ test("ends at once when the settings no longer allow the recording", async ({ pa
 });
 
 test("a withdrawn consent also ends a recording that waits", async ({ page }) => {
-  // Counts the parts in the page: only there is it certain which ones left before the consent was withdrawn.
+  // Counts the parts and style sheets in the page: only there is it certain which ones left before the consent was withdrawn.
   await page.addInitScript(() => {
     const send = window.fetch;
     const counted = window as unknown as { parts: number };
     counted.parts = 0;
     window.fetch = (input, init) => {
-      if (String(input).includes("/chunk")) counted.parts++;
+      if (/\/(chunk|css\/)/.test(String(input))) counted.parts++;
       return send(input, init);
     };
   });
@@ -387,8 +387,10 @@ test("a withdrawn consent also ends a recording that waits", async ({ page }) =>
   await page.clock.runFor(1_000);
   await pass(page, 1);
   const before = await page.evaluate(() => {
+    // Read first, so that one that the withdrawal itself sends counts as too many.
+    const { parts } = window as unknown as { parts: number };
     (window.supermetry as unknown as { _privacy(allowed: boolean): void })._privacy(false);
-    return (window as unknown as { parts: number }).parts;
+    return parts;
   });
   expect(before).toBeGreaterThan(0);
   for (let i = 0; i < 6; i++) await page.clock.runFor(10_000);
