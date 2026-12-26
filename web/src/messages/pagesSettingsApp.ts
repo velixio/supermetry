@@ -36,6 +36,7 @@ export const pagesSettingsApp = {
     rotateNote: 'The current key keeps working for 7 days.',
     rotate: 'Rotate',
     rotateKey: 'Rotate key',
+    createKey: 'Create key',
   },
   erase: {
     title: "Erase a user's data",

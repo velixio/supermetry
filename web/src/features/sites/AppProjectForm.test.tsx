@@ -29,28 +29,18 @@ function start(createSite = vi.fn().mockResolvedValue({ id: 9, slug: 'desk', pub
 }
 
 describe('creating an app', () => {
-  it('creates the site, issues a key, shows it once, then navigates on close', async () => {
-    const rotate = vi.spyOn(sitesApi, 'rotateAppIngestKey').mockResolvedValue({ key: 'smk_secret', prefix: 'abcd1234', previous_expires_at: null })
+  it('creates the app with a DSN, and opens the setup page', async () => {
+    const dsn = vi.spyOn(sitesApi, 'createAppDsn').mockResolvedValue({})
     const { createSite, navigate } = start()
-    await waitFor(() => expect(screen.getByDisplayValue('smk_secret')).toBeInTheDocument())
+    await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith('/app/acme/desk/settings/installation'))
     expect(createSite).toHaveBeenCalledWith({ kind: 'app', name: 'Desk', timezone: expect.any(String), retention_days: 90 })
-    expect(rotate).toHaveBeenCalledWith(9, 1)
-    expect(screen.getByText(/SUPERMETRY_APP_ID=pub123/)).toBeInTheDocument()
-    expect(screen.getByText(/Shown once/)).toBeInTheDocument()
-    expect(navigate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(navigate).toHaveBeenCalledWith('/app/acme/desk/settings/app')
+    expect(dsn).toHaveBeenCalledExactlyOnceWith(9, 1)
   })
 
-  it('offers a retry when the key call fails, without creating the site again', async () => {
-    const rotate = vi.spyOn(sitesApi, 'rotateAppIngestKey')
-      .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValueOnce({ key: 'smk_second', prefix: 'abcd1234', previous_expires_at: null })
-    const { createSite } = start()
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('boom'))
-    fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
-    await waitFor(() => expect(screen.getByDisplayValue('smk_second')).toBeInTheDocument())
-    expect(createSite).toHaveBeenCalledTimes(1)
-    expect(rotate).toHaveBeenCalledTimes(2)
+  it('opens the setup page also when the DSN could not be created', async () => {
+    vi.spyOn(sitesApi, 'createAppDsn').mockRejectedValue(new Error('boom'))
+    const { createSite, navigate } = start()
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/app/acme/desk/settings/installation'))
+    expect(createSite).toHaveBeenCalledOnce()
   })
 })

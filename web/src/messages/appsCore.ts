@@ -87,8 +87,9 @@ export const appsCore = {
       ingestKey: 'Ingest key',
       validUntil: fmt('valid until {date}', (date: string) => ({ date })),
       noActiveKey: 'No active key.',
+      createKey: 'Create one in App settings',
       lostKey: {
-        beforeLink: 'The full key is shown only once, when the app is created or its key is rotated. Lost it?',
+        beforeLink: 'The full key is shown only once, when it is created. Lost it?',
         link: 'Rotate the key in App settings',
         afterLink: '. The old key keeps working for 7 days.',
       },

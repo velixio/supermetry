@@ -541,7 +541,7 @@ test('a click into a form dialog and Page Down draw no ring around the dialog', 
   expect(await area.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('none')
 })
 
-test('after an app key and a saved channel the focus stays on the page, and a failed copy leaves with its page', async ({ page, owner }) => {
+test('after a new app and a saved channel the focus stays on the page, and a failed copy leaves with its page', async ({ page, owner }) => {
   const run = Date.now().toString(36)
   await page.context().addCookies(owner.storageState.cookies)
   // As over plain HTTP in a browser that refuses to copy.
@@ -556,9 +556,11 @@ test('after an app key and a saved channel the focus stays on the page, and a fa
   await page.getByRole('radio', { name: /app/i }).first().click()
   await page.getByLabel(/name/i).first().fill(`Focus app ${run}`)
   await button(page, 'Create app').click()
-  await button(page.getByRole('dialog'), 'Close').click()
-  await expect(page).toHaveURL(/settings\/app$/)
-  await expect(page.locator('main form').first()).toBeVisible()
+  await expect(page).toHaveURL(/settings\/installation$/)
+  // The DSN is there, and in the snippet.
+  const dsn = await page.getByLabel('DSN', { exact: true }).textContent()
+  expect(dsn).toMatch(/^https?:\/\/\w+@/)
+  await expect(page.getByLabel('JavaScript (browser) setup')).toContainText(dsn!)
   await expect.poll(focused).toBe('H1')
 
   await page.goto(`${org}/settings/notifications`)

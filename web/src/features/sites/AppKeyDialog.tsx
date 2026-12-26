@@ -2,17 +2,13 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { TestReportCheck } from '@/features/apps/TestReportCheck'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { en } from '@/messages/en'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { uiFlows } from '@/messages/uiFlows'
 
-/**
- * Shows the key, which cannot be shown again, so only the button closes the dialog. With `siteId`, it also shows the
- * setup checklist that waits for the first report.
- */
-export function AppKeyDialog({ appId, ingestKey, siteId, timezone = 'UTC', onClose }: { appId: string; ingestKey: string; siteId?: number; timezone?: string; onClose: () => void }) {
+/** Shows the key, which cannot be shown again, so only the button closes the dialog. */
+export function AppKeyDialog({ appId, ingestKey, onClose }: { appId: string; ingestKey: string; onClose: () => void }) {
   const t = pagesSiteSites.appKey
   const { copied, copy } = useCopyStatus()
   const snippet = `SUPERMETRY_APP_ID=${appId}\nSUPERMETRY_INGEST_KEY=${ingestKey}\n# header on every report: X-Supermetry-Key: ${ingestKey}`
@@ -29,7 +25,6 @@ export function AppKeyDialog({ appId, ingestKey, siteId, timezone = 'UTC', onClo
           <Input id="app-ingest-key" readOnly value={ingestKey} onFocus={(event) => event.currentTarget.select()} />
         </Field>
         <pre dir="ltr" className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs"><code>{snippet}</code></pre>
-        {siteId ? <TestReportCheck appId={appId} siteId={siteId} timezone={timezone} /> : null}
         </div>
         {copied ? <p role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</p> : null}
         <DialogFooter>

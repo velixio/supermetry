@@ -57,7 +57,7 @@ function NewSiteRoute() {
               retention={config.data ? retentionPolicy(config.data) : undefined}
               onDone={(site) => {
                 void queryClient.invalidateQueries({ queryKey: ['me'] })
-                void navigate({ to: '/app/$org/$site/settings/app', params: { org, site: site.slug ?? site.public_id } })
+                void navigate({ to: '/app/$org/$site/settings/installation', params: { org, site: site.slug ?? site.public_id } })
               }}
             />
           : kind === 'pixel'
