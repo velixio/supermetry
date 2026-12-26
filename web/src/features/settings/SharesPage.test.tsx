@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { SharesPage } from './SettingsPages'
+import { AuditPage, SharesPage } from './SettingsPages'
 import { privateRequest } from './privateApi'
 
+vi.mock('@/lib/localTime', async (original) => ({ ...await original<typeof import('@/lib/localTime')>(), browserZone: () => 'Europe/Berlin' }))
 vi.mock('./privateApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./privateApi')>()
   return { ...actual, privateRequest: vi.fn() }
@@ -49,7 +50,8 @@ describe('share settings expiry', () => {
 
   it('shows days in the zone of the project', async () => {
     renderPage('Pacific/Kiritimati')
-    expect(await screen.findByText(/Nov 10, 2026/)).toBeVisible()
+    expect(await screen.findByText(/Nov 10, 2026, 2:00\sAM/)).toBeVisible()
+    expect(screen.getByText('Times in Pacific/Kiritimati')).toBeVisible()
   })
 
   it('defaults new links to 90 days and submits the selected expiry', async () => {
@@ -126,7 +128,7 @@ describe('share settings expiry', () => {
       return { slug: 'shr_created', share: { id: 7, password_protected: false } } as never
     })
     renderPage()
-    expect(await screen.findByText('Created Oct 8, 2026')).toBeVisible()
+    expect(await screen.findByText(/^Created Oct 8, 2026, \d+:\d\d\s[AP]M$/)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
     expect(await screen.findByText(/\/share\/shr_created/)).toBeVisible()
 
@@ -148,6 +150,14 @@ describe('share settings expiry', () => {
     renderPage()
 
     expect(await screen.findByText('Expired')).toBeVisible()
-    expect(screen.getByText('Expires Nov 9, 2026')).toBeVisible()
+    expect(screen.getByText(/^Expires Nov 9, 2026, 12:00\sPM$/)).toBeVisible()
   })
+})
+
+it('the audit log of an organization has times and names their zone', async () => {
+  vi.mocked(privateRequest).mockResolvedValue({ data: [{ id: 1, action: 'site.create', target_type: 'site', target_id: '5', created_at: '2026-10-09T23:30:00Z' }] } as never)
+  render(<QueryClientProvider client={new QueryClient()}><AuditPage orgId={2} /></QueryClientProvider>)
+  expect(await screen.findByRole('cell', { name: /Oct 9, 2026, 11:30\sPM/ })).toBeVisible()
+  expect(screen.getByText('Times in UTC')).toBeVisible()
+  cleanup()
 })
