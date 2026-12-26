@@ -105,10 +105,11 @@ func TestHandlerEventsWithoutScriptFramesBypassTheQueue(t *testing.T) {
 }
 
 func TestHandlerBudgetExhaustedIs429EvenWhenSymbolicated(t *testing.T) {
+	const budget = 2
 	v := loadVite(t)
 	run := func(withSymbolicator bool) []int {
 		reg := newRegistry(appSite(fdSite, sitesKey(fdKey)))
-		intake := appingest.NewIntake(appingest.Config{KeyBudgetPerMinute: 2})
+		intake := appingest.NewIntake(appingest.Config{KeyBudgetPerMinute: budget})
 		h := NewHandler(reg, intake, nil, nil, nil, func() time.Time { return fdNow }).WithIPLimit(-1)
 		if withSymbolicator {
 			s := NewSymbolicator(newFakeArtifacts(), newMemBlobs(), SymbolicatorConfig{Stats: &Stats{}})
@@ -123,7 +124,9 @@ func TestHandlerBudgetExhaustedIs429EvenWhenSymbolicated(t *testing.T) {
 			if w.Code == http.StatusTooManyRequests && (w.Header().Get("Retry-After") == "" || !strings.HasPrefix(w.Header().Get("X-Sentry-Rate-Limits"), "60:")) {
 				t.Errorf("429 headers = %v", w.Header())
 			}
-			time.Sleep(20 * time.Millisecond) // let the worker take its token
+			if i < budget { // the worker takes the token before it queues the event
+				recvQueued(t, intake)
+			}
 		}
 		return codes
 	}

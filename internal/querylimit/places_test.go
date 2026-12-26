@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -43,10 +44,14 @@ func queued(t *testing.T, p *Places, k kind) <-chan struct{} {
 	_, before := p.state()
 	done := make(chan struct{})
 	go func() {
-		_ = p.acquire(context.Background(), k)
-		close(done)
+		if p.acquire(t.Context(), k) == nil {
+			close(done)
+		}
 	}()
-	eventually(t, "the read waits", func() bool { _, n := p.state(); return n == before+1 })
+	synctest.Wait()
+	if _, n := p.state(); n != before+1 {
+		t.Fatalf("%d reads wait, want %d", n, before+1)
+	}
 	return done
 }
 
@@ -60,48 +65,54 @@ func runs(done <-chan struct{}) bool {
 }
 
 func TestOneKindUsesAllPlacesUntilTheOtherWaits(t *testing.T) {
-	p := NewPlaces(4) // 2 places
-	take(t, p, website)
-	take(t, p, website)
-	web, web2, monitoring := queued(t, p, website), queued(t, p, website), queued(t, p, app)
-	p.release(website)
-	if !runs(monitoring) || runs(web) {
-		t.Fatal("the free place went to website analytics, which has one already")
-	}
-	p.release(app)
-	if !runs(web) || runs(web2) {
-		t.Fatal("the place of App Monitoring did not go back to the first website read")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPlaces(4) // 2 places
+		take(t, p, website)
+		take(t, p, website)
+		web, web2, monitoring := queued(t, p, website), queued(t, p, website), queued(t, p, app)
+		p.release(website)
+		if !runs(monitoring) || runs(web) {
+			t.Fatal("the free place went to website analytics, which has one already")
+		}
+		p.release(app)
+		if !runs(web) || runs(web2) {
+			t.Fatal("the place of App Monitoring did not go back to the first website read")
+		}
+	})
 }
 
 func TestOnePlaceGoesToBothKindsInTurn(t *testing.T) {
-	p := NewPlaces(2) // 1 place
-	take(t, p, website)
-	first, second, monitoring, monitoring2 := queued(t, p, website), queued(t, p, website), queued(t, p, app), queued(t, p, app)
-	for i, step := range []struct {
-		ends kind
-		runs <-chan struct{}
-	}{{website, monitoring}, {app, first}, {website, monitoring2}, {app, second}} {
-		p.release(step.ends)
-		if !runs(step.runs) {
-			t.Fatalf("step %d: the place did not go to the other kind", i)
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPlaces(2) // 1 place
+		take(t, p, website)
+		first, second, monitoring, monitoring2 := queued(t, p, website), queued(t, p, website), queued(t, p, app), queued(t, p, app)
+		for i, step := range []struct {
+			ends kind
+			runs <-chan struct{}
+		}{{website, monitoring}, {app, first}, {website, monitoring2}, {app, second}} {
+			p.release(step.ends)
+			if !runs(step.runs) {
+				t.Fatalf("step %d: the place did not go to the other kind", i)
+			}
 		}
-	}
+	})
 }
 
 func TestBackgroundReadsGoFirstButNotToAllPlaces(t *testing.T) {
-	p := NewPlaces(4)
-	take(t, p, website)
-	take(t, p, website)
-	web, alert, alert2 := queued(t, p, website), queued(t, p, background), queued(t, p, background)
-	p.release(website)
-	if !runs(alert) || runs(web) {
-		t.Fatal("the alert did not go first")
-	}
-	p.release(website)
-	if !runs(web) || runs(alert2) {
-		t.Fatal("background reads took all places")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPlaces(4)
+		take(t, p, website)
+		take(t, p, website)
+		web, alert, alert2 := queued(t, p, website), queued(t, p, background), queued(t, p, background)
+		p.release(website)
+		if !runs(alert) || runs(web) {
+			t.Fatal("the alert did not go first")
+		}
+		p.release(website)
+		if !runs(web) || runs(alert2) {
+			t.Fatal("background reads took all places")
+		}
+	})
 }
 
 func TestCancelledWaitGivesNothingAway(t *testing.T) {
@@ -229,16 +240,18 @@ func TestWebsiteReadGivesItsPlaceBack(t *testing.T) {
 
 // With one place, background work must not keep the others out.
 func TestOnePlaceIsNotAllForBackgroundReads(t *testing.T) {
-	p := NewPlaces(2)
-	take(t, p, background)
-	alert, alert2, web := queued(t, p, background), queued(t, p, background), queued(t, p, website)
-	for i, step := range []struct {
-		ends kind
-		runs <-chan struct{}
-	}{{background, web}, {website, alert}, {background, alert2}} {
-		p.release(step.ends)
-		if !runs(step.runs) {
-			t.Fatalf("step %d: the place went to another read", i)
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPlaces(2)
+		take(t, p, background)
+		alert, alert2, web := queued(t, p, background), queued(t, p, background), queued(t, p, website)
+		for i, step := range []struct {
+			ends kind
+			runs <-chan struct{}
+		}{{background, web}, {website, alert}, {background, alert2}} {
+			p.release(step.ends)
+			if !runs(step.runs) {
+				t.Fatalf("step %d: the place went to another read", i)
+			}
 		}
-	}
+	})
 }

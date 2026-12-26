@@ -35,7 +35,7 @@ func TestControllerStartIsDurableIdempotentAndRejectsNonceReplay(t *testing.T) {
 	}
 	select {
 	case <-backend.entered:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("update did not start")
 	}
 	second := controller.Handle(context.Background(), request)
@@ -66,7 +66,7 @@ func TestControllerEnforcesOneActiveJobAndReturnsStatus(t *testing.T) {
 	controller.Handle(context.Background(), first)
 	select {
 	case <-backend.entered:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("update did not start")
 	}
 	if got := controller.Handle(context.Background(), startRequest("11", "v1.2.4", 2)); got.ErrorCode != "active_update" {

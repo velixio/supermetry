@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -182,23 +183,25 @@ func (s *slowSender) Send(ctx context.Context, _ Message) error {
 }
 
 func TestSendWelcomeAsyncDoesNotBlock(t *testing.T) {
-	sender := &slowSender{started: make(chan struct{}, 1), release: make(chan struct{}), enabled: true}
-	done := make(chan struct{})
-	go func() {
-		SendWelcomeAsync(sender, testBase, "new@example.test", "New")
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("SendWelcomeAsync blocked on a slow SMTP server")
-	}
-	select {
-	case <-sender.started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("welcome was never sent")
-	}
-	close(sender.release)
+	synctest.Test(t, func(t *testing.T) {
+		sender := &slowSender{started: make(chan struct{}, 1), release: make(chan struct{}), enabled: true}
+		defer close(sender.release)
+		done := make(chan struct{})
+		go func() {
+			SendWelcomeAsync(sender, testBase, "new@example.test", "New")
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("SendWelcomeAsync blocked on a slow SMTP server")
+		}
+		select {
+		case <-sender.started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("welcome was never sent")
+		}
+	})
 }
 
 func TestSendWelcomeAsyncSkipsWhenMailDisabled(t *testing.T) {
