@@ -47,5 +47,18 @@ test('a shared dashboard with a long time zone fits a 320 px window', async ({ p
     expect(await page.evaluate(() => document.documentElement.scrollWidth), locale).toBeLessThanOrEqual(320)
     const header = await page.locator('header').evaluate((element) => element.scrollWidth - element.clientWidth)
     expect(header, `header, ${locale}`).toBeLessThanOrEqual(0)
+    // Each word of the name is on one line.
+    const broken = await page.getByText('America/Argentina/Buenos_Aires').evaluate((element) => {
+      const nodes: Text[] = []
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) nodes.push(walker.currentNode as Text)
+      return nodes.flatMap((node) => [...node.data.matchAll(/America|Argentina|Buenos|Aires/g)].filter((word) => {
+        const range = document.createRange()
+        range.setStart(node, word.index)
+        range.setEnd(node, word.index + word[0].length)
+        return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1
+      }).map(([word]) => word))
+    })
+    expect(broken, `broken words, ${locale}`).toEqual([])
   }
 })
