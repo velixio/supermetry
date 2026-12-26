@@ -144,7 +144,30 @@ test('makes the pictures of the README', async ({ page, browser, owner }) => {
 
   plausibleVitals(owner, demo.id)
 
-  // The live stream never ends, so it cannot go through the filter.
+  // The live stream never ends, so the page itself filters it, one message at a time.
+  await page.context().addInitScript((pattern) => {
+    const named = new RegExp(pattern, 'i')
+    const clean = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.filter((row) => !named.test(JSON.stringify(row))).map(clean)
+      if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, clean(inner)]))
+      return value
+    }
+    const original = window.fetch
+    window.fetch = async (...request) => {
+      const response = await original(...request)
+      if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) return response
+      let rest = ''
+      const filter = new TransformStream<string, string>({
+        transform(text, controller) {
+          const messages = (rest + text).split('\n\n')
+          rest = messages.pop()!
+          for (const message of messages) controller.enqueue(message.replace(/^data: ?(.+)$/m, (_line, data) => `data: ${JSON.stringify(clean(JSON.parse(data)))}`) + '\n\n')
+        },
+      })
+      const body = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(filter).pipeThrough(new TextEncoderStream())
+      return new Response(body, { status: response.status, headers: response.headers })
+    }
+  }, `${coverage.source}|"medium"`)
   await page.route((url) => url.pathname.startsWith('/api/private/') && !url.pathname.endsWith('/stream'), async (route) => {
     const response = await route.fetch().catch(() => null)
     if (!response) return route.abort().catch(() => undefined)
