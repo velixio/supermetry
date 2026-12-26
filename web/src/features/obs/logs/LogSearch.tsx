@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -70,6 +71,7 @@ export function LogSearch({ org, site, siteId, timezone, initialQuery = '', onQu
       {logs.isSuccess && rows.length === 0 ? (
         <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{q.trim() ? t.emptyFiltered : t.emptyNone}</p>
       ) : null}
+      {rows.length > 0 ? <OtherZone timeZone={timezone} /> : null}
       {rows.length > 0 ? (
         <ul ref={list} className="rounded-lg bg-card" aria-label={t.title}>
           {rows.map((log, index) => <LogRow key={`${log.ts}-${index}`} log={log} org={org} site={site} timezone={timezone} />)}

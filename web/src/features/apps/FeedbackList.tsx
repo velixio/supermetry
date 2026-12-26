@@ -8,7 +8,7 @@ import { appsMoreIssues } from '@/messages/appsMoreIssues'
 import type { AppFeedback } from './api'
 
 function formatTime(iso: string, timeZone: string): string {
-  const options = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' } as const
+  const options = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } as const
   try {
     return new Intl.DateTimeFormat(activeLocale(), { ...options, timeZone }).format(new Date(iso))
   } catch {
@@ -17,7 +17,8 @@ function formatTime(iso: string, timeZone: string): string {
 }
 
 /**
- * User reports of an issue or, with `project`, of the whole project, where each row also names its issue.
+ * User reports of an issue or, with `project`, of the whole project, where each row also names its issue. The page
+ * names the zone of the times.
  * People outside the organization write the message, page and name, so they are shown as text only. The page is
  * stored as a path without a host, so there is no address to link to.
  */
