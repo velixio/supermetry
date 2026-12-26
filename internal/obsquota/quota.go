@@ -230,9 +230,7 @@ func (t *Tracker) Flush(ctx context.Context) error {
 				bytes = obs_ingest_daily.bytes + $6`,
 			it.k.site, it.k.day, it.k.class, it.d.accepted, it.d.rejected, it.d.bytes)
 	}
-	// The commit is a message of its own. Without that, a batch whose client gave up would
-	// still be stored once the database gets to it, and then the next try counts again.
-	failed := pgx.BeginFunc(ctx, t.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, b).Close() })
+	failed := dbretry.Add(ctx, t.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, b).Close() })
 	if failed == nil {
 		return nil
 	}

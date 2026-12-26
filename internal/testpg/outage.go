@@ -201,3 +201,60 @@ func Outages(t *testing.T, sql string, prepare func(*testing.T) *pgxpool.Pool, s
 		})
 	}
 }
+
+// Counter is a writer that adds counts to rows it has stored before.
+type Counter struct {
+	Add   func() // counts one
+	Start func()
+	Stop  func()
+	Count string // the query for the sum of what is stored
+}
+
+// SilentCommit takes the connection of a Counter away between its statement and the commit.
+// The database keeps the rows locked until it ends that transaction, and the next try waits
+// for them. In the end everything is counted once.
+func SilentCommit(t *testing.T, begin func(t *testing.T, direct, linked *pgxpool.Pool) Counter) {
+	for name, stop := range map[string]bool{"in normal running": false, "at a stop": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pool, _ := New(t)
+			linked, link := Linked(t, pool)
+			c := begin(t, pool, linked)
+			silent := make(chan struct{})
+			link.WhenSilent(func() { close(silent) })
+			link.SilenceAt(Commit)
+			c.Add()
+			c.Start()
+			stopped := false
+			defer func() {
+				if !stopped {
+					c.Stop()
+				}
+			}()
+			select {
+			case <-silent:
+			case <-time.After(10 * time.Second):
+				t.Fatal("no commit")
+			}
+			c.Add()
+			began := time.Now()
+			if stop {
+				c.Stop()
+				stopped = true
+			}
+			for {
+				var n int64
+				if err := pool.QueryRow(context.Background(), c.Count).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				if n == 2 {
+					return
+				}
+				if n > 2 || stop || time.Since(began) > 45*time.Second {
+					t.Fatalf("%d of 2 are counted after %s", n, time.Since(began).Round(time.Second))
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		})
+	}
+}

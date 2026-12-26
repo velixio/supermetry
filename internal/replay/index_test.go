@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
 	"supermetry/internal/testpg"
 )
 
@@ -592,4 +593,29 @@ func TestIndexWriterForgetsTheStartsOfOldVisits(t *testing.T) {
 			t.Errorf("visit %d goes on with the start %v, want %v", key.sessionID, row.startedAt, at)
 		}
 	}
+}
+
+func TestIndexWriterWhenAConnectionFallsSilentAtTheCommit(t *testing.T) {
+	testpg.SilentCommit(t, func(t *testing.T, direct, linked *pgxpool.Pool) testpg.Counter {
+		day := time.Now().UTC().Truncate(24 * time.Hour)
+		if err := db.Migrate(t.Context(), direct); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.EnsurePartitions(t.Context(), direct, day, day.AddDate(0, 0, 1)); err != nil {
+			t.Fatal(err)
+		}
+		writer := NewIndexWriter(linked, 10*time.Millisecond, func() { t.Error("a recording is left out") })
+		work, stop := context.WithCancelCause(context.Background())
+		done := make(chan error, 1)
+		return testpg.Counter{
+			Add:   func() { writer.Add(IndexUpdate{SiteID: 1, SessionID: 1, Day: day, At: day, Bytes: 1}) },
+			Start: func() { go func() { done <- writer.Run(work) }() },
+			Stop: func() {
+				stop(dbretry.StopBy(time.Now().Add(30 * time.Second)))
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			},
+			Count: `select coalesce(sum(bytes),0)::bigint from replay_sessions`}
+	})
 }

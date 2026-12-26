@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/testpg"
 )
 
@@ -76,4 +78,17 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overri
 			}
 		})
 	}
+}
+
+func TestAConnectionFallsSilentAtTheCommit(t *testing.T) {
+	testpg.SilentCommit(t, func(t *testing.T, direct, linked *pgxpool.Pool) testpg.Counter {
+		if _, err := direct.Exec(t.Context(), `insert into orgs(name,slug) values('Org','org');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(1,1,'appquota0001','App','UTC',30,'app')`); err != nil {
+			t.Fatal(err)
+		}
+		tr := New(linked, nil)
+		tr.flushEvery = 10 * time.Millisecond
+		return testpg.Counter{Add: func() { tr.Take(1, ClassLogs, 1, 0) }, Start: tr.Start, Stop: func() { tr.CloseBy(time.Now().Add(30 * time.Second)) },
+			Count: `select coalesce(sum(accepted),0)::bigint from obs_ingest_daily where site_id=1`}
+	})
 }

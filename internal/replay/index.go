@@ -647,9 +647,7 @@ bytes = replay_sessions.bytes + EXCLUDED.bytes,
 pages = replay_sessions.pages + EXCLUDED.pages,
 trigger = COALESCE(EXCLUDED.trigger, replay_sessions.trigger),
 profile_id = COALESCE(EXCLUDED.profile_id, replay_sessions.profile_id)`)
-	// The commit is a message of its own. Without that, a statement whose client gave up would
-	// still be stored once the database gets to it, and then the next try adds the bytes again.
-	if err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	if err := dbretry.Add(ctx, w.pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, query.String(), args...)
 		return err
 	}); err != nil {
