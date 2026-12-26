@@ -203,7 +203,7 @@ func (s *stream[T]) finish(ctx context.Context, write func(context.Context, []T)
 			s.advance()
 		}
 		if !s.changed {
-			if s.unmade == nil || missingAccess(s.unmade) || dbretry.Blame(s.unmade) != dbretry.Database || waitBackoff(ctx, time.Second) != nil {
+			if s.unmade == nil || missingAccess(s.unmade) || dbretry.Blame(s.unmade) != dbretry.Database || waitBackoff(ctx, dbretry.StopPause) != nil {
 				break
 			}
 			s.next = time.Time{}
