@@ -121,6 +121,13 @@ describe('dashboard breakdown route', () => {
   let settled = async () => {}
   const renderDashboard = () => renderAt('/app/acme/example?period=custom&from=2026-09-28&to=2026-09-30')
 
+  it('names the zone of the project once, above every chart', async () => {
+    const inNepal = { ...me, memberships: [{ ...me.memberships[0], sites: [{ ...me.memberships[0].sites[0], timezone: 'Asia/Kathmandu' }] }] }
+    get.mockResolvedValue({ data: inNepal, response: new Response(null, { status: 200 }) })
+    await renderDashboard()
+    expect(await screen.findAllByText('Times in Asia/Kathmandu')).toHaveLength(1)
+  })
+
   it('keeps dates and filters at the start of the one sticky row, view options and export at its end, and compare on the chart', async () => {
     await renderDashboard()
     const row = await screen.findByRole('group', { name: 'Filters' })

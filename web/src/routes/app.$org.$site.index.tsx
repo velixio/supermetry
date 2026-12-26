@@ -13,6 +13,7 @@ import { FilterBar, FilterChip, FilterChips, InvalidFilterNotice } from '../comp
 import { DashboardNoDataBanner } from '../components/NoDataBanner'
 import { GettingStartedChecklist } from '@/features/onboarding/GettingStartedChecklist'
 import { StatsStrip } from '../components/StatsStrip'
+import { OtherZone } from '../components/TimesIn'
 import { DashboardSummary } from '@/features/dashboard-summary/DashboardSummary'
 import { Button } from '../components/ui/button'
 import { ViewOptionsMenu } from '../components/ViewOptionsMenu'
@@ -358,6 +359,8 @@ function WebDashboardStateRoute() {
         enabled={!site.is_demo}
         href={`/app/${org}/${siteSlug}/settings/installation`}
       />
+      {/* Every chart below is of this project, those of saved dashboards too. */}
+      <OtherZone timeZone={timezone} />
       {edit ? (
         <Suspense fallback={<Skeleton className="h-64 w-full rounded-lg" />}>
           <DashboardEditor
