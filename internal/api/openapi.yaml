@@ -1689,11 +1689,17 @@ paths:
           required: true
           description: The place of old_storage, so that never another storage is meant.
           schema: { type: string }
+        - name: not_copied
+          in: query
+          required: false
+          description: The number not_copied of old_storage that the user has seen, or "unknown" for null. If it is another one now, the answer is 409. Required for a storage that is unreachable, because the server cannot compare its files then.
+          schema: { type: string, pattern: '^([0-9]+|unknown)$' }
       responses:
         '200': { description: Resolved storage settings, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayStorageSettings' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'The server does not use this storage as an old one, or no longer, or the files are being moved from it.' }
+        '409': { description: 'The server does not use this storage as an old one, or no longer, or files of it are not copied yet, although it can be used, or the number of files that are not copied is not not_copied.' }
+        '503': { description: The old storage did not list its files. }
   /api/public/v1/events:
     options:
       operationId: preflightEvent
@@ -9757,15 +9763,31 @@ components:
       type: object
       description: The storage used before, while files are left there. The server reads and deletes them there too.
       additionalProperties: false
-      required: [backend, place, state, files]
+      required: [backend, place, state, files, not_copied, refused_files, failed_files, failed_names, other_files, other_names]
       properties:
         backend: { type: string, enum: [disk, s3, unknown] }
         place: { type: string, description: 'The folder, or endpoint, bucket and prefix.' }
         state:
           type: string
-          enum: [not_begun, moving, files_left, unreachable]
-          description: 'not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.'
+          enum: [not_begun, moving, files_left, unreachable, refuses_deletions]
+          description: 'not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. refuses_deletions: the new storage has all files, but this one refuses to delete them. Its use can be stopped with files_left, unreachable and refuses_deletions.'
         files: { type: integer, format: int64, minimum: 0, description: How many files a finished move has left there. }
+        not_copied:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: How many files there are not copied to the new storage. The server can no longer use them once the use of this storage is stopped. A folder that cannot be read counts as one. null if it is not known, for example before the first run of the move.
+        refused_files: { type: integer, format: int64, minimum: 0, description: How many files this storage has refused to delete in the last run of the move. }
+        failed_files: { type: integer, format: int64, minimum: 0, description: How many files the last run of the move could not move. The next run tries again. }
+        failed_names:
+          type: array
+          description: 'Where these files are, at most 20 places and then "…". For recordings only the folder of the project and the day, with the number of files.'
+          items: { type: string }
+        other_files: { type: integer, format: int64, minimum: 0, description: How many files stay there because the new storage has another content under the same name. They are not moved and count as not copied. }
+        other_names:
+          type: array
+          description: Where these files are, like failed_names.
+          items: { type: string }
     ReplaySummary:
       type: object
       additionalProperties: false

@@ -199,8 +199,12 @@ func garbageCollectCSS(ctx context.Context, store BlobStore, siteID int32, rows 
 		return nil
 	}
 	referenced := make(map[string]struct{})
+	incomplete := 0
 	for _, row := range rows {
-		err := collectReplayCSSReferences(ctx, store, row.blobKey, referenced)
+		skipped, err := collectReplayCSSReferences(ctx, store, row.blobKey, referenced)
+		if skipped.Any() {
+			incomplete++
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			// The recording file is already gone, so it references no CSS. One
 			// missing blob must not stop retention for the whole site.
@@ -209,6 +213,10 @@ func garbageCollectCSS(ctx context.Context, store BlobStore, siteID int32, rows 
 		if err != nil {
 			return fmt.Errorf("collect CSS references of a recording for site %d: %w", siteID, kindError{err})
 		}
+	}
+	if incomplete > 0 {
+		// Every hour the same ones, so not in a normal log. The playback warns.
+		slog.DebugContext(ctx, "looked for the style sheets of recordings that cannot be read completely", "site_id", siteID, "recordings", incomplete)
 	}
 	for _, blob := range blobs {
 		hash := strings.TrimSuffix(strings.TrimPrefix(blob.Key, prefix), ".gz")
@@ -225,17 +233,19 @@ func garbageCollectCSS(ctx context.Context, store BlobStore, siteID int32, rows 
 	return nil
 }
 
-func collectReplayCSSReferences(ctx context.Context, store BlobStore, key string, references map[string]struct{}) error {
+func collectReplayCSSReferences(ctx context.Context, store BlobStore, key string, references map[string]struct{}) (Skipped, error) {
 	reader, err := store.Open(ctx, key)
 	if err != nil {
-		return err
+		return Skipped{}, err
 	}
 	defer reader.Close()
-	// Read the recording the way playback does: without the parts that are not complete
-	// (zero padding or a cut-off part after an unclean stop), and up to the same limits. CSS
-	// that only the rest refers to is not playable either, so it is safe to treat it as
-	// unreferenced.
-	return collectCSSReferences(NewConcatReader(reader), references)
+	// Read the recording the way playback does: only the whole events of a part that is not
+	// complete (zero padding or a cut-off part after an unclean stop), and up to the same
+	// limits. CSS that only the rest refers to is not playable either, so it is safe to treat
+	// it as unreferenced.
+	parts := NewConcatReader(reader)
+	err = collectCSSReferences(parts, references)
+	return parts.Skipped(), err
 }
 
 // cssReference finds what the recorder writes for a style sheet. Looking for it in the text

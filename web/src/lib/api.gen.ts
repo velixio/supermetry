@@ -8530,15 +8530,39 @@ export interface components {
             /** @description The folder, or endpoint, bucket and prefix. */
             place: string;
             /**
-             * @description not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.
+             * @description not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. refuses_deletions: the new storage has all files, but this one refuses to delete them. Its use can be stopped with files_left, unreachable and refuses_deletions.
              * @enum {string}
              */
-            state: "not_begun" | "moving" | "files_left" | "unreachable";
+            state: "not_begun" | "moving" | "files_left" | "unreachable" | "refuses_deletions";
             /**
              * Format: int64
              * @description How many files a finished move has left there.
              */
             files: number;
+            /**
+             * Format: int64
+             * @description How many files there are not copied to the new storage. The server can no longer use them once the use of this storage is stopped. A folder that cannot be read counts as one. null if it is not known, for example before the first run of the move.
+             */
+            not_copied: number | null;
+            /**
+             * Format: int64
+             * @description How many files this storage has refused to delete in the last run of the move.
+             */
+            refused_files: number;
+            /**
+             * Format: int64
+             * @description How many files the last run of the move could not move. The next run tries again.
+             */
+            failed_files: number;
+            /** @description Where these files are, at most 20 places and then "…". For recordings only the folder of the project and the day, with the number of files. */
+            failed_names: string[];
+            /**
+             * Format: int64
+             * @description How many files stay there because the new storage has another content under the same name. They are not moved and count as not copied.
+             */
+            other_files: number;
+            /** @description Where these files are, like failed_names. */
+            other_names: string[];
         };
         ReplaySummary: {
             session_id: string;
@@ -12390,6 +12414,8 @@ export interface operations {
             query: {
                 /** @description The place of old_storage, so that never another storage is meant. */
                 place: string;
+                /** @description The number not_copied of old_storage that the user has seen, or "unknown" for null. If it is another one now, the answer is 409. Required for a storage that is unreachable, because the server cannot compare its files then. */
+                not_copied?: string;
             };
             header?: never;
             path?: never;
@@ -12408,8 +12434,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description The server does not use this storage as an old one, or no longer, or the files are being moved from it. */
+            /** @description The server does not use this storage as an old one, or no longer, or files of it are not copied yet, although it can be used, or the number of files that are not copied is not not_copied. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The old storage did not list its files. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

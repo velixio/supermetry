@@ -24,20 +24,25 @@ const moveFolder = "storage-move"
 type takeMode int
 
 const (
-	// takeJoin puts the file before what the new place has: a recording began in the old
-	// one. In rare cases, such as parts that an older version left behind, the order is
-	// the other one. That does no harm, because the player sorts by time.
-	takeJoin  takeMode = iota
-	takeKeep           // the name says what is in the file: the new one stays
-	takeLeave          // it is not known which part is the later one
+	// takeJoin puts the file before what the new place has, without the parts that both begin
+	// with: a recording began in the old one. In rare cases, such as parts that a server stored
+	// while it was still stopping, the order is the other one. That does no harm, because the
+	// player sorts by time.
+	takeJoin takeMode = iota
+	takeKeep          // the name says what is in the file: the new one stays
 )
 
 // taker is a storage that can take a file from another one.
 type taker interface {
 	BlobStore
-	// take stores the first size bytes of the source under the key. It returns true
+	// take stores the first size bytes of the source under the key. It returns no error
 	// once the storage has them for good, and never replaces what it had already.
-	take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (bool, error)
+	take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (taken, error)
+}
+
+// taken tells what a storage had before.
+type taken struct {
+	before bool // a file with this name, which takeKeep has left there
 }
 
 type openFunc func() (io.ReadCloser, error)
@@ -50,26 +55,43 @@ const (
 	targetInSource // the target is cut off
 )
 
-func compareBlobs(target, source io.Reader) (relation, error) {
+// compareBlobs also returns how much of the beginning is the same in both, or a little less.
+func compareBlobs(target, source io.Reader) (found relation, common int64, err error) {
 	left, right := make([]byte, 32<<10), make([]byte, 32<<10)
 	for {
-		n, err := io.ReadFull(target, left)
-		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-			return differ, err
+		n, err := fill(target, left)
+		if err != nil {
+			return differ, 0, err
 		}
-		m, err := io.ReadFull(source, right)
-		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-			return differ, err
+		m, err := fill(source, right)
+		if err != nil {
+			return differ, 0, err
 		}
-		switch same := min(n, m); {
-		case !bytes.Equal(left[:same], right[:same]):
-			return differ, nil
+		same := min(n, m)
+		if !bytes.Equal(left[:same], right[:same]) {
+			for i := range same {
+				if left[i] != right[i] {
+					return differ, common + int64(i), nil
+				}
+			}
+		}
+		common += int64(same)
+		switch {
 		case m < len(right) && m <= n:
-			return sourceInTarget, nil
+			return sourceInTarget, common, nil
 		case n < len(left):
-			return targetInSource, nil
+			return targetInSource, common, nil
 		}
 	}
+}
+
+// sharedParts returns the size of the complete parts of a recording in its first bytes. Two
+// files of one recording begin with the same parts if the server before this one added more
+// to the old file after it was copied. Without this, their events would be there twice.
+func sharedParts(recording io.Reader, common int64) (int64, error) {
+	reader := NewConcatReader(io.LimitReader(recording, common))
+	_, err := io.Copy(io.Discard, reader)
+	return reader.complete, err
 }
 
 var (
@@ -114,14 +136,14 @@ func (s *DiskStore) lockForMove(ctx context.Context) error {
 
 // take writes a file beside the target and gives it the name in one step, under the
 // lock that Append needs too.
-func (s *DiskStore) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (taken bool, err error) {
+func (s *DiskStore) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (taken, error) {
 	name, err := validateBlobPath(key)
 	if err != nil {
-		return false, errors.Join(errUnstorable, err)
+		return taken{}, errors.Join(errUnstorable, err)
 	}
 	root, err := s.openRoot()
 	if err != nil {
-		return false, err
+		return taken{}, err
 	}
 	defer root.Close()
 	cut := false
@@ -129,16 +151,16 @@ func (s *DiskStore) take(ctx context.Context, key string, source openFunc, size 
 		// The file can be large, but no part is ever added to it: no lock is needed.
 		found, exists, err := keepNamed(root, name, source, size)
 		if err != nil {
-			return false, unstorable(err)
+			return taken{}, unstorable(err)
 		}
 		if exists && found != targetInSource {
-			return true, syncFolders(root, filepath.Dir(name))
+			return taken{before: true}, syncFolders(root, filepath.Dir(name))
 		}
 		cut = exists
 	}
 	file, incoming, err := createIncoming(root, name)
 	if err != nil {
-		return false, unstorable(err)
+		return taken{}, unstorable(err)
 	}
 	defer func() {
 		_ = file.Close()
@@ -146,34 +168,37 @@ func (s *DiskStore) take(ctx context.Context, key string, source openFunc, size 
 	}()
 	reader, err := source()
 	if err != nil {
-		return false, err
+		return taken{}, err
 	}
 	_, err = io.Copy(file, contextReader{ctx: ctx, reader: &exactReader{Reader: reader, left: size}})
 	if err = errors.Join(err, reader.Close()); err != nil {
-		return false, err
+		return taken{}, err
 	}
 	if err := file.Sync(); err != nil {
-		return false, err
+		return taken{}, err
 	}
 
 	if mode == takeKeep {
 		if err := file.Close(); err != nil {
-			return false, err
+			return taken{}, err
 		}
 		if cut {
-			taken, err = true, root.Rename(incoming, name)
-		} else if taken, err = s.nameIfFree(ctx, root, incoming, name); err == nil && !taken {
-			return false, errObjectChanges // uploaded meanwhile: the next run compares it
+			err = root.Rename(incoming, name)
+		} else {
+			var named bool
+			if named, err = s.nameIfFree(ctx, root, incoming, name); err == nil && !named {
+				return taken{}, errObjectChanges // uploaded meanwhile: the next run compares it
+			}
 		}
 	} else {
-		taken, err = s.nameJoined(ctx, root, file, incoming, name, size, mode)
+		err = s.nameJoined(ctx, root, file, incoming, name, size)
 	}
-	if err != nil || !taken {
-		return false, unstorable(err)
+	if err != nil {
+		return taken{}, unstorable(err)
 	}
 	// Without the lock, so that recordings are not held up. The caller deletes the source
 	// only after this.
-	return true, syncFolders(root, filepath.Dir(name))
+	return taken{}, syncFolders(root, filepath.Dir(name))
 }
 
 // keepNamed compares a file that the target has with the source. One that stays gets
@@ -192,7 +217,7 @@ func keepNamed(root *os.Root, name string, source openFunc, size int64) (found r
 	if err != nil {
 		return differ, false, sourceError{err}
 	}
-	found, err = compareBlobs(target, &exactReader{Reader: reader, left: size})
+	found, _, err = compareBlobs(target, &exactReader{Reader: reader, left: size})
 	if err = errors.Join(err, reader.Close()); err != nil {
 		return differ, false, sourceError{err}
 	}
@@ -224,109 +249,119 @@ func unstorable(err error) error {
 
 // nameJoined adds what the target has to the finished file, and gives it the name of the
 // target. Under the lock, no part can be added in between.
-func (s *DiskStore) nameJoined(ctx context.Context, root *os.Root, file *os.File, incoming, name string, size int64, mode takeMode) (bool, error) {
+func (s *DiskStore) nameJoined(ctx context.Context, root *os.Root, file *os.File, incoming, name string, size int64) error {
 	if err := s.lockForMove(ctx); err != nil {
-		return false, err
+		return err
 	}
 	defer s.changes.Unlock()
 	target, err := root.OpenFile(name, os.O_RDWR, 0) // to write is needed for the sync on Windows
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+		return err
 	}
 	if err == nil {
 		defer target.Close()
-		found, err := compareBlobs(target, io.NewSectionReader(file, 0, size))
+		found, common, err := compareBlobs(target, io.NewSectionReader(file, 0, size))
 		if err != nil {
-			return false, err
+			return err
 		}
-		if done, taken := decide(found, mode); done {
-			if taken { // a stop can have come between the name and the sync
-				err = target.Sync()
-			}
-			return taken, err
+		if found == sourceInTarget {
+			return target.Sync() // a stop can have come between the name and the sync
 		}
 		if found == differ {
-			if _, err := target.Seek(0, io.SeekStart); err != nil {
-				return false, err
+			shared, err := sharedParts(io.NewSectionReader(file, 0, size), common)
+			if err != nil {
+				return err
+			}
+			if _, err := target.Seek(shared, io.SeekStart); err != nil {
+				return err
 			}
 			if _, err := io.Copy(file, contextReader{ctx: ctx, reader: target}); err != nil {
-				return false, err
+				return err
 			}
 			if err := file.Sync(); err != nil {
-				return false, err
+				return err
 			}
 		}
 	}
 	if err := file.Close(); err != nil {
-		return false, err
+		return err
 	}
-	return true, root.Rename(incoming, name)
-}
-
-// decide reports whether nothing has to be written, and then whether the target has the
-// source for good.
-func decide(found relation, mode takeMode) (done, taken bool) {
-	switch {
-	case found == sourceInTarget, found == differ && mode == takeKeep:
-		return true, true
-	case found == differ && mode == takeLeave:
-		return true, false
-	}
-	return false, false
+	return root.Rename(incoming, name)
 }
 
 // take uploads a file in one step, and only if the object is still the one that was
 // read. The lock of the waiting part keeps out an upload of this server, for storages
 // that do not support the condition.
-func (s *S3Store) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (bool, error) {
+func (s *S3Store) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (had taken, err error) {
 	if _, err := validateBlobPath(key); err != nil {
-		return false, err
+		return taken{}, err
 	}
 	if !validObjectKey(s.objectKey(key)) {
-		return false, errUnstorable
+		return taken{}, errUnstorable
 	}
 	if spill, ok := s.spills.get(key); ok {
 		spill.mu.Lock()
 		defer spill.mu.Unlock()
 	}
 	conditional := !s.noConditions.Load()
-	for range uploadTries {
-		done, taken, err := s.tryTake(ctx, key, source, size, mode, conditional)
+	for i := range uploadTries {
+		found, done, err := s.tryTake(ctx, key, source, size, mode, conditional)
+		if i > 0 && !had.before {
+			found.before = false // it can be from the try before, whose answer was lost
+		}
+		had = found
 		if errors.Is(err, errNoConditions) {
 			conditional = false
 			continue
 		}
 		if done || err != nil {
-			return taken, err
+			return had, err
 		}
 	}
-	return false, errObjectChanges
+	return taken{}, errObjectChanges
 }
 
-func (s *S3Store) tryTake(ctx context.Context, key string, source openFunc, size int64, mode takeMode, conditional bool) (done, taken bool, err error) {
+func sizeOfShared(source openFunc, size, common int64) (shared int64, err error) {
+	reader, err := source()
+	if err != nil {
+		return 0, err
+	}
+	shared, err = sharedParts(&exactReader{Reader: reader, left: size}, common)
+	return shared, errors.Join(err, reader.Close())
+}
+
+func (s *S3Store) tryTake(ctx context.Context, key string, source openFunc, size int64, mode takeMode, conditional bool) (had taken, done bool, err error) {
 	object, info, exists, err := s.getObject(ctx, key)
 	if err != nil {
-		return false, false, err
+		return had, false, err
 	}
 	found, renew := targetInSource, false
+	var shared int64 // parts that both begin with
 	if exists {
 		reader, err := source()
 		if err != nil {
-			return false, false, errors.Join(err, object.Close())
+			return had, false, errors.Join(err, object.Close())
 		}
-		found, err = compareBlobs(object, &exactReader{Reader: reader, left: size})
+		var common int64
+		found, common, err = compareBlobs(object, &exactReader{Reader: reader, left: size})
 		if err = errors.Join(err, reader.Close()); err != nil {
-			return false, false, errors.Join(err, object.Close())
+			return had, false, errors.Join(err, object.Close())
 		}
 		if err := object.Close(); err != nil {
-			return false, false, fmt.Errorf("close replay S3 object: %w", err)
+			return had, false, fmt.Errorf("close replay S3 object: %w", err)
 		}
-		if mode == takeKeep && found != targetInSource && isStyleSheet(key) {
+		had.before = mode == takeKeep && found != targetInSource
+		switch {
+		case mode == takeKeep && found != targetInSource && isStyleSheet(key):
 			// What the target has is uploaded again for the time of now, so that the clean-up
 			// does not delete it before its recordings are here.
 			renew = true
-		} else if done, taken := decide(found, mode); done {
-			return true, taken, nil
+		case found == sourceInTarget, mode == takeKeep && found == differ:
+			return had, true, nil
+		case found == differ:
+			if shared, err = sizeOfShared(source, size, common); err != nil {
+				return had, false, err
+			}
 		}
 	}
 
@@ -335,7 +370,7 @@ func (s *S3Store) tryTake(ctx context.Context, key string, source openFunc, size
 	if !renew {
 		reader, err := source()
 		if err != nil {
-			return false, false, err
+			return had, false, err
 		}
 		defer reader.Close()
 		body, total = &exactReader{Reader: reader, left: size}, size
@@ -348,19 +383,22 @@ func (s *S3Store) tryTake(ctx context.Context, key string, source openFunc, size
 	if renew || exists && found == differ {
 		later, now, still, err := s.getObject(ctx, key)
 		if err != nil {
-			return false, false, err
+			return had, false, err
 		}
 		if !still {
-			return false, false, nil
+			return had, false, nil
 		}
 		defer later.Close()
 		if now.ETag != info.ETag {
-			return false, false, nil
+			return had, false, nil
 		}
 		if renew {
 			body, total = later, now.Size
 		} else {
-			body, total = io.MultiReader(body, later), size+now.Size
+			if _, err := io.CopyN(io.Discard, later, shared); err != nil {
+				return had, false, fmt.Errorf("read replay S3 object: %w", err)
+			}
+			body, total = io.MultiReader(body, later), size+now.Size-shared
 		}
 	}
 	if conditional && exists {
@@ -373,19 +411,19 @@ func (s *S3Store) tryTake(ctx context.Context, key string, source openFunc, size
 		if !conditional {
 			s.noConditions.Store(true)
 		}
-		return true, true, nil
+		return had, true, nil
 	}
 	answer := minio.ToErrorResponse(err)
 	switch {
 	case answer.Code == "KeyTooLongError":
-		return false, false, errors.Join(errUnstorable, err)
+		return had, false, errors.Join(errUnstorable, err)
 	case !conditional:
 	case answer.StatusCode == http.StatusPreconditionFailed, answer.StatusCode == http.StatusConflict,
 		exists && answer.StatusCode == http.StatusNotFound:
-		return false, false, nil
+		return had, false, nil
 	case answer.StatusCode == http.StatusNotImplemented, answer.Code == "NotImplemented",
 		answer.Code == "InvalidRequest", answer.Code == "InvalidArgument":
-		return false, false, errNoConditions
+		return had, false, errNoConditions
 	}
-	return false, false, fmt.Errorf("put replay S3 object: %w", err)
+	return had, false, fmt.Errorf("put replay S3 object: %w", err)
 }

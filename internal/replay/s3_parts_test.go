@@ -432,13 +432,15 @@ func TestMoveOfARecordingWithParts(t *testing.T) {
 			test.prepare(t, f)
 			to := newMigrationDiskStore(t)
 			var once sync.Once
-			err := moveAll(ctx, pool, &MoveRequest{}, f.S3Store, afterCopy{to, func(string) {
-				if test.during != "" {
-					once.Do(func() { f.add(t, f.S3Store, test.during) })
+			for range 2 { // the second run takes what came during the first one
+				err := moveAll(ctx, pool, &MoveRequest{}, f.S3Store, afterCopy{to, func(string) {
+					if test.during != "" {
+						once.Do(func() { f.add(t, f.S3Store, test.during) })
+					}
+				}})
+				if err != nil {
+					t.Fatal(err)
 				}
-			}})
-			if err != nil {
-				t.Fatal(err)
 			}
 			assertBlob(t, ctx, to, f.key, test.want)
 			assertBlobMissing(t, ctx, f.S3Store, f.key)

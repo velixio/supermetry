@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,12 +33,38 @@ type migrationCheckpoint struct {
 	Started  bool   `json:"started,omitempty"`
 	Complete bool   `json:"complete"`
 	Version  int    `json:"version,omitempty"`
-	// Left counts the files that stay in the old place: the new one has another file with
-	// the same name and it is not known which part is the later one, or it cannot have a
-	// file with that name, or the database does not know the recording.
-	Left int64           `json:"left,omitempty"`
-	From json.RawMessage `json:"from,omitempty"`
-	To   json.RawMessage `json:"to,omitempty"`
+	// Left counts the files that stay in the old place: the new one cannot have a file with
+	// that name, or the database does not know the recording.
+	Left int64 `json:"left,omitempty"`
+	// Others counts those of Left that the new place has with another content, and OtherNames
+	// has where they are, like Names of a run.
+	Others     int64           `json:"others,omitempty"`
+	OtherNames []string        `json:"other_names,omitempty"`
+	Run        *moveRun        `json:"run,omitempty"`
+	From       json.RawMessage `json:"from,omitempty"`
+	To         json.RawMessage `json:"to,omitempty"`
+}
+
+// moveRun is what the runs of a move have found. It is in the database, so that all servers
+// say the same about the old storage, also after a restart.
+type moveRun struct {
+	// NotCopied counts the files of the old storage that were not copied and read back. A
+	// folder that cannot be read counts as one.
+	NotCopied int64 `json:"not_copied"`
+	// AllCopied: a whole run has copied and read back every file, and each one that is still
+	// in the old storage is there only because that storage refuses deletions.
+	AllCopied bool `json:"all_copied,omitempty"`
+	// Files stands for the names and sizes of the files that the last whole run has left there.
+	Files string `json:"files,omitempty"`
+	// Refused counts the files that the old storage did not delete in the last run.
+	Refused int64 `json:"refused,omitempty"`
+	// Failed counts the files that the last run could not move, and Names has where they are.
+	Failed int64    `json:"failed,omitempty"`
+	Names  []string `json:"names,omitempty"`
+	// Others and OtherNames are the same for the files that the new storage has with another
+	// content. No run moves them.
+	Others     int64    `json:"others,omitempty"`
+	OtherNames []string `json:"other_names,omitempty"`
 }
 
 // Only one server of an installation moves files. As with the lock of scheduled jobs, the name
@@ -61,6 +88,9 @@ var errOtherRequest = errors.New("the request of the move has changed")
 // stop at any point and run again. A save that replaces the request ends the run. It does
 // nothing while another server moves them.
 func (s *MovingStore) Move(ctx context.Context) (result error) {
+	if s.isPaused() {
+		return nil
+	}
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire replay migration connection: %w", err)
@@ -119,8 +149,8 @@ type oldSideError struct{ error }
 func (e oldSideError) Unwrap() error { return e.error }
 
 func ofOld(err error) error {
-	if err == nil {
-		return nil
+	if err == nil || inOtherPlace(err) {
+		return err
 	}
 	return oldSideError{err}
 }
@@ -137,32 +167,32 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 	if err != nil {
 		return ofOld(err)
 	}
-	// The old storage may have parts of recordings that wait for their upload.
+	if err := startMove(ctx, conn, &checkpoint, from, target); err != nil {
+		return err
+	}
+	// The old storage may have parts of recordings that wait for their upload. What cannot be
+	// uploaded, for example because one of them cannot be read, is moved with its file below.
 	if waiting, ok := from.(interface{ uploadWaiting(context.Context) error }); ok {
-		if err := waiting.uploadWaiting(ctx); err != nil {
-			return ofOld(fmt.Errorf("upload the waiting parts to the old replay storage: %w", err))
+		if err := waiting.uploadWaiting(ctx); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "not all waiting parts were uploaded to the old storage before the move", "error", err)
 		}
 	}
-	started, err := startMove(ctx, conn, &checkpoint, from, target)
+	var failed failedFiles
+	blobs, err := listNow(ctx, from, func(folder string, err error) { failed.addFolder(folder, err) })
 	if err != nil {
 		return err
 	}
-	blobs, err := listMoved(ctx, from)
-	if err != nil {
+	report := newRunReport(conn, &checkpoint, blobs)
+	if err := report.begin(ctx, &failed); err != nil {
 		return err
 	}
-	var left, unstorable, failed, young, deleted int64
-	var firstError error
+	var left, unstorable, young, deleted, moved, refused int64
+	var refusal error
 	inARow := 0
 	for _, blob := range blobs {
 		mode := takeKeep
 		if isRecording(blob.Key) {
 			mode = takeJoin
-			if blob.Modified.After(started) {
-				// Written by a server that was still stopping: it can belong after what
-				// was moved before.
-				mode = takeLeave
-			}
 		}
 		result, err := s.moveOne(ctx, conn, checkpoint, from, target, blob, mode)
 		if ctx.Err() != nil {
@@ -171,55 +201,79 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		if errors.Is(err, errOtherRequest) {
 			return err
 		}
+		if err := report.file(ctx, blob, result, err, &failed); err != nil {
+			return err
+		}
 		switch {
 		case errors.Is(err, errUnstorable):
 			unstorable++
+		case errors.Is(err, errDeleteOld) && !inOtherPlace(err):
+			if refused++; refusal == nil {
+				refusal = err
+			}
 		case err != nil:
 			// The others go on, and the next run tries this one again.
-			failed++
-			if firstError == nil {
-				firstError = err
-			}
+			failed.add(shownName(blob.Key), err)
 			if inARow++; inARow < errorsInARow {
 				continue
 			}
 			// Is it these files or a whole storage?
 			if err := checkPlaces(ctx, from, target, markerKey(checkpoint.ID)+"-target"); err != nil {
-				return fmt.Errorf("the move stops after %d errors in a row: %w", inARow, errors.Join(firstError, err))
+				if err := report.save(ctx, &failed); err != nil {
+					return err
+				}
+				return fmt.Errorf("the move stops after %d errors in a row: %w", inARow, errors.Join(failed.first, err))
 			}
-		case result == blobStays:
+		case result == blobStays, result == blobOther:
 			left++
 		case result == blobYoung:
 			young++
 		case result == blobDeleted:
 			deleted++
+		case result == blobMoved:
+			moved++
 		}
 		inARow = 0
 	}
 	if deleted > 0 {
 		slog.InfoContext(ctx, "files of the old storage were deleted instead of moved, because what they belong to is deleted", "files", deleted)
 	}
-	if failed > 0 {
-		return fmt.Errorf("%d files were not moved, the first one because: %w", failed, firstError)
-	}
-	if young > 0 {
-		return nil // the next run looks again
-	}
 	left += unstorable
 	// Did a file come to the old place meanwhile? Then the next run goes on.
-	rest, err := countBlobs(ctx, from)
-	if err != nil {
-		return err
+	now, listErr := listNow(ctx, from, func(folder string, err error) {
+		if failed.files[folder+"/"] == 0 {
+			failed.addFolder(folder, err)
+		}
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	if rest != left {
-		return nil
+	if failed.count+refused+young > 0 || listErr != nil || int64(len(now)) != left {
+		if err := report.end(ctx, now, listErr == nil, &failed); err != nil {
+			return err
+		}
+		if refused > 0 {
+			if moved+deleted == 0 {
+				s.pause()
+			}
+			advice := "allow deletions there"
+			if checkpoint.Run.AllCopied {
+				advice = "all files are also in the new one: allow deletions there, or choose \"Stop using the old storage\" in the replay storage settings"
+			} else if n := checkpoint.Run.NotCopied; n > 0 {
+				advice += fmt.Sprintf("; %d files are not in the new one yet, so keep the old one", n)
+			}
+			refusal = fmt.Errorf("the old storage did not delete %d files, so they are still there (%s): %w", refused, advice, refusal)
+		}
+		return errors.Join(failed.err(), refusal, listErr) // or else the next run looks again
 	}
+	checkpoint.Others, checkpoint.OtherNames = report.others.count, namesOf(&report.others)
 	if err := finishMove(ctx, conn, checkpoint, from, left); err != nil {
 		return err
 	}
+	report.logOthers(ctx)
 	if left > 0 {
 		// The marker stays: it tells later that this is still the place with these files.
-		slog.WarnContext(ctx, "files stay in the old storage: recordings that the database does not know, recordings that grew during the move while the new storage has other files with the same names, and files whose names the new storage cannot have. Keep that storage: what is deleted later is deleted there too", "files", left, "names", unstorable)
+		slog.WarnContext(ctx, "files stay in the old storage: recordings that the database does not know, and files that the new storage cannot have, or has with another content. Keep that storage: what is deleted later is deleted there too", "files", left, "names", unstorable)
 	}
 	return nil
 }
@@ -246,10 +300,13 @@ func (s *MovingStore) countLeft(ctx context.Context, conn *pgxpool.Conn, checkpo
 func finishMove(ctx context.Context, conn *pgxpool.Conn, checkpoint migrationCheckpoint, from BlobStore, left int64) error {
 	marker := markerKey(checkpoint.ID)
 	// A disk that went away looks empty too.
-	if _, err := findMarker(ctx, from, marker); err != nil {
+	if err := findMarker(ctx, from, marker); err != nil {
 		return err
 	}
-	checkpoint.Complete, checkpoint.Version, checkpoint.Left = true, MoveVersion, left
+	checkpoint.Complete, checkpoint.Version, checkpoint.Left, checkpoint.Run = true, MoveVersion, left, nil
+	if checkpoint.Others = min(checkpoint.Others, left); checkpoint.Others == 0 {
+		checkpoint.OtherNames = nil
+	}
 	if left == 0 {
 		checkpoint.ID, checkpoint.Started = "", false
 	}
@@ -272,53 +329,53 @@ func markerKey(id string) string { return moveFolder + "/" + id }
 
 // startMove makes sure that the two storages are different places, and that the old one
 // is the one of the first run and not, for example, the empty folder of a disk that is
-// not mounted. It returns when the move started, by the clock of the old storage.
-func startMove(ctx context.Context, conn *pgxpool.Conn, checkpoint *migrationCheckpoint, from, to BlobStore) (time.Time, error) {
+// not mounted.
+func startMove(ctx context.Context, conn *pgxpool.Conn, checkpoint *migrationCheckpoint, from, to BlobStore) error {
 	if checkpoint.Complete { // by an older version, which took less
-		checkpoint.Complete, checkpoint.ID, checkpoint.Started = false, "", false
+		checkpoint.Complete, checkpoint.ID, checkpoint.Started, checkpoint.Run = false, "", false, nil
+		checkpoint.Others, checkpoint.OtherNames = 0, nil
 	}
 	if checkpoint.ID == "" {
 		checkpoint.ID, checkpoint.Left = rand.Text(), 0
 		if err := saveMigrationCheckpoint(ctx, conn, *checkpoint); err != nil {
-			return time.Time{}, err
+			return err
 		}
 	}
 	if err := checkPlaces(ctx, from, to, markerKey(checkpoint.ID)+"-target"); err != nil {
-		return time.Time{}, err
+		return err
 	}
 	marker := markerKey(checkpoint.ID)
 	if !checkpoint.Started {
 		if err := checkSourceHasFiles(ctx, conn, from, to); err != nil {
-			return time.Time{}, err
+			return err
 		}
 		// The marker of a move that a save has ended.
 		if _, err := from.DeletePrefix(ctx, moveFolder); err != nil {
-			return time.Time{}, ofOld(fmt.Errorf("clean the old storage: %w", err))
+			return ofOld(fmt.Errorf("clean the old storage: %w", err))
 		}
 		if err := putMarker(ctx, from, marker, "Supermetry moves the files of this storage to another one.\n"); err != nil {
-			return time.Time{}, ofOld(fmt.Errorf("mark the old storage: %w", err))
+			return ofOld(fmt.Errorf("mark the old storage: %w", err))
 		}
 		checkpoint.Started = true
 		if err := saveMigrationCheckpoint(ctx, conn, *checkpoint); err != nil {
-			return time.Time{}, err
+			return err
 		}
 	}
-	at, err := findMarker(ctx, from, marker)
-	return at, ofOld(err)
+	return ofOld(findMarker(ctx, from, marker))
 }
 
-// findMarker returns the time of the marker, or an error if the old storage has none.
-func findMarker(ctx context.Context, from BlobStore, marker string) (time.Time, error) {
+// findMarker returns an error if the old storage has no marker.
+func findMarker(ctx context.Context, from BlobStore, marker string) error {
 	markers, err := from.List(ctx, moveFolder)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("look for the marker in the old storage: %w", err)
+		return fmt.Errorf("look for the marker in the old storage: %w", err)
 	}
 	for _, blob := range markers {
 		if blob.Key == marker {
-			return blob.Modified, nil
+			return nil
 		}
 	}
-	return time.Time{}, errors.New("the old storage is not the one of the first run, because it has no marker: is its disk mounted?")
+	return errors.New("the old storage is not the one of the first run, because it has no marker: is its disk mounted?")
 }
 
 func putMarker(ctx context.Context, store BlobStore, key, text string) error {
@@ -357,9 +414,13 @@ func checkSourceHasFiles(ctx context.Context, conn *pgxpool.Conn, from, to BlobS
 	if _, ok := from.(*S3Store); ok {
 		return nil
 	}
-	count, err := countBlobs(ctx, from)
-	if err != nil || count > 0 {
+	var unreadable error
+	blobs, err := listReadable(ctx, from, func(_ string, err error) { unreadable = err })
+	if err != nil || len(blobs) > 0 {
 		return ofOld(err)
+	}
+	if unreadable != nil {
+		return ofOld(fmt.Errorf("list the files of the old storage: %w", unreadable))
 	}
 	var expected bool
 	if err := conn.QueryRow(ctx, `
@@ -420,7 +481,8 @@ const (
 	blobStays moveResult = iota
 	blobMoved
 	blobDeleted
-	blobYoung // the database may still get to know it
+	blobOther // the new storage has another file with that name
+	blobYoung // the database may still get to know it, or the file has just grown
 )
 
 // indexDelay is longer than the entry of a recording takes to come to the database.
@@ -451,15 +513,15 @@ func (s *MovingStore) moveOne(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		}
 	}
 	if remove {
-		if _, err := from.Delete(ctx, blob.Key); err != nil {
-			return blobStays, fmt.Errorf("delete a file in the old storage: %w", kindError{err})
+		if err := s.deleteMoved(ctx, from, blob.Key); err != nil {
+			return blobStays, fmt.Errorf("%w: %w", errDeleteOld, kindError{err})
 		}
 		return blobDeleted, nil
 	}
-	moved, err := moveBlob(ctx, from, to, blob.Key, mode, &turn.unwanted)
+	result, err := s.moveBlob(ctx, from, to, blob.Key, mode, &turn.unwanted)
 	if turn.unwanted.Load() {
 		// The deletion waits for this turn, but it can have given up.
-		_, oldErr := from.Delete(ctx, blob.Key)
+		oldErr := s.deleteMoved(ctx, from, blob.Key)
 		_, newErr := to.Delete(ctx, blob.Key)
 		if err := errors.Join(oldErr, newErr); err != nil {
 			return blobStays, fmt.Errorf("delete a file during its move: %w", kindError{err})
@@ -469,10 +531,7 @@ func (s *MovingStore) moveOne(ctx context.Context, conn *pgxpool.Conn, checkpoin
 	if errors.Is(err, errSourceGone) {
 		return deleteCopy(ctx, conn, checkpoint, from, to, blob.Key)
 	}
-	if !moved {
-		return blobStays, err
-	}
-	return blobMoved, err
+	return result, err
 }
 
 // deleteCopy deletes the copy of a file that another server deleted in the old storage
@@ -573,14 +632,19 @@ func (r wantedReader) Read(p []byte) (int, error) {
 // errSourceGone: the new storage has a copy, and the old one does not have the file any more.
 var errSourceGone = errors.New("the file is gone from the old storage after its copy")
 
-// moveBlob returns false if the file stays in the old place.
-func moveBlob(ctx context.Context, from BlobStore, to taker, key string, mode takeMode, unwanted *atomic.Bool) (bool, error) {
+// errNotReadBack: what the new storage gives back is not what it took.
+var errNotReadBack = errors.New("the new storage does not give back what was copied to it")
+
+var errDeleteOld = errors.New("delete a file in the old storage")
+
+// moveBlob copies a file, reads it back from the new storage and then deletes it in the old one.
+func (s *MovingStore) moveBlob(ctx context.Context, from BlobStore, to taker, key string, mode takeMode, unwanted *atomic.Bool) (moveResult, error) {
 	name, err := validateBlobPath(key)
 	if err != nil {
-		return false, errors.Join(errUnstorable, err)
+		return blobStays, errors.Join(errUnstorable, err)
 	}
 	if filepath.ToSlash(name) != key {
-		return false, errUnstorable // it would get another name, or the place of a folder
+		return blobStays, errUnstorable // it would get another name, or the place of a folder
 	}
 	open := func() (io.ReadCloser, error) {
 		reader, err := from.Open(ctx, key)
@@ -589,56 +653,159 @@ func moveBlob(ctx context.Context, from BlobStore, to taker, key string, mode ta
 		}
 		return wantedReader{reader, unwanted}, nil
 	}
-	copied := false
-	for range 3 {
-		size, err := blobSize(ctx, from, key)
-		if errors.Is(err, fs.ErrNotExist) {
-			if copied {
-				return false, errSourceGone
-			}
-			return true, nil // removed since the list was made
-		}
-		if err != nil {
-			return false, fmt.Errorf("read the size of a file in the old storage: %w", kindError{err})
-		}
-		taken, err := to.take(ctx, key, open, size, mode)
-		if err != nil {
-			return false, fmt.Errorf("copy a file to the new storage: %w", kindError{err})
-		}
-		if !taken {
-			return false, nil
-		}
-		copied = true
-		// A server that is still stopping can have added a part since.
-		now, err := blobSize(ctx, from, key)
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, errSourceGone
-		}
-		if err != nil {
-			return false, fmt.Errorf("read the size of a file in the old storage: %w", kindError{err})
-		}
-		if now == size {
-			if _, err := from.Delete(ctx, key); err != nil {
-				return false, fmt.Errorf("delete a file in the old storage: %w", kindError{err})
-			}
-			return true, nil
-		}
-		if mode == takeJoin {
-			mode = takeLeave // the first part is there, so nothing can be put before it
+	size, err := blobSize(ctx, from, key)
+	if errors.Is(err, fs.ErrNotExist) {
+		return blobMoved, nil // removed since the list was made
+	}
+	if err != nil {
+		return blobStays, fmt.Errorf("read the size of a file in the old storage: %w", kindError{err})
+	}
+	had, err := to.take(ctx, key, open, size, mode)
+	if err != nil {
+		return blobStays, fmt.Errorf("copy a file to the new storage: %w", kindError{err})
+	}
+	if s.unread[key] {
+		had = taken{}
+	}
+	backErr := readBack(ctx, to, key, open, size, mode, had)
+	if errors.Is(backErr, errOtherFile) {
+		if backErr = s.replaceChunk(ctx, to, key, open, size); backErr == nil {
+			had = taken{}
 		}
 	}
-	return false, nil
+	// A server that is still stopping can have added a part since.
+	now, err := blobSize(ctx, from, key)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return blobStays, errSourceGone
+	case backErr != nil && mode == takeKeep && !had.before:
+		// Or the next run would take it for a file that the new storage had before.
+		s.dropUnread(ctx, to, key)
+	}
+	switch {
+	case err != nil:
+		return blobStays, fmt.Errorf("read the size of a file in the old storage: %w", kindError{err})
+	case errors.Is(backErr, errOtherFile):
+		return blobOther, nil
+	case backErr != nil:
+		return blobStays, fmt.Errorf("read a file back from the new storage: %w", kindError{backErr})
+	case now != size:
+		return blobYoung, nil // the next run takes the rest
+	}
+	delete(s.unread, key)
+	if err := s.deleteMoved(ctx, from, key); err != nil {
+		return blobStays, fmt.Errorf("%w: %w", errDeleteOld, kindError{err})
+	}
+	return blobMoved, nil
+}
+
+// replaceChunk puts the old file in the place of a damaged one in the new storage, if the name
+// proves that. Otherwise it returns errOtherFile.
+func (s *MovingStore) replaceChunk(ctx context.Context, to taker, key string, source openFunc, size int64) error {
+	target := func() (io.ReadCloser, error) { return to.Open(ctx, key) }
+	damaged, err := onlyOldChunkIsWhole(key, target, source)
+	if err != nil {
+		return err
+	}
+	if !damaged {
+		return errOtherFile
+	}
+	slog.WarnContext(ctx, "an uploaded chunk in the new storage is damaged and gets replaced by the one of the old storage", "file", key)
+	s.dropUnread(ctx, to, key)
+	if _, err := to.take(ctx, key, source, size, takeKeep); err != nil {
+		return err
+	}
+	if err := readBack(ctx, to, key, source, size, takeKeep, taken{}); err != nil {
+		s.dropUnread(ctx, to, key)
+		return err
+	}
+	return nil
+}
+
+// dropUnread deletes a copy that does not read back as it was written.
+func (s *MovingStore) dropUnread(ctx context.Context, to BlobStore, key string) {
+	if s.unread == nil {
+		s.unread = map[string]bool{}
+	}
+	s.unread[key] = true // should the deletion fail
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := to.Delete(ctx, key); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.WarnContext(ctx, "a copy that could not be read back stays in the new storage", "file", shownName(key), "error", kindError{err})
+	}
+}
+
+// failedFiles names the files that a run could not move.
+type failedFiles struct {
+	folders int64 // of count, those that could not be read
+	count   int64
+	first   error
+	names   []string // each once, in the order of the move
+	files   map[string]int
+}
+
+// mostNames is how many places the error of a run names.
+const mostNames = 20
+
+func (f *failedFiles) add(name string, err error) {
+	if f.count++; f.first == nil {
+		f.first, f.files = err, map[string]int{}
+	}
+	if f.files[name]++; f.files[name] == 1 {
+		f.names = append(f.names, name)
+	}
+}
+
+func (f *failedFiles) addFolder(folder string, err error) {
+	f.folders++
+	f.add(folder+"/", err)
+}
+
+func (f *failedFiles) err() error {
+	if f.count == 0 {
+		return nil
+	}
+	shown, more := f.shown()
+	if more > 0 {
+		shown = append(shown, fmt.Sprintf("and %d more places", more))
+	}
+	return fmt.Errorf("%d files were not moved and stay in the old storage: %s; the first one because: %w", f.count, strings.Join(shown, ", "), f.first)
+}
+
+// shown returns the first places, and how many more there are.
+func (f *failedFiles) shown() (shown []string, more int) {
+	for _, name := range f.names[:min(len(f.names), mostNames)] {
+		if n := f.files[name]; n > 1 {
+			name += fmt.Sprintf(" (%d)", n)
+		}
+		shown = append(shown, name)
+	}
+	return shown, max(0, len(f.names)-mostNames)
+}
+
+// shownName is the name of a file in the log. For a recording it is only the folder, of its
+// project and day: the name of the file is the ID of the visit.
+func shownName(key string) string {
+	if isRecording(key) {
+		return path.Dir(key) + "/"
+	}
+	return key
 }
 
 // countBlobs counts what the old place still has, with the waiting parts.
 func countBlobs(ctx context.Context, from BlobStore) (int64, error) {
+	blobs, err := listNow(ctx, from, nil)
+	return int64(len(blobs)), err
+}
+
+// listNow is listReadable with the waiting parts.
+func listNow(ctx context.Context, from BlobStore, skipped func(folder string, err error)) ([]BlobInfo, error) {
 	if s3, ok := from.(*S3Store); ok {
 		if err := s3.spills.scan(); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	blobs, err := listMoved(ctx, from)
-	return int64(len(blobs)), err
+	return listReadable(ctx, from, skipped)
 }
 
 // movedFolders has what the server keeps in the storage. supermetry-installation.txt
@@ -648,9 +815,23 @@ func countBlobs(ctx context.Context, from BlobStore) (int64, error) {
 var movedFolders = []string{"replay", "bundles", "difs", "difcache", "remote-symbols", "chunks"}
 
 func listMoved(ctx context.Context, from BlobStore) ([]BlobInfo, error) {
+	return listReadable(ctx, from, nil)
+}
+
+// listReadable goes on after a folder that cannot be read, and tells skipped about it. Without
+// skipped, that is an error.
+func listReadable(ctx context.Context, from BlobStore, skipped func(folder string, err error)) ([]BlobInfo, error) {
 	var all []BlobInfo
 	for _, folder := range movedFolders {
-		blobs, err := from.List(ctx, folder)
+		var blobs []BlobInfo
+		var err error
+		if disk, ok := from.(interface {
+			listReadable(ctx context.Context, prefix string, skipped func(string, error)) ([]BlobInfo, error)
+		}); ok && skipped != nil {
+			blobs, err = disk.listReadable(ctx, folder, skipped)
+		} else {
+			blobs, err = from.List(ctx, folder)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("list the files of the old storage: %w", err)
 		}
@@ -660,8 +841,8 @@ func listMoved(ctx context.Context, from BlobStore) ([]BlobInfo, error) {
 }
 
 // isRecording reports whether the file grows. The name of every other file says what is
-// in it, so the same name in both places is the same file: style sheets, uploads of
-// releases and what is made from them.
+// in it, so the same name in both places should be the same file: style sheets, uploads of
+// releases and what is made from them. A damaged copy is not, see readBack.
 func isRecording(key string) bool {
 	return strings.HasPrefix(key, "replay/") && !isStyleSheet(key)
 }

@@ -64,7 +64,8 @@ func TestMoveStopsWithoutTheReleaseFiles(t *testing.T) {
 	}
 }
 
-// The name of such a file says what is in it.
+// The name of such a file says what is in it. One with another content is not the same, whoever
+// made it, so the old one stays.
 func TestReleaseFilesThatTheNewPlaceHas(t *testing.T) {
 	ctx := context.Background()
 	pool, _ := testpg.New(t)
@@ -80,5 +81,6 @@ func TestReleaseFilesThatTheNewPlaceHas(t *testing.T) {
 	assertBlob(t, ctx, to, same, "text")
 	assertBlob(t, ctx, to, cut, "text")
 	assertBlob(t, ctx, to, other, "made again")
-	assertLeft(t, pool, 0)
+	assertBlob(t, ctx, from, other, "text")
+	assertLeft(t, pool, 1)
 }

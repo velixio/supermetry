@@ -82,7 +82,7 @@ func matchParts(spill io.Reader, size int64, parts []storedPart) (stored int64, 
 		}
 		sum, err := sumOf(part.size)
 		if err != nil {
-			return 0, storedPart{}, fmt.Errorf("read replay spill: %w", err)
+			return 0, storedPart{}, fmt.Errorf("read replay spill: %w", waitingError(err))
 		}
 		if sum == part.sum {
 			stored = part.size
@@ -90,7 +90,7 @@ func matchParts(spill io.Reader, size int64, parts []storedPart) (stored int64, 
 	}
 	sum, err := sumOf(size)
 	if err != nil {
-		return 0, storedPart{}, fmt.Errorf("read replay spill: %w", err)
+		return 0, storedPart{}, fmt.Errorf("read replay spill: %w", waitingError(err))
 	}
 	return stored, storedPart{size: size, sum: sum}, nil
 }
@@ -130,7 +130,7 @@ func (s *S3Store) openWithSpill(ctx context.Context, key string, spill *os.File)
 	}
 	stat, err := spill.Stat()
 	if err != nil {
-		return fail(fmt.Errorf("stat replay spill: %w", err))
+		return fail(fmt.Errorf("stat replay spill: %w", waitingError(err)))
 	}
 	stored, _, err := matchParts(io.NewSectionReader(spill, 0, stat.Size()), stat.Size(), partsOf(info))
 	if err != nil {
@@ -145,7 +145,7 @@ func (s *S3Store) openWithSpill(ctx context.Context, key string, spill *os.File)
 func (s *S3Store) sizeWithSpill(ctx context.Context, key string, spill *os.File) (int64, error) {
 	stat, err := spill.Stat()
 	if err != nil {
-		return 0, fmt.Errorf("stat replay spill: %w", err)
+		return 0, fmt.Errorf("stat replay spill: %w", waitingError(err))
 	}
 	object, info, found, err := s.getObject(ctx, key)
 	if err != nil {
