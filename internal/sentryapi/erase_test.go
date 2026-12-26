@@ -95,14 +95,14 @@ func TestEraseDuringDeploysOfAnotherProject(t *testing.T) {
 	token := e.svc(t, e.owner, []string{Scope}, nil)
 	e.mustExec(t, `update sites set deleted_at=now(), erased_at=now() where id=10`)
 	accepted, refused := 0, 0
-	for round := range 25 {
+	for round := 0; round < 25 || (accepted == 0 || refused == 0) && round < 500; round++ {
 		version := fmt.Sprintf("r%d", round)
 		e.mustExec(t, `insert into app_releases(org_id,version,site_ids) values ($1,$2,'{10}')`, e.owner.OrgID, version)
 		start := make(chan struct{})
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			<-start
-			time.Sleep(time.Duration(round) * 400 * time.Microsecond)
+			time.Sleep(time.Duration(round%25) * 400 * time.Microsecond)
 			if err := EraseReleaseData(ctx, e.deps.Pool); err != nil {
 				t.Errorf("erase: %v", err)
 			}

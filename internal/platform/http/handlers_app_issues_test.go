@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -310,5 +311,47 @@ func TestAppIssueMergeListUnmergeRoundTrip(t *testing.T) {
 	var audits int
 	if err := f.pool.QueryRow(context.Background(), `select count(*) from audit_log where action in ('app.issues_merged','app.issues_unmerged')`).Scan(&audits); err != nil || audits != 2 {
 		t.Fatalf("audit rows = %d %v", audits, err)
+	}
+}
+
+func TestAppIssueParts(t *testing.T) {
+	f := newAppIssuesFixture(t)
+	get := func(suffix string) map[string]any {
+		return f.json(t, "viewer", http.MethodGet, f.path(suffix), "", http.StatusOK)
+	}
+	for _, query := range []string{"?from=2026-10-12&to=2026-10-12", "?platform=missing"} {
+		full := get(query)
+		rows, ok := full["breakdowns"].(map[string]any)
+		if !ok || len(rows) == 0 || full["title"] == nil {
+			t.Fatalf("incomplete default issue for %s", query)
+		}
+		if !reflect.DeepEqual(full, get(query+"&breakdowns=true")) {
+			t.Errorf("explicit breakdowns changed the default for %s", query)
+		}
+		full["breakdowns"] = map[string]any{}
+		if !reflect.DeepEqual(full, get(query+"&breakdowns=false")) {
+			t.Errorf("different detail for %s", query)
+		}
+		if !reflect.DeepEqual(map[string]any{"breakdowns": rows}, get("/breakdowns"+query)) {
+			t.Errorf("different breakdowns for %s", query)
+		}
+	}
+	var foreign int64
+	if err := f.pool.QueryRow(context.Background(), `insert into app_issues(site_id,fingerprint,kind,first_seen,last_seen) values($1,'zz','crash',now(),now()) returning id`, f.otherSite).Scan(&foreign); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "?breakdowns=false", "/breakdowns"} {
+		if res := f.request(t, "foreign-owner", http.MethodGet, f.path(suffix), ""); res.Code != http.StatusNotFound {
+			t.Errorf("foreign organisation %s = %d", suffix, res.Code)
+		}
+		path := fmt.Sprintf("/api/private/sites/%d/app/issues/%d%s", f.siteID, foreign, suffix)
+		if res := f.request(t, "owner", http.MethodGet, path, ""); res.Code != http.StatusNotFound {
+			t.Errorf("foreign issue %s = %d", suffix, res.Code)
+		}
+	}
+	for _, suffix := range []string{"?breakdowns=bad", "/breakdowns?from=nope&to=nope"} {
+		if res := f.request(t, "viewer", http.MethodGet, f.path(suffix), ""); res.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d", suffix, res.Code)
+		}
 	}
 }

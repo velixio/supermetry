@@ -59,7 +59,7 @@ describe('PixelPage', () => {
       'href',
       '/app/acme/main/links/pixel/11',
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Copy image URL for Spring newsletter' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy URL for the image of Spring newsletter' }))
     await waitFor(() => expect(copyText).toHaveBeenCalledWith(pixel.gif_url))
     expect(get).toHaveBeenCalledWith('/api/private/sites/{site}/tracking-pixels', { params: { path: { site: 7 } } })
     expect(get.mock.calls.some(([path]) => path === '/api/private/sites/{site}/pixel/stats')).toBe(false)

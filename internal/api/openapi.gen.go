@@ -4200,6 +4200,15 @@ type AppIssueActivity struct {
 	Kind string `json:"kind"`
 }
 
+// AppIssueBreakdownMap Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`.
+type AppIssueBreakdownMap map[string][]AppBreakdown
+
+// AppIssueBreakdowns defines model for AppIssueBreakdowns.
+type AppIssueBreakdowns struct {
+	// Breakdowns Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`.
+	Breakdowns AppIssueBreakdownMap `json:"breakdowns"`
+}
+
 // AppIssueBulk Exactly one of `ids` and `query`.
 type AppIssueBulk struct {
 	// Change A partial update; at least one field is required. Omitted fields are left alone.
@@ -4274,7 +4283,7 @@ type AppIssueDetail struct {
 	AssigneeUserId int64  `json:"assignee_user_id"`
 
 	// Breakdowns Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`.
-	Breakdowns map[string][]AppBreakdown `json:"breakdowns"`
+	Breakdowns AppIssueBreakdownMap `json:"breakdowns"`
 
 	// DataAvailableFrom Set only when the range starts before the data that is still kept: the first day, in the site's time zone, with complete numbers. If parts of the answer reach back to different days, it is the latest one. A project that never had older data does not get it.
 	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
@@ -8138,12 +8147,27 @@ type GetAppIssueParams struct {
 	Release     *AppRelease     `form:"release,omitempty" json:"release,omitempty"`
 	Environment *AppEnvironment `form:"environment,omitempty" json:"environment,omitempty"`
 	Platform    *AppPlatform    `form:"platform,omitempty" json:"platform,omitempty"`
+
+	// Breakdowns With false, `breakdowns` is an empty object; get them from /breakdowns.
+	Breakdowns *bool `form:"breakdowns,omitempty" json:"breakdowns,omitempty"`
 }
 
 // ListAppIssueActivityParams defines parameters for ListAppIssueActivity.
 type ListAppIssueActivityParams struct {
 	Limit  *int       `form:"limit,omitempty" json:"limit,omitempty"`
 	Before *time.Time `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// GetAppIssueBreakdownsParams defines parameters for GetAppIssueBreakdowns.
+type GetAppIssueBreakdownsParams struct {
+	// From First day, YYYY-MM-DD in the site's time zone. Defaults to 29 days before `to`.
+	From *AppFrom `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Last day, inclusive, YYYY-MM-DD in the site's time zone. Defaults to today. The range is at most 366 days.
+	To          *AppTo          `form:"to,omitempty" json:"to,omitempty"`
+	Release     *AppRelease     `form:"release,omitempty" json:"release,omitempty"`
+	Environment *AppEnvironment `form:"environment,omitempty" json:"environment,omitempty"`
+	Platform    *AppPlatform    `form:"platform,omitempty" json:"platform,omitempty"`
 }
 
 // ListAppIssueEventsParams defines parameters for ListAppIssueEvents.
@@ -9904,6 +9928,9 @@ type ServerInterface interface {
 	// ListAppIssueActivity The issue's activity timeline, newest first
 	// (GET /api/private/sites/{site}/app/issues/{issue}/activity)
 	ListAppIssueActivity(w http.ResponseWriter, r *http.Request, site int32, issue int64, params ListAppIssueActivityParams)
+	// GetAppIssueBreakdowns Top values for one issue by dimension and tag
+	// (GET /api/private/sites/{site}/app/issues/{issue}/breakdowns)
+	GetAppIssueBreakdowns(w http.ResponseWriter, r *http.Request, site int32, issue int64, params GetAppIssueBreakdownsParams)
 	// ListAppIssueComments The issue's comments, oldest first (at most 500)
 	// (GET /api/private/sites/{site}/app/issues/{issue}/comments)
 	ListAppIssueComments(w http.ResponseWriter, r *http.Request, site int32, issue int64)
@@ -15456,6 +15483,19 @@ func (siw *ServerInterfaceWrapper) GetAppIssue(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "breakdowns" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "breakdowns", r.URL.Query(), &params.Breakdowns, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "breakdowns"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "breakdowns", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAppIssue(w, r, site, issue, params)
 	}))
@@ -15557,6 +15597,109 @@ func (siw *ServerInterfaceWrapper) ListAppIssueActivity(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAppIssueActivity(w, r, site, issue, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAppIssueBreakdowns operation middleware
+func (siw *ServerInterfaceWrapper) GetAppIssueBreakdowns(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "site" -------------
+	var site int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "site", r.PathValue("site"), &site, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "issue" -------------
+	var issue int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "issue", r.PathValue("issue"), &issue, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "issue", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAppIssueBreakdownsParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "release" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "release", r.URL.Query(), &params.Release, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "release"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "release", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "environment" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "environment", r.URL.Query(), &params.Environment, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "environment"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "environment", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "platform" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "platform", r.URL.Query(), &params.Platform, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "platform"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "platform", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAppIssueBreakdowns(w, r, site, issue, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22971,6 +23114,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site}/app/events/{event_id}/attachments/{idx}", wrapper.GetAppEventAttachment)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site}/app/issues/{issue}", wrapper.GetAppIssue)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/private/sites/{site}/app/issues/{issue}", wrapper.UpdateAppIssue)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site}/app/issues/{issue}/breakdowns", wrapper.GetAppIssueBreakdowns)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site}/app/issues/{issue}/events", wrapper.ListAppIssueEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site}/app/issues/{issue}/comments", wrapper.ListAppIssueComments)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/sites/{site}/app/issues/{issue}/comments", wrapper.CreateAppIssueComment)

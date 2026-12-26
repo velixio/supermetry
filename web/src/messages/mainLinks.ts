@@ -125,7 +125,7 @@ export const mainLinks = {
   pixelLast30Total: 'Last 30 days',
   pixelOpen: 'Open',
   pixelOpenLabel: 'Open {name}',
-  pixelCopyImageUrl: 'Copy image URL for {name}',
+  pixelCopyImageUrl: 'Copy URL for the image of {name}',
   pixelTabsLabel: 'Pixel sections',
   pixelTabStats: 'Stats',
   pixelTabInstall: 'Install',

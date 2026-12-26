@@ -10,12 +10,15 @@ import { PageHeader } from '@/components/PageHeader'
 import { OtherZone } from '@/components/TimesIn'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { fmt } from '@/lib/format'
+import { appsCore } from '@/messages/appsCore'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
+import { ui } from '@/messages/ui'
 
 import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
-import { useAppIssue, useSetIssueStatus, useUpdateIssue, type AppIssueDetailData } from './api'
+import { useAppIssue, useIssueBreakdowns, useSetIssueStatus, useUpdateIssue, type AppIssueBreakdowns } from './api'
 import { IssueActions } from './IssueActions'
 import { IssueActivity } from './IssueActivity'
 import { IssueComments } from './IssueComments'
@@ -33,7 +36,7 @@ const DIMENSIONS = ['release', 'platform', 'os_version', 'arch', 'device_class',
 // The Electron process (main, renderer, ...) is an event tag; it gets its own card instead of a generic tag card.
 const PROCESS_KEY = 'tag:process'
 
-function BarList({ title, rows }: { title: string; rows: AppIssueDetailData['breakdowns'][string] }) {
+function BarList({ title, rows }: { title: string; rows: AppIssueBreakdowns['breakdowns'][string] }) {
   const max = Math.max(...rows.map((row) => row.events), 1)
   return (
     <Card>
@@ -53,10 +56,37 @@ function BarList({ title, rows }: { title: string; rows: AppIssueDetailData['bre
   )
 }
 
+function BreakdownCards({ breakdowns: rows }: AppIssueBreakdowns) {
+  const tags = Object.keys(rows).filter((key) => key.startsWith('tag:') && key !== PROCESS_KEY).sort()
+  const dimensions = [
+    ...DIMENSIONS.map((key) => [key, t.detail.dimensions[key]] as const),
+    [PROCESS_KEY, t.detail.process] as const,
+    ...tags.map((key) => [key, key.slice(4)] as const),
+  ]
+  return dimensions.map(([key, title]) => rows[key]?.length ? <BarList key={key} title={title} rows={rows[key]} /> : null)
+}
+
+function Breakdowns({ rows, loading, error, onRetry }: { rows?: AppIssueBreakdowns['breakdowns']; loading: boolean; error: Error | null; onRetry: () => void }) {
+  const shown = error ? undefined : rows
+  if (shown && !Object.values(shown).some((list) => list.length > 0)) return null
+  return (
+    // One heading in every state: after a retry the focus is there.
+    <section aria-labelledby="issue-tags" aria-busy={loading} className="space-y-3">
+      <h2 id="issue-tags" className="text-sm font-medium">{appsCore.event.tags}</h2>
+      {shown ? <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"><BreakdownCards breakdowns={shown} /></div>
+        : error && !loading ? <ErrorState detail={error.message} onRetry={onRetry} />
+          : <><p role="status" className="sr-only">{ui.segments.loading}</p><Skeleton className="h-36 motion-reduce:animate-none" /></>}
+    </section>
+  )
+}
+
 export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSearch, canEdit }: {
   org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const issue = useAppIssue(siteId, issueId, search, timezone)
+  // An older server ignores the parameter and sends them with the issue. A complete answer always has some keys.
+  const inline = issue.data && Object.keys(issue.data.breakdowns).length > 0 ? issue.data.breakdowns : undefined
+  const cards = useIssueBreakdowns(siteId, issueId, search, timezone, issue.isSuccess && !inline)
   // While other filters load, or when the server refuses them, the issue stays on the page as it was last loaded:
   // taking it away would also throw away a comment that is being written.
   const [loadedSearch, setLoadedSearch] = useState(search)
@@ -83,11 +113,6 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       </PageContainer>
     )
   }
-  const breakdowns = [
-    ...DIMENSIONS.map((key) => [t.detail.dimensions[key], data.breakdowns[key]] as const),
-    [t.detail.process, data.breakdowns[PROCESS_KEY]] as const,
-    ...Object.keys(data.breakdowns).filter((key) => key.startsWith('tag:') && key !== PROCESS_KEY).sort().map((key) => [key.slice(4), data.breakdowns[key]] as const),
-  ].filter(([, rows]) => rows && rows.length > 0)
   const facts = (
     <span className="flex flex-wrap items-center gap-2">
       <Badge variant="outline">{issueKindLabel(data.kind)}</Badge>
@@ -123,7 +148,6 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       {issue.isError
         ? <ErrorState level="page" detail={issue.error.message} onRetry={() => void issue.refetch()} />
         : !issue.data ? <p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p> : (
-          <>
           <Card>
             <CardHeader><CardTitle>{t.detail.eventsPerDay} <InfoTip label={t.detail.aboutEventsPerDay}>{t.detail.eventsPerDayTip}</InfoTip></CardTitle></CardHeader>
             <CardContent>
@@ -142,10 +166,6 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
               )}
             </CardContent>
           </Card>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {breakdowns.map(([title, rows]) => <BarList key={title} title={title} rows={rows} />)}
-          </div>
-          </>
         )}
       {data.introduced_in ? (
         <p className="text-sm wrap-anywhere" data-testid="introduced-in">
@@ -173,6 +193,8 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       <IssueMerge siteId={siteId} issueId={issueId} canEdit={canEdit} />
       <IssueComments siteId={siteId} timezone={timezone} issueId={issueId} canEdit={canEdit} />
       <IssueActivity siteId={siteId} timezone={timezone} issueId={issueId} />
+      {/* How many cards come is not known before. As the last part they move nothing that is read, clicked or written in. */}
+      {issue.data && !issue.isError ? <Breakdowns rows={inline ?? cards.data?.breakdowns} loading={cards.isFetching} error={cards.isError ? cards.error : null} onRetry={() => void cards.refetch()} /> : null}
     </PageContainer>
   )
 }

@@ -2177,7 +2177,7 @@
   "mainGithubStars.erase": "Effacer les données d'un utilisateur",
   "mainGithubStars.eraseDescription": "Supprime les événements d'étoiles d'un utilisateur GitHub. Les totaux gardent leurs valeurs.",
   "mainGithubStars.eraseLogin": "Identifiant GitHub",
-  "mainGithubStars.eraseRow": "Effacer les événements de {login}",
+  "mainGithubStars.eraseRow": "Effacer les données d'un utilisateur ({login})",
   "mainGithubStars.eraseTitle": "Effacer les événements de {login} ?",
   "mainGithubStars.eraseBody": "Supprime définitivement les événements d'ajout et de retrait d'étoile de cet utilisateur, et ignore ses futures étoiles. Cette action est irréversible.",
   "mainGithubStars.eraseConfirm": "Effacer les événements",

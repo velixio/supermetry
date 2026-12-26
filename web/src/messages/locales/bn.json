@@ -2177,7 +2177,7 @@
   "mainGithubStars.erase": "ব্যবহারকারীর ডেটা মুছুন",
   "mainGithubStars.eraseDescription": "একজন GitHub ব্যবহারকারীর স্টার ইভেন্ট মোছে। মোট সংখ্যা অপরিবর্তিত।",
   "mainGithubStars.eraseLogin": "গিটহাব লগইন",
-  "mainGithubStars.eraseRow": "{login}-এর ইভেন্ট মুছুন",
+  "mainGithubStars.eraseRow": "ব্যবহারকারীর ডেটা মুছুন ({login})",
   "mainGithubStars.eraseTitle": "{login}-এর ইভেন্ট মুছবেন?",
   "mainGithubStars.eraseBody": "এই ব্যবহারকারীর স্টার ও আনস্টার ইভেন্ট স্থায়ীভাবে মোছে এবং ভবিষ্যৎ স্টার উপেক্ষা করে। ফেরানো যায় না।",
   "mainGithubStars.eraseConfirm": "ইভেন্ট মুছুন",

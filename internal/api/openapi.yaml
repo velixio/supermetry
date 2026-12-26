@@ -3813,6 +3813,7 @@ paths:
         - $ref: '#/components/parameters/AppRelease'
         - $ref: '#/components/parameters/AppEnvironment'
         - $ref: '#/components/parameters/AppPlatform'
+        - { name: breakdowns, in: query, description: 'With false, `breakdowns` is an empty object; get them from /breakdowns.', schema: { type: boolean, default: true } }
       responses:
         '200': { description: Issue, content: { application/json: { schema: { $ref: '#/components/schemas/AppIssueDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -3834,6 +3835,27 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/private/sites/{site}/app/issues/{issue}/breakdowns:
+    parameters:
+      - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+      - { name: issue, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      operationId: getAppIssueBreakdowns
+      tags: [Apps]
+      summary: Top values for one issue by dimension and tag
+      description: Install and session identifiers (hashed or not) are never returned.
+      parameters:
+        - $ref: '#/components/parameters/AppFrom'
+        - $ref: '#/components/parameters/AppTo'
+        - $ref: '#/components/parameters/AppRelease'
+        - $ref: '#/components/parameters/AppEnvironment'
+        - $ref: '#/components/parameters/AppPlatform'
+      responses:
+        '200': { description: Issue breakdowns, content: { application/json: { schema: { $ref: '#/components/schemas/AppIssueBreakdowns' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/QueryLimit' }
   /api/private/sites/{site}/app/issues/{issue}/events:
     parameters:
       - { name: site, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
@@ -7770,6 +7792,15 @@ components:
         ts: { type: string, format: date-time }
         trace_id: { type: string, description: 'Trace of the event, 32 hex characters; present only when the event is linked to a trace.' }
         body: { type: object, additionalProperties: true, description: 'message, release, symbolication (empty, ok, missing or partial), unfinished (true when the server could not look for every source map or debug file; symbolication is empty then), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional.' }
+    AppIssueBreakdownMap:
+      type: object
+      description: Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`.
+      additionalProperties: { type: array, items: { $ref: '#/components/schemas/AppBreakdown' } }
+    AppIssueBreakdowns:
+      type: object
+      required: [breakdowns]
+      properties:
+        breakdowns: { $ref: '#/components/schemas/AppIssueBreakdownMap' }
     AppIssueDetail:
       type: object
       required: [id, title, kind, error_type, status, first_seen, last_seen, first_release, last_release, resolved_in_release, resolved_next, event_count, assignee_user_id, assignee_name, priority, snooze_until, snooze_events, snooze_users, archived_until_escalating, github_url, series, breakdowns, latest_events, introduced_in, suspect_commits]
@@ -7806,10 +7837,7 @@ components:
               day: { type: string, format: date }
               events: { type: integer, format: int64 }
               installs: { type: integer, format: int64 }
-        breakdowns:
-          type: object
-          description: Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`.
-          additionalProperties: { type: array, items: { $ref: '#/components/schemas/AppBreakdown' } }
+        breakdowns: { $ref: '#/components/schemas/AppIssueBreakdownMap' }
         latest_events: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/AppEventSample' } }
         introduced_in:
           type: object

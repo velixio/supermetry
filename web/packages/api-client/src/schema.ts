@@ -3021,6 +3021,29 @@ export interface paths {
         patch: operations["updateAppIssue"];
         trace?: never;
     };
+    "/api/private/sites/{site}/app/issues/{issue}/breakdowns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site: number;
+                issue: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Top values for one issue by dimension and tag
+         * @description Install and session identifiers (hashed or not) are never returned.
+         */
+        get: operations["getAppIssueBreakdowns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/sites/{site}/app/issues/{issue}/events": {
         parameters: {
             query?: never;
@@ -6816,6 +6839,13 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @description Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`. */
+        AppIssueBreakdownMap: {
+            [key: string]: components["schemas"]["AppBreakdown"][];
+        };
+        AppIssueBreakdowns: {
+            breakdowns: components["schemas"]["AppIssueBreakdownMap"];
+        };
         AppIssueDetail: {
             /**
              * Format: date
@@ -6867,10 +6897,7 @@ export interface components {
                 /** Format: int64 */
                 installs: number;
             }[];
-            /** @description Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`. */
-            breakdowns: {
-                [key: string]: components["schemas"]["AppBreakdown"][];
-            };
+            breakdowns: components["schemas"]["AppIssueBreakdownMap"];
             latest_events: components["schemas"]["AppEventSample"][];
             /** @description The release the issue first appeared in; null when the issue has no release. */
             introduced_in: {
@@ -15257,6 +15284,8 @@ export interface operations {
                 release?: components["parameters"]["AppRelease"];
                 environment?: components["parameters"]["AppEnvironment"];
                 platform?: components["parameters"]["AppPlatform"];
+                /** @description With false, `breakdowns` is an empty object; get them from /breakdowns. */
+                breakdowns?: boolean;
             };
             header?: never;
             path: {
@@ -15310,6 +15339,41 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getAppIssueBreakdowns: {
+        parameters: {
+            query?: {
+                /** @description First day, YYYY-MM-DD in the site's time zone. Defaults to 29 days before `to`. */
+                from?: components["parameters"]["AppFrom"];
+                /** @description Last day, inclusive, YYYY-MM-DD in the site's time zone. Defaults to today. The range is at most 366 days. */
+                to?: components["parameters"]["AppTo"];
+                release?: components["parameters"]["AppRelease"];
+                environment?: components["parameters"]["AppEnvironment"];
+                platform?: components["parameters"]["AppPlatform"];
+            };
+            header?: never;
+            path: {
+                site: number;
+                issue: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Issue breakdowns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppIssueBreakdowns"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["QueryLimit"];
         };
     };
     listAppIssueEvents: {

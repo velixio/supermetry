@@ -14,6 +14,7 @@ backend must be disk or s3
 before is invalid
 before must be an RFC 3339 time
 before_id must be a report ID and needs before
+breakdowns must be true or false
 by must be release, platform, country, os or device
 campaign must be 1 to 64 letters, digits, dot, underscore, colon or hyphen
 capabilities must be an array or null

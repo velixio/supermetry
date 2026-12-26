@@ -281,6 +281,44 @@ const (
 
 // Issue returns one issue of the site, or ErrNotFound.
 func (q *Querier) Issue(ctx context.Context, scope Scope, id int64, f Filter) (IssueDetail, error) {
+	return q.issue(ctx, scope, id, f, true)
+}
+
+// IssueWithoutBreakdowns leaves the breakdowns empty: with many events they take nearly all of the time.
+func (q *Querier) IssueWithoutBreakdowns(ctx context.Context, scope Scope, id int64, f Filter) (IssueDetail, error) {
+	return q.issue(ctx, scope, id, f, false)
+}
+
+func (q *Querier) checkIssue(ctx context.Context, scope Scope, id int64) error {
+	var found bool
+	if err := q.db.QueryRow(ctx, `select exists (select 1 from app_issues where id = $1 and site_id = $2)`, id, scope.SiteID).Scan(&found); err != nil {
+		return fmt.Errorf("read issue: %w", err)
+	}
+	if !found {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// IssueBreakdowns returns only what IssueWithoutBreakdowns leaves out.
+func (q *Querier) IssueBreakdowns(ctx context.Context, scope Scope, id int64, f Filter) (map[string][]Breakdown, error) {
+	w, err := q.window(scope, f)
+	if err != nil {
+		return nil, err
+	}
+	q, done, err := q.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	if err := q.checkIssue(ctx, scope, id); err != nil {
+		return nil, err
+	}
+	out := map[string][]Breakdown{}
+	return out, q.issueBreakdowns(ctx, append(w.evArgs(), id), out)
+}
+
+func (q *Querier) issue(ctx context.Context, scope Scope, id int64, f Filter, includeBreakdowns bool) (IssueDetail, error) {
 	w, err := q.window(scope, f)
 	if err != nil {
 		return IssueDetail{}, err
@@ -310,9 +348,11 @@ from app_issues i left join users u on u.id = i.assignee_user_id where i.id = $1
 		return d, err
 	}
 	d.Breakdowns = map[string][]Breakdown{}
-	args := append(w.evArgs(), id)
-	if err := q.issueBreakdowns(ctx, args, d.Breakdowns); err != nil {
-		return d, err
+	if includeBreakdowns {
+		args := append(w.evArgs(), id)
+		if err := q.issueBreakdowns(ctx, args, d.Breakdowns); err != nil {
+			return d, err
+		}
 	}
 	if d.LatestEvents, err = q.issueEvents(ctx, w, id, latestEvents, false, nil); err != nil {
 		return d, err

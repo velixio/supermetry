@@ -10,6 +10,7 @@ export type AppOverviewData = components['schemas']['AppOverview']
 export type AppIssueRow = components['schemas']['AppIssueRow']
 export type AppIssueList = components['schemas']['AppIssueList']
 export type AppIssueDetailData = components['schemas']['AppIssueDetail']
+export type AppIssueBreakdowns = components['schemas']['AppIssueBreakdowns']
 export type AppIssueEvents = components['schemas']['AppIssueEvents']
 export type AppIssueStatus = components['schemas']['AppIssueStatus']
 export type AppIssueChange = components['schemas']['AppIssueChange']
@@ -42,7 +43,18 @@ export function useAppIssues(siteId: number, search: AppSearch, timezone: string
 
 export function useAppIssue(siteId: number, issueId: number, search: AppSearch, timezone: string, { enabled = true } = {}) {
   const query = appQuery(search, timezone).toString()
-  return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: ({ signal }) => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}`, { signal }), enabled })
+  return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: ({ signal }) => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}&breakdowns=false`, { signal }), enabled })
+}
+
+/** Counting them can take seconds. It starts after the issue, so that it does not hold up the rest of the page where few database connections are allowed. */
+export function useIssueBreakdowns(siteId: number, issueId: number, search: AppSearch, timezone: string, enabled: boolean) {
+  const query = appQuery(search, timezone).toString()
+  return useQuery({
+    queryKey: ['app-issue-breakdowns', siteId, issueId, query],
+    queryFn: ({ signal }) => privateRequest<AppIssueBreakdowns>('GET', `${base(siteId)}/issues/${issueId}/breakdowns?${query}`, { signal }),
+    enabled,
+    retry: false,
+  })
 }
 
 export const EVENTS_PAGE = 10
@@ -291,17 +303,26 @@ export function useMergedIssues(siteId: number, issueId: number) {
 /** Merge other issues into this one, or split merged ones back out by fingerprint hash. */
 export function useMergeMutations(siteId: number, issueId: number) {
   const client = useQueryClient()
-  const refresh = () => Promise.all([
-    client.invalidateQueries({ queryKey: ['app-issue', siteId] }),
-    client.invalidateQueries({ queryKey: ['app-issue-events', siteId] }),
-    client.invalidateQueries({ queryKey: ['app-issues', siteId] }),
-    client.invalidateQueries({ queryKey: ['app-overview', siteId] }),
-    client.invalidateQueries({ queryKey: ['app-issue-merged', siteId, issueId] }),
-    client.invalidateQueries({ queryKey: ['app-issue-activity', siteId, issueId] }),
-  ])
+  const recount = async (id: number) => {
+    const queryKey = ['app-issue-breakdowns', siteId, id]
+    // A first count from before the merge can still be running, and invalidating alone would keep it.
+    await client.cancelQueries({ queryKey })
+    await client.invalidateQueries({ queryKey })
+  }
+  const refresh = (otherIds: number[]) => {
+    for (const id of [issueId, ...otherIds]) void recount(id)
+    return Promise.all([
+      client.invalidateQueries({ queryKey: ['app-issue', siteId] }),
+      client.invalidateQueries({ queryKey: ['app-issue-events', siteId] }),
+      client.invalidateQueries({ queryKey: ['app-issues', siteId] }),
+      client.invalidateQueries({ queryKey: ['app-overview', siteId] }),
+      client.invalidateQueries({ queryKey: ['app-issue-merged', siteId, issueId] }),
+      client.invalidateQueries({ queryKey: ['app-issue-activity', siteId, issueId] }),
+    ])
+  }
   const path = `${base(siteId)}/issues/${issueId}`
   return {
-    merge: useMutation({ mutationFn: (sourceIds: number[]) => privateRequest<{ merged: number[] }>('POST', `${path}/merge`, { body: { source_ids: sourceIds } }), onSuccess: refresh }),
-    unmerge: useMutation({ mutationFn: (hash: string) => privateRequest<{ issue_id: number }>('POST', `${path}/unmerge`, { body: { hashes: [hash] } }), onSuccess: refresh }),
+    merge: useMutation({ mutationFn: (sourceIds: number[]) => privateRequest<{ merged: number[] }>('POST', `${path}/merge`, { body: { source_ids: sourceIds } }), onSuccess: (_, sourceIds) => refresh(sourceIds) }),
+    unmerge: useMutation({ mutationFn: (hash: string) => privateRequest<{ issue_id: number }>('POST', `${path}/unmerge`, { body: { hashes: [hash] } }), onSuccess: ({ issue_id }) => refresh([issue_id]) }),
   }
 }

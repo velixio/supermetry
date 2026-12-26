@@ -91,12 +91,8 @@ func (q *Querier) IssueEvents(ctx context.Context, scope Scope, id int64, in Iss
 		return out, err
 	}
 	defer done()
-	var found bool
-	if err := q.db.QueryRow(ctx, `select exists (select 1 from app_issues where id = $1 and site_id = $2)`, id, scope.SiteID).Scan(&found); err != nil {
-		return out, fmt.Errorf("read issue: %w", err)
-	}
-	if !found {
-		return out, ErrNotFound
+	if err := q.checkIssue(ctx, scope, id); err != nil {
+		return out, err
 	}
 	// One row more than the page tells whether there is a next one.
 	events, err := q.issueEvents(ctx, w, id, in.Limit+1, in.OldestFirst, after)
