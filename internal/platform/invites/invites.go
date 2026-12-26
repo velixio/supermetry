@@ -89,39 +89,73 @@ type Access struct {
 	BillingAdmin bool
 }
 
+// EmailState says what happened to the email of a new invitation.
+type EmailState string
+
+const (
+	EmailSent          EmailState = "sent"
+	EmailNotConfigured EmailState = "not_configured"
+	EmailFailed        EmailState = "failed"
+)
+
+// Created is a new invitation. Its link works whatever happened to the email.
+type Created struct {
+	Link  string
+	Email EmailState
+	// SendError is why the email failed. It can name the recipient and the mail
+	// server: log only its mail.ErrorStep, and answer with none of it.
+	SendError error
+}
+
+// Create is CreateInvitation for callers that need the email: when it could not
+// be sent, the invitation exists and the error is ErrNotSent.
 func (i *Invites) Create(ctx context.Context, principal authz.Principal, email string, role authz.Role, siteIDs []int32, options ...Access) (link string, err error) {
+	created, err := i.CreateInvitation(ctx, principal, email, role, siteIDs, options...)
+	if err != nil {
+		return "", err
+	}
+	if created.SendError != nil {
+		return "", fmt.Errorf("%w: %w", ErrNotSent, created.SendError)
+	}
+	return created.Link, nil
+}
+
+// CreateInvitation stores an invitation and sends its email, if email is
+// configured. A failed email is not an error: the person can get the link another
+// way.
+func (i *Invites) CreateInvitation(ctx context.Context, principal authz.Principal, email string, role authz.Role, siteIDs []int32, options ...Access) (Created, error) {
 	if !authz.Can(principal, authz.ActionMembersManage, 0) || principal.UserID == 0 {
-		return "", ErrForbidden
+		return Created{}, ErrForbidden
 	}
 	if len(options) > 1 {
-		return "", ErrInvalid
+		return Created{}, ErrInvalid
 	}
 	access := Access{Capabilities: []string{}}
 	if len(options) == 1 {
 		access = options[0]
 	}
 	if !authz.ValidCapabilities(access.Capabilities) {
-		return "", ErrInvalid
+		return Created{}, ErrInvalid
 	}
 	if access.Capabilities == nil {
 		access.Capabilities = []string{}
 	}
 	if role == authz.RoleOwner {
-		return "", ErrForbidden
+		return Created{}, ErrForbidden
 	}
 	if !validInvitationRole(role) {
-		return "", ErrInvalid
+		return Created{}, ErrInvalid
 	}
 	email = users.NormalizeEmail(email)
 	if email == "" {
-		return "", ErrInvalid
+		return Created{}, ErrInvalid
 	}
 	siteIDs = cloneSiteIDs(siteIDs)
 
 	plain, tokenHash := platformcrypto.NewToken("")
 	now := i.clock.Now()
 	var invitationID int64
-	err = i.store.Tx(ctx, func(tx pgx.Tx) error {
+	err := i.store.Tx(ctx, func(tx pgx.Tx) error {
 		actorRole, err := invitationManager(ctx, tx, principal.OrgID, principal.UserID)
 		if err != nil {
 			return err
@@ -156,13 +190,13 @@ func (i *Invites) Create(ctx context.Context, principal authz.Principal, email s
 		})
 	})
 	if err != nil {
-		return "", err
+		return Created{}, err
 	}
 
-	link = i.baseURL + "/invite?token=" + url.QueryEscape(plain)
+	link := i.baseURL + "/invite?token=" + url.QueryEscape(plain)
 	if !i.mail.Enabled() {
 		i.replaceOlder(ctx, principal, invitationID, email)
-		return link, nil
+		return Created{Link: link, Email: EmailNotConfigured}, nil
 	}
 	info := mail.InvitationInfo{InviteeEmail: email, Role: string(role), Lifetime: invitationLifetime}
 	// Names are best effort: the invitation exists, so a failed lookup only
@@ -175,10 +209,10 @@ func (i *Invites) Create(ctx context.Context, principal authz.Principal, email s
 	sendCtx, cancel := context.WithTimeout(ctx, mail.RequestTimeout)
 	defer cancel()
 	if err := i.mail.Send(sendCtx, message); err != nil {
-		return "", fmt.Errorf("%w: %w", ErrNotSent, err)
+		return Created{Link: link, Email: EmailFailed, SendError: err}, nil
 	}
 	i.replaceOlder(ctx, principal, invitationID, email)
-	return link, nil
+	return Created{Link: link, Email: EmailSent}, nil
 }
 
 // replaceOlder revokes the open invitations to the same address in the
