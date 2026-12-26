@@ -349,9 +349,9 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	if len(drops) == 0 && len(rules) == 0 {
 		return nil
 	}
-	if err := r.persist(ctx, drops, rules); err != nil {
+	if err := dbretry.Add(ctx, r.pool, func(tx pgx.Tx) error { return persist(ctx, tx, drops, rules) }); err != nil {
 		r.restore(drops, rules)
-		return err
+		return fmt.Errorf("flush drop stats: %w", err)
 	}
 	return nil
 }
@@ -391,13 +391,8 @@ func (r *Recorder) take() ([]dropDelta, []ruleDelta) {
 	return drops, rules
 }
 
-func (r *Recorder) persist(ctx context.Context, drops []dropDelta, rules []ruleDelta) error {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin drop stats flush: %w", err)
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	drops, rules, err = keepExistingSites(ctx, tx, drops, rules)
+func persist(ctx context.Context, tx pgx.Tx, drops []dropDelta, rules []ruleDelta) error {
+	drops, rules, err := keepExistingSites(ctx, tx, drops, rules)
 	if err != nil {
 		return err
 	}
@@ -470,9 +465,6 @@ on conflict(site_id,day,rule) do update set count=site_bot_rule_daily.count+excl
 		if err := sendBatch(ctx, tx, batch); err != nil {
 			return fmt.Errorf("write bot rule stats batch: %w", err)
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit drop stats flush: %w", err)
 	}
 	return nil
 }

@@ -196,7 +196,7 @@ func (r *Recorder) Run(ctx context.Context) error {
 		case <-ticker.C:
 		case <-r.wake:
 		}
-		if err := r.Flush(ctx); err != nil && ctx.Err() == nil {
+		if err := dbretry.Within(ctx, r.Flush); err != nil && ctx.Err() == nil {
 			slog.Warn("link statistics flush failed; will retry", "error", err)
 		}
 	}
@@ -277,7 +277,7 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			key.siteID, key.campaign, key.hour, hourly[key])
 	}
 
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+	err := dbretry.Add(ctx, r.pool, func(tx pgx.Tx) error {
 		results := tx.SendBatch(ctx, batch)
 		for range batch.Len() {
 			if _, err := results.Exec(); err != nil {

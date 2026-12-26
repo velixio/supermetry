@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/dbretry"
 )
 
 type poolStore struct{ pool *pgxpool.Pool }
@@ -31,7 +33,7 @@ func (s poolStore) Upsert(ctx context.Context, rows map[ViewKey]int64) error {
 			on conflict (counter_id,day) do update set views=open_counter_views_daily.views+excluded.views`,
 			key.Key, key.Day, rows[key])
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return dbretry.Add(ctx, s.pool, func(tx pgx.Tx) error {
 		return tx.SendBatch(ctx, batch).Close()
 	})
 }

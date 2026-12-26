@@ -13,6 +13,9 @@ import (
 // commitGrace is how much longer than its context a commit may wait for its answer.
 const commitGrace = time.Second
 
+// periodicLimit is how long a periodic write may take; the next one goes on with what is left.
+const periodicLimit = 30 * time.Second
+
 // Add runs a write that adds to rows, and that its caller repeats after an error.
 //
 // The commit is a message of its own. Without that, a statement whose client gave up would
@@ -38,4 +41,11 @@ func Add(ctx context.Context, pool *pgxpool.Pool, write func(pgx.Tx) error) erro
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(commitGrace, cancel) })()
 	return tx.Commit(commit)
+}
+
+// Within runs a periodic write, which does not wait for a connection that stays silent.
+func Within(ctx context.Context, write func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, periodicLimit)
+	defer cancel()
+	return write(ctx)
 }

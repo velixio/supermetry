@@ -96,7 +96,7 @@ func (r *Recorder) Run(ctx context.Context) error {
 			defer end()
 			return dbretry.LastWrite(work, "pixel views", r.Flush)
 		case <-ticker.C:
-			if err := r.Flush(ctx); err != nil {
+			if err := dbretry.Within(ctx, r.Flush); err != nil {
 				slog.Warn("pixel view flush failed", "err", err)
 			}
 		}
@@ -120,7 +120,7 @@ func PoolWriter(pool *pgxpool.Pool) WriteFunc {
 				do update set views = pixel_views_daily.views + excluded.views`,
 				k.PixelID, k.Day, k.Country, k.Via, rows[k])
 		}
-		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return dbretry.Add(ctx, pool, func(tx pgx.Tx) error {
 			return tx.SendBatch(ctx, batch).Close()
 		})
 	}

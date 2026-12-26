@@ -72,7 +72,7 @@ func (c *ClientReports) Flush(ctx context.Context) error {
 	if len(taken) == 0 {
 		return nil
 	}
-	err := pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
+	err := dbretry.Add(ctx, c.pool, func(tx pgx.Tx) error {
 		ids := map[int32]struct{}{}
 		for k := range taken {
 			ids[k.siteID] = struct{}{}
@@ -137,7 +137,7 @@ func (c *ClientReports) Run(ctx context.Context) error {
 			}
 			return nil
 		case <-ticker.C:
-			if err := c.Flush(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			if err := dbretry.Within(ctx, c.Flush); err != nil && !errors.Is(err, context.Canceled) {
 				slog.Warn("client report flush failed, keeping the counts", "error", err)
 			}
 		}
