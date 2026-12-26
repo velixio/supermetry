@@ -393,9 +393,13 @@ change. They also:
 
 ### Go back to the previous version
 
-**From 0.2.1 to 0.2.0 you need no backup,** because 0.2.1 does not change the structure of the
-database. Everything recorded since the update stays. What 0.2.1 has corrected is again as it
-was, so do this first:
+**From 0.2.2 to 0.2.1 you need no backup** and there is nothing to do first. 0.2.2 does not change
+the structure of the database, and everything recorded since the update stays. Shared dashboards
+leave out the names of goals again. Use the commands below with `0.2.1` in place of `0.2.0`.
+
+**From 0.2.2 or 0.2.1 to 0.2.0 you need no backup either,** because neither changes the structure
+of the database. Everything recorded since the update stays. What 0.2.1 has corrected is again as
+it was, so do this first:
 
 - **Projects with the consent setting Never record:** switch session replay off in the replay
   settings of these projects. 0.2.0 records their visitors otherwise. Do the same for projects
