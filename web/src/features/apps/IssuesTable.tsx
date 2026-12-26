@@ -13,6 +13,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmt } from '@/lib/format'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
+import { AppListEmpty } from './AppEmptyState'
 import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
 import { IssueBulkBar } from './IssueBulkBar'
@@ -20,7 +21,7 @@ import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
 import { dayInZone } from './format'
 import { issueKindLabel, issueStatusLabel } from './labels'
-import { appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
+import { hasAppFilters, appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
 import { PageButton } from './PageButton'
 import { ReleaseName } from './ReleaseName'
 import { Sparkline } from './Sparkline'
@@ -37,8 +38,8 @@ export function StatusBadge({ status }: { status: string }) {
 export type IssueSelection = { selected: ReadonlySet<number>; onToggle: (id: number) => void; onToggleAll: (all: boolean) => void }
 
 /** Issue rows shared by the overview's top issues and the issues page. */
-export function IssueRowsTable({ org, site, timezone, issues, search, selection }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection }) {
-  if (issues.length === 0) return <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.table.empty}</p>
+export function IssueRowsTable({ org, site, timezone, issues, search, selection, setupHint = false }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection; setupHint?: boolean }) {
+  if (issues.length === 0) return <AppListEmpty text={t.table.empty} org={org} site={site} filtered={!setupHint} />
   return (
     <Table>
       <TableHeader>
@@ -103,6 +104,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
   // Any filter change returns to the first page.
   const change = (patch: Partial<AppIssuesSearch>) => onSearch({ ...search, offset: undefined, ...patch })
   const nextOffset = issues.data?.next_offset ?? null
+  const filtered = hasAppFilters(search) || Boolean(search.q || search.query || search.kind) || (search.status !== 'open' && search.status !== 'all')
   return (
     <PageContainer>
       <PageHeader title={t.table.title} description={t.table.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} showProcess onSearch={(next) => change(next)} />} />
@@ -139,7 +141,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       <AvailableFrom day={issues.data?.data_available_from} />
       {issues.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {issues.data?.issues.length ? <OtherZone timeZone={timezone} /> : null}
-      {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} /> : null}
+      {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} setupHint={!filtered} /> : null}
       {/* Also while a page loads, so that its button keeps the focus. */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>{!issues.data ? null : issues.data.total === 0 ? t.table.none : t.table.range(offset + 1, offset + issues.data.issues.length, fmt.number(issues.data.total))}</span>

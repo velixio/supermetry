@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import type { StatsQuery } from '@/lib/stats'
@@ -25,7 +26,7 @@ afterEach(() => {
 })
 
 async function download(button: string, text: string) {
-  render(<FullReportDialog dimension="page" query={query} title="Pages" onClose={() => undefined} />)
+  render(<QueryClientProvider client={new QueryClient()}><FullReportDialog dimension="page" query={query} title="Pages" onClose={() => undefined} /></QueryClientProvider>)
   const status = screen.getAllByRole('status')
   fireEvent.click(screen.getByRole('button', { name: button }))
   // The element was there before its text.

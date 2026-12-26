@@ -47,7 +47,7 @@ describe('WorldMap', () => {
 
   it('shows a formatted flag, country name, and visitor count in a portalled pointer-safe tooltip', () => {
     render(<WorldMap rows={[{ country: 'IN', visitors: 12_345 }]} onSelect={vi.fn()} />)
-    const country = screen.getByRole('button', { name: 'India: 12.3K visitors' })
+    const country = screen.getByRole('button', { name: 'India: 12,345 visitors' })
 
     fireEvent.mouseEnter(country)
     expect(screen.getByRole('tooltip')).toHaveTextContent('India12.3K')

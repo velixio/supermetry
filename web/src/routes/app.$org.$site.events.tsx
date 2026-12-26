@@ -21,6 +21,9 @@ import {
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { GoalFilterPage } from '@/features/goals/GoalFilterNotice'
+import { isGoalFilter } from '@/features/goals/goalNames'
+import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 function parseEventsSearch(value: unknown) {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -58,6 +61,7 @@ function EventsRoute() {
         canEdit={membership.role !== 'viewer'}
         dateRange={dateRange}
         dropped={dropped}
+        goals={false}
         filters={filters}
         invalidNotice={en.dashboard.invalidFilter}
         orgId={membership.org.id}
@@ -74,6 +78,9 @@ function EventsRoute() {
       />
     </>
   )
+
+  // The server answers this report only without a filter by a goal.
+  if (filters.some(isGoalFilter)) return <GoalFilterPage title={pagesSiteProfiles.events.title} toolbar={toolbar} problem="unsupported" />
 
   return (
     <div className="flex min-w-0 flex-col gap-3">

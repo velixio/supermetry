@@ -40,10 +40,16 @@ function waitDetail(value: ApiProblemBody, response: AnswerHead): string | undef
   return unnamed ? serverErrors.rate_limited : undefined
 }
 
+/** The server names a goal filter that it cannot use only in English, without a code. */
+function goalFilterDetail({ detail }: ApiProblemBody): string | undefined {
+  if (detail === 'invalid filter "goal_id"') return dataErrors.goalFilter.gone
+  return detail?.startsWith('invalid filter "goal_id"') && detail.endsWith('require an event goal') ? dataErrors.goalFilter.needsEvent : undefined
+}
+
 /** What went wrong in the user's language, or undefined if only the English detail of the server says it. */
 export function localDetail(body: unknown, response: AnswerHead): string | undefined {
   const value = body && typeof body === 'object' ? body as ApiProblemBody : {}
-  return waitDetail(value, response) ?? rawRangeDetail(value) ?? serverErrorText(value)
+  return waitDetail(value, response) ?? rawRangeDetail(value) ?? serverErrorText(value) ?? goalFilterDetail(value)
 }
 
 export class ApiProblem extends Error {

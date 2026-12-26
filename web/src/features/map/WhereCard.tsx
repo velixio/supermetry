@@ -4,7 +4,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { EmptyState } from '@/components/EmptyState'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { countryLabel } from '@/lib/country'
+import { countryLabel, normalizeCountryCode } from '@/lib/country'
 import { fmt } from '@/lib/format'
 import type { InspectControl } from '@/lib/inspect'
 import { useBreakdown, type StatsQuery } from '@/lib/stats'
@@ -38,7 +38,6 @@ export function WhereCard({ query, metric, onFilter, inspect }: WhereCardProps) 
   const total = ranked.reduce((sum, row) => sum + row[metric], 0)
   const leader = ranked[0]
   const low = ranked.at(-1)
-  const metricLabel = pagesReportMap.metricNoun[metric]
   const countryValue = (row: CountryMetricRow | undefined) => row
     ? en.a11y2.countryValue.replace('{country}', countryLabel(row.country)).replace('{value}', fmt.number(row[metric]))
     : '0'
@@ -46,14 +45,14 @@ export function WhereCard({ query, metric, onFilter, inspect }: WhereCardProps) 
     .replace('{title}', pagesReportMap.where.title)
     .replace('{from}', fmt.date(query.dateRange.from, query.timezone ?? 'UTC'))
     .replace('{to}', fmt.date(query.dateRange.to, query.timezone ?? 'UTC'))
-    .replace('{total}', pagesReportMap.count[metric](fmt.number(total)))
+    .replace('{total}', pagesReportMap.count[metric](total))
     .replace('{peak}', countryValue(leader))
     .replace('{low}', countryValue(low))
-  const leaderHeadline = leader
+  // Without a location there is no country to name.
+  const leaderHeadline = leader && normalizeCountryCode(leader.country)
     ? en.a11y2.whereLeader
       .replace('{country}', countryLabel(leader.country))
-      .replace('{value}', fmt.number(leader[metric]))
-      .replace('{metric}', metricLabel)
+      .replace('{count}', pagesReportMap.count[metric](leader[metric]))
     : undefined
 
   return (

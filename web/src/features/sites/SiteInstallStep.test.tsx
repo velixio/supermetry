@@ -72,6 +72,51 @@ describe('SiteInstallStep', () => {
     expect(statusCalls()).toBe(2)
   })
 
+  it('says that a snippet from localhost works only on this computer, unless the website runs there, too', async () => {
+    const local = { snippet: snippet.snippet.replace('https://stats.example.com', 'http://localhost:8787'), full_snippet: '' }
+    let hosts = ['example.com']
+    let current = local
+    privateRequest.mockImplementation((_method: string, path: string) =>
+      Promise.resolve(path.endsWith('/snippet') ? current : { id: 7, install_status: 'waiting', allowed_hosts: hosts }))
+    const name = 'This snippet works only on this computer'
+    await mount()
+    const notice = await screen.findByRole('complementary', { name })
+    expect(notice).toHaveTextContent('localhost:8787')
+    expect(notice).toHaveTextContent('SUPERMETRY_BASE_URL')
+    expect(notice.querySelector('a')).toHaveAttribute('href', 'https://github.com/velixio/supermetry#going-live')
+
+    cleanup()
+    hosts = ['localhost']
+    await mount()
+    expect(await screen.findByLabelText('HTML snippet')).toHaveTextContent('localhost:8787')
+    expect(screen.queryByRole('complementary', { name })).not.toBeInTheDocument()
+
+    cleanup()
+    hosts = ['example.com']
+    current = snippet
+    await mount()
+    expect(await screen.findByLabelText('HTML snippet')).toHaveTextContent('stats.example.com')
+    expect(screen.queryByRole('complementary', { name })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['192.168.1.5:8787', ['example.com'], true],
+    ['nas:8787', ['example.com'], true],
+    ['192.168.1.5:8787', ['intranet'], false],
+    ['192.168.1.5:8787', ['192.168.1.5'], false],
+    ['192.168.1.5:8787', ['example.com', 'localhost'], false],
+    ['192.168.1.5:8787', [], false],
+  ])('says that a snippet from %s works only in the own network, if the website %j is a public one: %s', async (host, allowed_hosts, shown) => {
+    privateRequest.mockImplementation((_method: string, path: string) => Promise.resolve(path.endsWith('/snippet')
+      ? { snippet: snippet.snippet.replace('https://stats.example.com', `http://${host}`), full_snippet: '' }
+      : { id: 7, install_status: 'waiting', allowed_hosts }))
+    await mount()
+    expect(await screen.findByLabelText('HTML snippet')).toHaveTextContent(host)
+    const notice = screen.queryByRole('complementary', { name: 'This snippet works only in your own network' })
+    if (shown) expect(notice).toHaveTextContent(host)
+    else expect(notice).not.toBeInTheDocument()
+  })
+
   it('names the common causes while nothing has arrived, and links to the domains', async () => {
     await renderWithRouter(
       <SiteInstallStep orgId={1} siteId={7} publicId="pub_1" dashboardHref="/app/acme/example" domainsHref="/app/acme/example/settings/general" />,

@@ -10,6 +10,7 @@ import { apiProblem } from '@/lib/apiProblem'
 import { useCapability } from '@/lib/authorization'
 import { breakdownLabel } from '@/lib/breakdown-labels'
 import { formatBreakdownMetric, metricLabel } from '@/lib/breakdown-metrics'
+import { useGoalName } from '@/features/goals/goalNames'
 import { useSourcesKept } from '@/lib/sources-kept'
 import { countryLabel } from '@/lib/country'
 import { downloadStatsCSV, queryBody } from '@/lib/csv'
@@ -35,9 +36,10 @@ export type FullReportDialogProps = {
   returnFocusRef?: RefObject<HTMLElement | null>
 }
 
-function rowLabel(dimension: string, row: Row, sourcesAreKept: boolean): string {
+function rowLabel(dimension: string, row: Row, sourcesAreKept: boolean, goalName: (id: string) => string): string {
   const raw = String(row[dimension] ?? '')
   if (raw === '') return shell.unknown
+  if (dimension === 'goal') return goalName(raw)
   if (dimension === 'channel') return breakdownLabel(dimension, raw, sourcesAreKept)
   return dimension === 'country' ? countryLabel(raw) : raw
 }
@@ -46,6 +48,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
   const canExport = useCapability('data.export')
   const noteId = useId()
   const sourcesAreKept = useSourcesKept()
+  const goalName = useGoalName(query.siteId, dimension === 'goal')
   const metrics = query.metrics.filter((metric) => metric !== 'pageviews')
   const sortMetric = query.metrics[0] ?? 'visitors'
   const [search, setSearch] = useState('')
@@ -75,13 +78,13 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
 
   const rows = useMemo(() => {
     const needle = allowSearch ? search.trim().toLowerCase() : ''
-    const shown = needle ? loaded.filter((row) => rowLabel(dimension, row, sourcesAreKept).toLowerCase().includes(needle) || String(row[dimension] ?? '').toLowerCase().includes(needle)) : loaded
+    const shown = needle ? loaded.filter((row) => rowLabel(dimension, row, sourcesAreKept, goalName).toLowerCase().includes(needle) || String(row[dimension] ?? '').toLowerCase().includes(needle)) : loaded
     const direction = sort.desc ? -1 : 1
     return [...shown].sort((a, b) => {
-      if (sort.column === dimension) return direction * rowLabel(dimension, a, sourcesAreKept).localeCompare(rowLabel(dimension, b, sourcesAreKept))
+      if (sort.column === dimension) return direction * rowLabel(dimension, a, sourcesAreKept, goalName).localeCompare(rowLabel(dimension, b, sourcesAreKept, goalName))
       return direction * (Number(a[sort.column] ?? 0) - Number(b[sort.column] ?? 0))
     })
-  }, [allowSearch, dimension, loaded, search, sort, sourcesAreKept])
+  }, [allowSearch, dimension, goalName, loaded, search, sort, sourcesAreKept])
 
   useEffect(() => {
     if (!arrived.current) return
@@ -206,7 +209,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
               <tbody ref={body}>
                 {rows.map((row, index) => (
                   <tr key={`${String(row[dimension])}:${String(row.country ?? '')}:${index}`} tabIndex={-1} className="scroll-mt-10 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid">
-                    <td className="max-w-[16rem] px-3 py-2"><span className="block truncate" title={rowLabel(dimension, row, sourcesAreKept)}>{rowLabel(dimension, row, sourcesAreKept)}</span></td>
+                    <td className="max-w-[16rem] px-3 py-2"><span className="block truncate" title={rowLabel(dimension, row, sourcesAreKept, goalName)}>{rowLabel(dimension, row, sourcesAreKept, goalName)}</span></td>
                     {metrics.map((metric) => (
                       <td key={metric} className="px-3 py-2 text-end tabular-nums">{formatBreakdownMetric(metric, row)}</td>
                     ))}

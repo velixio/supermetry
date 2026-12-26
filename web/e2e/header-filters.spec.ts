@@ -231,3 +231,48 @@ test('the focus stays on Add filter when its first chip gets a row, and as an ic
   await add.hover()
   await expect(page.getByRole('tooltip', { name: 'Add filter' })).toBeAttached()
 })
+
+test('a filter by a goal: deleted, and on pages that cannot use it', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.context().addCookies(owner.storageState.cookies)
+  const run = Date.now().toString(36)
+  const send = async (method: 'post' | 'delete', path: string, data?: object) => {
+    const response = await page.request[method](path, { headers: owner.apiHeaders, data })
+    expect(response.ok(), `${path}: ${await response.text()}`).toBe(true)
+    return response
+  }
+  const api = `/api/private/sites/${owner.siteId}`
+  const goal = await (await send('post', `${api}/goals`, { name: `Goal ${run}`, kind: 'page', match: 'exact', value: `/goal-${run}` })).json() as { id: number }
+  const filter = { dimension: 'goal_id', operator: 'is', values: [String(goal.id)] }
+  await send('post', `${api}/segments`, { name: `Buyers ${run}`, filters: [filter] })
+  const site = `/app/${owner.orgSlug}/${owner.siteSlug}`
+  const query = `f=${encodeURIComponent(`goal_id:is:${goal.id}`)}`
+  const main = page.locator('main')
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+
+  for (const path of ['sessions', 'events', 'journeys', 'retention', 'vitals']) {
+    await page.goto(`${site}/${path}?${query}`)
+    await expect(main.getByText('This page cannot filter by a goal. Remove the filter to see its numbers.')).toBeVisible()
+    await expect(page.getByText(/invalid filter/)).toHaveCount(0)
+    await fits()
+  }
+  // The segment says why it cannot be chosen, also with the keyboard.
+  await page.goto(`${site}/retention`)
+  await page.getByRole('button', { name: 'Segments' }).press('Enter')
+  const segment = page.getByRole('menuitem', { name: `Buyers ${run} Filters by a goal, which this page cannot do` })
+  await segment.press('Enter')
+  await expect(segment).toBeVisible()
+  await expect(page).not.toHaveURL(/goal_id/)
+  await fits()
+
+  await page.goto(`${site}?${query}`)
+  await expect(page.getByTestId('kpi-chart')).toBeVisible()
+  await send('delete', `/api/private/goals/${goal.id}`)
+  await page.goto(`${site}?${query}`)
+  await expect(main.getByText('This goal no longer exists.')).toHaveCount(1)
+  await expect(page.getByText(/invalid filter/)).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'Retry' })).toHaveCount(0)
+  await fits()
+  await page.getByRole('button', { name: `Remove filter: Goal is #${goal.id}` }).click()
+  await expect(page.getByTestId('kpi-chart')).toBeVisible()
+})
