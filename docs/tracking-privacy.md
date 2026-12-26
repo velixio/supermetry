@@ -245,8 +245,11 @@ only the recordings that it no longer selects; a rate of zero ends all.
 `site.replay_settings_changed`, with the time, the user, the project, and the old and new value
 of each changed setting. These are the values that the project has chosen, not the limits of
 the instance. The settings that an import gives a new project are there too. Changes of the
-organization's retention cap are `replay.retention_cap_changed`. Changes of environment
-variables are not in the audit log.
+organization's retention cap are `replay.retention_cap_changed`. The page shows a user with
+name and email address while they are a member of the organization, and otherwise only by
+number, for example an instance admin who set the cap or a former member. When an instance
+admin was signed in as the user, the page says so. Changes of environment variables are not in
+the audit log.
 
 **Replay limits:** consent is a client assertion, not a cryptographically verified
 consent receipt. Masking runs in the recorder; the server accepts opaque compressed

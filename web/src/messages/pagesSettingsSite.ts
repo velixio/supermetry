@@ -118,7 +118,20 @@ export const pagesSettingsSite = {
     title: 'Audit log',
     filterLabel: 'Filter audit log',
     filterPlaceholder: 'Filter actions',
-    columns: { when: 'When', action: 'Action', target: 'Target' },
+    columns: { when: 'When', user: 'User', action: 'Action', target: 'Target' },
+    more: fmt('{count} more', (count: number) => ({ count })),
+    showAll: fmt('Show all of {setting}', (setting: string) => ({ setting })),
+    showLess: fmt('Show less of {setting}', (setting: string) => ({ setting })),
+    actor: {
+      notMember: fmt('User {id}, not a member of this organization', (id: string) => ({ id })),
+      deleted: fmt('Deleted user {id}', (id: string) => ({ id })),
+      apiKey: 'API key',
+      adminApiKey: 'API key of the server administration',
+      unknown: 'Unknown person',
+      system: 'System',
+      systemOrDeletedKey: 'System or a deleted API key',
+      signedInAs: 'An administrator of this server was signed in as this user',
+    },
   },
 }
 
