@@ -35,7 +35,7 @@ export function ReleaseHealth({ data }: { data: AppOverviewData }) {
             <div dir="ltr" className="h-56" role="img" aria-label={t.health.chart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={data.series}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
                   <Tooltip {...tooltipStyles} formatter={(value) => formatRate(typeof value === 'number' ? value : null)} />

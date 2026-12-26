@@ -30,8 +30,19 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The metric `supermetry_dimension_dictionary_fill_ratio` and the warnings in the log at 80% and 95% also count the names that the daily cleanup has marked, until it deletes them. They take up room until then, so for a day or two the level was shown too low.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
+- GitHub stars: the marker line of an annotation is clear on the bars of the chart, in light and in dark mode.
+- GitHub stars: the times of the annotations are in the time zone of the repository, as in the chart. Before, they were in that of the browser.
+- API keys: the field for the expiry date says that the key stops working at the start of that date in UTC.
 - Exports, imports and the calendar of the reports take today from the time zone of the project, and the Search Console report takes it from Pacific time, in which Google counts. Before, they used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
 - GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
+- Scheduled exports: the next run and the past runs have a time, in the time zone of the project. Exports of all projects show them in UTC, in which the server plans every run. Before, there was only the date in UTC.
+- Pages of projects name the time zone of their dates when the browser has another one: apps, their releases, issues and keys, integrations, share links, imports and customers. The end of keys and share links and the last sync have a time too.
+- The audit log of an organization shows the time of each entry and says that it is in UTC. Before, it had only the date.
+- GitHub stars: when the clocks are set back, a marker in the repeated hour is on the bar that counts its stars, also in Europe and New Zealand. Before, it was one bar too far left. The hour that is skipped in spring has no bar any more.
+- Search text that looks like JSON, for example `[1]` or `{}`, stays in the address of the page. Before, it was lost.
+- API keys: the details show when a key ends, was made and was last used with the time, and say that it is UTC. Before, they had only the date. The list also gives the time of the last use.
+- Charts of GitHub stars, App Monitoring, web vitals and pixels: the grid lines are as quiet in dark mode as in the other charts.
+- GitHub stars: star events, GitHub Trending, the last webhook, the last sync and the last update are in the time zone of the repository, as in the chart and on the pages of projects. The pages name the zone when the browser has another one.
 
 ## v0.2.0 (2026-12-25)
 

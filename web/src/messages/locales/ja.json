@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "選択したプロジェクトのみ",
   "mainApiKeys.sitesRequired": "プロジェクトを1つ以上選択してください",
   "mainApiKeys.expiry": "有効期限",
-  "mainApiKeys.expiryDescription": "任意です。この日の開始時点（UTC）でキーが無効になります。",
+  "mainApiKeys.expiryDescription": "この日の開始時点（UTC）でキーが無効になります。",
   "mainApiKeys.expiryFuture": "有効期限は未来の日付にしてください",
   "mainApiKeys.never": "なし",
   "mainApiKeys.active": "有効",

@@ -117,6 +117,19 @@ describe('markerBucket when the clock changes', () => {
   })
 })
 
+describe('markerBucket in the hours that the server sends', () => {
+  // Berlin repeats 02:00 on 25 October 2026 and skips it on 29 March, Auckland repeats it on 5 April.
+  it.each([
+    ['Europe/Berlin', '2026-10-25T02:30:00+02:00', ['2026-10-25T01:00:00+02:00', '2026-10-25T02:00:00+02:00', '2026-10-25T03:00:00+01:00']],
+    ['Europe/Berlin', '2026-10-25T02:30:00+01:00', ['2026-10-25T01:00:00+02:00', '2026-10-25T02:00:00+02:00', '2026-10-25T03:00:00+01:00']],
+    ['Pacific/Auckland', '2026-04-05T02:30:00+13:00', ['2026-04-05T01:00:00+13:00', '2026-04-05T02:00:00+13:00', '2026-04-05T03:00:00+12:00']],
+    ['Pacific/Auckland', '2026-04-05T02:30:00+12:00', ['2026-04-05T01:00:00+13:00', '2026-04-05T02:00:00+13:00', '2026-04-05T03:00:00+12:00']],
+    ['Europe/Berlin', '2026-03-29T03:30:00+02:00', ['2026-03-29T01:00:00+01:00', '2026-03-29T03:00:00+02:00', '2026-03-29T04:00:00+02:00']],
+  ])('%s at %s', (zone, at, starts) => {
+    expect(markerBucket(starts.map((start) => point(start, 0, 0, 1)), 'hour', at, zone)).toBe(starts[1])
+  })
+})
+
 describe('markerBucket in months', () => {
   it('ends a month bucket where the next one starts', () => {
     const months = [point('2026-08-01T00:00:00+05:30', 1, 0, 1), point('2026-09-01T00:00:00+05:30', 1, 0, 2)]
@@ -186,19 +199,49 @@ describe('StarsRepoPage', () => {
     expect(screen.getByText('No annotations yet.')).toBeVisible()
   })
 
-  it('adds an annotation at a time on the clocks of the reader, but not at one that they skip', () => {
+  it('adds an annotation at a time on the clocks of the repository, but not at one that they skip', () => {
     const add = mutation()
-    ready({ add })
+    ready({ add, repos: [repo({ time_zone: 'America/New_York' })] })
     render(<Detail />)
     const at = screen.getByLabelText('Date and time')
     fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Release' } })
-    fireEvent.change(at, { target: { value: '2030-03-31T02:30' } })
+    fireEvent.change(at, { target: { value: '2030-03-10T02:30' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add annotation' }))
     expect(at).toBeInvalid()
     expect(add.mutate).not.toHaveBeenCalled()
-    fireEvent.change(at, { target: { value: '2030-03-31T03:30' } })
+    fireEvent.change(at, { target: { value: '2030-03-10T03:30' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add annotation' }))
-    expect(add.mutate).toHaveBeenCalledWith({ at: '2030-03-31T01:30:00.000Z', label: 'Release' }, expect.anything())
+    expect(add.mutate).toHaveBeenCalledWith({ at: '2030-03-10T07:30:00.000Z', label: 'Release' }, expect.anything())
+  })
+
+  it('lists the annotations in the zone of the chart, and names it when the browser has another one', () => {
+    ready({ annotations: [{ id: 9, at: '2026-10-02T20:00:00Z', label: 'Launch', created_by: 1 }] })
+    const { unmount } = render(<Detail />)
+    const section = () => within(screen.getByRole('region', { name: 'Annotations' }))
+    expect(section().getByRole('listitem')).toHaveTextContent(/Oct 3, 2026, 1:45\sAM/)
+    expect(section().getByText('Times in Asia/Kathmandu')).toBeVisible()
+    unmount()
+    ready({ repos: [repo({ time_zone: 'Europe/Berlin' })] })
+    render(<Detail />)
+    expect(section().queryByText(/^Times in/)).toBeNull()
+  })
+
+  it('shows every time of the repository on its clocks, like the pages of a project', () => {
+    ready()
+    const { unmount } = render(<Detail />)
+    const status = within(screen.getByRole('region', { name: 'Status of velixio/supermetry' }))
+    expect(status.getByText(/Oct 2, 2026, 10:45\sAM/)).toBeVisible()
+    expect(status.getByText(/Oct 3, 2026, 5:45\sAM/)).toBeVisible()
+    const counters = within(screen.getByRole('region', { name: 'Stars' }))
+    expect(counters.getByText(/^Updated Oct 3, 2026, 5:45\sAM/)).toBeVisible()
+    expect(counters.getByText('Times in Asia/Kathmandu')).toBeVisible()
+    const events = within(screen.getByRole('region', { name: 'Star events' }))
+    expect(events.getByRole('cell', { name: /Oct 2, 2026, 8:45\sAM/ })).toBeVisible()
+    expect(events.getByText('Times in Asia/Kathmandu')).toBeVisible()
+    unmount()
+    ready({ repos: [repo({ time_zone: 'Europe/Berlin' })] })
+    render(<Detail />)
+    expect(screen.queryByText(/^Times in/)).toBeNull()
   })
 
   it('loads more events with the cursor', () => {
@@ -222,7 +265,7 @@ describe('StarsRepoPage', () => {
     fireEvent.change(screen.getByLabelText('Label'), { target: { value: '  Show HN  ' } })
     fireEvent.change(screen.getByLabelText('Date and time'), { target: { value: '2026-10-02T10:30' } })
     fireEvent.click(submit)
-    expect(add.mutate).toHaveBeenCalledWith({ at: '2026-10-02T08:30:00.000Z', label: 'Show HN' }, expect.any(Object))
+    expect(add.mutate).toHaveBeenCalledWith({ at: '2026-10-02T04:45:00.000Z', label: 'Show HN' }, expect.any(Object))
     fireEvent.click(screen.getByRole('button', { name: 'Delete annotation Launch' }))
     expect(remove.mutate).toHaveBeenCalledWith(9)
   })

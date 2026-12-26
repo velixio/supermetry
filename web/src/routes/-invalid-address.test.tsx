@@ -80,8 +80,7 @@ describe('text in the address', () => {
   it.each(fields)('%s gets the words of %s as text', (path, key) => {
     for (const word of ['true', 'false', '12', '1e3', 'null', 'anna']) expect(pageSearch(`${path}?${key}=${word}`)[key]).toBe(word)
   })
-  // The pages of apps read their address again with parseAppSearch, so they are left out here.
-  it.each(fields.filter(([path]) => !path.endsWith('/issues')))('%s gets no other kind of value for %s', (path, key) => {
-    expect(['string', 'undefined']).toContain(typeof pageSearch(`${path}?${key}=${encodeURIComponent('{"a":1}')}`)[key])
+  it.each(fields)('%s gets %s as text when it is valid JSON', (path, key) => {
+    for (const text of ['[1]', '{}', '{"a":1}']) expect(pageSearch(`${path}?${key}=${encodeURIComponent(text)}`)[key]).toBe(text)
   })
 })
