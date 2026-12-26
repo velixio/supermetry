@@ -59,6 +59,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Metrics: a chosen metric is charted at once. Before, the aggregation became empty and the page showed an error until one was chosen.
 - Saved dashboards: on a narrow phone the page is no longer wider than the window in languages with long words, for example German. The button to edit the dashboard is an icon there.
 - Alerts: the severity and the subject of an incident, the description of a rule, the type of a channel and silenced deliveries are in the language of the dashboard. Before, some of their words were always in English.
+- Alerts: the description of a rule writes large numbers with separators, and "1 event" instead of "1 events". A long release name no longer makes the list of incidents wider than the window, and a silenced delivery says so once instead of three times. GitHub star alerts and issue webhooks write the type of a channel like the other pages, for example PagerDuty.
+- Saved dashboards: the button to edit the dashboard is wide enough for a finger on a phone.
 
 ## v0.2.0 (2026-12-25)
 

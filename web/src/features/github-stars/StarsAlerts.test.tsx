@@ -70,6 +70,12 @@ describe('StarsAlerts', () => {
     }
   })
 
+  it('writes the type of a channel as people do', () => {
+    setup({ channels: [{ id: 7, kind: 'pagerduty', name: 'On call', enabled: true }, { id: 8, kind: 'email', name: 'Owners', enabled: false }] })
+    expect(screen.getByText('PagerDuty')).toBeInTheDocument()
+    expect(screen.getByText('Email · disabled')).toBeInTheDocument()
+  })
+
   it('links to the notification channel settings', () => {
     setup()
     expect(screen.getByRole('link', { name: 'Add or edit notification channels' })).toHaveAttribute('href', '/app/acme/settings/notifications')

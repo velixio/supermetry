@@ -33,7 +33,7 @@ export function IncidentList({ incidents, timezone }: { incidents: AlertIncident
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={incident.resolved_at ? 'secondary' : 'destructive'}>{incident.resolved_at ? t.incidents.resolved : t.incidents.open}</Badge>
             <Badge variant="outline">{t.incidents.severity[incident.severity] ?? incident.severity}</Badge>
-            <span className="text-sm text-muted-foreground">{groupName(incident.group_key)}</span>
+            <span className="min-w-0 text-sm wrap-anywhere text-muted-foreground">{groupName(incident.group_key)}</span>
           </div>
           <p className="text-sm text-muted-foreground">
             {incident.resolved_at
