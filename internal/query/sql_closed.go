@@ -119,7 +119,7 @@ func (e *Engine) queryClosedChunks(ctx context.Context, req Normalized, part Par
 			if err != nil {
 				return err
 			}
-			chunkRows, err := e.executeAggregate(groupCtx, querySQL, args, req.Dimensions)
+			chunkRows, err := e.executeAggregate(groupCtx, querySQL, args, req.Dimensions, dictionaryIDs)
 			if err != nil {
 				return fmt.Errorf("query %s: %w", source, err)
 			}
@@ -746,7 +746,14 @@ func splitDateRange(from, to time.Time, maximum int) [][2]time.Time {
 	return result
 }
 
-func (e *Engine) executeAggregate(ctx context.Context, querySQL string, args []any, dimensions []string) ([]resultRow, error) {
+type dimensionEncoding uint8
+
+const (
+	dictionaryIDs dimensionEncoding = iota
+	resolvedDimensions
+)
+
+func (e *Engine) executeAggregate(ctx context.Context, querySQL string, args []any, dimensions []string, encoding dimensionEncoding) ([]resultRow, error) {
 	var result []resultRow
 	dimensionCount := len(dimensions)
 	err := e.read(ctx, func(tx pgx.Tx) error {
@@ -765,7 +772,11 @@ func (e *Engine) executeAggregate(ctx context.Context, querySQL string, args []a
 			}
 			row := resultRow{dimensions: make([]string, dimensionCount)}
 			for i := range dimensionCount {
-				row.dimensions[i] = e.decodeDimension(dimensions[i], fmt.Sprint(values[i]))
+				value := fmt.Sprint(values[i])
+				if encoding == dictionaryIDs {
+					value = e.decodeDimension(dimensions[i], value)
+				}
+				row.dimensions[i] = value
 			}
 			metrics := values[dimensionCount:]
 			row.sums = Sums{
