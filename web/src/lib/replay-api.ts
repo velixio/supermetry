@@ -1,4 +1,5 @@
 import { api } from './api'
+import { apiProblem } from './apiProblem'
 
 import type { components } from './api.gen'
 import { dataErrors } from '@/messages/dataErrors'
@@ -31,8 +32,8 @@ export class ReplayApiError extends Error {
 }
 
 function resultError(result: { error?: unknown; response: Response }): ReplayApiError {
-  const problem = result.error as { detail?: string; code?: string } | undefined
-  return new ReplayApiError(result.response.status, problem?.detail ?? dataErrors.common.requestFailed(result.response.status), problem?.code)
+  const problem = apiProblem(result.response, result.error)
+  return new ReplayApiError(problem.status, problem.message, problem.code)
 }
 
 function requireData<T>(result: { data?: T; error?: unknown; response: Response }): T {
