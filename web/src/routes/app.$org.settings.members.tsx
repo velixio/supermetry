@@ -13,6 +13,7 @@ function MembersRoute() {
   return membership ? (
     <MembersPage
       orgId={membership.org.id}
+      orgSlug={membership.org.slug}
       orgName={membership.org.name}
       currentUserId={me.data?.user.id}
       actorRole={membership.role}

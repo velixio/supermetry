@@ -9,6 +9,7 @@ import { inspectTargetFor, sameInspect, type InspectControl } from '@/lib/inspec
 import { InspectButton } from './InspectButton'
 import { formatBreakdownMetric, metricLabel } from '@/lib/breakdown-metrics'
 import { fmt } from '@/lib/format'
+import { useGoalName } from '@/features/goals/goalNames'
 import { useSourcesKept } from '@/lib/sources-kept'
 import type { Filter } from '@/lib/search'
 import { useStats, type StatsQuery } from '@/lib/stats'
@@ -45,7 +46,7 @@ type BreakdownCardProps = {
 }
 
 function filterAccessibleLabel(dimension: string, label: string, display: string, country: string): string {
-  if (dimension === 'country') return display
+  if (dimension === 'country' || dimension === 'goal') return display
   if (dimension === 'region' || dimension === 'city') return `${label}, ${countryLabel(country)}`
   return label
 }
@@ -73,6 +74,8 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
     limit: 10,
   }
   const result = useStats(cardQuery)
+  const goalName = useGoalName(query.siteId, activeTab?.dimension === 'goal')
+  const displayed = (dimension: string, value: string) => dimension === 'goal' && value !== '' ? goalName(value) : breakdownLabel(dimension, value, sourcesAreKept)
   const privacy = result.data?.meta?.privacy
   const verified = !verifiedPaths || (privacy?.view === 'verified_paths' && privacy.coverage === 'verified_only' && privacy.unverified_excluded && privacy.imports_excluded)
   const rows = verified ? result.data?.rows ?? [] : []
@@ -158,7 +161,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
             <tbody>
               {rows.map((row, index) => {
                 const label = String(row[activeTab.dimension] ?? '')
-                const display = breakdownLabel(activeTab.dimension, label, sourcesAreKept)
+                const display = displayed(activeTab.dimension, label)
                 const placeCountry = String(row.country ?? '')
                 const placeWithoutCountry = (activeTab.dimension === 'region' || activeTab.dimension === 'city') && placeCountry === ''
                 const rawValue = Number(row[activeTab.metric] ?? 0)
@@ -183,7 +186,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
                             className="h-8 min-w-0 flex-1 rounded-md px-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             type="button"
                             onClick={() => onFilter({
-                              dimension: activeTab.dimension,
+                              dimension: activeTab.dimension === 'goal' ? 'goal_id' : activeTab.dimension,
                               operator: 'is',
                               values: activeTab.dimension === 'region' || activeTab.dimension === 'city'
                                 ? [label, placeCountry]
@@ -212,7 +215,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
         <ol className="flex min-w-0 flex-col p-2">
           {rows.map((row, index) => {
             const label = String(row[activeTab.dimension] ?? '')
-            const display = breakdownLabel(activeTab.dimension, label, sourcesAreKept)
+            const display = displayed(activeTab.dimension, label)
             const country = String(row.country ?? (activeTab.dimension === 'country' ? label : ''))
             const placeWithoutCountry = (activeTab.dimension === 'region' || activeTab.dimension === 'city') && country === ''
             const rawValue = Number(row[activeTab.metric] ?? 0)
@@ -246,7 +249,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
                       type="button"
                       onClick={() =>
                         onFilter({
-                          dimension: activeTab.dimension,
+                          dimension: activeTab.dimension === 'goal' ? 'goal_id' : activeTab.dimension,
                           operator: 'is',
                           values: activeTab.dimension === 'region' || activeTab.dimension === 'city'
                             ? [label, country]

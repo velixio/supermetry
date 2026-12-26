@@ -56,3 +56,8 @@ export function splitSeries<T extends SeriesPoint>(points: T[], partialLast: boo
     }
   })
 }
+
+/** True when the series has a single measured bucket, as on the first day of a project: one point makes no line, so it needs a dot. */
+export function hasLonePoint(series: SplitPoint[]): boolean {
+  return series.filter((point) => !point.noData && point.value !== null).length === 1
+}

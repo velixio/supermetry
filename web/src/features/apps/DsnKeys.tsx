@@ -74,7 +74,10 @@ export function DsnKeys({ orgId, siteId, timezone, keys }: { orgId: number; site
   const create = useMutation({
     mutationFn: () => privateRequest<DsnKey>('POST', path(siteId), { orgId, body: { label: label.trim(), allowed_origins: parseOrigins(origins) } }),
     onSuccess: () => { setLabel(''); setOrigins(''); return refresh() },
+    onSettled: () => { creating.current = false },
   })
+  // `isPending` is known only after the next render, so a second click without a pause would make a second key.
+  const creating = useRef(false)
   const revoke = useMutation({
     mutationFn: (prefix: string) => privateRequest<void>('DELETE', `${path(siteId)}/${prefix}`, { orgId }),
     onSuccess: refresh,
@@ -124,7 +127,7 @@ export function DsnKeys({ orgId, siteId, timezone, keys }: { orgId: number; site
       {revoke.isError ? <p role="alert" className="text-sm text-destructive">{revoke.error.message}</p> : null}
       <form
         className="flex min-w-0 flex-col gap-3 rounded-lg bg-muted/30 p-3"
-        onSubmit={(event) => { event.preventDefault(); create.mutate() }}
+        onSubmit={(event) => { event.preventDefault(); if (creating.current) return; creating.current = true; create.mutate() }}
       >
         <h3 className="text-sm font-medium">{t.createTitle}</h3>
         <div className="flex flex-col gap-1.5">
@@ -162,6 +165,31 @@ export function OtlpSetup({ endpoint, apiKey }: { endpoint: string; apiKey: stri
       <p className="text-sm text-muted-foreground">
         {t.help.beforeEndpointVariable} <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> {t.help.beforeHeadersVariable} <code>OTEL_EXPORTER_OTLP_HEADERS</code> {t.help.beforeHeadersValue} <code>authorization=Bearer {apiKey ?? '<key>'}</code>{t.help.beforeSampleRate} <code>tracesSampleRate</code> {t.help.afterSampleRate}
       </p>
+    </div>
+  )
+}
+
+/** The first key in one click, where the page would otherwise have no DSN to show. The form below also takes a label and origins. */
+export function CreateFirstDsn({ orgId, siteId }: { orgId: number; siteId: number }) {
+  const t = appsCore.install.dsn
+  const client = useQueryClient()
+  // As in DsnKeys: the second of two clicks comes before the button is disabled.
+  const creating = useRef(false)
+  const create = useMutation({
+    mutationFn: () => privateRequest<DsnKey>('POST', path(siteId), { orgId, body: { label: '', allowed_origins: [] } }),
+    // The button goes when the DSN is there, so the focus goes to the title of the section.
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: queryKey(siteId) })
+      const title = document.getElementById('app-dsn-title')
+      if (title) { title.tabIndex = -1; title.focus() }
+    },
+    onError: () => { creating.current = false },
+  })
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-sm text-muted-foreground">{t.noneYet}</p>
+      <Button type="button" disabled={create.isPending} onClick={() => { if (creating.current) return; creating.current = true; create.mutate() }}>{t.create}</Button>
+      {create.isError ? <p role="alert" className="text-sm text-destructive">{create.error.message}</p> : null}
     </div>
   )
 }

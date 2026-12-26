@@ -76,7 +76,8 @@ describe('LogSearch', () => {
     const help = await screen.findByText(/No logs yet\. Point your OpenTelemetry exporter/)
     // JavaScript SDK 11 has no enableLogs: only older versions need it.
     expect(help).toHaveTextContent('Sentry.logger.info()')
-    expect(help).toHaveTextContent('`enableLogs: true` in JavaScript before 10.71.0, `enable_logs=True` in Python before 2.68.0')
+    expect(help).toHaveTextContent('enableLogs: true in JavaScript before 10.71.0, enable_logs=True in Python before 2.68.0')
+    expect([...help.querySelectorAll('code')].map((code) => code.textContent)).toEqual(['Sentry.logger.info()', 'enableLogs: true', 'enable_logs=True'])
   })
 
   it('expands a row to show its attributes', async () => {
