@@ -182,7 +182,7 @@ export const en = {
     minimumDuration: 'Minimum duration in seconds', maximumDuration: 'Maximum duration in seconds',
     events: 'Event activity', any: 'Any activity', hasEvents: 'Has events', noEvents: 'No events',
     save: 'Save replay', unsave: 'Remove saved replay', saveRetry: 'Try saving again.', loading: 'Loading replays',
-    noSaved: 'No saved replays', noSavedDescription: 'Save a replay to keep it close at hand.', noResults: 'No replays found',
+    noSaved: 'No saved replays', noSavedDescription: 'Save a replay to find it here quickly. When its retention ends, a saved replay is deleted too.', noResults: 'No replays found',
     noResultsFiltered: 'Clear a filter or try a broader search.', noResultsDescription: 'Try a wider date range or adjust replay sampling.',
     showAll: 'Show all replays', clearFilters: 'Clear filters', cardsLabel: 'Replay cards', tableLabel: 'Session replays',
     play: 'Play', started: 'Started', location: 'Location', browser: 'Browser', os: 'OS', device: 'Device',

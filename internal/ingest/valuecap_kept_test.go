@@ -21,7 +21,7 @@ func TestValueCapDoesNotKeepTheURL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := newValueCap(10)
+		c := dict.NewDailyLimit(10)
 		c.Admit(1, day, dict.Path, u.Path)
 		return c
 	}); kept > 32<<10 {

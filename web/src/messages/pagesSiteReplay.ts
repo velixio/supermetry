@@ -66,6 +66,8 @@ export const pagesSiteReplay = {
     unavailable: 'Recording settings are unavailable.',
     instanceOff: 'The instance does not permit new recording. An instance administrator must update the configuration and restart the server.',
     projectOff: 'This project has not opted in to recording. An owner or admin can enable it in Replay settings when the instance permits it.',
+    consentNever: fmt('Consent is set to "{choice}", so nothing is recorded.', (choice: string) => ({ choice })),
+    sampleRateZero: 'The sample rate is 0%, so nothing is recorded.',
     recordingFollowsSettings: 'New recordings follow the effective sampling and consent settings.',
     permission: fmt('Instance permission: {instance}. Project opt-in: {project}.', (instance: string, project: string) => ({ instance, project })),
     recordingOn: 'Recording is on',

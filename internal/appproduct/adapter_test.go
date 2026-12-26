@@ -103,13 +103,25 @@ type rig struct {
 
 func newRig(t *testing.T, pool *pgxpool.Pool, mode privacy.Mode, queue int) *rig {
 	t.Helper()
+	return newRigWithClock(t, pool, mode, queue, func() time.Time { return now })
+}
+
+// newRigAt returns a rig whose adapter reads the time from the returned value.
+func newRigAt(t *testing.T, pool *pgxpool.Pool) (*rig, *time.Time) {
+	t.Helper()
+	current := now
+	return newRigWithClock(t, pool, privacy.Identified, 1000, func() time.Time { return current }), &current
+}
+
+func newRigWithClock(t *testing.T, pool *pgxpool.Pool, mode privacy.Mode, queue int, clock func() time.Time) *rig {
+	t.Helper()
 	site := newSite()
 	sess := session.NewMemory(1, fixedClock{})
 	d := &drops{}
 	w2 := writer.New(pool, sess, queue, time.Hour, time.Hour)
 	w2.SetClock(fixedClock{})
 	w2.SetTrackingPolicy(mode, registry{site: site})
-	r := &rig{adapter: appproduct.New(w2, sess, dict.New(pool), d, func() time.Time { return now }), writer: w2, sess: sess, drops: d, site: site}
+	r := &rig{adapter: appproduct.New(w2, sess, dict.New(pool), d, clock), writer: w2, sess: sess, drops: d, site: site}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- w2.Run(ctx) }()

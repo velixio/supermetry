@@ -507,8 +507,14 @@ func (h *handler) getOrg(w http.ResponseWriter, r *http.Request) {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
 		Slug string `json:"slug"`
+		// A project permits recordings, or there still are some.
+		ReplayInUse bool `json:"replay_in_use"`
 	}
-	if err := h.deps.Store.Pool.QueryRow(r.Context(), `select id,name,slug from orgs where id=$1 and deleted_at is null`, orgID).Scan(&response.ID, &response.Name, &response.Slug); errors.Is(err, pgx.ErrNoRows) {
+	if err := h.deps.Store.Pool.QueryRow(r.Context(), `
+		select id,name,slug,
+			($2 and exists(select from sites where org_id=orgs.id and deleted_at is null and settings->'replay'->'enabled'='true'::jsonb))
+			or exists(select from sites, lateral (select from replay_sessions where site_id=sites.id limit 1) recording where org_id=orgs.id and deleted_at is null)
+		from orgs where id=$1 and deleted_at is null`, orgID, h.deps.ReplayEnv.Enabled).Scan(&response.ID, &response.Name, &response.Slug, &response.ReplayInUse); errors.Is(err, pgx.ErrNoRows) {
 		writeProblem(w, http.StatusNotFound, "Not found", "organization not found")
 		return
 	} else if err != nil {

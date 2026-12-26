@@ -201,8 +201,10 @@
     /*@end*/
     try { value ? localStorage.supermetry_ignore = 1 : delete localStorage.supermetry_ignore; } catch (_) {}
     /*@full*/
-    supermetry._privacyState = !value;
-    supermetry._privacy?.(!value);
+    // Opting in lifts the opt-out and nothing else: consent comes only from consent(),
+    // and an opt-out ends the consent that was given before it.
+    if (value) supermetry._privacyState &&= undefined;
+    supermetry._privacy?.();
     /*@end*/
   };
   supermetry.optOut = opt(1);
@@ -228,7 +230,7 @@
       if (granted && queued) queued.forEach(emit);
     }
     // After the pause has ended: the recorder starts only while events may be sent.
-    supermetry._privacy?.(!!granted);
+    supermetry._privacy?.();
   };
   /*@end*/
   supermetry.track = (name, props, options) => send(name, props, 0, 0, options?.revenue);

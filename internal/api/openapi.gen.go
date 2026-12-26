@@ -6804,14 +6804,16 @@ type ReplayRetentionCapInput struct {
 type ReplaySiteSettings struct {
 	ConfiguredEnabled *bool                     `json:"configured_enabled,omitempty"`
 	Consent           ReplaySiteSettingsConsent `json:"consent"`
-	Enabled           bool                      `json:"enabled"`
-	InstanceEnabled   *bool                     `json:"instance_enabled,omitempty"`
-	Mask              ReplayValueBoolean        `json:"mask"`
-	QuotaBytes        ReplayValueInteger        `json:"quota_bytes"`
-	Restrictions      *[]string                 `json:"restrictions,omitempty"`
-	RetentionDays     ReplayValueInteger        `json:"retention_days"`
-	SampleRate        ReplayValueInteger        `json:"sample_rate"`
-	Triggers          ReplayTriggers            `json:"triggers"`
+
+	// Enabled Whether visitors are recorded: the instance permits it, the project has opted in, consent is not never and the sample rate is not 0.
+	Enabled         bool               `json:"enabled"`
+	InstanceEnabled *bool              `json:"instance_enabled,omitempty"`
+	Mask            ReplayValueBoolean `json:"mask"`
+	QuotaBytes      ReplayValueInteger `json:"quota_bytes"`
+	Restrictions    *[]string          `json:"restrictions,omitempty"`
+	RetentionDays   ReplayValueInteger `json:"retention_days"`
+	SampleRate      ReplayValueInteger `json:"sample_rate"`
+	Triggers        ReplayTriggers     `json:"triggers"`
 }
 
 // ReplaySiteSettingsConsent defines model for ReplaySiteSettings.Consent.
@@ -6819,6 +6821,7 @@ type ReplaySiteSettingsConsent string
 
 // ReplaySiteSettingsInput defines model for ReplaySiteSettingsInput.
 type ReplaySiteSettingsInput struct {
+	// Consent auto records unless the page waits for a consent that is missing. always records only visitors who gave their consent. never records nobody: the project then counts as switched off, also when enabled is true.
 	Consent       *ReplaySiteSettingsInputConsent `json:"consent,omitempty"`
 	Enabled       *bool                           `json:"enabled,omitempty"`
 	Mask          *bool                           `json:"mask,omitempty"`
@@ -6828,7 +6831,7 @@ type ReplaySiteSettingsInput struct {
 	Triggers      *ReplayTriggers                 `json:"triggers,omitempty"`
 }
 
-// ReplaySiteSettingsInputConsent defines model for ReplaySiteSettingsInput.Consent.
+// ReplaySiteSettingsInputConsent auto records unless the page waits for a consent that is missing. always records only visitors who gave their consent. never records nobody: the project then counts as switched off, also when enabled is true.
 type ReplaySiteSettingsInputConsent string
 
 // ReplayStorageInput defines model for ReplayStorageInput.
@@ -9617,6 +9620,9 @@ type ServerInterface interface {
 	// DeleteOrganization Schedule or immediately delete an organization
 	// (DELETE /api/private/orgs/{org})
 	DeleteOrganization(w http.ResponseWriter, r *http.Request, org OrgPathID)
+	// GetOrganization Get an organization
+	// (GET /api/private/orgs/{org})
+	GetOrganization(w http.ResponseWriter, r *http.Request, org OrgPathID)
 	// RenameOrganization Rename an organization without changing its slug
 	// (PATCH /api/private/orgs/{org})
 	RenameOrganization(w http.ResponseWriter, r *http.Request, org OrgPathID)
@@ -12011,6 +12017,32 @@ func (siw *ServerInterfaceWrapper) DeleteOrganization(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteOrganization(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrganization operation middleware
+func (siw *ServerInterfaceWrapper) GetOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgPathID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", r.PathValue("org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrganization(w, r, org)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22792,6 +22824,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/me/orgs/{org}/restore", wrapper.RestoreOrganization)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/orgs/{org}/demo", wrapper.CreateDemoProject)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/orgs/{org}", wrapper.DeleteOrganization)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}", wrapper.GetOrganization)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/private/orgs/{org}", wrapper.RenameOrganization)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/sites/deleted", wrapper.ListDeletedSites)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/overview", wrapper.GetSitesOverview)

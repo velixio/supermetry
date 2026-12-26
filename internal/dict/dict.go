@@ -4,6 +4,7 @@ package dict
 import (
 	"context"
 	"fmt"
+	"hash/maphash"
 	"log/slog"
 	"slices"
 	"strings"
@@ -55,6 +56,7 @@ const (
 	dictionaryAdvisoryLockNamespace int32 = 1_397_566_537
 	minimumSiteShare                      = 2_000
 	garbageCollectBatchSize               = 1_000
+	maxRefusedNames                       = 10_000
 )
 
 // Option configures a Dict.
@@ -88,7 +90,9 @@ type Dict struct {
 	byID          map[Kind]map[int32]string
 	firstSiteByID map[Kind]map[int32]int32
 	siteEntries   map[Kind]map[int32]int
+	refusals      [Hostname + 1]refusal // changed only with the kindMu of the kind too
 
+	nameSeed          maphash.Seed
 	maxEntriesPerKind int
 	kindMu            [Hostname + 1]sync.Mutex
 	logger            *slog.Logger
@@ -98,6 +102,20 @@ type Dict struct {
 	// stored counts the names in the database without OtherValue, also those that wait
 	// for their deletion: they take up room until then. Used only with the kindMu.
 	stored [Hostname + 1]int
+}
+
+// refusal is what one kind did not admit since the last Load. These names are answered from
+// memory until the next one.
+type refusal struct {
+	full  bool                     // no room for anybody
+	sites map[int32]struct{}       // that have used up their share; at most 20 can
+	names map[refusedName]struct{} // at most maxRefusedNames
+}
+
+// refusedName has a hash, so that the memory does not depend on the length of the names.
+type refusedName struct {
+	site int32
+	hash uint64
 }
 
 type capacityWarning struct {
@@ -113,6 +131,7 @@ func New(pool *pgxpool.Pool, options ...Option) *Dict {
 		byID:              make(map[Kind]map[int32]string),
 		firstSiteByID:     make(map[Kind]map[int32]int32),
 		siteEntries:       make(map[Kind]map[int32]int),
+		nameSeed:          maphash.MakeSeed(),
 		maxEntriesPerKind: DefaultMaxEntriesPerKind,
 		logger:            slog.Default(),
 	}
@@ -134,12 +153,12 @@ func (d *Dict) IDsForSite(ctx context.Context, siteID int32, kind Kind, values [
 	if kind < Path || kind > Hostname {
 		return nil, fmt.Errorf("dict: invalid kind %d", kind)
 	}
-	if ids, ok := d.cachedIDs(kind, values); ok {
+	if ids, ok := d.cachedIDs(siteID, kind, values); ok {
 		return ids, nil
 	}
 	d.kindMu[kind].Lock()
 	defer d.kindMu[kind].Unlock()
-	if ids, ok := d.cachedIDs(kind, values); ok {
+	if ids, ok := d.cachedIDs(siteID, kind, values); ok {
 		return ids, nil
 	}
 
@@ -160,6 +179,23 @@ func (d *Dict) IDsForSite(ctx context.Context, siteID int32, kind Kind, values [
 		}
 	}
 	d.mu.RUnlock()
+
+	if d.refuses(siteID, kind) {
+		// Nothing new is admitted, so it is enough to look whether another server knows the
+		// names, or whether they wait for their deletion. This needs no lock and no count.
+		var known bool
+		if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM dict WHERE kind=$1 AND value=ANY($2::text[]))`, kind, uncached).Scan(&known); err != nil {
+			return nil, err
+		}
+		if !known {
+			d.refuse(siteID, kind, uncached, false)
+			resolved := make(map[string]string, len(uncached))
+			for _, value := range uncached {
+				resolved[value] = OtherValue
+			}
+			return d.resolvedIDs(kind, normalized, resolved)
+		}
+	}
 
 	tx, err := d.pool.Begin(ctx)
 	if err != nil {
@@ -199,6 +235,7 @@ func (d *Dict) IDsForSite(ctx context.Context, siteID int32, kind Kind, values [
 	regularRemaining := max(d.maxEntriesPerKind-1-regularEntries, 0)
 	siteShare := max((d.maxEntriesPerKind+19)/20, minimumSiteShare)
 	resolved := make(map[string]string, len(uncached))
+	var refused []string
 	for _, value := range uncached {
 		if _, ok := existing[value]; ok {
 			resolved[value] = value
@@ -209,6 +246,7 @@ func (d *Dict) IDsForSite(ctx context.Context, siteID int32, kind Kind, values [
 			atSiteShare := siteID > 0 && regularEntries*2 >= d.maxEntriesPerKind && siteEntries >= siteShare
 			if regularRemaining == 0 || atSiteShare {
 				admitted = OtherValue
+				refused = append(refused, value)
 			} else {
 				regularEntries++
 				regularRemaining--
@@ -290,10 +328,19 @@ func (d *Dict) IDsForSite(ctx context.Context, siteID int32, kind Kind, values [
 		d.store(entry.kind, entry.id, entry.value, entry.firstSite)
 	}
 	d.updateFill(kind)
+	if len(refused) > 0 {
+		d.refuse(siteID, kind, refused, regularRemaining == 0)
+	}
+	return d.resolvedIDs(kind, normalized, resolved)
+}
 
-	ids := make([]int32, len(values))
+// resolvedIDs returns the cached IDs of normalized values, with what stands for those that
+// were not cached before.
+func (d *Dict) resolvedIDs(kind Kind, normalized []string, resolved map[string]string) ([]int32, error) {
+	ids := make([]int32, len(normalized))
 	d.mu.RLock()
-	cache = d.byValue[kind]
+	defer d.mu.RUnlock()
+	cache := d.byValue[kind]
 	for i, value := range normalized {
 		if admitted, ok := resolved[value]; ok {
 			value = admitted
@@ -303,24 +350,70 @@ func (d *Dict) IDsForSite(ctx context.Context, siteID int32, kind Kind, values [
 			id, ok = cache[OtherValue]
 		}
 		if !ok {
-			d.mu.RUnlock()
 			return nil, fmt.Errorf("dict: value %q was not resolved", value)
 		}
 		ids[i] = id
 	}
-	d.mu.RUnlock()
 	return ids, nil
 }
 
+// refuses reports whether the kind admitted nothing new of the site since the last Load.
+func (d *Dict) refuses(siteID int32, kind Kind) bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	_, share := d.refusals[kind].sites[siteID]
+	_, hasOther := d.byValue[kind][OtherValue]
+	return hasOther && (share || d.refusals[kind].full)
+}
+
+// refuse remembers values that were not admitted: because the kind is full, or because the
+// site has used up its share.
+func (d *Dict) refuse(siteID int32, kind Kind, values []string, full bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	r := &d.refusals[kind]
+	if r.names == nil {
+		r.sites, r.names = make(map[int32]struct{}), make(map[refusedName]struct{})
+	}
+	if full {
+		r.full = true
+	} else if !r.full {
+		r.sites[siteID] = struct{}{}
+	}
+	for _, value := range values {
+		if len(r.names) >= maxRefusedNames {
+			return
+		}
+		r.names[refusedName{siteID, maphash.String(d.nameSeed, value)}] = struct{}{}
+	}
+}
+
+// admitAgain forgets what a kind did not admit: there can be room now.
+func (d *Dict) admitAgain(kind Kind) {
+	d.mu.Lock()
+	d.refusals[kind] = refusal{}
+	d.mu.Unlock()
+}
+
 // cachedIDs resolves values without taking the per-kind admission lock when
-// every value is already cached, keeping steady-state ingest lookups parallel.
-func (d *Dict) cachedIDs(kind Kind, values []string) ([]int32, bool) {
+// every value is already cached or refused, keeping steady-state ingest lookups parallel.
+func (d *Dict) cachedIDs(siteID int32, kind Kind, values []string) ([]int32, bool) {
 	ids := make([]int32, len(values))
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	cache := d.byValue[kind]
+	refused := d.refusals[kind].names
+	other, hasOther := cache[OtherValue]
 	for i, value := range values {
-		id, ok := cache[normalize(value)]
+		value = normalize(value)
+		id, ok := cache[value]
+		if !ok && hasOther {
+			id = other
+			// With as many names as possible here, there are no others in the database.
+			if ok = d.kindAtLimitLocked(kind); !ok && len(refused) > 0 {
+				_, ok = refused[refusedName{siteID, maphash.String(d.nameSeed, value)}]
+			}
+		}
 		if !ok {
 			return nil, false
 		}
@@ -420,6 +513,7 @@ func (d *Dict) Load(ctx context.Context) error {
 			return err
 		} else if same {
 			for kind := Path; kind <= Hostname; kind++ {
+				d.admitAgain(kind)
 				d.updateFill(kind)
 			}
 			return nil
@@ -463,6 +557,7 @@ func (d *Dict) Load(ctx context.Context) error {
 	d.mu.Lock()
 	d.byValue, d.byID = byValue, byID
 	d.firstSiteByID, d.siteEntries = firstSiteByID, siteEntries
+	d.refusals = [Hostname + 1]refusal{}
 	d.mu.Unlock()
 	for kind := Path; kind <= Hostname; kind++ {
 		d.updateFill(kind)
@@ -723,6 +818,7 @@ func (d *Dict) changeEntries(ctx context.Context, kind Kind, sql string, ids []i
 			}
 		}
 		d.mu.Unlock()
+		d.admitAgain(kind)
 	}
 	if sql == deleteSQL {
 		d.stored[kind] = max(d.stored[kind]-len(entries), 0)

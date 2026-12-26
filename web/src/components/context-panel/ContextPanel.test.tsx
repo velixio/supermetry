@@ -138,6 +138,16 @@ describe('ContextPanel', () => {
     expect(within(suggested).getByRole('link', { name: 'Turn on recording' })).toHaveAttribute('href', '/app/acme/docs/settings/replay')
   })
 
+  it.each(['project_consent_never', 'sample_rate_zero'])('leads to the settings when recording is off by choice: %s', async (restriction) => {
+    setWidth(1600)
+    renderPanel('/app/acme/docs/sessions', (client) => {
+      client.setQueryData(['replay', 7, 'settings'], { enabled: false, instance_enabled: true, restrictions: [restriction] })
+      client.setQueryData(['data-health', 1], { drops_503: 3 })
+    })
+    const suggested = await screen.findByRole('region', { name: 'Suggested' })
+    expect(within(suggested).getAllByRole('link').map((link) => link.textContent)).toEqual(['Review rejected events', 'Replay settings'])
+  })
+
   it('shows sidebar pins and saved dashboards under quick access', async () => {
     setWidth(1600)
     localStorage.setItem('sm.sidebar.v1.1', JSON.stringify({ open: {}, pinned: ['nav:/retention'] }))

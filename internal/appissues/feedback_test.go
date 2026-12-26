@@ -3,6 +3,7 @@ package appissues_test
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -490,7 +491,7 @@ func TestLateFeedbackWithoutAUserIsLeftOutWithItsErasedEvent(t *testing.T) {
 	}
 	f.exec(t, `update app_erasure_requests set created_at=now()`)
 	write(append(reports("-", late), reports("+", now)...))
-	if got := stored(); got != "+ - body+ body- erased+ unknown+ unknown- user+ user-" {
+	if got := stored(); got != "+ - body+ body- unknown+ unknown- user+ user-" {
 		t.Fatalf("after the erasure of a user: %s", got)
 	}
 	f.exec(t, `delete from app_erasure_requests`)
@@ -563,6 +564,135 @@ func TestLateFeedbackOfAnotherUserIsLeftOutWithTheErasedEvent(t *testing.T) {
 	var stored string
 	if err := f.pool.QueryRow(ctx, `select string_agg(message,' ' order by message collate "C") from app_feedback`).Scan(&stored); err != nil || stored != "anonymous bob bob-no-body no-event" {
 		t.Fatalf("stored: %s, %v", stored, err)
+	}
+}
+
+// A new report about an event that has lost its person already is left out, because no erasure
+// would find it. That needs an erasure whose request is newer than the event. Reports about
+// new events are stored, also if their details are not there yet.
+func TestNewFeedbackAboutAClearedEventIsLeftOut(t *testing.T) {
+	user, install := []byte(strings.Repeat("a", 32)), []byte(strings.Repeat("p", 32))
+	now := time.Now()
+	before, request := now.Add(-20*time.Minute), now.Add(-10*time.Minute)
+	for name, erasure := range map[string]string{
+		"user, done":       `insert into app_erasure_requests(site_id,user_hash,status,requested_by,created_at,completed_at) values (7,null,'done','user:1',$1,now())`,
+		"user, running":    `insert into app_erasure_requests(site_id,user_hash,status,requested_by,created_at) values (7,sha256('someone'),'running','user:1',$1)`,
+		"install, done":    `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,created_at,completed_at) values (7,1,sha256('someone'),'done','user:1',$1,now())`,
+		"install, running": `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,created_at) values (7,1,sha256('someone'),'running','user:1',$1)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.exec(t, erasure, request)
+			var items []appissues.FeedbackItem
+			for _, event := range []struct {
+				id      string
+				arrived time.Time
+				named   bool // it still has its user and install
+				body    bool
+			}{
+				{"cleared", before, false, false}, {"named", before, true, false}, {"details", before, false, true},
+				{"after the request", request.Add(time.Minute), false, false}, {"just now", now, false, false},
+			} {
+				f.event(t, event.id, f.issue, event.arrived)
+				if event.named {
+					f.exec(t, `update app_events set user_hash=$1, install_hash=$2 where event_id=$3`, user, install, event.id)
+				}
+				if event.body {
+					f.eventBody(t, 7, event.id, event.arrived)
+				}
+			}
+			for _, id := range []string{"cleared", "named", "details", "after the request", "just now", "unknown"} {
+				items = append(items, appissues.FeedbackItem{SiteID: 7, At: now, Message: id, EventID: id})
+			}
+			items = append(items, appissues.FeedbackItem{SiteID: 7, At: now, Message: "cleared, of another user", EventID: "cleared", UserHash: user},
+				appissues.FeedbackItem{SiteID: 7, At: now, Message: "no event"}, appissues.FeedbackItem{SiteID: 8, At: now, Message: "other project", EventID: "cleared"})
+			if err := appissues.NewFeedbackWriter(f.pool, 0).Write(t.Context(), items); err != nil {
+				t.Fatal(err)
+			}
+			var stored string
+			if err := f.pool.QueryRow(t.Context(), `select string_agg(message,', ' order by message collate "C") from app_feedback`).Scan(&stored); err != nil ||
+				stored != "after the request, details, just now, named, no event, other project, unknown" {
+				t.Errorf("stored: %s, %v", stored, err)
+			}
+		})
+	}
+}
+
+// The same if the report has waited, as in an outage: the erasure is older than the report,
+// but newer than the event.
+func TestLateFeedbackAboutAClearedEventIsLeftOut(t *testing.T) {
+	user := []byte(strings.Repeat("a", 32))
+	now := time.Now()
+	for name, erasure := range map[string]string{
+		"user":    `insert into app_erasure_requests(site_id,user_hash,status,requested_by,created_at,completed_at) values (7,null,'done','user:1',$1,$2)`,
+		"install": `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,created_at,completed_at) values (7,1,sha256('someone'),'done','user:1',$1,$2)`,
+	} {
+		for _, waited := range []time.Duration{0, 5 * time.Minute, time.Hour} {
+			t.Run(name+", "+waited.String(), func(t *testing.T) {
+				f := newFixture(t)
+				f.exec(t, erasure, now.Add(-2*time.Hour), now.Add(-110*time.Minute))
+				var items []appissues.FeedbackItem
+				for id, arrived := range map[string]time.Time{"cleared": now.Add(-3 * time.Hour), "details": now.Add(-3 * time.Hour), "after": now.Add(-100 * time.Minute)} {
+					f.event(t, id, f.issue, arrived)
+					items = append(items, appissues.FeedbackItem{SiteID: 7, At: now.Add(-waited), Message: id, EventID: id})
+				}
+				f.eventBody(t, 7, "details", now.Add(-3*time.Hour))
+				items = append(items, appissues.FeedbackItem{SiteID: 7, At: now.Add(-waited), Message: "cleared, of another user", EventID: "cleared", UserHash: user},
+					appissues.FeedbackItem{SiteID: 7, At: now.Add(-waited), Message: "unknown", EventID: "unknown"},
+					appissues.FeedbackItem{SiteID: 7, At: now.Add(-waited), Message: "no event"})
+				if err := appissues.NewFeedbackWriter(f.pool, 0).Write(t.Context(), items); err != nil {
+					t.Fatal(err)
+				}
+				var stored string
+				if err := f.pool.QueryRow(t.Context(), `select string_agg(message,', ' order by message collate "C") from app_feedback`).Scan(&stored); err != nil ||
+					stored != "after, details, no event, unknown" {
+					t.Errorf("stored: %s, %v", stored, err)
+				}
+			})
+		}
+	}
+}
+
+// The queries for the events of reports open no partition that is older than these events,
+// also with a plan that does not know the parameters.
+func TestFeedbackOpensNoOldPartitions(t *testing.T) {
+	f := newFixture(t)
+	now := time.Now()
+	if err := db.EnsureAppEventPartitions(t.Context(), f.pool, now.AddDate(0, -6, 0), now.AddDate(0, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	items := []appissues.FeedbackItem{{SiteID: 7, At: now, EventID: "a"}, {SiteID: 8, At: now.Add(-time.Hour), EventID: "b"}}
+	oldest := now.Add(-49 * time.Hour).UTC().Format("200601")
+	partition := regexp.MustCompile(` on (app_event\w*?_(\d{6})\w*)`)
+	conn, err := f.pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+		if _, err := conn.Exec(t.Context(), `set plan_cache_mode=`+mode); err != nil {
+			t.Fatal(err)
+		}
+		for name, query := range map[string]string{"cleared": appissues.ClearedEventsSQL, "late": appissues.LateEventsSQL} {
+			rows, _ := conn.Query(t.Context(), `explain `+query, appissues.EventsOf(items)...)
+			lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := strings.Join(lines, "\n")
+			read := partition.FindAllStringSubmatch(plan, -1)
+			if len(read) < 2 {
+				t.Errorf("%s, %s: no partitions of both tables in the plan:\n%s", name, mode, plan)
+			}
+			for _, p := range read {
+				if p[2] < oldest {
+					t.Errorf("%s, %s: opens %s:\n%s", name, mode, p[1], plan)
+				}
+			}
+		}
+	}
+	if _, err := conn.Exec(t.Context(), `reset plan_cache_mode`); err != nil {
+		t.Fatal(err)
 	}
 }
 

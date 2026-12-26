@@ -218,11 +218,23 @@ Identified mode alone never enables it. Anonymous mode does not automatically
 forbid an explicitly enabled recorder; ordinary historical replay reads remain
 blocked in anonymous mode because recordings can contain identity.
 
+The consent setting of a project has three values. **Automatic** (`auto`) records without
+asking, unless the page has `data-consent="required"`: then it waits for
+`supermetry.consent(true)`. **Always require consent** (`always`) waits for it on every page.
+`supermetry.optIn()` lifts an opt-out and is no consent. After an opt-out, a page that waits
+for consent needs a new `supermetry.consent(true)` before it is recorded again.
+**Never record** (`never`) records nobody, also with the project opt-in on: the script
+does not load the recorder, and the server refuses recordings.
+A page can be stricter than its project: with `data-replay="never"` on the script tag it is
+not recorded, and with `data-replay="always"` it waits for consent. Any other value than `auto`
+and `always`, also an empty one, works like `never`.
+
 Masking combines with OR. Sample, retention and quota settings use the smaller
 explicit cap; stricter project choices survive environment configuration. Settings
 responses expose configured/effective values, instance caps and restrictions;
 API updates that exceed instance policy are rejected. A zero sample rate disables
-all recording, including triggers. Triggers do not override the sampling ceiling.
+all recording, including triggers: the project counts as switched off, and the script
+does not load the recorder. Triggers do not override the sampling ceiling.
 Trigger-only recording is therefore not active: a visit is recorded in full or not
 at all, and the UI disables the trigger controls without rewriting stored values.
 
@@ -237,6 +249,9 @@ for the new settings, as when a page loads, and begins with a new snapshot of th
 the list this goes on in the recording of the same visit. A page asks at most three times
 until it is loaded again. Text that is still visible after the wait is in the new recording.
 A page that was recorded with masking is recorded without it only after the next page load.
+The same holds for a page that asked for the settings while masking was on and was not recorded.
+A page that waits for consent learns the settings only when the visitor agrees: text that is
+visible at that moment is recorded under the settings of that moment.
 Other settings do not end a running recording: retention and quota apply to it when
 the cleanup runs, and the sample rate is checked for every upload. A lower rate ends
 only the recordings that it no longer selects; a rate of zero ends all.
