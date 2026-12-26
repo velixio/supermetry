@@ -1,9 +1,11 @@
 package opencounters
 
 import (
+	"cmp"
 	"container/list"
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +24,10 @@ const (
 type ViewKey struct {
 	Key string
 	Day string
+}
+
+func compareViews(a, b ViewKey) int {
+	return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Day, b.Day))
 }
 
 type Store interface {
@@ -121,6 +127,8 @@ func (r *Recorder) removePassiveLocked(key string) {
 	}
 }
 
+// Flush loads the totals of some counters, and stores the views in several writes. After an
+// error the rest stays for the next one.
 func (r *Recorder) Flush(ctx context.Context) error {
 	r.flushMu.Lock()
 	defer r.flushMu.Unlock()
@@ -146,13 +154,11 @@ func (r *Recorder) Flush(ctx context.Context) error {
 		delete(r.cold, key)
 		r.removePassiveLocked(key)
 	}
-	rows := make(map[ViewKey]int64)
-	for key, views := range r.rows {
-		if _, stillCold := r.cold[key.Key]; stillCold {
-			continue
+	rows := make([]ViewKey, 0, len(r.rows))
+	for key := range r.rows {
+		if _, stillCold := r.cold[key.Key]; !stillCold {
+			rows = append(rows, key)
 		}
-		rows[key] = views
-		delete(r.rows, key)
 	}
 	r.mu.Unlock()
 	if len(cold) > 0 {
@@ -161,9 +167,6 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			r.mu.Lock()
 			for key := range selected {
 				r.queueColdLocked(key, selected[key])
-			}
-			for key, views := range rows {
-				r.rows[key] += views
 			}
 			r.mu.Unlock()
 			return err
@@ -180,17 +183,8 @@ func (r *Recorder) Flush(ctx context.Context) error {
 		}
 		r.mu.Unlock()
 	}
-	if len(rows) > 0 {
-		if err := r.store.Upsert(ctx, rows); err != nil {
-			r.mu.Lock()
-			for key, views := range rows {
-				r.rows[key] += views
-			}
-			r.mu.Unlock()
-			return err
-		}
-	}
-	return nil
+	slices.SortFunc(rows, compareViews)
+	return dbretry.StoreCounts(&r.mu, &r.rows, rows, func(rows map[ViewKey]int64) error { return r.store.Upsert(ctx, rows) })
 }
 
 func (r *Recorder) Run(ctx context.Context) error {
