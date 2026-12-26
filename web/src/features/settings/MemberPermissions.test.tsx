@@ -9,6 +9,8 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiProblem } from '@/lib/apiProblem'
+
 import { MembersPage, InvitationsPage } from './SettingsPages'
 import { privateRequest } from './privateApi'
 
@@ -195,5 +197,41 @@ describe('member permission requests', () => {
       orgId: 1, body: { email: 'late@example.test', role: 'editor', site_ids: [7], capabilities: ['replay.read'] },
     }))
     expect(await screen.findByText(/New invitation sent to late@example.test/)).toBeVisible()
+  })
+
+  it.each([
+    ['sent', 'Invitation sent to new@example.test.', false],
+    ['not_configured', 'Invitation for new@example.test created. This server does not send email: copy the link and pass it on.', true],
+    ['failed', 'Invitation for new@example.test created, but the email could not be sent. Copy the link and pass it on.', true],
+  ])('says what happened to the email of an invitation: %s', async (email, text, shown) => {
+    request.mockImplementation(async (method) => (method === 'GET' ? { data: [] } : { link: 'https://supermetry.example/invite?token=abc', email }) as never)
+    provider(<InvitationsPage orgId={1} actorRole="owner" sites={sites} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'new@example.test' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    expect(await screen.findByText(text)).toHaveAttribute('role', 'status')
+    expect(screen.queryAllByText('https://supermetry.example/invite?token=abc')).toHaveLength(shown ? 1 : 0)
+    expect(screen.getByRole('button', { name: 'Copy invitation link' })).toBeVisible()
+  })
+
+  const resend = async (revoke: () => Promise<unknown>) => {
+    request.mockImplementation(async (method) => (method === 'GET'
+      ? { data: [{ id: 9, email: 'late@example.test', role: 'viewer', site_ids: null, capabilities: [], billing_admin: false, expires_at: '2026-10-20T00:00:00Z' }] }
+      : method === 'POST' ? { link: 'https://supermetry.example/invite?token=new', email: 'failed' } : revoke()) as never)
+    provider(<InvitationsPage orgId={1} actorRole="owner" sites={sites} now={Date.parse('2026-10-17T12:00:00Z')} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Resend invitation to late@example.test' }))
+    expect(await screen.findByText('https://supermetry.example/invite?token=new')).toBeVisible()
+  }
+
+  it('shows the new link when the email of a resent invitation failed, also if the server has already revoked the old one', async () => {
+    await resend(() => Promise.reject(new ApiProblem(404)))
+    expect(await screen.findByText('Invitation for late@example.test created, but the email could not be sent. Copy the link and pass it on. The old link no longer works.')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the new link, and does not call the old one dead, when that could not be revoked', async () => {
+    await resend(() => Promise.reject(new ApiProblem(500, { detail: 'No.' })))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No.')
+    expect(screen.getByText('https://supermetry.example/invite?token=new')).toBeVisible()
+    expect(screen.queryByText(/old link/)).not.toBeInTheDocument()
   })
 })

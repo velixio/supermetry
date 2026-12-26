@@ -1,7 +1,7 @@
 import { pagesSettingsMembers } from '@/messages/pagesSettingsMembers'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
@@ -20,6 +20,7 @@ import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
 import { useReauth } from '@/lib/useReauth'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { ApiProblem } from '@/lib/apiProblem'
 import { activeLocale } from '@/lib/i18n/intl'
 import { uiFlows } from '@/messages/uiFlows'
 
@@ -48,6 +49,19 @@ type Invitation = {
   site_ids: number[] | null
   capabilities: string[]
   billing_admin: boolean
+}
+
+/** An older server says nothing about the email. */
+type CreatedInvitation = { link: string; email?: 'sent' | 'not_configured' | 'failed' }
+
+function createdNotice(created: CreatedInvitation, email: string): string | undefined {
+  const t = uiFlows.invitations
+  switch (created.email) {
+    case 'sent': return t.emailSent(email)
+    case 'not_configured': return t.emailNotConfigured(email)
+    case 'failed': return t.emailFailed(email)
+    default: return undefined
+  }
 }
 
 const roleRank: Record<MemberRole, number> = { viewer: 0, editor: 1, admin: 2, owner: 3 }
@@ -315,8 +329,12 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
     if (focusInvite) document.getElementById('invite-email')?.focus()
   }, [focusInvite])
   const queryClient = useQueryClient()
-  const [link, setLink] = useState('')
+  const [created, setCreated] = useState<CreatedInvitation | null>(null)
   const [notice, setNotice] = useState('')
+  const linkBox = useRef<HTMLDivElement>(null)
+  // Nobody gets the link by email, so it has to be seen, also after "Resend" further down the page.
+  const passOn = created?.email === 'not_configured' || created?.email === 'failed'
+  useEffect(() => { if (passOn) linkBox.current?.scrollIntoView?.({ block: 'center' }) }, [created, passOn])
   const [revoking, setRevoking] = useState<Invitation | null>(null)
   const [access, setAccess] = useState<MemberAccess>({ role: 'viewer', site_ids: null, capabilities: [] })
   const { copied, copy } = useCopyStatus()
@@ -328,15 +346,15 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
     enabled: canManage,
   })
   const createInvitation = (email: string, grant: MemberAccess) =>
-    privateRequest<{ link: string }>('POST', `/api/private/orgs/${orgId}/invitations`, {
+    privateRequest<CreatedInvitation>('POST', `/api/private/orgs/${orgId}/invitations`, {
       orgId,
       body: { email, role: grant.role, site_ids: grant.site_ids, capabilities: grant.capabilities },
     })
   const create = useMutation({
     mutationFn: (email: string) => createInvitation(email, access),
     onSuccess: (data, email) => {
-      setLink(data.link)
-      setNotice(uiFlows.invitations.sent(email))
+      setCreated(data)
+      setNotice(createdNotice(data, email) ?? uiFlows.invitations.sent(email))
       void queryClient.invalidateQueries({ queryKey: key })
     },
   })
@@ -344,6 +362,7 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
     mutationFn: (invitation: Invitation) => privateRequest<void>('DELETE', `/api/private/orgs/${orgId}/invitations/${invitation.id}`, { orgId }),
     onSuccess: (_, invitation) => {
       setRevoking(null)
+      setCreated(null)
       setNotice(uiFlows.invitations.revokedNotice(invitation.email))
       void queryClient.invalidateQueries({ queryKey: key })
     },
@@ -351,17 +370,23 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
   // A fresh invitation with the same access replaces the old link, which is then revoked.
   const resend = useMutation({
     mutationFn: async (invitation: Invitation) => {
-      const created = await createInvitation(invitation.email, { role: invitation.role, site_ids: invitation.site_ids ?? null, capabilities: invitation.capabilities ?? [] })
+      const answer = await createInvitation(invitation.email, { role: invitation.role, site_ids: invitation.site_ids ?? null, capabilities: invitation.capabilities ?? [] })
+      // Shown at once: the new link works, also if the old one cannot be revoked.
+      setCreated(answer)
+      setNotice(createdNotice(answer, invitation.email) ?? '')
       if (!invitation.revoked_at && !invitation.accepted_at) {
-        await privateRequest<void>('DELETE', `/api/private/orgs/${orgId}/invitations/${invitation.id}`, { orgId })
+        // The server revokes it itself, unless the email failed. Then it is not found here.
+        await privateRequest<void>('DELETE', `/api/private/orgs/${orgId}/invitations/${invitation.id}`, { orgId }).catch((error: unknown) => {
+          if (!(error instanceof ApiProblem && error.status === 404)) throw error
+        })
       }
-      return created
+      return answer
     },
-    onSuccess: (data, invitation) => {
-      setLink(data.link)
-      setNotice(uiFlows.invitations.resent(invitation.email))
-      void queryClient.invalidateQueries({ queryKey: key })
+    onSuccess: (answer, invitation) => {
+      const text = createdNotice(answer, invitation.email)
+      setNotice(text ? `${text} ${uiFlows.invitations.oldLink}` : uiFlows.invitations.resent(invitation.email))
     },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
   })
   if (!canManage) return <p role="alert">{pagesSettingsMembers.invitations.unauthorized}</p>
   const list = invitations.data?.data ?? []
@@ -375,6 +400,7 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
               event.preventDefault()
               const form = event.currentTarget
               setNotice('')
+              setCreated(null)
               create.mutate(String(new FormData(form).get('email') ?? '').trim(), { onSuccess: () => form.reset() })
             }}
           >
@@ -405,9 +431,10 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
             <Button className="self-start" type="submit" disabled={create.isPending}>{create.isPending ? uiFlows.common.saving : pagesSettingsMembers.invitations.invite}</Button>
           </form>
           {notice ? <Notice>{notice}</Notice> : null}
-          {link ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button className="self-start" variant="outline" onClick={() => void copy(link)}>{uiFlows.invitations.copyLink}</Button>
+          {created ? (
+            <div ref={linkBox} className="flex min-w-0 flex-wrap items-center gap-3">
+              {passOn ? <code dir="ltr" className="min-w-0 basis-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs select-all" aria-label={uiFlows.invitations.link}>{created.link}</code> : null}
+              <Button className="self-start" variant="outline" onClick={() => void copy(created.link)}>{uiFlows.invitations.copyLink}</Button>
               {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
             </div>
           ) : null}
@@ -434,7 +461,7 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {state === 'pending' || state === 'expired' ? (
-                      <Button size="sm" variant="outline" aria-label={uiFlows.invitations.resendAria(invitation.email)} disabled={resend.isPending} onClick={() => { setNotice(''); resend.mutate(invitation) }}>
+                      <Button size="sm" variant="outline" aria-label={uiFlows.invitations.resendAria(invitation.email)} disabled={resend.isPending} onClick={() => { setNotice(''); setCreated(null); resend.mutate(invitation) }}>
                         {uiFlows.invitations.resend}
                       </Button>
                     ) : null}

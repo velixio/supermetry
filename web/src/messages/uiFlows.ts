@@ -177,6 +177,11 @@ export const uiFlows = {
   },
   invitations: {
     sent: fmt('Invitation for {email} created. Copy its link if email is not set up.', (email: string) => ({ email })),
+    emailSent: fmt('Invitation sent to {email}.', (email: string) => ({ email })),
+    emailNotConfigured: fmt('Invitation for {email} created. This server does not send email: copy the link and pass it on.', (email: string) => ({ email })),
+    emailFailed: fmt('Invitation for {email} created, but the email could not be sent. Copy the link and pass it on.', (email: string) => ({ email })),
+    oldLink: 'The old link no longer works.',
+    link: 'Invitation link',
     copyLink: 'Copy invitation link',
     heading: 'Sent invitations',
     empty: 'No invitations yet.',
