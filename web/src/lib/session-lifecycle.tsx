@@ -161,8 +161,12 @@ export function createSessionLifecycle(deps: Dependencies) {
     // clone(): after it, Chromium no longer shows the body to developer tools and browser tests.
     let spare = input
     if (read && mayRepeat && method === 'POST' && input instanceof Request) {
+      const before = epoch
       const body = await input.text()
-      const withBody = () => new Request(input, { body })
+      if (before !== epoch) throw aborted()
+      // Without a body there is nothing to add, and an empty one would get a Content-Type.
+      const added = input.bodyUsed ? { method, body } : { method }
+      const withBody = () => new Request(input, added)
       spare = withBody()
       input = withBody()
     }

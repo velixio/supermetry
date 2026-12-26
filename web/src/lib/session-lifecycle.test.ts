@@ -449,6 +449,36 @@ describe('a new session in the same browser', () => {
       expect(sent).toEqual([['first', '{"site_id":7}'], ['second', '{"site_id":7}']])
       expect(replace).not.toHaveBeenCalled()
     })
+    it('does not send a read whose body arrives after the session has ended, even if the page is active again', async () => {
+      const { session, fetch } = shows(async () => Response.json(me(1)))
+      await session.fetch('/api/private/me')
+      const request = new Request('http://localhost/api/private/query', { method: 'POST', body: '{"site_id":7}' })
+      let arrive!: (body: string) => void
+      vi.spyOn(request, 'text').mockReturnValue(new Promise((resolve) => { arrive = resolve }))
+      const answer = session.fetch(request)
+      const refused = expect(answer).rejects.toMatchObject({ name: 'AbortError' })
+      session.resetAfterLogin()
+      expect(session.getStatus()).toBe('active')
+      fetch.mockClear()
+      arrive('{"site_id":7}')
+      await refused
+      expect(fetch).not.toHaveBeenCalled()
+    })
+    it('sends a Request that the options turn into a reading POST', async () => {
+      const { session, fetch } = shows(async () => Response.json(me(1)))
+      const sent: Request[] = []
+      fetch.mockImplementation(async (input, init) => { sent.push(new Request(input, init)); return Response.json([]) })
+      await session.fetch(new Request('http://localhost/api/private/query'), { method: 'POST', body: '{"site_id":7}' })
+      expect(sent[0]!.method).toBe('POST')
+      expect(await sent[0]!.text()).toBe('{"site_id":7}')
+    })
+    it('adds no Content-Type to a reading POST without a body', async () => {
+      const { session, fetch } = shows(async () => Response.json(me(1)))
+      await session.fetch(new Request('http://localhost/api/private/query', { method: 'POST' }))
+      const sent = fetch.mock.calls[0]![0] as Request
+      expect(sent.method).toBe('POST')
+      expect(sent.headers.has('Content-Type')).toBe(false)
+    })
     // Chromium shows no body of a cloned request to developer tools and browser tests.
     it('sends a reading POST without cloning it, with its headers and its abort signal', async () => {
       const { session, fetch } = shows(async () => Response.json(me(1)))
