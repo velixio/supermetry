@@ -24,6 +24,8 @@ declare global {
       _replay?: ReplayConfig;
       _replayTrigger?: string;
       _replayDenied?: number | boolean;
+      // This page load has had a recording with masking.
+      _replayMasked?: boolean;
       _replayConsent?: boolean;
       _allowed?: () => boolean;
       _replayStop?: () => void;
@@ -109,6 +111,16 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
   }
   if (!allowed(supermetry)) {
     supermetry._replay = undefined;
+    return;
+  }
+
+  // What the visitor has typed under masking can still be on the page. So the page is recorded
+  // without masking only after the next page load. The mark is on the page, because the tracker
+  // loads a new recorder when the visitor withdraws the consent and gives it again.
+  if (startConfig.mask) supermetry._replayMasked = true;
+  else if (supermetry._replayMasked) {
+    // Nothing ends this quiet: _replay stays set, so the tracker loads no other recorder.
+    supermetry._replayStop = undefined;
     return;
   }
 

@@ -82,10 +82,12 @@ test.afterAll(async () => {
   if (folder) rmSync(folder, { recursive: true })
 })
 
-test('a page that stays open is recorded with the new settings after masking was switched on', async ({ page }) => {
+test('a page that stays open is recorded with the new settings after masking was switched on, and quiet after it was switched off', async ({ page }) => {
   test.setTimeout(180_000)
   await start()
   const statuses: number[] = []
+  let starts = 0
+  page.on('request', (request) => { if (/\/(api\/replay\/start|s)$/.test(new URL(request.url()).pathname)) starts += 1 })
   page.on('response', (response) => { if (/\/(api\/replay\/chunk|c)$/.test(new URL(response.url()).pathname)) statuses.push(response.status()) })
   await page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }))
   await page.clock.install()
@@ -122,6 +124,29 @@ test('a page that stays open is recorded with the new settings after masking was
   expect(after.text).not.toMatch(/second-text|third-text|fourth-text/)
   expect(after.text.slice(before.text.length)).not.toContain('first-text')
   expect(statuses.filter((status) => status === 403)).toHaveLength(1)
+
+  // Masking is switched off again. This page load has been recorded with masking, so it stays quiet.
+  query(`update sites set settings=jsonb_set(settings,'{replay,mask}','false')`)
+  await page.waitForTimeout(35_000)
+  await show('fifth-text')
+  await page.getByLabel('Name').press('c')
+  await expect(async () => {
+    await page.clock.runFor(2_000)
+    expect([statuses.filter((status) => status === 403).length, starts]).toEqual([2, 3])
+  }).toPass({ timeout: 60_000, intervals: [100] })
+  const masked = recording()
+  await show('sixth-text')
+  for (let i = 0; i < 12; i++) {
+    await page.getByLabel('Name').press('End')
+    await page.clock.runFor(10_000)
+  }
+  expect(starts).toBe(3)
+  expect(recording().text).toBe(masked.text)
+  expect(masked.text.slice(before.text.length)).not.toMatch(/(first|fifth|sixth)-text/)
+
+  // The next page load is recorded without masking.
+  await page.goto(`${server}/shop`)
+  await live(page, () => recording().text.slice(masked.text.length).includes('first-text'))
   // One entry for the visit.
   await expect.poll(() => query('select count(*) from replay_sessions'), { timeout: 15_000 }).toBe('1')
 })

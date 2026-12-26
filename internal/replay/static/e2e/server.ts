@@ -11,6 +11,9 @@ let failCSSPut = false;
 let answers: number[] = [];
 let refused: Array<{ status: number; at: number }> = [];
 
+// How late the requests of the recorder arrive and are answered, in milliseconds.
+const delay = Number(process.env.REPLAY_TEST_DELAY ?? 0);
+
 const root = import.meta.dir + "/../../../tracker";
 const tracker = await Bun.file(root + "/tracker.full.min.js").text();
 
@@ -33,78 +36,86 @@ function fixture(pathname: string): Response {
 
 Bun.serve({
   hostname: "127.0.0.1",
-  port: 4177,
+  port: Number(process.env.REPLAY_TEST_PORT ?? 4177),
   async fetch(request) {
-    const url = new URL(request.url);
-    if (url.pathname === "/health") return new Response("ok");
-    if (url.pathname === "/tracker.js") {
-      return new Response(tracker, { headers: { "Content-Type": "application/javascript" } });
-    }
-    if (url.pathname === "/replay.js") {
-      const file = Bun.file(import.meta.dir + "/../dist/replay.js");
-      return file.exists() ? new Response(file, { headers: { "Content-Type": "application/javascript" } }) : new Response("missing", { status: 404 });
-    }
-    if (url.pathname === "/api/replay/start" && request.method === "POST") {
-      starts++;
-      const body = await request.json() as { u?: string; c?: boolean };
-      started.push(body);
-      const { status, ...changed } = settings.shift() ?? {};
-      if (status) return new Response(null, { status });
-      failCSSPut = body.u?.includes("/css-fail") ?? false;
-      const mode = body.u?.includes("/trigger") ? "trigger" : "full";
-      return Response.json({
-        m: mode,
-        v: "test-policy",
-        mask: body.u?.includes("/masked") ?? false,
-        t: { e: true, r: true, u: body.u?.includes("/url-spa") ? ["*checkout*"] : [], x: !body.u?.includes("/manual-off") },
-        ...changed,
-      });
-    }
-    if (url.pathname === "/api/replay/chunk" && request.method === "POST") {
-      const compressed = new Uint8Array(await request.arrayBuffer());
-      const status = answers.shift();
-      if (status !== undefined) {
-        refused.push({ status, at: Date.now() });
-        return status ? new Response(null, { status }) : Response.error();
-      }
-      uploads.push({
-        text: new TextDecoder().decode(Bun.gunzipSync(compressed)),
-        trigger: url.searchParams.get("t"),
-        page: url.searchParams.get("p"),
-        sequence: url.searchParams.get("q"),
-        version: url.searchParams.get("v"),
-      });
-      return new Response(null, { status: 202 });
-    }
-    if (url.pathname.startsWith("/api/replay/css/") && request.method === "PUT") {
-      const compressed = new Uint8Array(await request.arrayBuffer());
-      cssPuts.push({
-        hash: url.pathname.slice("/api/replay/css/".length),
-        text: new TextDecoder().decode(Bun.gunzipSync(compressed)),
-      });
-      return new Response(null, { status: url.searchParams.get("s") === "abc123def456" && !failCSSPut ? 201 : 503 });
-    }
-    if (url.pathname === "/test/reset" && request.method === "POST") {
-      uploads = [];
-      starts = 0;
-      started = [];
-      settings = [];
-      cssPuts = [];
-      failCSSPut = false;
-      answers = [];
-      refused = [];
-      return new Response(null, { status: 204 });
-    }
-    if (url.pathname === "/test/state") return Response.json({ uploads, starts, started, cssPuts, refused });
-    if (url.pathname === "/test/answers" && request.method === "POST") {
-      answers = await request.json() as number[];
-      return new Response(null, { status: 204 });
-    }
-    if (url.pathname === "/test/settings" && request.method === "POST") {
-      settings = await request.json() as typeof settings;
-      return new Response(null, { status: 204 });
-    }
-    if (["/full", "/full/masked", "/full/css", "/full/css-fail", "/trigger", "/save-data", "/consent-always", "/trigger/manual-off", "/trigger/url-spa", "/trigger/huge"].includes(url.pathname)) return fixture(url.pathname);
-    return new Response("not found", { status: 404 });
+    if (!delay || !new URL(request.url).pathname.startsWith("/api/")) return answer(request);
+    await Bun.sleep(delay);
+    const response = await answer(request);
+    await Bun.sleep(delay);
+    return response;
   },
 });
+
+async function answer(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname === "/health") return new Response("ok");
+  if (url.pathname === "/tracker.js") {
+    return new Response(tracker, { headers: { "Content-Type": "application/javascript" } });
+  }
+  if (url.pathname === "/replay.js") {
+    const file = Bun.file(import.meta.dir + "/../dist/replay.js");
+    return file.exists() ? new Response(file, { headers: { "Content-Type": "application/javascript" } }) : new Response("missing", { status: 404 });
+  }
+  if (url.pathname === "/api/replay/start" && request.method === "POST") {
+    starts++;
+    const body = await request.json() as { u?: string; c?: boolean };
+    started.push(body);
+    const { status, ...changed } = settings.shift() ?? {};
+    if (status) return new Response(null, { status });
+    failCSSPut = body.u?.includes("/css-fail") ?? false;
+    const mode = body.u?.includes("/trigger") ? "trigger" : "full";
+    return Response.json({
+      m: mode,
+      v: "test-policy",
+      mask: body.u?.includes("/masked") ?? false,
+      t: { e: true, r: true, u: body.u?.includes("/url-spa") ? ["*checkout*"] : [], x: !body.u?.includes("/manual-off") },
+      ...changed,
+    });
+  }
+  if (url.pathname === "/api/replay/chunk" && request.method === "POST") {
+    const compressed = new Uint8Array(await request.arrayBuffer());
+    const status = answers.shift();
+    if (status !== undefined) {
+      refused.push({ status, at: Date.now() });
+      return status ? new Response(null, { status }) : Response.error();
+    }
+    uploads.push({
+      text: new TextDecoder().decode(Bun.gunzipSync(compressed)),
+      trigger: url.searchParams.get("t"),
+      page: url.searchParams.get("p"),
+      sequence: url.searchParams.get("q"),
+      version: url.searchParams.get("v"),
+    });
+    return new Response(null, { status: 202 });
+  }
+  if (url.pathname.startsWith("/api/replay/css/") && request.method === "PUT") {
+    const compressed = new Uint8Array(await request.arrayBuffer());
+    cssPuts.push({
+      hash: url.pathname.slice("/api/replay/css/".length),
+      text: new TextDecoder().decode(Bun.gunzipSync(compressed)),
+    });
+    return new Response(null, { status: url.searchParams.get("s") === "abc123def456" && !failCSSPut ? 201 : 503 });
+  }
+  if (url.pathname === "/test/reset" && request.method === "POST") {
+    uploads = [];
+    starts = 0;
+    started = [];
+    settings = [];
+    cssPuts = [];
+    failCSSPut = false;
+    answers = [];
+    refused = [];
+    return new Response(null, { status: 204 });
+  }
+  if (url.pathname === "/test/state") return Response.json({ uploads, starts, started, cssPuts, refused });
+  if (url.pathname === "/test/answers" && request.method === "POST") {
+    answers = await request.json() as number[];
+    return new Response(null, { status: 204 });
+  }
+  if (url.pathname === "/test/settings" && request.method === "POST") {
+    settings = await request.json() as typeof settings;
+    return new Response(null, { status: 204 });
+  }
+  if (["/full", "/full/masked", "/full/css", "/full/css-fail", "/trigger", "/save-data", "/consent-always", "/trigger/manual-off", "/trigger/url-spa", "/trigger/huge"].includes(url.pathname)) return fixture(url.pathname);
+  return new Response("not found", { status: 404 });
+}

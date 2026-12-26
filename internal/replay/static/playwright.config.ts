@@ -1,14 +1,16 @@
 import { defineConfig } from "@playwright/test";
 
+const server = `http://127.0.0.1:${process.env.REPLAY_TEST_PORT ?? 4177}`;
+
 export default defineConfig({
   testDir: "./e2e",
   // A test.only that was left in a file would leave out all the others.
   forbidOnly: !!process.env.CI,
   fullyParallel: false,
   workers: 1,
-  timeout: 15_000,
+  timeout: 30_000,
   use: {
-    baseURL: "http://127.0.0.1:4177",
+    baseURL: server,
     browserName: "chromium",
     headless: true,
     trace: "retain-on-failure",
@@ -16,7 +18,7 @@ export default defineConfig({
   },
   webServer: {
     command: "bun run e2e/server.ts",
-    url: "http://127.0.0.1:4177/health",
+    url: `${server}/health`,
     reuseExistingServer: false,
   },
 });
