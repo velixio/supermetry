@@ -31,6 +31,40 @@ describe('English catalogues', () => {
   })
 })
 
+const buttonNames = [
+  ['uiFlows.invitations', 'resend', 'resendAria'],
+  ['uiFlows.invitations', 'revoke', 'revokeAria'],
+  ['uiFlows.members', 'remove', 'removeAria'],
+  ['uiFlows.admin', 'signInAs', 'signInAsAria'],
+  ['uiAccount.sessions', 'revoke', 'revokeAria'],
+  ['uiAccount.sessions', 'revoke', 'revokeCurrent'],
+  ['uiSettings.mcp', 'copy', 'blockLabel'],
+  ['uiAlerts.channels', 'test', 'sendTest'],
+  ['mainGithubStars', 'copy', 'copyLabel'],
+  ['appsMoreIssues.comments', 'delete', 'deleteLabel'],
+  ['appsMoreIssues.merge', 'unmerge', 'unmergeLabel'],
+  ['dashboardView', 'viewAll', 'viewAllLabel'],
+  ['mainLinks', 'pixelOpen', 'pixelOpenLabel'],
+  ['pagesSiteSites.list', 'delete', 'deleteLabel'],
+] as const
+
+it.each(['en', ...Object.keys(languages)])('%s includes the visible button label in its accessible name', (code) => {
+  const message = (key: string) => {
+    const value = code === 'en' ? english.get(key)?.english : languages[code]![key]
+    expect(typeof value, key).toBe('string')
+    return String(value).toLocaleLowerCase(code)
+  }
+  for (const [group, label, name] of buttonNames) {
+    const key = `${group}.${name}`
+    expect.soft(message(key), key).toContain(message(`${group}.${label}`))
+  }
+  for (const key of english.keys()) {
+    if (!key.endsWith('Named')) continue
+    const label = key.slice(0, -'Named'.length)
+    if (english.has(label)) expect.soft(message(key), key).toContain(message(label))
+  }
+})
+
 describe.each(Object.keys(languages))('%s', (code) => {
   const flat = languages[code]!
 

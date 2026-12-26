@@ -92,6 +92,29 @@ describe('live stream in the dashboard', () => {
     unmount()
   })
 
+  it('keeps both refreshed counts after eight hours asleep with only the header open', async () => {
+    const client = new QueryClient()
+    const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result, unmount } = renderHook(() => {
+      useLiveStream(scope)
+      return useLiveSummary(scope.siteId).data
+    }, { wrapper })
+    await wait(10)
+    await send('snapshot', wholeSnapshot(7, 1))
+    const connection = server.last
+    act(() => setHidden(true))
+    vi.setSystemTime(Date.now() + 8 * 3_600_000)
+    polled = 99
+    act(() => setHidden(false))
+    await wait()
+    expect(pagePolls()).toBe(0)
+    expect(result.current).toEqual({ active_visitors: 99, visitors_last_30m: 99 })
+    await send('event', { site_id: 7, items: [activity('/new')], skipped: 0 })
+    expect(server.last).toBe(connection)
+    expect(result.current).toEqual({ active_visitors: 99, visitors_last_30m: 99 })
+    unmount()
+  })
+
   it('updates the summary from frames that carry only the two counts (anonymous tracking)', async () => {
     const { result, unmount } = await live()
     const before = result.current.page

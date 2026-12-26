@@ -186,7 +186,7 @@ from combined group by day order by day`
 func (e *Exporter) writeDimension(ctx context.Context, archive *archive, item dimension, siteID int32, from, to time.Time) error {
 	value := `case
 when r.dim=3 then case when r.value_id=0 then '' else chr(r.value_id/256)||chr(r.value_id%256) end
-when r.dim=6 then case r.value_id when 1 then 'desktop' when 2 then 'mobile' when 3 then 'tablet' else '' end
+when r.dim=6 then case r.value_id when 0 then 'desktop' when 1 then 'mobile' when 2 then 'tablet' else '' end
 else coalesce((select value from dict where kind=$5 and id=r.value_id),'') end`
 	kindID := int16(0)
 	if item.kind != nil {

@@ -43,7 +43,8 @@ func TestExporterWritesCompleteZIP(t *testing.T) {
 		insert into dict(kind,id,value) overriding system value values
 		  (0,101,'/pricing'),(2,201,'google'),(7,301,'signup');
 		insert into rollup_day_dim(site_id,day,dim,value_id,visitors,visits,pageviews,bounces,duration_ms,engagement_ms,scroll_sum,scroll_n)
-		values (7,'2026-10-02',1,101,2,2,5,1,9000,0,0,0);
+		values (7,'2026-10-02',1,101,2,2,5,1,9000,0,0,0),
+		       (7,'2026-10-02',6,0,1,1,1,1,0,0,0,0),(7,'2026-10-02',6,1,2,2,2,2,0,0,0,0),(7,'2026-10-02',6,2,3,3,3,3,0,0,0,0);
 		insert into custom_closed(site_id,day,visitor_id,name_id,path_id,source_id,medium_id,campaign_id,utm_content_id,utm_term_id,country,browser_id,os_id,device,entry_path,exit_path,props,revenue_micros,revenue_currency)
 		values (7,'2026-10-02',99,301,101,201,0,0,0,0,'US',0,0,1,101,101,'{"plan":"pro"}',2500000,'USD')
 	`); err != nil {
@@ -78,6 +79,12 @@ func TestExporterWritesCompleteZIP(t *testing.T) {
 	daily := readCSV(t, archive.File[0])
 	if got, want := daily, [][]string{{"day", "visitors", "visits", "pageviews", "bounces", "visit_duration_s"}, {"2026-10-01", "2", "2", "5", "1", "9"}, {"2026-10-02", "3", "4", "8", "1", "12"}}; !slices.EqualFunc(got, want, slices.Equal[[]string]) {
 		t.Fatalf("daily_totals.csv = %v, want %v", got, want)
+	}
+	devices := readCSV(t, archive.File[slices.Index(wantNames, "devices.csv")])
+	for i, want := range []string{"desktop 1", "mobile 2", "tablet 3"} {
+		if len(devices) != 4 || devices[i+1][1]+" "+devices[i+1][2] != want {
+			t.Fatalf("devices.csv = %v, want %s in row %d", devices, want, i+1)
+		}
 	}
 	custom := readCSV(t, archive.File[len(archive.File)-2])
 	if len(custom) != 2 || custom[1][1] != "signup" || custom[1][3] != `{"plan": "pro"}` {
