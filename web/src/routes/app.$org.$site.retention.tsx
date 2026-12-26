@@ -7,6 +7,9 @@ import { parseDashboardSearch, parseFilters, removeFilter, replaceFilters, resol
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { GoalFilterPage } from '@/features/goals/GoalFilterNotice'
+import { isGoalFilter } from '@/features/goals/goalNames'
+import { pagesReportRetention } from '@/messages/pagesReportRetention'
 
 function parseRetentionSearch(value: unknown) {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -40,6 +43,7 @@ function RetentionRoute() {
     <>
       <FilterBar
         dropped={dropped}
+        goals={false}
         filters={filters}
         invalidNotice={en.dashboard.invalidFilter}
         onRemove={(index) => void navigate({ search: { ...search, ...removeFilter(search, index) } })}
@@ -55,6 +59,9 @@ function RetentionRoute() {
       />
     </>
   )
+
+  // The server answers this report only without a filter by a goal.
+  if (filters.some(isGoalFilter)) return <GoalFilterPage title={pagesReportRetention.page.title} toolbar={toolbar} problem="unsupported" />
 
   return (
     <div className="flex min-w-0 flex-col gap-3">

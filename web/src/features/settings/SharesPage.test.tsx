@@ -96,6 +96,14 @@ describe('share settings expiry', () => {
     expect(await screen.findByRole('button', { name: 'Copy embed code' })).toBeVisible()
   })
 
+  it('names the theme of a link instead of showing its identifier', async () => {
+    vi.mocked(privateRequest).mockImplementation(async (_method, path) => (path.endsWith('/shares')
+      ? { data: [{ id: 3, slug: 'shr_1', created_at: '2026-10-01T00:00:00Z', config: { sections: ['sources', 'pages'], filters: [], theme: 'system' } }] }
+      : { data: [] }) as never)
+    renderPage()
+    expect(await screen.findByText('2 sections · system theme')).toBeVisible()
+  })
+
   it('submits a saved segment as the locked scope', async () => {
     vi.mocked(privateRequest).mockImplementation(async (method, path) => {
       if (method === 'GET' && path.endsWith('/segments')) return [{ id: 17, name: 'Paid visitors' }] as never

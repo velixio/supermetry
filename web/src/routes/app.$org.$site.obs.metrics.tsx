@@ -17,7 +17,7 @@ function MetricsRoute() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader description={t.description} title={t.title} />
-      <MetricExplorer siteId={site.id} timezone={site.timezone ?? 'UTC'} />
+      <MetricExplorer org={org} site={slug} siteId={site.id} timezone={site.timezone ?? 'UTC'} />
     </div>
   )
 }

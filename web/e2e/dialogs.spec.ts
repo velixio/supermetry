@@ -557,7 +557,7 @@ test('after an app key and a saved channel the focus stays on the page, and a fa
   await page.getByLabel(/name/i).first().fill(`Focus app ${run}`)
   await button(page, 'Create app').click()
   await button(page.getByRole('dialog'), 'Close').click()
-  await expect(page).toHaveURL(/settings\/app$/)
+  await expect(page).toHaveURL(/settings\/installation$/)
   await expect(page.locator('main form').first()).toBeVisible()
   await expect.poll(focused).toBe('H1')
 

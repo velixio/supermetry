@@ -11,6 +11,7 @@ import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { buildRecipes, parseSnippet } from '@/features/settings/installRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
 import { InstallTroubleshooting } from '@/features/sites/InstallStatus'
+import { LocalServerNotice } from '@/features/sites/LocalServerNotice'
 import { RefusedHosts } from '@/features/sites/RefusedHosts'
 import { takeCreated } from '@/features/sites/justCreated'
 import type { ManagedSite } from '@/features/sites/types'
@@ -87,6 +88,7 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
         <h2 ref={heading} tabIndex={-1} id="install-step-title" className="outline-none text-lg font-semibold">{text.title}</h2>
         <p className="text-sm text-muted-foreground">{text.description}</p>
       </div>
+      <LocalServerNotice snippet={snippet.data?.snippet} allowedHosts={status.data?.allowed_hosts} />
       <div className="max-w-full overflow-x-auto pb-1">
         <SegmentedControl
           aria-label={text.tabsLabel}

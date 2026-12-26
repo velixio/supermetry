@@ -2,13 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
+import { AuthorizationProvider } from '@/lib/authorization'
 import { settle } from '@/test/settle'
 
 import type { AppIssueRow } from './api'
 
+/** For an owner of the organization. */
 export function renderWithQuery(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(<QueryClientProvider client={client}>{children}</QueryClientProvider>)
+  return render(<QueryClientProvider client={client}><AuthorizationProvider membership={{ role: 'owner' }}>{children}</AuthorizationProvider></QueryClientProvider>)
 }
 
 /** Like renderWithQuery, and waits until the component has its data. */

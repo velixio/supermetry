@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { authProblemMessage } from '@/features/auth/api'
+import { dataErrors } from '@/messages/dataErrors'
 import { serverErrors } from '@/messages/serverErrors'
 
 import { ApiProblem, readApiProblem, retryQuery } from './apiProblem'
@@ -78,5 +79,18 @@ describe('a range before the raw data still kept', () => {
     const problem = await readApiProblem(Response.json({ status: 400, detail: 'date range must start on 2026-10-01 or later', available_from: '2026-10-01' }, { status: 400 }))
     expect(problem.available_from).toBe('2026-10-01')
     expect(problem.message).toBe('Data for this view is available from Oct 1, 2026. Older raw data is no longer kept.')
+  })
+})
+
+describe('a filter by a goal that the server cannot use', () => {
+  const text = async (detail: string) => (await readApiProblem(new Response(JSON.stringify({ detail }), { status: 400 }))).message
+
+  it.each([
+    ['invalid filter "goal_id"', 'This goal no longer exists.'],
+    ['invalid filter "goal_id": revenue metrics require an event goal', dataErrors.goalFilter.needsEvent],
+    ['invalid filter "goal_id": custom event queries require an event goal', dataErrors.goalFilter.needsEvent],
+    ['invalid filter "page"', 'invalid filter "page"'],
+  ])('is said in the language of the dashboard: %s', async (detail, message) => {
+    expect(await text(detail)).toBe(message)
   })
 })

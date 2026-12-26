@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderAuthorized as render } from '@/test/authorization'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const { post, stats } = vi.hoisted(() => ({ post: vi.fn(), stats: { data: undefined as unknown, isError: false, isPending: false } }))

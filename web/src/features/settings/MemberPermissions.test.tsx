@@ -9,6 +9,7 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderWithRouter } from '@/features/onboarding/testUtils'
 import { MembersPage, InvitationsPage } from './SettingsPages'
 import { privateRequest } from './privateApi'
 
@@ -167,6 +168,12 @@ describe('member permission requests', () => {
     expect(await screen.findByText('Alex was removed.')).toBeVisible()
   })
 
+  it('leads from a list with nobody else to the invitations', async () => {
+    request.mockResolvedValue({ data: [{ user_id: 1, name: 'Me', email: 'me@example.test', role: 'owner', site_ids: null, capabilities: [], billing_admin: false }] } as never)
+    await renderWithRouter(<MembersPage orgId={1} orgSlug="acme" orgName="Acme" actorRole="owner" sites={sites} currentUserId={1} />)
+    expect(await screen.findByRole('link', { name: 'Invite teammate' })).toHaveAttribute('href', '/app/acme/settings/invites')
+  })
+
   it('lets a viewer leave, and explains the last-owner rule', async () => {
     const { ApiProblem } = await import('@/lib/apiProblem')
     request.mockRejectedValueOnce(new ApiProblem(409, { detail: 'the last owner cannot leave' }))
@@ -189,6 +196,10 @@ describe('member permission requests', () => {
     expect(screen.getByRole('button', { name: 'Copy invitation link' })).toBeVisible()
 
     expect(await screen.findByText('Expired')).toBeVisible()
+    // The names of the role and the permission, not their identifiers.
+    expect(screen.getByText('late@example.test · Editor')).toBeVisible()
+    expect(screen.getByText(/Watch replays/, { selector: 'p' })).toBeVisible()
+    expect(document.body).not.toHaveTextContent('replay.read')
     expect(screen.queryByRole('button', { name: 'Revoke invitation for late@example.test' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Resend invitation to late@example.test' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('POST', '/api/private/orgs/1/invitations', {

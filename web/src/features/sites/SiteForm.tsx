@@ -147,7 +147,7 @@ export function SiteForm({
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="supermetry.com…"
+            placeholder="example.com…"
             value={domains}
             onChange={(event) => setDomains(event.target.value)}
             aria-invalid={Boolean(domainError) || undefined}

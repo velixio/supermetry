@@ -6,6 +6,9 @@ import { DatePicker } from '@/components/DatePicker'
 import { FilterBar } from '@/components/FilterBar'
 import { Button } from '@/components/ui/button'
 import { RevenueReport } from '@/features/revenue/RevenueReport'
+import { GoalFilterPage } from '@/features/goals/GoalFilterNotice'
+import { useGoalFilterProblem } from '@/features/goals/goalNames'
+import { pagesReportRevenue } from '@/messages/pagesReportRevenue'
 import { dashboardSearch, parseFilters, removeFilter, replaceFilters, resolveRange } from '@/lib/search'
 import { en } from '@/messages/en'
 
@@ -24,6 +27,8 @@ function RevenueRoute() {
   const me = useMe()
   const membership = me.data?.memberships.find((item) => item.org.slug === org)
   const site = membership?.sites.find((item) => item.slug === siteSlug || item.public_id === siteSlug || String(item.id) === siteSlug)
+  const { filters, dropped } = parseFilters(search.f)
+  const goalProblem = useGoalFilterProblem(site?.id ?? 0, site ? filters : [], 'event')
   if (!site) return null
 
   if (site.revenue_currency_state !== 'configured' || !site.revenue_currency) {
@@ -40,7 +45,6 @@ function RevenueRoute() {
     </PageContainer>
   }
 
-  const { filters, dropped } = parseFilters(search.f)
   const timezone = site.timezone || 'UTC'
   const toolbar = (
     <>
@@ -56,6 +60,8 @@ function RevenueRoute() {
       <DatePicker showCompare timezone={timezone} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: next })} />
     </>
   )
+
+  if (goalProblem) return <GoalFilterPage title={pagesReportRevenue.title} toolbar={toolbar} problem={goalProblem} />
 
   return <div className="flex min-w-0 flex-col gap-3">
     <RevenueReport

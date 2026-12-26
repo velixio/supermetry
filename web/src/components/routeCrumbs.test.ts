@@ -23,6 +23,20 @@ describe('buildCrumbs', () => {
     expect(labels('/app/acme/desk/releases', appMembership)).toEqual(['Releases'])
     expect(labels('/app/acme/desk/settings/app', appMembership)).toEqual(['Settings', 'App'])
   })
+  it('names every page of an app, its settings, the organization and the administration, never with a part of the address', () => {
+    expect(labels('/app/acme/desk/obs/logs', appMembership)).toEqual(['Logs'])
+    expect(labels('/app/acme/desk/obs/metrics', appMembership)).toEqual(['Metrics'])
+    expect(labels('/app/acme/desk/performance', appMembership)).toEqual(['Performance'])
+    expect(labels('/app/acme/desk/performance/checkout', appMembership)).toEqual(['Performance', 'Detail'])
+    expect(labels('/app/acme/desk/traces/4bf9', appMembership)).toEqual(['Traces', 'Detail'])
+    expect(labels('/app/acme/desk/settings/monitors', appMembership)).toEqual(['Settings', 'Cron monitors'])
+    expect(labels('/app/acme/desk/settings/symbols', appMembership)).toEqual(['Settings', 'Symbols'])
+    expect(labels('/app/acme/desk/settings/alert-silences', appMembership)).toEqual(['Settings', 'Silences'])
+    expect(labels('/app/acme/settings/mcp')).toEqual(['Settings', 'MCP'])
+    expect(labels('/app/acme/settings/exports')).toEqual(['Settings', 'Exports'])
+    expect(labels('/app/admin/email')).toEqual(['Admin', 'Email'])
+    expect(labels('/app/admin/system')).toEqual(['Admin', 'System'])
+  })
   it('a site that happens to be called app is still a site', () => {
     expect(labels('/app/acme/app', appMembership)).toEqual(['Dashboard'])
   })
@@ -73,6 +87,9 @@ describe('buildCrumbs', () => {
     expect(crumbs.slice(0, -1).every((c) => c.to)).toBe(true)
     expect(crumbs.at(-1)?.to).toBeUndefined()
     expect(crumbs[0]).toMatchObject({ label: 'Funnels', to: '/app/$org/$site/funnels', params: { org: 'acme', site: 'docs' } })
+  })
+  it('has no link to a list of traces, which does not exist', () => {
+    expect(buildCrumbs('/app/acme/desk/traces/4bf9', appMembership)).toEqual([{ label: 'Traces' }, { label: 'Detail' }])
   })
   it('links tail crumbs to routes that render', () => {
     const site = { org: 'acme', site: 'docs' }

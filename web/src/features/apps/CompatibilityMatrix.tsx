@@ -9,11 +9,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { fmt } from '@/lib/format'
 import { appsCore } from '@/messages/appsCore'
 
+import { AppListEmpty } from './AppEmptyState'
 import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
 import { useAppCompatibility } from './api'
 import { formatRate } from './format'
-import { APP_PLATFORMS, type AppSearch } from './search'
+import { APP_PLATFORMS, hasAppFilters, type AppSearch } from './search'
 
 export type Tone = 'good' | 'warn' | 'bad' | 'none'
 
@@ -45,7 +46,7 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
       <AvailableFrom day={compat.data?.data_available_from} />
       {compat.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> : null}
       {compat.isError ? <ErrorState level="page" detail={compat.error.message} onRetry={() => void compat.refetch()} /> : null}
-      {compat.data && compat.data.rows.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.noReports}</p> : null}
+      {compat.data && compat.data.rows.length === 0 ? <AppListEmpty text={t.noReports} org={org} site={site} filtered={hasAppFilters(search)} /> : null}
       {compat.data && compat.data.rows.length > 0 ? (
         <Table>
           <TableHeader>

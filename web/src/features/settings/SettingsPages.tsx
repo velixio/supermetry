@@ -741,7 +741,7 @@ export function SharesPage({
                   {m.link(share.id)}
                   {share.password_protected ? ` · ${m.passwordProtected}` : ""}
                 </span>
-                {share.config ? <Badge variant="outline">{m.sectionsCount(share.config.sections.length)} · {share.config.theme}</Badge> : null}
+                {share.config ? <Badge variant="outline">{m.sectionsCount(share.config.sections.length)} · {m.preview.themes[share.config.theme]}</Badge> : null}
                 {share.revoked_at ? (
                   <Badge variant="destructive">{m.revoked}</Badge>
                 ) : share.expires_at ? (

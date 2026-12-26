@@ -212,6 +212,7 @@ const dimensions = new Set([
   'event',
   'exit',
   'goal',
+  'goal_id',
   'hostname',
   'language',
   'revenue_currency',

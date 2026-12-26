@@ -43,7 +43,6 @@ export const shellDashboard = {
     tableLabel: 'Country visitors',
     country: 'Country',
     visitors: 'Visitors',
-    countryVisitors: '{country}: {value} visitors',
   },
   datePicker: { chooseDay: 'Choose {day}' },
 }
