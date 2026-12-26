@@ -28,7 +28,8 @@ export const appsCore = {
       title: 'Your DSN',
       intro: 'Point any Sentry SDK at Supermetry by changing its DSN. The DSN is public by design: it can only send reports, so it is safe to ship inside your app.',
       loading: 'Loading DSN…',
-      none: 'No DSN key yet. Create one below.',
+      noneYet: 'This app has no DSN yet. Create one, then copy the setup code for your platform.',
+      create: 'Create DSN',
     },
     traces: {
       title: 'Performance and traces',

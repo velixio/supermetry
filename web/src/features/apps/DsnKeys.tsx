@@ -166,6 +166,28 @@ export function OtlpSetup({ endpoint, apiKey }: { endpoint: string; apiKey: stri
   )
 }
 
+/** The first key in one click, where the page would otherwise have no DSN to show. The form below also takes a label and origins. */
+export function CreateFirstDsn({ orgId, siteId }: { orgId: number; siteId: number }) {
+  const t = appsCore.install.dsn
+  const client = useQueryClient()
+  const create = useMutation({
+    mutationFn: () => privateRequest<DsnKey>('POST', path(siteId), { orgId, body: { label: '', allowed_origins: [] } }),
+    // The button goes when the DSN is there, so the focus goes to the title of the section.
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: queryKey(siteId) })
+      const title = document.getElementById('app-dsn-title')
+      if (title) { title.tabIndex = -1; title.focus() }
+    },
+  })
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-sm text-muted-foreground">{t.noneYet}</p>
+      <Button type="button" disabled={create.isPending} onClick={() => create.mutate()}>{t.create}</Button>
+      {create.isError ? <p role="alert" className="text-sm text-destructive">{create.error.message}</p> : null}
+    </div>
+  )
+}
+
 export function PrimaryDsn({ dsn }: { dsn: string }) {
   const t = appsCore.dsnKeys
   return (

@@ -111,8 +111,33 @@ describe('AppInstallationPage', () => {
         <AppInstallationPage org="acme" site="desktop" orgId={1} siteId={19} publicId="6quqxuelthfz" timezone="UTC" />
       </QueryClientProvider>,
     )
-    expect(await screen.findByText('No DSN key yet. Create one below.')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Create DSN' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Check it works' })).not.toBeInTheDocument()
+  })
+
+  it('creates the first DSN in one click, says when that fails, and then shows the DSN', async () => {
+    let created = false
+    let refuse = true
+    request.mockImplementation(async (method: string, path: string) => {
+      if (!path.endsWith('/app/dsn-keys')) return { keys: [] }
+      if (method === 'GET') return { keys: created ? [dsnKey] : [] }
+      if (refuse) throw new Error('you may not create keys')
+      created = true
+      return dsnKey
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppInstallationPage org="acme" site="desktop" orgId={1} siteId={19} publicId="6quqxuelthfz" timezone="UTC" />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Create DSN' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('you may not create keys')
+    refuse = false
+    fireEvent.click(screen.getByRole('button', { name: 'Create DSN' }))
+    expect(await screen.findByLabelText('DSN')).toHaveTextContent(dsnKey.dsn)
+    expect(request).toHaveBeenCalledWith('POST', '/api/private/sites/19/app/dsn-keys', { orgId: 1, body: { label: '', allowed_origins: [] } })
+    expect(screen.queryByRole('button', { name: 'Create DSN' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Your DSN' })).toHaveFocus())
   })
 
   it('restarts the first-report check when the app changes', async () => {

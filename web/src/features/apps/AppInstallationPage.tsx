@@ -10,7 +10,7 @@ import { CopyButton } from '@/features/settings/InstallRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
 import { appsCore } from '@/messages/appsCore'
 
-import { dsnOf, DsnKeys, OtlpSetup, PrimaryDsn, useDsnKeys } from './DsnKeys'
+import { CreateFirstDsn, dsnOf, DsnKeys, OtlpSetup, PrimaryDsn, useDsnKeys } from './DsnKeys'
 import { dsnPlaceholder, otelEnvSnippet, otlpEndpoint, sdkSnippets, sentryLogsSnippet, tracingSnippets } from './sdkSnippets'
 import { TestReportCheck } from './TestReportCheck'
 import { UploadTokenSection } from './UploadTokenSection'
@@ -120,7 +120,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
         {dsnKeys.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.dsn.loading}</p> : null}
         {dsnKeys.isError ? <p role="alert" className="text-sm text-destructive">{dsnKeys.error.message}</p> : null}
         {primary ? <PrimaryDsn dsn={dsn} /> : null}
-        {dsnKeys.isSuccess && !primary ? <p className="text-sm text-muted-foreground">{t.dsn.none}</p> : null}
+        {dsnKeys.isSuccess && !primary ? <CreateFirstDsn orgId={orgId} siteId={siteId} /> : null}
       </section>
 
       <section aria-labelledby="app-sdk-title" className="flex min-w-0 flex-col gap-3">
