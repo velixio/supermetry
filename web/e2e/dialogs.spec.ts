@@ -263,6 +263,7 @@ async function create(page: Page, owner: Owner): Promise<Data> {
   await post(`${siteApi}/links`, { slug: `overlay-${run}`, name: `Overlay link ${run}`, destination: 'https://supermetry.com/' })
   await post(`${orgApi}/api-keys`, { name: `Overlay key ${run}`, scopes: ['stats:read'] })
   const app = await post('/api/private/sites', { name: `Overlay app ${run}`, kind: 'app', timezone: 'UTC', retention_days: 365 })
+  await post(`/api/private/sites/${app.id}/ingest-keys`, {})
   const pixels = await post('/api/private/sites', { name: `Overlay pixels ${run}`, kind: 'pixel', timezone: 'UTC', retention_days: 365 })
   await post(`/api/private/sites/${pixels.id}/pixels`, { name: `Overlay pixel ${run}` })
   const dashboard = await post(`${siteApi}/dashboards`, {

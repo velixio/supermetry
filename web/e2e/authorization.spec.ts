@@ -290,3 +290,41 @@ test('owner invitation controls copy a working no-site invitation without billin
     fullPage: true,
   })
 })
+
+test('an invitation whose email fails shows its link, and sending it again leaves the older one open', async ({ page, owner }) => {
+  const email = `mail-fails-${Date.now().toString(36)}@supermetry.test`
+  // Nothing listens on port 1, so each email fails.
+  const saved = await page.request.put('/api/private/admin/email', {
+    headers: owner.apiHeaders,
+    data: { host: '127.0.0.1', port: 1, tls: 'none', user: '', password: '', from: 'supermetry@supermetry.test', helo: '' },
+  })
+  expect(saved.ok(), await saved.text()).toBe(true)
+  try {
+    await page.setViewportSize({ width: 320, height: 700 })
+    await owner.login(page, `/app/${owner.orgSlug}/settings/invites`)
+    await page.getByRole('textbox', { name: 'Email', exact: true }).fill(email)
+    await page.getByRole('button', { name: 'Invite', exact: true }).click()
+    const failed = `Invitation for ${email} created, but the email could not be sent. Copy the link and pass it on.`
+    await expect(page.getByRole('status').filter({ hasText: failed })).toHaveText(failed)
+    const link = page.getByLabel('Invitation link', { exact: true })
+    await expect(link).toBeInViewport()
+    const first = await link.textContent()
+
+    const rows = page.getByRole('listitem').filter({ hasText: email })
+    await expect(rows).toHaveCount(1)
+    await rows.getByRole('button', { name: `Resend invitation to ${email}` }).click()
+    await expect(page.getByRole('status').filter({ hasText: failed })).toHaveText(`${failed} An older invitation to this address is still open. You can revoke it in the list below.`)
+    await expect(link).toBeInViewport()
+    const second = await link.textContent()
+    expect(second).not.toBe(first)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    await page.screenshot({ path: 'e2e/screenshots/invitation-email-failed-320.png', fullPage: true })
+    await expect(rows.getByText('Pending', { exact: true })).toHaveCount(2)
+    for (const address of [first!, second!]) {
+      const token = new URL(address).searchParams.get('token')
+      expect((await page.request.get(`/api/private/invitations/${token}`)).status()).toBe(200)
+    }
+  } finally {
+    await page.request.delete('/api/private/admin/email', { headers: owner.apiHeaders })
+  }
+})
