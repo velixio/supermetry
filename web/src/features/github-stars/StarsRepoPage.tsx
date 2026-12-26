@@ -10,7 +10,6 @@ import { ErrorState } from '@/components/ErrorState'
 import { fmt } from '@/lib/format'
 import { activeLocale } from '@/lib/i18n/intl'
 import { mainGithubStars } from '@/messages/mainGithubStars'
-import { formatDate } from '@/features/admin/AdminCommon'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import {
@@ -18,6 +17,7 @@ import {
   type StarsGranularity, type StarsPoint, type StarsRepo, type StarsSummary,
 } from './githubStarsApi'
 import { ImportProgress } from './ImportProgress'
+import { RepoZone } from './RepoZone'
 import { RepoPanel, RevealPanel, type Reveal } from './StarsRepos'
 import { StarsAlerts } from './StarsAlerts'
 import { StarsAnnotations } from './StarsAnnotations'
@@ -73,7 +73,7 @@ function Counter({ label, value, live }: { label: string; value: string; live?: 
   )
 }
 
-function Counters({ summary }: { summary: StarsSummary }) {
+function Counters({ summary, timeZone }: { summary: StarsSummary; timeZone: string }) {
   return (
     <section aria-label={mainGithubStars.liveCounter} className="flex flex-col gap-2">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
@@ -84,12 +84,13 @@ function Counters({ summary }: { summary: StarsSummary }) {
         <Counter label={mainGithubStars.watchers} value={fmt.full(summary.watchers)} />
         <Counter label={mainGithubStars.openIssues} value={fmt.full(summary.open_issues)} />
       </div>
-      <p className="text-xs text-muted-foreground">{summary.updated_at ? mainGithubStars.updatedAt(formatDate(summary.updated_at)) : mainGithubStars.notUpdated}</p>
+      <p className="text-xs text-muted-foreground">{summary.updated_at ? mainGithubStars.updatedAt(fmt.dateTime(summary.updated_at, timeZone)) : mainGithubStars.notUpdated}</p>
+      {summary.updated_at ? <RepoZone timeZone={timeZone} /> : null}
     </section>
   )
 }
 
-function GrowthChart({ repoId }: { repoId: number }) {
+function GrowthChart({ repoId, timeZone }: { repoId: number; timeZone: string }) {
   const [granularity, setGranularity] = useState<StarsGranularity>('day')
   const series = useStarsSeries(repoId, granularity)
   const annotations = useStarsAnnotations(repoId)
@@ -117,21 +118,22 @@ function GrowthChart({ repoId }: { repoId: number }) {
           <StarsChart points={series.data.data} granularity={granularity} timeZone={series.data.time_zone} annotations={annotations.data?.data ?? []} />
         </>
       )}
-      <StarsAnnotations repoId={repoId} annotations={annotations.data?.data ?? []} />
+      {/* With another zone, the time in the form would be another moment. */}
+      <StarsAnnotations key={timeZone} repoId={repoId} timeZone={timeZone} annotations={annotations.data?.data ?? []} />
     </section>
   )
 }
 
-function RepoView({ repoId }: { repoId: number }) {
+function RepoView({ repoId, timeZone }: { repoId: number; timeZone: string }) {
   const summary = useStarsSummary(repoId)
   return (
     <>
       {summary.isPending ? <Skeleton aria-label={mainGithubStars.loading} className="h-40 w-full" /> : summary.isError ? (
         <ErrorState level="page" detail={errorText(summary.error)} onRetry={() => void summary.refetch()} />
-      ) : <Counters summary={summary.data} />}
-      <StarsTrending repoId={repoId} />
-      <GrowthChart repoId={repoId} />
-      <StarsEvents repoId={repoId} />
+      ) : <Counters summary={summary.data} timeZone={timeZone} />}
+      <StarsTrending repoId={repoId} timeZone={timeZone} />
+      <GrowthChart repoId={repoId} timeZone={timeZone} />
+      <StarsEvents repoId={repoId} timeZone={timeZone} />
     </>
   )
 }
@@ -172,7 +174,7 @@ function RepoPageBody({ org, owner, name, onRemoved }: { org: string; owner: str
             <RepoPanel repo={repo} onReveal={setReveal} onRemoved={onRemoved} />
             <RepoImport repo={repo} />
             <StarsAlerts org={org} repoId={repo.id} />
-            <RepoView repoId={repo.id} />
+            <RepoView repoId={repo.id} timeZone={repo.time_zone} />
           </>
         )}
       </section>

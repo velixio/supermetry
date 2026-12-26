@@ -13,7 +13,6 @@ import (
 
 // These may ask time.Date for a midnight in a zone.
 var allowed = map[string]string{
-	"internal/localday/localday.go":   "this is the helper",
 	"internal/cronexpr/cronexpr.go":   "finds the next midnight after a moment, and knows of days without one",
 	"internal/approllup/approllup.go": "lastHourMoved asks how older servers did it",
 	"internal/appissues/digest.go":    "a Monday; the clocks change at midnight only on Fridays and Sundays",

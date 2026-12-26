@@ -207,7 +207,8 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
               {expiry === 'custom' ? (
                 <Field>
                   <FieldLabel htmlFor="wizard-expiry-date">{t.customDate}</FieldLabel>
-                  <Input id="wizard-expiry-date" type="date" value={customDate} onChange={(event) => setCustomDate(event.target.value)} />
+                  <Input id="wizard-expiry-date" type="date" aria-describedby="wizard-expiry-date-hint" value={customDate} onChange={(event) => setCustomDate(event.target.value)} />
+                  <FieldDescription id="wizard-expiry-date-hint">{mainApiKeys.expiryDescription}</FieldDescription>
                 </Field>
               ) : null}
               {expiry === 'never' ? (

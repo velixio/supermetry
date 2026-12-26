@@ -48,7 +48,7 @@ const lists: List[] = [
     page: byCursor((name) => ({ id: Number(name.slice(4)), name, slug: 's', member_count: 1, site_count: 1, site_limit: 10, storage })) },
   { name: 'audit log', node: <AdminAuditPage />, path: /\/admin\/audit/, button: 'Load more', loading: 'Loading…',
     page: byCursor((name) => ({ id: Number(name.slice(4)), action: name, target_type: 'site', target_id: 1, metadata: {}, created_at: at })) },
-  { name: 'stars', node: <StarsOrgProvider value={{ orgId: 1, canManage: true }}><StarsEvents repoId={1} /></StarsOrgProvider>, path: /\/events\?/, button: 'Load more', loading: 'Loading…',
+  { name: 'stars', node: <StarsOrgProvider value={{ orgId: 1, canManage: true }}><StarsEvents repoId={1} timeZone="UTC" /></StarsOrgProvider>, path: /\/events\?/, button: 'Load more', loading: 'Loading…',
     page: byCursor((name) => ({ id: Number(name.slice(4)), user_id: 1, login: name, action: 'starred', occurred_at: at, source: 'webhook' })) },
   { name: 'logs', node: <LogSearch org="acme" site="desk" siteId={7} timezone="UTC" />, path: /\/obs\/logs/, button: 'Load more', loading: 'Loading…',
     page: byCursor((name) => ({ ts: at, severity: 9, severity_text: 'info', service: 'api', environment: '', release: '', body: name, truncated: false, attributes: {} })) },
