@@ -139,7 +139,7 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
       <CardHeader className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div><CardTitle>{pagesReportVitals.trend.title} <InfoTip label={pagesReportVitals.trend.tipLabel}>{pagesReportVitals.trend.tip}</InfoTip></CardTitle></div>
         <Tabs className="w-full sm:w-auto" value={metric} onValueChange={(value) => setMetric(value as VitalMetricName)}>
-          <TabsList aria-label={pagesReportVitals.trend.metricTabs} className="grid h-auto w-full grid-cols-3 sm:grid-cols-5 sm:w-auto">
+          <TabsList aria-label={pagesReportVitals.trend.metricTabs} className="grid group-data-[orientation=horizontal]/tabs:h-auto w-full grid-cols-3 sm:grid-cols-5 sm:w-auto">
             {metrics.map((item) => <TabsTrigger key={item.key} value={item.key}>{item.short}</TabsTrigger>)}
           </TabsList>
         </Tabs>
@@ -204,7 +204,7 @@ export function VitalsPage({ siteId, dateRange, filters, toolbar }: VitalsPagePr
             <CardHeader className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
               <div><CardTitle>{pagesReportVitals.breakdown.title}</CardTitle><CardDescription>{pagesReportVitals.breakdown.description[dimension]}</CardDescription></div>
               <Tabs className="w-full sm:w-auto" value={dimension} onValueChange={(value) => setDimension(value as VitalsDimension)}>
-                <TabsList aria-label={pagesReportVitals.breakdown.tabs} className="grid h-auto w-full grid-cols-2 sm:inline-flex sm:w-auto">
+                <TabsList aria-label={pagesReportVitals.breakdown.tabs} className="grid group-data-[orientation=horizontal]/tabs:h-auto w-full grid-cols-2 sm:inline-flex sm:w-auto">
                   {breakdownDimensions.map((item) => (
                     <TabsTrigger key={item} value={item}>{pagesReportVitals.breakdown.dimensions[item]}</TabsTrigger>
                   ))}

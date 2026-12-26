@@ -1504,13 +1504,15 @@ paths:
     patch:
       operationId: changeSharedLinkExpiry
       security: [{ cookieAuth: [] }]
-      summary: Change a shared dashboard link expiry
-      description: The new expiry is counted from now. Null removes the expiry.
+      summary: Change the expiry of a shared dashboard link, or whether it shows the names of goals
+      description: >-
+        Send at least one setting. Omitted settings stay unchanged. The new expiry is counted from now. Null removes
+        the expiry.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ChangeShareExpiryRequest' } } }
       responses:
-        '204': { description: Expiry changed. }
+        '204': { description: Link changed. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1562,6 +1564,8 @@ paths:
       description: >-
         The chart has a row for every hour, day, week or month of the range, in order; the length of the range chooses
         which. An hour or a day that has not begun is null. The rows of the other sections are sorted by their first metric.
+        The rows of the goals have the number of the goal as `goal`, and its name as `goal_name` if the link shows the
+        names of goals.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ShareSectionRequest' } } }
@@ -7334,11 +7338,13 @@ components:
     ChangeShareExpiryRequest:
       type: object
       additionalProperties: false
+      minProperties: 1
       properties:
         expires_in_days:
           oneOf:
             - { $ref: '#/components/schemas/ShareExpiryDays' }
             - { type: 'null' }
+        show_goal_names: { type: boolean, description: 'Show goal names in the goals section. Omit to keep the current setting.' }
     OpenShareRequest:
       type: object
       additionalProperties: false
@@ -7402,6 +7408,11 @@ components:
         date: { $ref: '#/components/schemas/ShareDateConfig' }
         theme: { $ref: '#/components/schemas/ShareTheme' }
         embed: { $ref: '#/components/schemas/ShareEmbedConfig' }
+        show_goal_names:
+          type: boolean
+          description: >-
+            Show current goal names in the goals section. Defaults to false and is omitted when off.
+            Goal definitions are never shared.
     ShareSectionRequest:
       type: object
       additionalProperties: false
@@ -7787,6 +7798,7 @@ components:
         merged_into: { type: integer, format: int64, nullable: true, description: 'Set when this issue was merged into another; its events and counts now belong to that issue.' }
         series:
           type: array
+          description: Every day of the range, in the site's time zone, with the events counted so far. The release, environment and platform filters do not apply.
           items:
             type: object
             required: [day, events, installs]

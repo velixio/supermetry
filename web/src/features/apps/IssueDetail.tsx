@@ -93,7 +93,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       <Badge variant="outline">{issueKindLabel(data.kind)}</Badge>
       <StatusBadge status={data.status} />
       <span>{data.error_type}</span>
-      <span>{t.detail.summary(fmt.number(data.event_count), dayInZone(data.first_seen, timezone), dayInZone(data.last_seen, timezone))}</span>
+      <span>{t.detail.summary(data.event_count, dayInZone(data.first_seen, timezone), dayInZone(data.last_seen, timezone))}</span>
       {data.resolved_next ? <span>{t.detail.resolvedNext}</span> : null}
       {data.resolved_in_release ? <span className="min-w-0 whitespace-normal wrap-anywhere">{t.detail.resolvedIn(data.resolved_in_release)}</span> : null}
     </span>

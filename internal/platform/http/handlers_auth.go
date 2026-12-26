@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -438,7 +439,30 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, err, http.StatusBadRequest, "Bad request", "setup is invalid or has already completed")
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]int64{"user_id": userID, "org_id": orgID})
+	writeJSON(w, http.StatusCreated, struct {
+		UserID int64 `json:"user_id"`
+		OrgID  int64 `json:"org_id"`
+		// Authenticated is false when the person still has to sign in.
+		Authenticated bool `json:"authenticated"`
+	}{userID, orgID, h.signInAfterSetup(w, r, request.Email, request.Password)})
+}
+
+// signInAfterSetup signs the first person of the server in, like login does with
+// the same email and password, and reports whether that worked. The account is
+// there in any case, so that a refusal only means to sign in on the sign-in page.
+func (h *handler) signInAfterSetup(w http.ResponseWriter, r *http.Request, email, password string) bool {
+	csrfToken, err := randomCookieToken()
+	if err != nil {
+		slog.ErrorContext(r.Context(), "sign in after setup", "error", err)
+		return false
+	}
+	token, err := h.deps.Auth.Login(h.clientContext(r), email, password, "", "")
+	if err != nil {
+		slog.WarnContext(r.Context(), "The first account was created, but could not be signed in at once", "error", err)
+		return false
+	}
+	h.setAuthCookies(w, r, token, csrfToken)
+	return true
 }
 
 // secureRequest reports whether the client reached us over HTTPS, directly or

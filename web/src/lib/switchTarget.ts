@@ -29,7 +29,7 @@ const entityParents: Record<string, string> = {
 const portableSearch = ['period', 'from', 'to', 'compare', 'granularity', 'metric', 'include_imported'] as const
 
 /** Filter dimensions whose values name something that belongs to one site. */
-const siteSpecificFilters = new Set(['goal', 'segment', 'cohort', 'funnel'])
+const siteSpecificFilters = new Set(['goal', 'goal_id', 'segment', 'cohort', 'funnel'])
 
 function normalize(routeId: string): string {
   const trimmed = routeId.length > 1 && routeId.endsWith('/') ? routeId.slice(0, -1) : routeId

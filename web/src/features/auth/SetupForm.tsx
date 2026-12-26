@@ -18,17 +18,20 @@ export function SetupForm({ token }: { token: string }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const result = await authResultMessage(() =>
-      postPrivate('/api/private/setup', {
+    let signedIn = false
+    const result = await authResultMessage(async () => {
+      const answer = await postPrivate('/api/private/setup', {
         token,
         email: String(form.get('email') ?? ''),
         name: String(form.get('name') ?? ''),
         password: String(form.get('password') ?? ''),
         org_name: String(form.get('org_name') ?? ''),
-      }),
-    )
+      })
+      signedIn = answer.signedIn === true
+      return answer
+    })
     setMessage(result)
-    if (result === en.auth.success) window.location.assign('/login?notice=setup')
+    if (result === en.auth.success) window.location.assign(signedIn ? '/app' : '/login?notice=setup')
     // A link from before the last restart: say where the current one is.
     setLinkHelp(result === en.auth.invalidToken && await fetchNeedsSetupHelp())
   }

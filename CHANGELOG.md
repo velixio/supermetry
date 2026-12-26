@@ -9,9 +9,18 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - Realtime: while the live connection is up, the page takes everything from it: also sources, entry pages, regions, cities, devices, browsers, operating systems, events and the details of the activity list. Before, it asked the server for them every 5 seconds. Without the live connection, or with an older server, it asks as before. The frames of `/api/private/realtime/stream` have new optional fields for this.
+### Added
+
+- You can now show goal names on individual shared dashboards. Names are hidden by default.
 
 ### Fixed
 
+- App Monitoring: the chart on the page of an issue shows new events at once. Before, a new error was missing there for up to 10 minutes, until the daily totals were made.
+- Creating the first account of a server also signs the person in, with the same rules as the sign-in page. The answer of the API has the new field `authenticated`. When it is `false`, the account exists and the person signs in as before.
+- Inviting a member: the API returns the invitation’s `id` and an `email` field that says if the email was `sent`, is `not_configured` on this server, or `failed`. When the email failed, the answer now has the link of the invitation, so that it can be passed on another way. Before, it was only an error, although the invitation existed.
+- The page for the first account leads into the dashboard when the person is signed in, and to the sign-in page otherwise.
+- Invitations: the page says if the email was sent. If it was not, it shows the link with a button to copy it. The page refreshes the list even if the answer is lost and hides the link when its invitation is revoked, accepted or expired. "Resend" no longer ends with an error when the server has already revoked the older invitation.
+- "Create app" creates a DSN and opens the setup page, where the DSN is in the snippets. Before, it showed an ingest key of the older kits. Such a key can be created in the App settings.
 - The audit log of the instance administration shows who caused each entry, like that of an organization: the user with name and email address, a deleted user, the API key of the administration, or the system. Before, it had only the number of the user. The answer of the API has the new field `actor`.
 - Weekly rhythm: the labels of the hours no longer overlap in a narrow widget of a saved dashboard. How many there are depends on the width of the widget, not of the window.
 - Alerts: the peak and the threshold of an incident are written like the numbers in the description of a rule, with separators and in the language of the dashboard. A computed peak is rounded to what matters next to its threshold, for example 33.33.
@@ -21,6 +30,16 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When the server stops while the database is away, it tries again to store what waits in memory with pauses of half a second at most. Before, the pauses could grow so long that a database that came back late in the stop no longer got the data.
 - `supermetry recompute-rollups` finds the days with visits in one pass. Before, it could take very long on a server that has a project with many visits beside projects with many days without visits. The result is the same.
 - Shared dashboards: after too many requests the page says so and loads what is missing by itself after the time that the server asks for. Before, it said "Link unavailable". A section that could not be loaded says so and no longer that there is no data.
+- A snippet with `localhost` in its address says that it works only on this computer, and one with an address of the own network, such as 192.168.1.5 or a name without a dot, that it works only in that network. Both link to the steps for a public address. This is shown on the install page and in the settings when the domain of the website is another one.
+- The setup page of an app without a DSN has the button "Create DSN", which makes the first one with one click. Before, the page only said that there was no DSN.
+- The dashboard shows goals by their names. A click on a goal filters by this goal; before, it filtered by an event with the number of the goal as its name, and the dashboard was empty. Pages that cannot filter by a goal say so and do not offer saved segments with one, and a filter by a deleted goal says that the goal no longer exists.
+- The chart of the dashboard shows the first day of a project as a dot. Before, a single measured day was not visible. The axis no longer has parts of a visitor.
+- Events, Journeys and Retention of an app no longer speak of a website and its tracker while they are empty. The empty lists of issues, releases, compatibility and metrics link to the setup steps, or say who can set up the app.
+- The path in the header names every page in the language of the dashboard. Before, some pages showed a part of their address, for example "obs".
+- The menus of the settings mark the open page, and tabs with more than one row no longer lie over the text below them.
+- One visitor, one pageview and one event are written in the singular. The card "Where" names no leading country when the location is not known.
+- All German texts address the reader as "Sie".
+- The invitations and the share links show the names of roles, permissions and themes. The numbers in the retention table are readable on dark cells, the empty Logs page shows its code words as code, and a member list of one links to the invitations.
 - Update page: when another version than the target of the last update is installed, for example after going back to an older one, the page says so. Before, it still said "Update complete".
 - Shared dashboards: when the traffic chart has only the current, unfinished period, its dots are drawn whole. Before, they had gaps.
 - Forms of the settings: when the server or a proxy refuses a request because there were too many, the message says in the language of the dashboard how many minutes to wait, if it is a minute or more. Before, the time was missing, or only the number of the error was shown.

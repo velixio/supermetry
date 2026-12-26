@@ -34,7 +34,7 @@ dimension must not contain empty values
 each hash must be 64 hex characters
 end_path must not be empty
 event must not exceed 2000 characters
-expires_in_days is required
+expires_in_days or show_goal_names is required
 expires_in_days must be null, 7, 30, 90, or 365
 filter must be dimension:operator:value[,value]
 filter values must not be empty

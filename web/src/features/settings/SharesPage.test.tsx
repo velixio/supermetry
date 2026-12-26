@@ -2,11 +2,13 @@ import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AuditPage, SharesPage } from './SettingsPages'
 import { privateRequest } from './privateApi'
 
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/lib/localTime', async (original) => ({ ...await original<typeof import('@/lib/localTime')>(), browserZone: () => 'Europe/Berlin' }))
 vi.mock('./privateApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./privateApi')>()
@@ -46,6 +48,80 @@ describe('share settings expiry', () => {
     vi.useRealTimers()
     vi.clearAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('only shares goal names after opting in and resets for the next link', async () => {
+    renderPage()
+    const toggle = await screen.findByRole('switch', { name: 'Show the names of goals' })
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/Goal rules stay private/)
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith(
+      'POST', '/api/private/sites/10/shares',
+      { orgId: 2, body: expect.objectContaining({ config: expect.objectContaining({ show_goal_names: true }) }) },
+    ))
+    await waitFor(() => expect(toggle).not.toBeChecked())
+  })
+
+  it('shows and changes the setting on just one existing link without changing expiry', async () => {
+    let show = true
+    vi.mocked(privateRequest).mockImplementation(async (method) => {
+      if (method === 'PATCH') show = false
+      return { data: [{ id: 4, config: { sections: ['goals'], theme: 'system', show_goal_names: show } }] } as never
+    })
+    renderPage()
+    const toggle = await screen.findByRole('switch', { name: /Show the names of goals.*link 4/i })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/Goal rules stay private/)
+    fireEvent.click(toggle)
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith(
+      'PATCH', '/api/private/sites/10/shares/4', { orgId: 2, body: { show_goal_names: false } },
+    ))
+    await waitFor(() => expect(toggle).not.toBeChecked())
+  })
+
+  it('keeps focus and ignores repeated presses only for the link being saved', async () => {
+    let finish!: () => void
+    const saving = new Promise<void>((resolve) => { finish = resolve })
+    const patches: string[] = []
+    const enabled = new Set<number>()
+    vi.mocked(privateRequest).mockImplementation(async (method, path) => {
+      if (method === 'PATCH') {
+        patches.push(path)
+        if (path.endsWith('/4')) await saving
+        enabled.add(path.endsWith('/4') ? 4 : 5)
+      }
+      return { data: [4, 5].map((id) => ({ id, config: { sections: ['goals'], theme: 'system', show_goal_names: enabled.has(id) } })) } as never
+    })
+    renderPage()
+    const first = await screen.findByRole('switch', { name: /Show the names of goals.*link 4/i })
+    const second = screen.getByRole('switch', { name: /Show the names of goals.*link 5/i })
+    expect(first).toHaveAccessibleDescription(/^When this is on,/)
+    first.focus()
+    fireEvent.click(first)
+    fireEvent.click(first)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(first).toBeEnabled()
+    expect(first).toHaveFocus()
+    fireEvent.click(second)
+    await waitFor(() => expect(patches).toEqual(['/api/private/sites/10/shares/4', '/api/private/sites/10/shares/5']))
+    await waitFor(() => expect(second).toBeChecked())
+    fireEvent.click(first)
+    finish()
+    await waitFor(() => expect(first).toBeChecked())
+    expect(patches).toHaveLength(2)
+  })
+
+  it('keeps the saved value and reports a failed change before allowing a retry', async () => {
+    renderPage()
+    const toggle = await screen.findByRole('switch', { name: /Show the names of goals.*link 2/i })
+    vi.mocked(privateRequest).mockRejectedValueOnce(new Error('Save failed'))
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save failed'))
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    await waitFor(() => expect(vi.mocked(privateRequest).mock.calls.filter(([method]) => method === 'PATCH')).toHaveLength(2))
   })
 
   it('shows days in the zone of the project', async () => {
@@ -94,6 +170,14 @@ describe('share settings expiry', () => {
       }) },
     ))
     expect(await screen.findByRole('button', { name: 'Copy embed code' })).toBeVisible()
+  })
+
+  it('names the theme of a link instead of showing its identifier', async () => {
+    vi.mocked(privateRequest).mockImplementation(async (_method, path) => (path.endsWith('/shares')
+      ? { data: [{ id: 3, slug: 'shr_1', created_at: '2026-10-01T00:00:00Z', config: { sections: ['sources', 'pages'], filters: [], theme: 'system' } }] }
+      : { data: [] }) as never)
+    renderPage()
+    expect(await screen.findByText('2 sections · system theme')).toBeVisible()
   })
 
   it('submits a saved segment as the locked scope', async () => {

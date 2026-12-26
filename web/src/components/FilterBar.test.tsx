@@ -29,7 +29,7 @@ function response(data?: unknown, status = 200) {
   return { data, response: new Response(null, { status }) }
 }
 
-function renderBar({ canEdit = true, current = [] as Filter[] } = {}) {
+function renderBar({ canEdit = true, current = [] as Filter[], goals = undefined as boolean | undefined } = {}) {
   const onApply = vi.fn()
   const onAdd = vi.fn()
   const client = new QueryClient({
@@ -42,6 +42,7 @@ function renderBar({ canEdit = true, current = [] as Filter[] } = {}) {
         orgId={3}
         siteId={7}
         filters={current}
+        goals={goals}
         dropped={[]}
         invalidNotice="Invalid filters"
         dateRange={{ from: '2026-10-01', to: '2026-10-08' }}
@@ -287,5 +288,21 @@ describe('saved segments', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply filter' }))
 
     expect(onAdd).toHaveBeenCalledWith({ dimension: 'prop:plan', operator: 'is', values: ['pro'] })
+  })
+
+  it.each([false, true])('offers a segment with a goal only where the page can filter by goals: %s', async (goals) => {
+    const withGoal = { ...saved, id: 4, name: 'Buyers', filters: [{ dimension: 'goal_id', operator: 'is' as const, values: ['4'] }] }
+    get.mockImplementation(async (path: string) => response(path.endsWith('/segments') ? [withGoal, saved] : []))
+    const { onApply } = renderBar({ goals })
+    await openSegments()
+    const item = await screen.findByRole('menuitem', { name: goals ? 'Buyers' : /^Buyers ?Filters by a goal, which this page cannot do$/ })
+    fireEvent.click(item)
+    if (goals) return expect(onApply).toHaveBeenCalledExactlyOnceWith(withGoal.filters)
+    // The keyboard reaches it, so a screen reader can say the reason, and the menu stays open.
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).not.toHaveAttribute('data-disabled')
+    expect(onApply).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'India traffic' }))
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(filters)
   })
 })

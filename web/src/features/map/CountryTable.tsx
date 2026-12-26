@@ -7,7 +7,6 @@ import { countryLabel, normalizeCountryCode } from '@/lib/country'
 import { fmt } from '@/lib/format'
 import { inspectTargetFor, sameInspect, type InspectControl } from '@/lib/inspect'
 import { cn } from '@/lib/utils'
-import { en } from '@/messages/en'
 import { ui } from '@/messages/ui'
 
 import type { TrafficMetric } from './trafficGrid'
@@ -32,7 +31,6 @@ export function CountryTable({ rows, metric, selectedCountry, activeCountry, onA
     .filter((row) => row.country && row[metric] > 0)
     .sort((left, right) => right[metric] - left[metric] || left.country.localeCompare(right.country))
   const total = normalized.reduce((sum, row) => sum + row[metric], 0)
-  const metricLabel = metric === 'visitors' ? en.map.visitors.toLowerCase() : en.map.pageviews.toLowerCase()
   const visible = expanded ? normalized : normalized.slice(0, 6)
 
   return (
@@ -47,7 +45,7 @@ export function CountryTable({ rows, metric, selectedCountry, activeCountry, onA
             <li key={row.country} className={cn('grid items-center gap-1.5', inspect ? 'grid-cols-[1.25rem_minmax(0,1fr)_auto_auto]' : 'grid-cols-[1.25rem_minmax(0,1fr)_auto]')}>
               <span className="text-end text-xs tabular-nums text-muted-foreground" aria-hidden="true">{index + 1}</span>
               <button
-                aria-label={pagesReportMap.countries.row(label, index + 1, pagesReportMap.count[metric](fmt.number(value)), fmt.percent(share))}
+                aria-label={pagesReportMap.countries.row(label, index + 1, pagesReportMap.count[metric](value), fmt.percent(share))}
                 aria-pressed={row.country === selectedCountry}
                 className={cn(
                   'min-w-0 rounded-md px-1.5 py-1.5 text-start outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',

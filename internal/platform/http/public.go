@@ -2,6 +2,7 @@ package platformhttp
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"supermetry/internal/platform/authn"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/shares"
+	"supermetry/internal/platform/store"
 	coresites "supermetry/internal/sites"
 )
 
@@ -140,10 +142,47 @@ func (h *handler) shareQuery(w http.ResponseWriter, r *http.Request) {
 		api.WriteQueryError(w, r, err)
 		return
 	}
+	if input.Section == shares.SectionGoals {
+		var names map[int64]string
+		if info.Config.ShowGoalNames {
+			if h.deps.Store == nil {
+				unavailable(w, "share")
+				return
+			}
+			names, err = store.GoalNames(r.Context(), h.deps.Store, site.ID)
+			if err != nil {
+				serviceError(w, err)
+				return
+			}
+		}
+		response = sharedGoals(response, names)
+	}
 	writeJSON(w, http.StatusOK, response)
 }
 
+// Build fresh rows so names never enter the query cache. Only the goal ID
+// and conversion count come from the analytics result.
+func sharedGoals(response api.QueryResponse, names map[int64]string) api.QueryResponse {
+	response.Columns = []string{"goal", "conversions"}
+	if names != nil {
+		response.Columns = []string{"goal", "goal_name", "conversions"}
+	}
+	rows := make([]map[string]any, len(response.Rows))
+	for i, row := range response.Rows {
+		rows[i] = map[string]any{"goal": row["goal"], "conversions": row["conversions"]}
+		if names != nil {
+			id, err := strconv.ParseInt(fmt.Sprint(row["goal"]), 10, 64)
+			if name := names[id]; err == nil && name != "" {
+				rows[i]["goal_name"] = name
+			}
+		}
+	}
+	response.Rows = rows
+	return response
+}
+
 func (h *handler) resolveShareRequest(w http.ResponseWriter, r *http.Request) (authz.Principal, shares.ShareInfo, coresites.Site, bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	var principal authz.Principal
 	var info shares.ShareInfo
 	if h.deps.Shares != nil {

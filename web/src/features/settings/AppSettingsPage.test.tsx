@@ -251,6 +251,15 @@ describe('AppSettingsPage', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /Erase/ })).toHaveFocus())
   })
 
+  it('creates the first key without speaking of a current one', async () => {
+    const answer = privateRequest.getMockImplementation()!
+    privateRequest.mockImplementation((method: string, path: string, options?: unknown) => path.endsWith('/ingest-keys') && method === 'GET' ? Promise.resolve({ keys: [] }) : answer(method, path, options))
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Create key' }))
+    expect(await screen.findByDisplayValue('smk_new')).toBeInTheDocument()
+    expect(screen.queryByText(/keeps working/)).not.toBeInTheDocument()
+  })
+
   it('lists keys and rotates after confirmation', async () => {
     renderPage()
     expect(await screen.findByText('smk_abcd1234…')).toBeInTheDocument()

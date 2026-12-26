@@ -3,6 +3,7 @@ package platformhttp
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"supermetry/internal/platform/authn"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/invites"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/platform/orgs"
 	"supermetry/internal/platform/reports"
 	"supermetry/internal/platform/shares"
@@ -220,12 +222,19 @@ func (h *handler) createInvitation(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, "invitation")
 		return
 	}
-	link, err := h.deps.Invites.Create(r.Context(), principal, request.Email, request.Role, request.SiteIDs, invites.Access{Capabilities: request.Capabilities, BillingAdmin: request.BillingAdmin})
+	created, err := h.deps.Invites.CreateInvitation(r.Context(), principal, request.Email, request.Role, request.SiteIDs, invites.Access{Capabilities: request.Capabilities, BillingAdmin: request.BillingAdmin})
 	if err != nil {
 		serviceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]string{"link": link})
+	if created.SendError != nil {
+		slog.ErrorContext(r.Context(), "invitation email not sent", "step", mail.ErrorStep(created.SendError)) // the whole error can name the recipient
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		ID    int64              `json:"id"`
+		Link  string             `json:"link"`
+		Email invites.EmailState `json:"email"`
+	}{created.ID, created.Link, created.Email})
 }
 
 func (h *handler) revokeInvitation(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +313,7 @@ func (h *handler) createShare(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, "share")
 		return
 	}
-	expiresInDays, ok := decodeExpiryDays(w, request.ExpiresInDays, false)
+	expiresInDays, ok := decodeExpiryDays(w, request.ExpiresInDays)
 	if !ok {
 		return
 	}
@@ -374,7 +383,7 @@ func (h *handler) listShares(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": items})
 }
 
-func (h *handler) changeShareExpiry(w http.ResponseWriter, r *http.Request) {
+func (h *handler) changeShare(w http.ResponseWriter, r *http.Request) {
 	principal, site, ok := h.sitePrincipal(w, r, authz.ActionSharesManage, authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor)
 	if !ok {
 		return
@@ -386,11 +395,16 @@ func (h *handler) changeShareExpiry(w http.ResponseWriter, r *http.Request) {
 	}
 	var request struct {
 		ExpiresInDays json.RawMessage `json:"expires_in_days"`
+		ShowGoalNames *bool           `json:"show_goal_names"`
 	}
 	if !decodeJSON(w, r, &request) {
 		return
 	}
-	expiresInDays, ok := decodeExpiryDays(w, request.ExpiresInDays, true)
+	if len(request.ExpiresInDays) == 0 && request.ShowGoalNames == nil {
+		writeProblem(w, http.StatusBadRequest, "Bad request", "expires_in_days or show_goal_names is required")
+		return
+	}
+	expiresInDays, ok := decodeExpiryDays(w, request.ExpiresInDays)
 	if !ok {
 		return
 	}
@@ -406,22 +420,17 @@ func (h *handler) changeShareExpiry(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
-	if err := h.deps.Shares.ChangeExpiry(r.Context(), principal, id, expiresInDays); err != nil {
+	if err := h.deps.Shares.Change(r.Context(), principal, id, shares.Change{
+		Expiry: len(request.ExpiresInDays) > 0, ExpiresInDays: expiresInDays, ShowGoalNames: request.ShowGoalNames,
+	}); err != nil {
 		serviceError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func decodeExpiryDays(w http.ResponseWriter, raw json.RawMessage, required bool) (*int, bool) {
-	if len(raw) == 0 {
-		if required {
-			writeProblem(w, http.StatusBadRequest, "Bad request", "expires_in_days is required")
-			return nil, false
-		}
-		return nil, true
-	}
-	if string(raw) == "null" {
+func decodeExpiryDays(w http.ResponseWriter, raw json.RawMessage) (*int, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
 		return nil, true
 	}
 	var days int

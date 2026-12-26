@@ -71,7 +71,7 @@ export function TrackingPixelPage({ org, siteSlug, siteId, pixelId, timezone, ca
           />
 
           <Tabs defaultValue="stats">
-            <TabsList aria-label={t.pixelTabsLabel} className="h-auto">
+            <TabsList aria-label={t.pixelTabsLabel} className="group-data-[orientation=horizontal]/tabs:h-auto">
               <TabsTrigger className="max-sm:min-h-11 px-4" value="stats">{t.pixelTabStats}</TabsTrigger>
               <TabsTrigger className="max-sm:min-h-11 px-4" value="install">{t.pixelTabInstall}</TabsTrigger>
             </TabsList>
