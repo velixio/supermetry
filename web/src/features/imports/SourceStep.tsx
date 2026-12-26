@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { ErrorState } from '@/components/ErrorState'
 import { SegmentedControl } from '@/components/SegmentedControl'
+import { OtherZone } from '@/components/TimesIn'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -157,6 +158,7 @@ export function SourceStep({ siteId, orgId, timezone, draft, onChange, onConnect
               {ga4Outcome === 'denied' ? <p role="alert" className="text-sm text-destructive">{t.ga4Denied}</p> : null}
               {ga4Outcome === 'error' ? <p role="alert" className="text-sm text-destructive">{t.ga4Error}</p> : null}
               {connections.data && connections.data.data.length > 0 ? (
+                <>
                 <SelectField id={`${id}-conn`} label={t.ga4Connection} value={draft.connectionId || ''}
                   onChange={(value) => onChange({ connectionId: Number(value), property: '' })}>
                   <option value="">{t.ga4Choose}</option>
@@ -164,6 +166,8 @@ export function SourceStep({ siteId, orgId, timezone, draft, onChange, onConnect
                     <option key={connection.id} value={connection.id}>{t.ga4ConnectionOption(connection.id, fmt.date(connection.created_at, timezone))}</option>
                   ))}
                 </SelectField>
+                <OtherZone timeZone={timezone} />
+                </>
               ) : connections.isError ? <ErrorState detail={t.ga4ConnectionsFailed} onRetry={() => void connections.refetch()} />
                 : <p className="text-sm text-muted-foreground">{t.ga4ConnectHelp}</p>}
               <Button type="button" variant="outline" className="self-start" disabled={connecting} onClick={onConnectGoogle}>

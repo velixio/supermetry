@@ -34,6 +34,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - API keys: the field for the expiry date says that the key stops working at the start of that date in UTC.
 - Exports, imports and the calendar of the reports take today from the time zone of the project, and the Search Console report takes it from Pacific time, in which Google counts. Before, they used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
 - GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
+- Scheduled exports: the next run and the past runs have a time, in the time zone of the project. Exports of all projects show them in UTC, in which the server plans every run. Before, there was only the date in UTC.
+- Pages of projects name the time zone of their dates when the browser has another one: apps, their releases, issues and keys, integrations, share links, imports and customers. The end of keys and share links and the last sync have a time too.
+- The audit log of an organization shows the time of each entry and says that it is in UTC. Before, it had only the date.
 - GitHub stars: when the clocks are set back, a marker in the repeated hour is on the bar that counts its stars, also in Europe and New Zealand. Before, it was one bar too far left. The hour that is skipped in spring has no bar any more.
 - Search text that looks like JSON, for example `[1]` or `{}`, stays in the address of the page. Before, it was lost.
 - API keys: the details show when a key ends, was made and was last used with the time, and say that it is UTC. Before, they had only the date. The list also gives the time of the last use.

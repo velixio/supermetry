@@ -4,6 +4,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { fmt } from '@/lib/format'
@@ -85,6 +86,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
   return (
     <PageContainer>
       <PageHeader titleIsData title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={actions} />
+      <OtherZone timeZone={timezone} />
       <AvailableFrom day={data.data_available_from} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant={data.status === 'archived' ? 'secondary' : 'outline'}>{t.detail.status[data.status]}</Badge>

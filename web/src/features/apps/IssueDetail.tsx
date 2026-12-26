@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { fmt } from '@/lib/format'
@@ -113,6 +114,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       />
       {/* The header has no room for them on a phone. */}
       <div className="text-sm wrap-anywhere text-muted-foreground md:hidden">{facts}</div>
+      <OtherZone timeZone={timezone} />
       {nav}
       {setStatus.isError ? <p role="alert" className="text-sm text-destructive">{setStatus.error.message}</p> : null}
       {archive.isError ? <p role="alert" className="text-sm text-destructive">{archive.error.message}</p> : null}

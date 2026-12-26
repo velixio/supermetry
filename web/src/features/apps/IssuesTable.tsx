@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -137,6 +138,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       <p ref={note} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:sr-only">{bulkNote}</p>
       <AvailableFrom day={issues.data?.data_available_from} />
       {issues.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
+      {issues.data?.issues.length ? <OtherZone timeZone={timezone} /> : null}
       {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} /> : null}
       {/* Also while a page loads, so that its button keeps the focus. */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
