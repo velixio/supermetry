@@ -112,10 +112,12 @@ web site can also be linked to an app project, so a client that already sends
 
 ## The app events endpoint
 
-Create an app project (**Add project**, **App**) and copy its ingest key. The key looks
-like `smk_` followed by 39 lowercase letters and digits. It is write-only and safe
-to ship inside an app. It is shown only once; if you lose it, rotate it in
-**Settings, App**. Rotating it keeps the old key valid for 7 days.
+Create an app project (**Add project**, **App**), then create an ingest key in
+**Settings, App**. A new app starts with a DSN, which is for the Sentry SDKs and
+OpenTelemetry, not for this endpoint. The key looks like `smk_` followed by 39
+lowercase letters and digits. It is write-only and safe to ship inside an app. It is
+shown only once; if you lose it, rotate it in **Settings, App**. Rotating it keeps the
+old key valid for 7 days.
 
 Every request needs both the app ID (the `site` field) and the key, and the key
 must belong to that app. **Settings, Installation** shows the app ID and host

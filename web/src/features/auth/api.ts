@@ -47,10 +47,10 @@ export function createAuthApi(fetcher = globalThis.fetch) {
   }
 }
 
-// A 200 with {"authenticated":true} means the server also opened a session
-// (password reset with sign_in); a 204 or any other body means it did not.
+// {"authenticated":true} means the server also opened a session (password reset with
+// sign_in, first account); a 204 or any other body means it did not.
 async function responseSignedIn(response: Response): Promise<boolean> {
-  if (response.status !== 200) return false
+  if (response.status !== 200 && response.status !== 201) return false
   try {
     const body = (await response.json()) as { authenticated?: boolean }
     return body.authenticated === true

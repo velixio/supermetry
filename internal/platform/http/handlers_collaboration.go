@@ -3,6 +3,7 @@ package platformhttp
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"supermetry/internal/platform/authn"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/invites"
+	"supermetry/internal/platform/mail"
 	"supermetry/internal/platform/orgs"
 	"supermetry/internal/platform/reports"
 	"supermetry/internal/platform/shares"
@@ -220,12 +222,19 @@ func (h *handler) createInvitation(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, "invitation")
 		return
 	}
-	link, err := h.deps.Invites.Create(r.Context(), principal, request.Email, request.Role, request.SiteIDs, invites.Access{Capabilities: request.Capabilities, BillingAdmin: request.BillingAdmin})
+	created, err := h.deps.Invites.CreateInvitation(r.Context(), principal, request.Email, request.Role, request.SiteIDs, invites.Access{Capabilities: request.Capabilities, BillingAdmin: request.BillingAdmin})
 	if err != nil {
 		serviceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]string{"link": link})
+	if created.SendError != nil {
+		slog.ErrorContext(r.Context(), "invitation email not sent", "step", mail.ErrorStep(created.SendError)) // the whole error can name the recipient
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		ID    int64              `json:"id"`
+		Link  string             `json:"link"`
+		Email invites.EmailState `json:"email"`
+	}{created.ID, created.Link, created.Email})
 }
 
 func (h *handler) revokeInvitation(w http.ResponseWriter, r *http.Request) {

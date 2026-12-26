@@ -62,6 +62,11 @@ export function rotateAppIngestKey(siteId: number, orgId: number): Promise<AppIn
   return privateRequest<AppIngestKeyIssued>('POST', `/api/private/sites/${siteId}/ingest-keys`, { orgId })
 }
 
+/** The first DSN of a new app: without a label, and open to every origin until some are set. */
+export function createAppDsn(siteId: number, orgId: number): Promise<unknown> {
+  return privateRequest('POST', `/api/private/sites/${siteId}/app/dsn-keys`, { orgId, body: { label: '', allowed_origins: [] } })
+}
+
 export async function deleteSite(siteId: number, orgId: number): Promise<DeletionResult> {
   return (await privateRequest<DeletionResult | undefined>('DELETE', `/api/private/sites/${siteId}`, { orgId })) ?? {
     scheduled: false,

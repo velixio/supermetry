@@ -247,7 +247,12 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
             <Button type="button" variant="outline" onClick={() => setConfirming(false)}>{uiFlows.common.cancel}</Button>
           </div>
         ) : (
-          <div><Button ref={rotateButton} type="button" variant="outline" onClick={() => setConfirming(true)}>{m.ingestKeys.rotateKey}</Button></div>
+          <div>
+            {/* A new app has none of these keys: there is no older one to keep for 7 days. */}
+            {keys.data?.keys.length === 0
+              ? <Button ref={rotateButton} type="button" variant="outline" disabled={rotate.isPending} onClick={() => rotate.mutate()}>{m.ingestKeys.createKey}</Button>
+              : <Button ref={rotateButton} type="button" variant="outline" onClick={() => setConfirming(true)}>{m.ingestKeys.rotateKey}</Button>}
+          </div>
         )}
         {rotate.error ? <p role="alert" className="text-sm text-destructive">{rotate.error.message}</p> : null}
       </section>

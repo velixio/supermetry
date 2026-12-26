@@ -85,6 +85,7 @@ for (const width of [320, 1280]) test(`the focus stays on the page when a row or
   })
 
   await test.step('app settings: a refused and a new key, then erased data', async () => {
+    expect((await page.request.post(`/api/private/sites/${app.id}/ingest-keys`, { headers: owner.apiHeaders })).status()).toBe(201)
     await page.goto(`${org}/${app.slug}/settings/app`)
     await page.route('**/ingest-keys', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback()
