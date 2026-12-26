@@ -99,6 +99,22 @@ const words = (values: string[] | undefined, labels: Record<string, string>) => 
 /** A number as it was entered, never rounded: a limit of 99.995 is not 100. */
 export const exact = (value: number) => new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: 10 }).format(value)
 
+const decimals = (value: number) => {
+  for (let digits = 0; digits < 10; digits++) if (Number(value.toFixed(digits)) === value) return digits
+  return 10
+}
+
+/**
+ * A computed number next to its limit: two decimals, or two digits that count below 1, and always as many as the limit
+ * has. A number that is not the limit gets more, so that it does not look like the limit.
+ */
+export function measured(value: number, limit: number): string {
+  const size = Math.abs(value)
+  let digits = Math.max(2, decimals(limit), size > 0 && size < 1 ? 1 - Math.floor(Math.log10(size)) : 0)
+  while (digits < 6 && value !== limit && Number(value.toFixed(digits)) === limit) digits++
+  return new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: Math.min(digits, 20) }).format(value)
+}
+
 export function describeRule(rule: RuleDoc | undefined): string {
   if (!rule) return ''
   const tr = rule.trigger

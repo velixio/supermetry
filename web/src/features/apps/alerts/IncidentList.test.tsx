@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { switchLocale } from '@/lib/i18n'
 
+import { measured } from './ruleTypes'
 import { IncidentList, type AlertIncident } from './IncidentList'
 
 const base: AlertIncident = { id: 1, alert_id: 4, site_id: 2, group_key: 'metric', severity: 'critical', opened_at: '2026-11-20T10:00:00Z', last_value: 12, peak_value: 31, threshold: 10 }
@@ -52,6 +53,21 @@ describe('IncidentList', () => {
     } finally {
       await switchLocale('en')
     }
+  })
+
+  it('rounds a computed peak and keeps the full value in the title', () => {
+    render(<IncidentList timezone="UTC" incidents={[{ ...base, peak_value: 100 / 3, threshold: 10 }, { ...base, id: 2, peak_value: 31 }]} />)
+    const [long, short] = screen.getAllByText(/Peak/)
+    expect(long).toHaveTextContent('Peak 33.33 · Threshold 10')
+    expect(long).toHaveAttribute('title', expect.stringContaining('Peak 33.3333333333 ·'))
+    expect(short).not.toHaveAttribute('title')
+  })
+
+  it.each([
+    [100 / 3, 10, '33.33'], [0.000523456, 0.0005, '0.00052'], [0.0005, 0.0001, '0.0005'], [1 / 3, 0.25, '0.33'], [99.997123, 99.995, '99.997'],
+    [10.001, 10, '10.001'], [12345.678, 100, '12,345.68'], [0, 1, '0'], [-2.3456, 1, '-2.35'], [10, 10, '10'],
+  ])('writes the peak %f of a limit of %f as %s', (peak, limit, text) => {
+    expect(measured(peak, limit)).toBe(text)
   })
 
   it('has an empty state', () => {
