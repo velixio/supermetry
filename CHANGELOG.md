@@ -8,7 +8,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
-- Realtime: while the live connection is up, the page takes everything from it: also sources, entry pages, regions, cities, devices, browsers, operating systems, events and the details of the activity list. Before, it asked the server for them every 5 seconds. Without the live connection, or with an older server, it asks as before. The frames of `/api/private/realtime/stream` have new optional fields for this.
+- Realtime: while the live connection is up, the page takes everything from it: also sources, entry pages, regions, cities, devices, browsers, operating systems, events and the details of the activity list. Before, it asked the server for them every 5 seconds. Without the live connection, or with an older server, it asks as before. The frames of `/api/private/realtime/stream` have new optional fields for this. When more than 20 events come within a second, the activity list can miss some of them for up to 30 seconds.
+
 ### Added
 
 - You can now show goal names on individual shared dashboards. Names are hidden by default.

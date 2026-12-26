@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
 
-import { accessLost, lastPoll, setPageLive, type PollKind } from '../liveConnection'
+import { accessLost, lastPoll, livePageStaleMs, setPageLive, type PollKind } from '../liveConnection'
 import { liveSummaryKey } from '../liveSummaryKey'
 import { realtimePageKey } from '../realtimePageKey'
 import { mergeFrame, type Frame, type SiteState } from './frames'
@@ -52,6 +52,7 @@ function covered(kind: PollKind, state: SiteState): Partial<Page> {
  */
 export function createBridge(client: QueryClient, siteId: number) {
   let state: SiteState | undefined
+  let lastUpdate = -Infinity
   // The least difference seen between this tab's clock and the server's time in a frame, which is
   // the clocks' difference plus the shortest delay. So receivedAt() is never before the real time
   // of a frame, and a frame that it places before a poll is certainly older than the answer.
@@ -104,6 +105,7 @@ export function createBridge(client: QueryClient, siteId: number) {
       if (behind > 0 && behind < clockChangeMs) return true
       if (behind > 0) offset = performance.now() - Date.parse(frame.data.at)
       state = next
+      if (next !== previous) lastUpdate = Date.now()
       // Polling finds out when the user may see the site again.
       if (accessLost(siteId)) {
         setPageLive(undefined)
@@ -130,7 +132,13 @@ export function createBridge(client: QueryClient, siteId: number) {
     },
     /** Puts what arrived while a poll was under way over its answer. */
     overlay<T extends object>(kind: PollKind, site: number, data: T, requestedAt: number): T {
-      return site === siteId && state && receivedAt(state.at) >= requestedAt ? { ...data, ...covered(kind, state) } : data
+      if (site !== siteId || !state) return data
+      // performance.now() can stand still during sleep. Resume merging deltas from the fresh answer.
+      if (Date.now() - lastUpdate >= livePageStaleMs) {
+        if (kind === 'page' && wholePage(state)) state = { ...state, ...data }
+        return data
+      }
+      return receivedAt(state.at) >= requestedAt ? { ...data, ...covered(kind, state) } : data
     },
     /** Forgets the stream's state, which goes stale without a connection. */
     reset() {

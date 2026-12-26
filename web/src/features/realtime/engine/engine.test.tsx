@@ -137,6 +137,40 @@ describe('live stream in the dashboard', () => {
       return view
     }
 
+    it.each(['tab', 'network'])('refreshes immediately after sleep when the %s returns', async (wake) => {
+      const { result, unmount } = await liveWhole()
+      const before = pagePolls()
+      expect(result.current.page!.active_visitors).toBe(1)
+      if (wake === 'tab') act(() => setHidden(true))
+      else window.dispatchEvent(new Event('offline'))
+      const start = performance.now()
+      vi.setSystemTime(Date.now() + 8 * 3_600_000)
+      expect(performance.now()).toBe(start)
+      polled = 99
+      if (wake === 'tab') act(() => setHidden(false))
+      else window.dispatchEvent(new Event('online'))
+      await wait()
+      expect(pagePolls()).toBe(before + 1)
+      expect(result.current.page!.active_visitors).toBe(99)
+      await send('heartbeat', {})
+      await send('event', { site_id: 7, items: [activity('/new')], skipped: 0 })
+      expect(result.current.page!.active_visitors).toBe(99)
+      unmount()
+    })
+
+    it('keeps the page fresh on return when snapshots keep arriving', async () => {
+      const { unmount } = await liveWhole()
+      const before = pagePolls()
+      act(() => setHidden(true))
+      await waitConnected(30_000)
+      await send('snapshot', wholeSnapshot(7, 1))
+      await wait(10_000)
+      act(() => setHidden(false))
+      await wait()
+      expect(pagePolls()).toBe(before)
+      unmount()
+    })
+
     it('asks for nothing after the first answer', async () => {
       const { result, unmount } = await liveWhole()
       const before = pagePolls()
