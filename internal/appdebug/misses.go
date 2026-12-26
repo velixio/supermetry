@@ -252,9 +252,7 @@ on conflict (site_id, kind, debug_id) do update set
 		v := batch[k]
 		b.Queue(q, k.site, k.kind, k.id, v.file, v.arch, v.first, v.last, v.events)
 	}
-	// The commit is a message of its own. Without that, a batch whose client gave up would
-	// still be stored once the database gets to it, and then the next try counts again.
-	failed := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, b).Close() })
+	failed := dbretry.Add(ctx, r.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, b).Close() })
 	if failed != nil {
 		r.mu.Lock()
 		for k, v := range batch { // keep for the next flush, merging newer misses

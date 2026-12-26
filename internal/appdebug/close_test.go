@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/appingest"
 	"supermetry/internal/testpg"
 )
@@ -68,4 +70,17 @@ insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overri
 			}
 		})
 	}
+}
+
+func TestAConnectionFallsSilentAtTheCommit(t *testing.T) {
+	testpg.SilentCommit(t, func(t *testing.T, direct, linked *pgxpool.Pool) testpg.Counter {
+		if _, err := direct.Exec(t.Context(), `insert into orgs(name,slug) values('A','a');
+insert into sites(id,org_id,public_id,name,timezone,retention_class,kind) overriding system value values(1,1,'appmiss0001a','A1','UTC',30,'app')`); err != nil {
+			t.Fatal(err)
+		}
+		rec := NewMissRecorder(linked, 10*time.Millisecond, 100)
+		im := appingest.DebugImage{Type: "elf", DebugID: idA, CodeFile: "libfixture.so"}
+		return testpg.Counter{Add: func() { rec.Missing(1, "elf", im, time.Now()) }, Start: rec.Start, Stop: func() { rec.CloseBy(time.Now().Add(30 * time.Second)) },
+			Count: `select coalesce(sum(events),0)::bigint from app_missing_debug_files where site_id=1`}
+	})
 }
