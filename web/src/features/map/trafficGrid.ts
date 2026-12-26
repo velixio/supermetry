@@ -1,3 +1,5 @@
+import { activeLocale } from '@/lib/i18n/intl'
+
 export type TrafficMetric = 'visitors' | 'pageviews'
 
 export type TrafficCell = {
@@ -15,9 +17,9 @@ type TrafficRow = {
 
 export type OrderedWeekday = { index: number; name: string; short: string }
 
-function localeFirstDay(locale?: string): number {
+function localeFirstDay(locale: string): number {
   try {
-    const value = new Intl.Locale(locale ?? new Intl.DateTimeFormat().resolvedOptions().locale)
+    const value = new Intl.Locale(locale)
     const localeWithWeek = value as Intl.Locale & {
       weekInfo?: { firstDay: number }
       getWeekInfo?: () => { firstDay: number }
@@ -30,7 +32,8 @@ function localeFirstDay(locale?: string): number {
   return 1
 }
 
-export function orderedWeekdays(locale?: string): OrderedWeekday[] {
+/** In the language of the page, not that of the browser, like all the functions here. */
+export function orderedWeekdays(locale = activeLocale()): OrderedWeekday[] {
   const first = localeFirstDay(locale)
   const long = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
   const short = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' })
@@ -41,7 +44,7 @@ export function orderedWeekdays(locale?: string): OrderedWeekday[] {
   })
 }
 
-export function trafficCells(rows: TrafficRow[], metric: TrafficMetric, locale?: string): TrafficCell[] {
+export function trafficCells(rows: TrafficRow[], metric: TrafficMetric, locale = activeLocale()): TrafficCell[] {
   const values = new Map<string, number>()
   for (const row of rows) {
     const weekday = Number(row.weekday)
@@ -107,10 +110,10 @@ export function quietestWeekday(cells: TrafficCell[]): { weekday: number; value:
   return { weekday: cells[quietestIndex * 24]?.weekday ?? quietestIndex, value: totals[quietestIndex] }
 }
 
-const hourLabels = new Map<string | undefined, string[]>()
+const hourLabels = new Map<string, string[]>()
 
 /** The grid asks for these for each of its 168 cells, so a locale's 24 labels are formatted once. */
-export function hourLabel(hour: number, locale?: string): string {
+export function hourLabel(hour: number, locale = activeLocale()): string {
   let labels = hourLabels.get(locale)
   if (!labels) {
     const probe = new Intl.DateTimeFormat(locale, { hour: 'numeric', timeZone: 'UTC' })

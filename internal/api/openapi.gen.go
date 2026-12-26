@@ -7245,12 +7245,18 @@ type ShareTheme string
 
 // SharedDashboard defines model for SharedDashboard.
 type SharedDashboard struct {
-	Data                  QueryResponse  `json:"data"`
-	DateLabel             string         `json:"date_label"`
-	ReadOnly              bool           `json:"read_only"`
-	Sections              []ShareSection `json:"sections"`
-	Theme                 ShareTheme     `json:"theme"`
-	TransparentBackground bool           `json:"transparent_background"`
+	Data QueryResponse   `json:"data"`
+	Date ShareDateConfig `json:"date"`
+
+	// DateLabel The range in English; `date` has the same range as values.
+	DateLabel string         `json:"date_label"`
+	ReadOnly  bool           `json:"read_only"`
+	Sections  []ShareSection `json:"sections"`
+	Theme     ShareTheme     `json:"theme"`
+
+	// Timezone Time zone of the project, in which the days and hours are counted, for example Europe/Berlin.
+	Timezone              string `json:"timezone"`
+	TransparentBackground bool   `json:"transparent_background"`
 }
 
 // Site defines model for Site.

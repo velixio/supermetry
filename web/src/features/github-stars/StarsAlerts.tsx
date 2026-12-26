@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { FieldError } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useChannels } from '@/features/settings/notificationApi'
+import { uiAlerts } from '@/messages/uiAlerts'
 import { useSaveStarsAlerts, useStarsAlerts, useTestStarsAlert } from './alertsApi'
 import { alertsText } from './alertsMessages'
 import { useStarsOrg } from './starsOrg'
@@ -86,7 +87,7 @@ export function StarsAlerts({ org, repoId }: { org: string; repoId: number }) {
                   />
                   <label className="text-sm" htmlFor={`stars-alert-channel-${channel.id}`}>
                     {channel.name}
-                    <span className="ms-2 text-muted-foreground capitalize">{channel.kind}{channel.enabled ? '' : ` · ${alertsText.disabled}`}</span>
+                    <span className="ms-2 text-muted-foreground">{uiAlerts.common.channelKind[channel.kind] ?? channel.kind}{channel.enabled ? '' : ` · ${alertsText.disabled}`}</span>
                   </label>
                 </div>
               ))}

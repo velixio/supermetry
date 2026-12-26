@@ -6487,7 +6487,11 @@ export interface components {
         SharedDashboard: {
             sections: components["schemas"]["ShareSection"][];
             theme: components["schemas"]["ShareTheme"];
+            date: components["schemas"]["ShareDateConfig"];
+            /** @description The range in English; `date` has the same range as values. */
             date_label: string;
+            /** @description Time zone of the project, in which the days and hours are counted, for example Europe/Berlin. */
+            timezone: string;
             transparent_background: boolean;
             data: components["schemas"]["QueryResponse"];
             read_only: boolean;

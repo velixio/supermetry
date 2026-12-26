@@ -4,6 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { switchLocale } from '@/lib/i18n'
+import { browserZone } from '@/lib/localTime'
+import { uiFlows } from '@/messages/uiFlows'
+
 import {
   ShareProblem,
   SharedDashboard,
@@ -53,6 +57,32 @@ describe('shared dashboard', () => {
     expect(await screen.findByRole('heading', { name: 'Pages' })).toBeVisible()
     expect(await screen.findByText('/docs')).toBeVisible()
     expect(screen.queryByRole('heading', { name: 'Sources' })).not.toBeInTheDocument()
+  })
+
+  it('writes the range, the columns and the weekly rhythm in the language of the page', async () => {
+    const rhythm = vi.fn().mockResolvedValue({ totals: {}, columns: ['weekday', 'hour_of_day', 'visitors'], rows: [{ weekday: 5, hour_of_day: 16, visitors: 42 }] })
+    const rolling = { ...summary, sections: ['weekly_rhythm'] as ShareSummary['sections'], date: { mode: 'rolling' as const, days: 7 } }
+    await switchLocale('de')
+    try {
+      renderDashboard(vi.fn().mockResolvedValue(rolling), undefined, rhythm)
+      expect(await screen.findByText('Letzte 7 Tage')).toBeVisible()
+      expect(await screen.findByRole('row', { name: 'Freitag 16:00 42' })).toBeVisible()
+      expect(screen.getByRole('row', { name: 'Wochentag Stunde Besucher' })).toBeVisible()
+      cleanup()
+      renderDashboard(vi.fn().mockResolvedValue({ ...rolling, date: { mode: 'fixed', from: '2026-10-01', to: '2026-10-07' } }), undefined, rhythm)
+      expect(await screen.findByText('1. Okt. 2026 – 7. Okt. 2026')).toBeVisible()
+    } finally {
+      await switchLocale('en')
+    }
+  })
+
+  it('names the zone of the project only when the browser has another one', async () => {
+    renderDashboard(vi.fn().mockResolvedValue({ ...summary, timezone: 'Asia/Kathmandu' }))
+    expect(await screen.findByText(/Asia\/Kathmandu/)).toBeVisible()
+    cleanup()
+    renderDashboard(vi.fn().mockResolvedValue({ ...summary, timezone: browserZone() }))
+    expect(await screen.findByText('123')).toBeVisible()
+    expect(screen.queryByText(uiFlows.common.timesIn(browserZone()))).not.toBeInTheDocument()
   })
 
   it('opens a password-protected share and then renders its data', async () => {

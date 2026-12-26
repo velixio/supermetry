@@ -173,3 +173,27 @@ test('dashboard geography and weekly rhythm support pointer, keyboard, details, 
   await page.screenshot({ path: `${screenshotDir}/dashboard-390-selected.png` })
   expect(browserErrors).toEqual([])
 })
+
+for (const locale of ['en', 'ar']) {
+  test(`the hours and totals of the weekly rhythm stand above and below their cells (${locale})`, async ({ page, owner }) => {
+    await page.addInitScript((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}${range}`)
+    const grid = page.locator('[data-dashboard-band-item="weekly-rhythm"] [role="grid"]')
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await grid.scrollIntoViewIfNeeded()
+      await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr')
+      const columns = await grid.evaluate((element) => {
+        const rtl = getComputedStyle(element).direction === 'rtl'
+        const rows = [...element.querySelectorAll('[role="row"]')]
+        // The first cell of each row has the name of the row.
+        const starts = (row: Element) => [...row.children].slice(1, 25).map((cell) => { const box = cell.getBoundingClientRect(); return rtl ? box.right : box.left })
+        return { cells: starts(rows[1]!), labels: starts(rows[0]!), totals: starts(rows.at(-1)!) }
+      })
+      expect(columns.cells).toHaveLength(24)
+      const off = (starts: number[]) => starts.flatMap((start, hour) => Math.abs(start - columns.cells[hour]!) > 1 ? [`${hour} h: ${start - columns.cells[hour]!} px`] : [])
+      expect(off(columns.labels), `labels at ${width} px`).toEqual([])
+      expect(off(columns.totals), `totals at ${width} px`).toEqual([])
+    }
+  })
+}

@@ -30,6 +30,7 @@ describe('IssueWebhooks', () => {
     const hook = await screen.findByRole('checkbox', { name: /Ops hook/ })
     await waitFor(() => expect(hook).toBeChecked())
     expect(screen.getByRole('checkbox', { name: 'New issue' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Team chat (Slack)' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('checkbox', { name: /Team chat/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Resolved' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save webhooks' }))

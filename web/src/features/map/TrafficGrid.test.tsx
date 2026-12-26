@@ -2,10 +2,25 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { switchLocale } from '@/lib/i18n'
+
 import { TrafficGrid } from './TrafficGrid'
 
 describe('TrafficGrid', () => {
   afterEach(cleanup)
+
+  it('names the weekdays in the language of the page, not that of the browser', async () => {
+    await switchLocale('ko')
+    try {
+      render(<TrafficGrid metric="visitors" rows={[{ weekday: 1, hour_of_day: 13, visitors: 89 }]} timezone="UTC" />)
+      const total = screen.getByRole('gridcell', { name: /^월요일 합계: / })
+      expect(total).toHaveTextContent(/89$/)
+      expect(total).not.toHaveAttribute('aria-label')
+      expect(screen.queryByText(/Monday|Mon\b/)).not.toBeInTheDocument()
+    } finally {
+      await switchLocale('en')
+    }
+  })
 
   it('renders all cells, readable margins, peak windows, weekday share, a legend, and a portalled tooltip', () => {
     render(<TrafficGrid dateRange={{ from: '2026-09-28', to: '2026-09-30' }} metric="visitors" rows={[
@@ -16,7 +31,7 @@ describe('TrafficGrid', () => {
     expect(screen.getAllByRole('gridcell').filter((cell) => cell.tagName === 'BUTTON')).toHaveLength(168)
     expect(screen.getByText('Busiest: Monday 13:00, 89 visitors')).toBeVisible()
     expect(screen.getByText('Quietest weekday: Wednesday')).toBeVisible()
-    expect(screen.getByLabelText('Monday total: 89 visitors')).toBeVisible()
+    expect(screen.getByRole('gridcell', { name: 'Monday total: 89 visitors' })).toHaveTextContent(/89$/)
     expect(screen.getByLabelText('13:00 total: 129 visitors')).toBeVisible()
     expect(screen.getByLabelText('Traffic intensity legend').children).toHaveLength(5)
     expect(screen.getByRole('heading', { name: 'Peak windows' })).toBeVisible()

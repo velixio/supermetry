@@ -103,6 +103,7 @@ export const pagesSitePixels = {
     unavailableTitle: 'Link unavailable',
     unavailable: 'This shared dashboard is unavailable.',
     loadingRange: 'Loading range…',
+    lastDays: fmt('{days, plural, one {Last # day} other {Last # days}}', (days: number) => ({ days })),
     summaryLabel: 'Analytics summary',
   },
 }

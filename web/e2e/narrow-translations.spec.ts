@@ -225,7 +225,10 @@ test('a saved dashboard fits a 320 px window in every language', async ({ page, 
   const path = `/app/${owner.orgSlug}/${owner.siteSlug}?dash=${id}`
   await owner.login(page, path)
   // The button to edit loads later than the page.
-  await inEveryLanguage(page, path, `main:has([data-dashboard-id="${id}"]) [data-testid=filters-trailing] .lucide-pencil`, () => tooWide(page))
+  await inEveryLanguage(page, path, `main:has([data-dashboard-id="${id}"]) [data-testid=filters-trailing] .lucide-pencil`, async () => {
+    const edit = await page.locator('[data-testid=filters-trailing] button:has(.lucide-pencil)').boundingBox()
+    return [...await tooWide(page), ...await misnamed(page), ...edit!.width < 44 || edit!.height < 44 ? [`edit button ${edit!.width} x ${edit!.height}`] : []]
+  })
   await removeSavedDashboards(page.request, owner)
 })
 

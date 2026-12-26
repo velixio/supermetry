@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton'
 import { rampStep } from '@/features/map/rampStep'
 import { fmt } from '@/lib/format'
+import { activeLocale } from '@/lib/i18n/intl'
 import { inspectTargetFor, sameInspect, type InspectControl } from '@/lib/inspect'
 import { cn } from '@/lib/utils'
 import { en } from '@/messages/en'
@@ -41,7 +42,7 @@ type TrafficGridProps = {
 
 const stepClasses = ['bg-muted/35', 'bg-chart-1/20', 'bg-chart-1/40', 'bg-chart-1/60', 'bg-chart-1/80', 'bg-chart-1'] as const
 
-function timezoneLabel(timezone: string, locale?: string): string {
+function timezoneLabel(timezone: string, locale: string): string {
   try {
     const offset = new Intl.DateTimeFormat(locale, { timeZone: timezone, timeZoneName: 'shortOffset' })
       .formatToParts(new Date())
@@ -52,7 +53,7 @@ function timezoneLabel(timezone: string, locale?: string): string {
   }
 }
 
-function rangeDateLabel(value: string, locale?: string): string {
+function rangeDateLabel(value: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',
@@ -61,11 +62,11 @@ function rangeDateLabel(value: string, locale?: string): string {
   }).format(new Date(`${value}T12:00:00Z`))
 }
 
-function cellLabel(cell: TrafficCell, weekday: string, metric: TrafficMetric, locale?: string): string {
+function cellLabel(cell: TrafficCell, weekday: string, metric: TrafficMetric, locale: string): string {
   return pagesReportMap.weekly.cell(weekday, hourLabel(cell.hour, locale), pagesReportMap.count[metric](fmt.number(cell.value)))
 }
 
-export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoading = false, error, onRetry, onShorten, inspect }: TrafficGridProps) {
+export function TrafficGrid({ dateRange, rows, metric, timezone, locale = activeLocale(), isLoading = false, error, onRetry, onShorten, inspect }: TrafficGridProps) {
   const summaryId = useId()
   const inspectHintId = useId()
   const weekdays = useMemo(() => orderedWeekdays(locale), [locale])
@@ -175,7 +176,8 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
             {maximum === 0 ? <div className="text-sm text-muted-foreground" role="status"><p>{en.map.noTraffic}</p><p>{en.polish.noTrafficNext}</p></div> : null}
             <div aria-describedby={summaryId} aria-label={pagesReportMap.weekly.gridLabel} className="relative min-w-0" role="grid">
               <div ref={axisRef} className="grid grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px pb-1" role="row">
-                <span className="sr-only" role="columnheader">{pagesReportMap.weekly.weekday}</span>
+                {/* The cell itself is not sr-only: without a place in the grid, every hour would move one column forward. */}
+                <span role="columnheader"><span className="sr-only">{pagesReportMap.weekly.weekday}</span></span>
                 {Array.from({ length: 24 }, (_, hour) => (
                   <span key={hour} className="min-w-0 text-center text-xs leading-4 text-muted-foreground" role="columnheader">
                     <span className="sr-only">{hourLabel(hour, locale)}</span>
@@ -229,14 +231,16 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale, isLoadi
                       </button>
                     )
                   })}
-                  <span aria-label={pagesReportMap.weekly.total(weekday.name, pagesReportMap.count[metric](fmt.number(totals.weekday[row])))} className="relative h-5 overflow-hidden rounded-sm bg-muted text-end text-xs leading-5 tabular-nums" role="gridcell">
+                  <span className="relative h-5 overflow-hidden rounded-sm bg-muted text-end text-xs leading-5 tabular-nums" role="gridcell">
                     <span aria-hidden="true" className="absolute inset-y-0 inset-s-0 bg-chart-1/50" style={{ width: `${maximum > 0 ? (totals.weekday[row] / Math.max(...totals.weekday)) * 100 : 0}%` }} />
-                    <span className="relative px-1">{fmt.number(totals.weekday[row])}</span>
+                    {/* Not a label over the number: some languages write a word right after it, so the label would not contain what is shown. */}
+                    <span className="sr-only">{pagesReportMap.weekly.total(weekday.name, pagesReportMap.count[metric](fmt.number(totals.weekday[row])))}</span>
+                    <span aria-hidden="true" className="relative px-1">{fmt.number(totals.weekday[row])}</span>
                   </span>
                 </div>
               ))}
               <div className="mt-1 grid min-h-10 grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px" role="row">
-                <span className="sr-only" role="rowheader">{pagesReportMap.weekly.hourlyTotals}</span>
+                <span role="rowheader"><span className="sr-only">{pagesReportMap.weekly.hourlyTotals}</span></span>
                 {totals.hour.map((value, hour) => (
                   <span key={hour} aria-label={pagesReportMap.weekly.total(hourLabel(hour, locale), pagesReportMap.count[metric](fmt.number(value)))} className="relative min-h-10 rounded-sm bg-muted" role="gridcell">
                     <span aria-hidden="true" className="absolute inset-x-0 bottom-0 rounded-sm bg-chart-1/50" style={{ height: `${Math.max(...totals.hour) > 0 ? (value / Math.max(...totals.hour)) * 100 : 0}%` }} />

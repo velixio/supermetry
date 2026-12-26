@@ -94,8 +94,14 @@ func (h *handler) shareStats(w http.ResponseWriter, r *http.Request) {
 		}
 		response = queried
 	}
+	timezone := time.UTC // as shareQueryRequest
+	if site.TZ != nil {
+		timezone = site.TZ
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sections":               info.Config.Sections,
+		"timezone":               timezone.String(),
+		"date":                   info.Config.Date,
 		"theme":                  info.Config.Theme,
 		"date_label":             shareDateLabel(info.Config.Date),
 		"transparent_background": info.Config.Embed.Enabled,

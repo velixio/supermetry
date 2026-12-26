@@ -7385,13 +7385,15 @@ components:
     SharedDashboard:
       type: object
       additionalProperties: false
-      required: [sections, theme, date_label, transparent_background, data, read_only]
+      required: [sections, theme, date, date_label, timezone, transparent_background, data, read_only]
       properties:
         sections:
           type: array
           items: { $ref: '#/components/schemas/ShareSection' }
         theme: { $ref: '#/components/schemas/ShareTheme' }
-        date_label: { type: string }
+        date: { $ref: '#/components/schemas/ShareDateConfig' }
+        date_label: { type: string, description: 'The range in English; `date` has the same range as values.' }
+        timezone: { type: string, description: 'Time zone of the project, in which the days and hours are counted, for example Europe/Berlin.' }
         transparent_background: { type: boolean }
         data: { $ref: '#/components/schemas/QueryResponse' }
         read_only: { type: boolean }
