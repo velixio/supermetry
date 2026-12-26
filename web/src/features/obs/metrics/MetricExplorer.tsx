@@ -2,6 +2,7 @@ import { PlusIcon, RefreshCwIcon, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -150,7 +151,12 @@ export function MetricExplorer({ siteId, timezone, initial }: Props) {
           : result.isError ? <ErrorState detail={result.error.message} onRetry={() => void result.refetch()} />
           : !result.data ? <Skeleton aria-busy="true" aria-label={t.loading} className="h-64 w-full" role="status" />
           : result.data.series.every((series) => series.points.length === 0) ? <p className="text-sm text-muted-foreground">{t.noData}</p>
-          : <MetricChart chart={state.chart} interval={query?.interval ?? '1h'} name={state.name} series={result.data.series} timezone={timezone} />}
+          : (
+            <>
+              <OtherZone className="mb-3" timeZone={timezone} />
+              <MetricChart chart={state.chart} interval={query?.interval ?? '1h'} name={state.name} series={result.data.series} timezone={timezone} />
+            </>
+          )}
       </section>
     </div>
   )

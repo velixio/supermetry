@@ -35,6 +35,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - When only the style sheets of a recording cannot be loaded, playing begins without them once none has arrived for 5 seconds, says that the page may look different, and offers to try again. Before, it could take 30 seconds, and nothing said that they were missing.
 - With `SUPERMETRY_HTTP_WRITE_TIMEOUT` below 40 seconds, a storage for recordings that gives no answer is reported with status 503 in time. Before, the connection just broke.
 - Values in the address of a page that do not exist, for example `?granularity=junk`, are ignored. Before, the dashboard then had no chart, and the lists of replays and of the instance administration could fail.
+- When the masking, consent or trigger settings of session replay change, open pages record again with the new settings after about one to two minutes. Before, they did so only when the visitor loaded the next page. A page that was recorded with masking is recorded without it only after the next page load.
 - Search fields accept the words true and false: in the lists of the administration, the overview of all projects, replays, profiles, events, issues and logs. Before, the word was lost, and the logs page could fail.
 - The metric `supermetry_dimension_dictionary_fill_ratio` and the warnings in the log at 80% and 95% also count the names that the daily cleanup has marked, until it deletes them. They take up room until then, so for a day or two the level was shown too low.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
@@ -52,6 +53,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - API keys: the details show when a key ends, was made and was last used with the time, and say that it is UTC. Before, they had only the date. The list also gives the time of the last use.
 - Charts of GitHub stars, App Monitoring, web vitals and pixels: the grid lines are as quiet in dark mode as in the other charts.
 - GitHub stars: star events, GitHub Trending, the last webhook, the last sync and the last update are in the time zone of the repository, as in the chart and on the pages of projects. The pages name the zone when the browser has another one.
+- The line that names the time zone of a page no longer appears when the browser only has another name for the same time, for example Asia/Calcutta and Asia/Kolkata.
+- App Monitoring: the pages of an event, a transaction and a trace, the feedback, the logs and the metrics name the time zone of the project when the browser has another one. The feedback named it in every row.
+- Share links: on a narrow phone long words in the list of sections, for example in German, no longer stick out of the card.
 
 ## v0.2.0 (2026-12-25)
 
