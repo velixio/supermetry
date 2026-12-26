@@ -110,9 +110,11 @@ const decimals = (value: number) => {
  */
 export function measured(value: number, limit: number): string {
   const size = Math.abs(value)
+  const written = (digits: number) => new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: Math.min(digits, 20) }).format(value)
   let digits = Math.max(2, decimals(limit), size > 0 && size < 1 ? 1 - Math.floor(Math.log10(size)) : 0)
-  while (digits < 6 && value !== limit && Number(value.toFixed(digits)) === limit) digits++
-  return new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: Math.min(digits, 20) }).format(value)
+  // The texts are compared, because they are rounded differently from toFixed. What `exact` does not show is noise.
+  while (digits < 10 && value !== limit && written(digits) === exact(limit)) digits++
+  return written(digits)
 }
 
 export function describeRule(rule: RuleDoc | undefined): string {
