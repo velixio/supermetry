@@ -27,6 +27,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - One visitor, one pageview and one event are written in the singular. The card "Where" names no leading country when the location is not known.
 - All German texts address the reader as "Sie".
 - The invitations and the share links show the names of roles, permissions and themes. The numbers in the retention table are readable on dark cells, the empty Logs page shows its code words as code, and a member list of one links to the invitations.
+- Update page: when another version than the target of the last update is installed, for example after going back to an older one, the page says so. Before, it still said "Update complete".
+- Shared dashboards: when the traffic chart has only the current, unfinished period, its dots are drawn whole. Before, they had gaps.
+- Forms of the settings: when the server or a proxy refuses a request because there were too many, the message says in the language of the dashboard how many minutes to wait, if it is a minute or more. Before, the time was missing, or only the number of the error was shown.
+- The audit logs show what an entry is about, where that is known: in an organization the name of the project, member, link, API key or repository, and the project that a goal, link or alert belongs to; in the instance administration for example the versions of an update. Before, there was only a number.
 
 ## v0.2.1 (2026-12-26)
 

@@ -1,6 +1,6 @@
 import { registerPrivateTask, sessionKnown } from "@/lib/session-lifecycle";
 import { api } from "@/lib/api";
-import { apiProblem, localDetail } from "@/lib/apiProblem";
+import { apiProblem, readApiProblem } from "@/lib/apiProblem";
 import { dataErrors } from "@/messages/dataErrors";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -113,7 +113,8 @@ export function uploadSiteImport<T>(
         }
         return;
       }
-      fail(new Error(problemDetail(request.responseText) ?? dataErrors.imports.uploadFailedStatus(request.status)));
+      const head = { status: request.status, headers: { get: (name: string) => request.getResponseHeader(name) } };
+      fail(apiProblem(head, parsed(request.responseText), dataErrors.imports.uploadFailedStatus(request.status)));
     };
     const error = () => fail(new Error(dataErrors.imports.uploadFailed));
     const abort = () => fail(new DOMException("Session changed", "AbortError"));
@@ -153,11 +154,9 @@ export function uploadSiteImport<T>(
   });
 }
 
-function problemDetail(text: string): string | undefined {
+function parsed(text: string): unknown {
   try {
-    const body = JSON.parse(text) as { detail?: unknown };
-    const detail = localDetail(body) ?? body.detail;
-    return typeof detail === "string" && detail ? detail : undefined;
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
@@ -209,7 +208,7 @@ export async function previewSiteImport(
       signal: controller.signal,
     });
     if (!response.ok) {
-      throw new Error(problemDetail(await response.text()) ?? dataErrors.imports.previewFailed(response.status));
+      throw await readApiProblem(response, dataErrors.imports.previewFailed(response.status));
     }
     return (await response.json()) as ImportPreview;
   } finally {
@@ -229,7 +228,7 @@ export async function downloadSiteExport(
     headers,
     credentials: "same-origin",
   });
-  if (!response.ok) throw new Error(problemDetail(await response.text()) ?? dataErrors.imports.exportFailed(response.status));
+  if (!response.ok) throw await readApiProblem(response, dataErrors.imports.exportFailed(response.status));
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;

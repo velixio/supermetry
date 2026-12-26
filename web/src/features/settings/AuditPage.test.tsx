@@ -6,16 +6,17 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 const entry = { target_type: 'site', target_id: 7, created_at: '2026-10-12T08:00:00Z' }
 const answer = vi.hoisted(() => ({ data: [] as object[] }))
+const members = vi.hoisted(() => vi.fn())
 vi.mock('./privateApi', async (original) => ({
   ...await original<typeof import('./privateApi')>(),
-  privateRequest: async () => answer,
+  privateRequest: async (_: string, path: string) => (path.endsWith('/members') ? members() : answer),
 }))
 
 import { AuditPage } from './SettingsPages'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-const show = () => render(<QueryClientProvider client={new QueryClient()}><AuditPage orgId={1} /></QueryClientProvider>)
+const show = () => render(<QueryClientProvider client={new QueryClient()}><AuditPage orgId={1} orgName="Acme" sites={[{ id: 7, name: "Shop" }]} /></QueryClientProvider>)
 
 it('shows the old and the new value of each changed setting', async () => {
   answer.data = [
@@ -92,4 +93,39 @@ it('shortens long values, says so and opens them on demand', async () => {
   expect(screen.getByText(`text: "short" → "${text}"`)).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Show less of patterns' }))
   expect(screen.getByText(/897 more/)).toBeVisible()
+})
+
+it('shows what an entry is about, by its name if it is known', async () => {
+  members.mockResolvedValue({ data: [{ user_id: 4, name: 'Ann', email: 'ann@example.test' }, { user_id: 5, name: '', email: 'bob@example.test' }] })
+  const about = (id: number, target_type: string, target_id: number, metadata: object | null = null) => ({ ...entry, id, action: `action.${id}`, target_type, target_id, metadata })
+  answer.data = [
+    about(1, 'site', 7), about(2, 'site', 8), about(3, 'site', 9, { name: 'Old shop' }),
+    about(4, 'organization', 1), about(5, 'membership', 4), about(6, 'user', 5), about(7, 'membership', 6),
+    about(8, 'link', 12, { site_id: 7, slug: 'promo' }), about(9, 'goal', 3, { site_id: 7 }), about(10, 'goal', 3, { site_id: 8 }),
+    about(11, 'api_key', 2, { name: 'Reporting' }), about(12, 'invitation', 2, { email: 'new@example.test', role: 'viewer' }),
+    about(13, 'link', 13, { slug: { any: 'form' }, site_id: '7' }),
+  ]
+  show()
+  await screen.findByText('Ann')
+  const targets = screen.getAllByRole('row').slice(1).map((row) => [...row.querySelectorAll('td')[3]!.querySelectorAll('p')].map((line) => line.textContent))
+  expect(targets).toEqual([
+    ['Shop', 'site 7'], ['site 8'], ['Old shop', 'site 9'],
+    ['Acme', 'organization 1'], ['Ann', 'membership 4'], ['bob@example.test', 'user 5'], ['membership 6'],
+    ['promo', 'link 12 · Shop'], ['goal 3', 'Shop'], ['goal 3'],
+    ['Reporting', 'api_key 2'], ['invitation 2'],
+    ['link 13'],
+  ])
+})
+
+it('keeps the numbers of users when the list of members does not load, and asks for it only when needed', async () => {
+  answer.data = [{ ...entry, id: 1, action: 'site.updated' }]
+  show()
+  expect(await screen.findByText('Shop')).toBeVisible()
+  expect(members).not.toHaveBeenCalled()
+  cleanup()
+  members.mockRejectedValue(new Error('refused'))
+  answer.data = [{ ...entry, id: 1, action: 'membership.left', target_type: 'membership', target_id: 4 }]
+  show()
+  expect(await screen.findByText('membership 4')).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
 })

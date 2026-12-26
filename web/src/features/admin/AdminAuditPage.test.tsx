@@ -45,6 +45,20 @@ describe('AdminAuditPage', () => {
     ])
   })
 
+  it('names the target of an entry where the entries tell it', () => {
+    const by = { actor_user_id: 15, actor: { kind: 'user', name: 'Ann', email: 'ann@example.test' } }
+    answer.data = [
+      { ...entry, ...by, id: 5, target_type: 'user', target_id: 15 },
+      { ...entry, ...by, id: 4, target_type: 'user', target_id: 16 },
+      { ...entry, id: 3, target_type: 'update_job', target_id: 2, metadata: { from_version: 'v0.2.0', target_version: 'v0.2.1' } },
+      { ...entry, id: 2, target_type: 'organization', target_id: 3, metadata: { slug: 'acme' } },
+      { ...entry, id: 1, metadata: { place: '/data/replays' } },
+    ]
+    render(<AdminAuditPage />)
+    const targets = screen.getAllByRole('listitem').map((row) => row.querySelector('div + span')!.textContent!.replace(/ · [^·]*$/, '').replace(/[⁨⁩]/g, ''))
+    expect(targets).toEqual(['user #15 · user #15 (Ann)', 'user #15 · user #16', 'update_job #2 (v0.2.0 → v0.2.1)', 'organization #3 (acme)', 'instance #1 (/data/replays)'])
+  })
+
   it('filters by times on the clocks of the reader, but not by one that they skip', () => {
     render(<AdminAuditPage />)
     const from = screen.getByLabelText('From')

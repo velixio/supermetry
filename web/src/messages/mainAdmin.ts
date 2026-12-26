@@ -1,4 +1,4 @@
-import { registerCatalogue } from '@/lib/i18n'
+import { fmt, registerCatalogue } from '@/lib/i18n'
 
 // F06 notification history and templates.
 // Instance administration console (F05b)
@@ -104,6 +104,8 @@ export const mainAdmin = {
   updateInProgressDescription: 'Checked every few seconds. A brief outage is possible on restart.',
   updateComplete: 'Update complete',
   updateCompleteDescription: 'Post-update health check passed.',
+  updateReplaced: 'Another version is installed now',
+  updateReplacedDescription: fmt('The update to {target} was completed, but {installed} is installed now.', (target: string, installed: string) => ({ target, installed })),
   updateFailed: 'The update did not complete',
   updateFailedDescription: 'Previous version still active. Check the server logs.',
   updateFailedImage: 'docker-compose.yml does not name the signed image that updates from here need. The installer writes it.',

@@ -80,6 +80,8 @@ export function TrafficChart({ rows: received, range = {} }: { rows: Row[]; rang
   const tick = { fontSize: 12, fill: 'var(--muted-foreground)' }
   // One point makes no line.
   const dot = points.filter((point) => point.visitors !== null || point.pageviews !== null).length === 1
+  // Without its own value the dot takes the dashes of the line.
+  const runningDot = dot && { strokeDasharray: 'none' }
   return (
     <figure className="mt-3" aria-label={t.chartLabel}>
       <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-hidden="true">
@@ -97,8 +99,8 @@ export function TrafficChart({ rows: received, range = {} }: { rows: Row[]; rang
             <Tooltip cursor={{ stroke: 'var(--muted-foreground)', strokeWidth: 1, strokeDasharray: '3 3' }} content={<HoverCard interval={interval} />} />
             <Area type="linear" dataKey="visitorsClosed" dot={dot} fill="var(--chart-1)" fillOpacity={0.15} isAnimationActive={!reducedMotion} stroke="var(--chart-1)" strokeWidth={2} />
             <Line type="linear" dataKey="pageviewsClosed" dot={dot} isAnimationActive={!reducedMotion} stroke="var(--chart-2)" strokeWidth={2} />
-            {running >= 0 ? <Line type="linear" dataKey="visitorsRunning" dot={dot} isAnimationActive={!reducedMotion} stroke="var(--chart-1)" strokeDasharray="5 4" strokeWidth={2} /> : null}
-            {running >= 0 ? <Line type="linear" dataKey="pageviewsRunning" dot={dot} isAnimationActive={!reducedMotion} stroke="var(--chart-2)" strokeDasharray="5 4" strokeWidth={2} /> : null}
+            {running >= 0 ? <Line type="linear" dataKey="visitorsRunning" dot={runningDot} isAnimationActive={!reducedMotion} stroke="var(--chart-1)" strokeDasharray="5 4" strokeWidth={2} /> : null}
+            {running >= 0 ? <Line type="linear" dataKey="pageviewsRunning" dot={runningDot} isAnimationActive={!reducedMotion} stroke="var(--chart-2)" strokeDasharray="5 4" strokeWidth={2} /> : null}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
