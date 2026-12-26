@@ -62,6 +62,16 @@ describe('shared dashboard', () => {
     expect(screen.queryByText('Registration')).not.toBeInTheDocument()
   })
 
+  it('allows unbroken goal names to wrap while keeping counts on one line', async () => {
+    const name = 'x'.repeat(150)
+    const load = vi.fn().mockResolvedValue({
+      totals: {}, columns: ['goal', 'goal_name', 'conversions'], rows: [{ goal: '41', goal_name: name, conversions: 87 }],
+    })
+    renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['goals'] }), undefined, load)
+    expect(await screen.findByRole('cell', { name })).toHaveClass('wrap-anywhere')
+    expect(screen.getByRole('cell', { name: '87' })).toHaveClass('whitespace-nowrap')
+  })
+
   it('renders a read-only report without application navigation', async () => {
     renderDashboard()
 

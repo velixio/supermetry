@@ -5,7 +5,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { RefusedHosts } from "@/features/sites/RefusedHosts";
 import type { TrackingPolicy } from "@/features/sites/types";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { copyWithToast } from "@/lib/copyWithToast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -588,6 +588,7 @@ export function SharesPage({
       return queryClient.invalidateQueries({ queryKey: key });
     },
   });
+  const savingGoalNames = useRef(new Set<number>());
   const changeGoalNames = useMutation({
     mutationFn: ({ id, show }: { id: number; show: boolean }) =>
       privateRequest<void>(
@@ -597,6 +598,9 @@ export function SharesPage({
       ),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
     onError: toastError,
+    onSettled: (_, __, { id }) => {
+      savingGoalNames.current.delete(id);
+    },
   });
   const extend = useMutation({
     mutationFn: (id: number) =>
@@ -825,8 +829,12 @@ export function SharesPage({
               <GoalNamesSwitch
                 linkId={share.id}
                 checked={share.config?.show_goal_names ?? false}
-                disabled={!!share.revoked_at || changeGoalNames.isPending}
-                onChange={(show) => changeGoalNames.mutate({ id: share.id, show })}
+                disabled={!!share.revoked_at}
+                onChange={(show) => {
+                  if (savingGoalNames.current.has(share.id)) return;
+                  savingGoalNames.current.add(share.id);
+                  changeGoalNames.mutate({ id: share.id, show });
+                }}
               />
             </li>
           ))}

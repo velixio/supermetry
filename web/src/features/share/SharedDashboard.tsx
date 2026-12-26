@@ -95,7 +95,13 @@ function SectionPanel({ section, result, pending, failed, range }: { section: Ex
           <table className="w-full text-start text-sm">
             <caption className="sr-only">{t.sectionData(sectionLabel(section))}</caption>
             <thead><tr>{columns.map((column) => <th className="pb-2 pe-4 font-medium text-muted-foreground" key={column}>{columnLabel(column)}</th>)}</tr></thead>
-            <tbody>{top.map((row, index) => <tr key={index}>{columns.map((column) => <td className="py-2 pe-4 tabular-nums" key={column}>{cellValue(column, row)}</td>)}</tr>)}</tbody>
+            <tbody>{top.map((row, index) => (
+              <tr key={index}>{columns.map((column) => (
+                <td className={`py-2 pe-4 tabular-nums ${column === 'goal' ? 'wrap-anywhere' : section === 'goals' ? 'whitespace-nowrap' : ''}`} key={column}>
+                  {cellValue(column, row)}
+                </td>
+              ))}</tr>
+            ))}</tbody>
           </table>
           {rows.length > top.length ? (
             <p className="mt-2 text-xs text-muted-foreground">{(result?.next_cursor ? t.topOfMore : t.topOf)(fmt.number(top.length), fmt.number(rows.length))}</p>
