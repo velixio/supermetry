@@ -62,12 +62,13 @@ export function searchRecord(value: unknown): SearchRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as SearchRecord : {}
 }
 
-export function searchString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
+/** Text from the address. The router reads the words true and false as booleans; here they are text again. */
+export function optionalSearchString(value: unknown): string | undefined {
+  return typeof value === 'string' || typeof value === 'boolean' ? String(value) : undefined
 }
 
-export function optionalSearchString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
+export function searchString(value: unknown): string {
+  return optionalSearchString(value) ?? ''
 }
 
 export function searchEnum<const Values extends readonly string[]>(

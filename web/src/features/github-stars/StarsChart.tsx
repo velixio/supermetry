@@ -1,23 +1,28 @@
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
+import { currentBucketKey } from '@/lib/chart'
 import { fmt } from '@/lib/format'
 import { activeLocale } from '@/lib/i18n/intl'
 import { mainGithubStars } from '@/messages/mainGithubStars'
 import type { StarsAnnotation, StarsGranularity, StarsPoint } from './githubStarsApi'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 
-const stepMs: Record<StarsGranularity, number> = { hour: 3_600_000, day: 86_400_000, month: 31 * 86_400_000 }
+/** The hour, day or month of an instant in the zone of the buckets, as text. */
+function wallClock(time: number, granularity: StarsGranularity, timeZone: string): string {
+  const key = currentBucketKey(granularity === 'hour' ? 'hour' : 'day', new Date(time), timeZone)
+  return granularity === 'month' ? key.slice(0, 7) : key
+}
 
 /** The bucket (its `bucket` string) an annotation falls in, or undefined when it is outside the shown range. */
-export function markerBucket(points: StarsPoint[], granularity: StarsGranularity, at: string): string | undefined {
+export function markerBucket(points: StarsPoint[], granularity: StarsGranularity, at: string, timeZone: string): string | undefined {
   const time = Date.parse(at)
   if (Number.isNaN(time) || points.length === 0) return undefined
   for (let i = points.length - 1; i >= 0; i--) {
     const start = Date.parse(points[i].bucket)
     if (time >= start) {
-      // Months differ in length, so a month bucket ends where the next one starts.
-      const next = granularity === 'month' && i + 1 < points.length ? Date.parse(points[i + 1].bucket) : start + stepMs[granularity]
-      return time < next ? points[i].bucket : undefined
+      // A bucket ends where the next one starts. Its length is not fixed: a day can have 23 or 25 hours.
+      const inside = i + 1 < points.length || wallClock(time, granularity, timeZone) === wallClock(start, granularity, timeZone)
+      return inside ? points[i].bucket : undefined
     }
   }
   return undefined
@@ -36,7 +41,7 @@ export function bucketLabel(bucket: string, granularity: StarsGranularity, timeZ
 type Props = {
   points: StarsPoint[]
   granularity: StarsGranularity
-  timeZone?: string
+  timeZone: string
   annotations: StarsAnnotation[]
 }
 
@@ -44,7 +49,7 @@ type Props = {
 export function StarsChart({ points, granularity, timeZone, annotations }: Props) {
   const rows = points.map((point) => ({ ...point, lostBelow: -point.lost }))
   const markers = annotations.flatMap((annotation) => {
-    const bucket = markerBucket(points, granularity, annotation.at)
+    const bucket = markerBucket(points, granularity, annotation.at, timeZone)
     return bucket ? [{ id: annotation.id, label: annotation.label, bucket }] : []
   })
   const quiet = points.every((point) => point.gained === 0 && point.lost === 0)
