@@ -236,6 +236,13 @@ Other settings do not end a running recording: retention and quota apply to it w
 the cleanup runs, and the sample rate is checked for every upload. A lower rate ends
 only the recordings that it no longer selects; a rate of zero ends all.
 
+**Changes of the replay settings** are in the audit log of the organization as
+`site.replay_settings_changed`, with the time, the user, the project, and the old and new value
+of each changed setting. These are the values that the project has chosen, not the limits of
+the instance. The settings that an import gives a new project are there too. Changes of the
+organization's retention cap are `replay.retention_cap_changed`. Changes of environment
+variables are not in the audit log.
+
 **Replay limits:** consent is a client assertion, not a cryptographically verified
 consent receipt. Masking runs in the recorder; the server accepts opaque compressed
 recordings and cannot prove a forged payload was masked. Required masking and

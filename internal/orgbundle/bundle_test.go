@@ -210,6 +210,16 @@ func TestRoundTripIntoNewOrganization(t *testing.T) {
 	if goals != 2 {
 		t.Fatalf("second import duplicated goals: %d", goals)
 	}
+	// One entry, for the project whose replay settings are not the defaults.
+	var entries int
+	var changes string
+	if err := r.pool.QueryRow(r.ctx, `select count(*), min(metadata->>'changes') from audit_log
+		where action='site.replay_settings_changed' and org_id=2 and actor_user_id=$1`, r.other.UserID).Scan(&entries, &changes); err != nil {
+		t.Fatal(err)
+	}
+	if entries != 1 || changes != `[{"new": true, "old": false, "setting": "enabled"}, {"new": 50, "old": 15, "setting": "sample_rate"}]` {
+		t.Fatalf("%d entries of the replay settings: %s", entries, changes)
+	}
 }
 
 // losesChannel creates projects, and deletes a channel after the import has made its plan.

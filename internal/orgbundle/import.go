@@ -17,6 +17,7 @@ import (
 	"supermetry/internal/platform/invites"
 	"supermetry/internal/platform/mail"
 	"supermetry/internal/platform/sitesvc"
+	"supermetry/internal/replay"
 	"supermetry/internal/shownerror"
 	coresites "supermetry/internal/sites"
 )
@@ -262,7 +263,7 @@ func (s *Service) Import(ctx context.Context, principal authz.Principal, b Bundl
 		}
 		changed = true
 		slugToID[site.Slug] = created.ID
-		if err := s.apply(ctx, principal.OrgID, created.ID, site, items, &target, &res); err != nil {
+		if err := s.apply(ctx, principal, created.ID, site, items, &target, &res); err != nil {
 			res.Action, res.Error = "failed", "the site was created but its settings could not be applied: "+shown(ctx, "apply site settings", err)
 		} else {
 			res.Action = "created"
@@ -361,9 +362,12 @@ func holdChannels(ctx context.Context, tx pgx.Tx, orgID int64, site Site, list [
 	return nil
 }
 
-func (s *Service) apply(ctx context.Context, orgID int64, siteID int32, site Site, it items, t *plan, res *SiteResult) error {
+func (s *Service) apply(ctx context.Context, principal authz.Principal, siteID int32, site Site, it items, t *plan, res *SiteResult) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `update sites set settings = settings || $2::jsonb where id=$1`, siteID, string(it.settings)); err != nil {
+			return err
+		}
+		if err := auditReplay(ctx, tx, principal, siteID, it.settings); err != nil {
 			return err
 		}
 		goalIDs := map[string]int64{}
@@ -386,7 +390,7 @@ func (s *Service) apply(ctx context.Context, orgID int64, siteID int32, site Sit
 				return &partError{fmt.Sprintf("segment %q", g.Name), err}
 			}
 		}
-		if err := holdChannels(ctx, tx, orgID, site, it.alerts, t, res); err != nil {
+		if err := holdChannels(ctx, tx, principal.OrgID, site, it.alerts, t, res); err != nil {
 			return err
 		}
 		for _, a := range it.alerts {
@@ -410,6 +414,21 @@ func (s *Service) apply(ctx context.Context, orgID int64, siteID int32, site Sit
 		}
 		return nil
 	})
+}
+
+// auditReplay names the replay settings that the import gives a new site.
+func auditReplay(ctx context.Context, tx pgx.Tx, principal authz.Principal, siteID int32, settings json.RawMessage) error {
+	var imported struct {
+		Replay json.RawMessage `json:"replay"`
+	}
+	if err := json.Unmarshal(settings, &imported); err != nil {
+		return err
+	}
+	after, err := coresites.ParseReplaySiteInput(imported.Replay)
+	if err != nil {
+		return err
+	}
+	return replay.AuditSettings(ctx, tx, principal, siteID, nil, after)
 }
 
 func (s *Service) members(ctx context.Context, principal authz.Principal, b Bundle, opt ImportOptions, t *plan, slugToID map[string]int32, report *Report) {

@@ -86,6 +86,8 @@ func TestAdminReplayRetentionCapIsAuditedWithoutSecrets(t *testing.T) {
 			t.Fatalf("%s %s = %d %s", method, body, resp.Code, resp.Body)
 		}
 	}
+	request(http.MethodDelete, "")
+	request(http.MethodPut, `{"days":30}`)
 	request(http.MethodPut, `{"days":30}`)
 	request(http.MethodDelete, "")
 	rows, err := e.pool.Query(ctx, `
@@ -108,7 +110,8 @@ func TestAdminReplayRetentionCapIsAuditedWithoutSecrets(t *testing.T) {
 		}
 		metas = append(metas, meta)
 	}
-	if len(metas) != 2 || metas[0] != `{"days": 30}` || metas[1] != `{"days": null}` {
+	if len(metas) != 2 || metas[0] != `{"days": 30, "changes": [{"new": 30, "old": null, "setting": "retention_cap_days"}]}` ||
+		metas[1] != `{"days": null, "changes": [{"new": null, "old": 30, "setting": "retention_cap_days"}]}` {
 		t.Fatalf("audit metadata = %v", metas)
 	}
 }

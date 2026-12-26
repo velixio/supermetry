@@ -59,7 +59,7 @@ The owner can restore it, and an instance admin can too: `POST /api/private/admi
 - Every call answers `{"days": N | null, "source": "org" | "none"}`; `source` is `none` when there is no cap.
 - A site's effective replay retention is the smallest of `SUPERMETRY_REPLAY_RETENTION_DAYS` (when set), this cap (when set) and the site's own setting. A site cannot save a retention above the cap (`409`), and its replay settings report `org_retention_capped`.
 - Lowering a cap deletes recordings older than the new retention at the next hourly replay cleanup; raising it later does not restore them. The cleanup logs one count-only line per site per run.
-- Audited as `replay.retention_cap_changed` with metadata `{"days": N | null}`.
+- Audited as `replay.retention_cap_changed` with metadata `{"days": N | null, "changes": [{"setting": "retention_cap_days", "old": …, "new": …}]}`. A call that changes nothing writes no entry.
 
 ## Create a user
 

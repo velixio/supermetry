@@ -1438,7 +1438,10 @@ export interface paths {
         };
         /** Get site replay settings */
         get: operations["getReplaySettings"];
-        /** Replace site replay settings */
+        /**
+         * Replace site replay settings
+         * @description Audited as site.replay_settings_changed with the old and the new value of each changed setting. A request that changes nothing writes no entry.
+         */
         put: operations["updateReplaySettings"];
         post?: never;
         delete?: never;
