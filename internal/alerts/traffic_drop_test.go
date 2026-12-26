@@ -285,7 +285,9 @@ func TestTrafficDropChecksEarlierWeeks(t *testing.T) {
 	}{
 		{"viral last week", 100, 1000, 50, [3]float64{100, 90, 110}, []int{2, 3, 4}, false, nil},
 		{"real drop", 40, 100, 50, [3]float64{90, 100, 110}, []int{2, 3, 4}, true, nil},
-		{"outage", 0, 100, 50, [3]float64{90, 100, 110}, []int{2, 3, 4}, true, nil},
+		{"outage", 0, 100, 50, [3]float64{90, 100, 110}, nil, true, nil},
+		{"outage after the site has grown", 0, 144, 50, [3]float64{6, 6, 6}, nil, true, nil},
+		{"few visitors as before a busy day", 5, 144, 50, [3]float64{6, 6, 6}, []int{2, 3, 4}, false, nil},
 		{"only last week", 40, 100, 50, [3]float64{}, []int{2, 3, 4}, true, nil},
 		{"empty weeks", 40, 100, 50, [3]float64{0, 0, 80}, []int{2, 3, 4}, true, nil},
 		{"exactly half", 50, 200, 50, [3]float64{80, 120, 10}, []int{2, 3, 4}, false, nil},
@@ -295,7 +297,7 @@ func TestTrafficDropChecksEarlierWeeks(t *testing.T) {
 		{"beyond chance at 15.5", 1, 100, 50, [3]float64{15, 16, 10}, []int{2, 3, 4}, true, nil},
 		{"last week too low", 50, 100, 50, [3]float64{500, 500, 500}, nil, false, nil},
 		{"chance last week", 0, 12, 50, [3]float64{500, 500, 500}, nil, false, nil},
-		{"query error", 0, 100, 50, [3]float64{}, []int{2}, false, failed},
+		{"query error", 40, 100, 50, [3]float64{}, []int{2}, false, failed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			repo := &fakeRepository{alerts: []Alert{{ID: 1, SiteID: 1, Kind: AlertTrafficDrop, Threshold: test.threshold, ChannelIDs: []int64{1}, Enabled: true}}}

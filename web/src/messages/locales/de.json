@@ -5048,7 +5048,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "Traffic-Einbruch",
   "uiAlerts.alerts.kinds.goal_reached": "Ziel erreicht",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "Aktive Besucher der letzten 60 Minuten.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% der Besucher im Vergleich zu denselben 24 Stunden der Vorwoche und zum Median aus bis zu vier Wochen. Zufallsbedingte Rückgänge werden herausgefiltert, daher erhalten kleine Websites eventuell keinen Alarm.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% der Besucher im Vergleich zu denselben 24 Stunden der Vorwoche und zum Median aus bis zu vier Wochen. Rückgänge, die Zufall sein könnten, werden nicht gemeldet, daher erhalten Websites mit nur wenigen Besuchern am Tag eventuell keinen Alarm.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "Conversions heute.",
   "uiAlerts.alerts.threshold": "Schwellenwert {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",

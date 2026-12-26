@@ -284,7 +284,8 @@ func (e *Evaluator) evaluate(ctx context.Context, alert Alert, now time.Time) er
 		}
 		from, to, value = drop.From, drop.To, drop.Value
 		fire = value < drop.Baseline*alert.Threshold/100 && beyondChance(uint64(drop.Baseline), uint64(value))
-		if fire {
+		// No visitors at all are an outage, also on a site whose earlier weeks had only a few.
+		if fire && value > 0 {
 			fire, err = e.belowMedian(ctx, site, drop, alert.Threshold)
 		}
 	case AlertGoalReached:
