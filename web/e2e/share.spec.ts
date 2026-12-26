@@ -93,3 +93,42 @@ test('the chart of a shared dashboard shows a long range and fits a 320 px windo
     }
   }
 })
+
+test('a shared dashboard waits when it gets too many requests, and then loads by itself', async ({ page, owner }) => {
+  let refused = 0
+  const open = new Set<string>()
+  const refuse = (retryAfter: string) => ({ status: 429, headers: { 'Retry-After': retryAfter }, contentType: 'application/problem+json', body: JSON.stringify({ title: 'Rate limit exceeded', status: 429, detail: 'retry after the indicated delay' }) })
+  await page.route(/\/api\/private\/share\/[^/]+\/(stats\/summary|query)$/, async (route) => {
+    const what = route.request().method() === 'GET' ? 'summary' : (route.request().postDataJSON() as { section: string }).section
+    if (open.has(what)) return route.continue()
+    open.add(what)
+    refused += 1
+    return route.fulfill(refuse(what === 'summary' ? '2' : '3'))
+  })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto(`/share/${owner.shareSlug}`)
+  await expect(page.getByRole('heading', { name: 'Too many requests' })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('The missing parts load by themselves')
+  await expect(page.getByRole('status')).toBeEmpty({ timeout: 10_000 })
+  await expect(page.locator('section[aria-busy="true"]')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Shared dashboard' })).toBeVisible()
+  expect(refused).toBeGreaterThan(2)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('a shared dashboard whose link ends while it waits says so', async ({ page, owner }) => {
+  const asked = new Map<string, number>()
+  await page.route(/\/api\/private\/share\/[^/]+\/(stats\/summary|query)$/, async (route) => {
+    const summary = route.request().method() === 'GET'
+    const what = summary ? 'summary' : (route.request().postDataJSON() as { section: string }).section
+    const times = (asked.get(what) ?? 0) + 1
+    asked.set(what, times)
+    if (summary && times === 1) return route.continue()
+    const status = !summary && times === 1 ? 429 : 404
+    return route.fulfill({ status, headers: { 'Retry-After': '2' }, contentType: 'application/problem+json', body: JSON.stringify({ status, detail: 'resource not found' }) })
+  })
+  await page.goto(`/share/${owner.shareSlug}`)
+  await expect(page.getByRole('status')).toContainText('The missing parts load by themselves')
+  await expect(page.getByRole('heading', { name: 'Link unavailable' })).toBeVisible({ timeout: 10_000 })
+  expect(asked.get('summary')).toBe(2)
+})
