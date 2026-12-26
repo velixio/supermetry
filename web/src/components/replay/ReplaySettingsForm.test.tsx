@@ -95,6 +95,18 @@ describe('ReplaySettingsForm', () => {
     expect(screen.getByRole('switch', { name: 'Enable session replay for this project' })).toBeDisabled()
   })
 
+  it('says that nothing is recorded when consent is set to never', () => {
+    render(<ReplaySettingsForm settings={{ ...settings(false), configured_enabled: true, instance_enabled: true, consent: 'never', restrictions: ['project_consent_never'] }} saving={false} onSave={vi.fn()} />)
+    expect(screen.getByText('Off')).toBeVisible()
+    expect(screen.getByText('Consent is set to "Never record", so nothing is recorded.')).toBeVisible()
+  })
+
+  it('says that nothing is recorded with a sample rate of 0', () => {
+    render(<ReplaySettingsForm settings={{ ...settings(false), configured_enabled: true, instance_enabled: true, sample_rate: { value: 0, locked: false }, restrictions: ['sample_rate_zero'] }} saving={false} onSave={vi.fn()} />)
+    expect(screen.getByText('Off')).toBeVisible()
+    expect(screen.getByText('The sample rate is 0%, so nothing is recorded.')).toBeVisible()
+  })
+
   it('disables inactive triggers without rewriting stored settings', () => {
     const onSave = vi.fn()
     const stored = { ...settings(true), configured_enabled: true, instance_enabled: true }

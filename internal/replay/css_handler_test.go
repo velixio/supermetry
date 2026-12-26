@@ -6,13 +6,16 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 
+	"supermetry/internal/config"
 	"supermetry/internal/ingest"
 	"supermetry/internal/intakeshare"
+	"supermetry/internal/sites"
 )
 
 func TestCSSPutRejectsHashMismatch(t *testing.T) {
@@ -253,3 +256,46 @@ func cssHash(css []byte) string {
 	sum := sha256.Sum256(css)
 	return hex.EncodeToString(sum[:])
 }
+
+// The settings also count when they change while a style sheet is on its way.
+func TestCSSPutAsksAgainBeforeStoring(t *testing.T) {
+	const css = "body{color:red}"
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(css)))
+	env := config.ReplayEnv{Enabled: true}
+	for name, test := range map[string]struct {
+		change func(*sites.Site)
+		want   int
+	}{
+		"nothing changes":    {func(*sites.Site) {}, http.StatusCreated},
+		"never":              {func(site *sites.Site) { site.Replay.Consent = ptr("never") }, http.StatusForbidden},
+		"switched off":       {func(site *sites.Site) { site.Replay.Enabled = false }, http.StatusForbidden},
+		"sample rate 0":      {func(site *sites.Site) { site.Replay.SampleRate = ptr(0) }, http.StatusForbidden},
+		"masking":            {func(site *sites.Site) { site.Replay.Mask = ptr(true) }, http.StatusForbidden},
+		"another allow list": {func(site *sites.Site) { site.AllowedHosts = []string{"other.example"} }, http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			site := sites.Site{ID: 7, PublicID: "site-public", AllowedHosts: []string{"supermetry.com"}, Replay: replayInput(100)}
+			registry := &changingRegistry{replayTestRegistry{site: site}}
+			folder := t.TempDir()
+			blobs, err := NewDiskStore(folder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler := CollectionGuard(registry, env, NewCSSHandler(blobs, func(string) (int32, bool) { return 7, true }, 1, nil))
+			body := &replayReadHook{Reader: bytes.NewReader(gzipBody(t, []byte(css))), before: func() { test.change(&registry.site) }}
+			request := httptest.NewRequest(http.MethodPut, cssPathPrefix+hash+"?s=site-public&v="+policyVersion(ResolveSite(env, site.Replay)), body)
+			request.Header.Set("Origin", "https://supermetry.com")
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			stored, err := blobs.List(request.Context(), "replay/7/css/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.Code != test.want || (len(stored) == 1) != (test.want == http.StatusCreated) {
+				t.Errorf("status = %d, %d stored; want %d", response.Code, len(stored), test.want)
+			}
+		})
+	}
+}
+
+type changingRegistry struct{ replayTestRegistry }

@@ -442,7 +442,7 @@ jobs:
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
-        run: bunx playwright test e2e/a11y-audit.spec.ts e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/app-feedback.spec.ts e2e/app-issues.spec.ts e2e/app-product.spec.ts e2e/info-tip.spec.ts e2e/header-filters.spec.ts e2e/narrow-translations.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/protected-dialogs.spec.ts e2e/realtime-stream.spec.ts e2e/refused-hosts.spec.ts e2e/replay-fit.spec.ts e2e/replay-masking.spec.ts e2e/replay-restart.spec.ts e2e/replay-settings.spec.ts e2e/share.spec.ts --reporter=list --workers=1
+        run: bunx playwright test e2e/a11y-audit.spec.ts e2e/account-sessions.spec.ts e2e/accuracy-live.spec.ts e2e/app-feedback.spec.ts e2e/app-issues.spec.ts e2e/app-product.spec.ts e2e/info-tip.spec.ts e2e/header-filters.spec.ts e2e/narrow-translations.spec.ts e2e/notifications.spec.ts e2e/project-currency.spec.ts e2e/protected-dialogs.spec.ts e2e/realtime-stream.spec.ts e2e/refused-hosts.spec.ts e2e/replay-fit.spec.ts e2e/replay-consent.spec.ts e2e/replay-limits.spec.ts e2e/replay-masking.spec.ts e2e/replay-restart.spec.ts e2e/replay-settings.spec.ts e2e/replay-visitor-choice.spec.ts e2e/share.spec.ts --reporter=list --workers=1
 
       - name: End-to-end accessibility of every page, cohorts and dashboards
         if: matrix.group == 'c'

@@ -27,18 +27,26 @@ const settingsPage: Record<EmptyKind, string> = {
 
 export const docsHref = 'https://supermetry.com/docs'
 
+type EmptyProps = {
+  kind: EmptyKind
+  onAction?: () => void
+  noAction?: boolean
+  /** The feature is off by a setting: says so and leads there, instead of offering to turn it on. */
+  off?: { reason: string; action: string }
+}
+
 /**
  * The empty state of an analytics page: what the page is for, one primary action and a docs link.
  * Pages that can create the thing in place pass `onAction`; the others link to the settings page
  * that turns the feature on.
  */
-export function FeatureEmptyState(props: { kind: EmptyKind; onAction?: () => void; noAction?: boolean }) {
+export function FeatureEmptyState(props: EmptyProps) {
   // Rendered outside a router (a few unit tests), the settings link is simply left out.
   const router = useRouter({ warn: false })
   return router ? <RoutedEmptyState {...props} /> : <Content {...props} />
 }
 
-function RoutedEmptyState(props: { kind: EmptyKind; onAction?: () => void; noAction?: boolean }) {
+function RoutedEmptyState(props: EmptyProps) {
   const { org, site } = useParams({ strict: false }) as { org?: string; site?: string }
   const base = org && site ? `/app/${org}/${site}` : undefined
   // Only the pages with "data is arriving" copy look up the install status.
@@ -47,14 +55,12 @@ function RoutedEmptyState(props: { kind: EmptyKind; onAction?: () => void; noAct
     : <Content {...props} base={base} />
 }
 
-function InstallAwareContent(props: { kind: EmptyKind; onAction?: () => void; noAction?: boolean; base?: string; org?: string; site?: string }) {
+function InstallAwareContent(props: EmptyProps & { base?: string; org?: string; site?: string }) {
   const { org, site, ...rest } = props
   return <Content {...rest} installed={useSiteInstalled(org, site)} />
 }
 
-function Content({ kind, onAction, noAction = false, base, installed = false }: {
-  kind: EmptyKind; onAction?: () => void; noAction?: boolean; base?: string; installed?: boolean
-}) {
+function Content({ kind, onAction, noAction = false, off, base, installed = false }: EmptyProps & { base?: string; installed?: boolean }) {
   const copy = uiOnboarding.empty[kind]
   // Once the site receives data, "Install the tracker" is wrong: say why the page is still
   // empty instead and leave only the docs link.
@@ -62,6 +68,7 @@ function Content({ kind, onAction, noAction = false, base, installed = false }: 
     return <EmptyState icon={icons[kind]} title={copy.title} description={copy.installed} docsHref={docsHref} />
   }
   const href = base ? `${base}/settings/${settingsPage[kind]}` : undefined
-  const action = noAction ? undefined : onAction ? { label: copy.action, onClick: onAction } : href ? { label: copy.action, href } : undefined
-  return <EmptyState icon={icons[kind]} title={copy.title} description={copy.purpose} action={action} docsHref={docsHref} />
+  const label = off?.action ?? copy.action
+  const action = noAction ? undefined : onAction ? { label, onClick: onAction } : href ? { label, href } : undefined
+  return <EmptyState icon={icons[kind]} title={copy.title} description={off?.reason ?? copy.purpose} action={action} docsHref={docsHref} />
 }

@@ -254,3 +254,39 @@ func TestOnlyLateEventsWithoutTheirDetailsWait(t *testing.T) {
 		t.Fatalf("%d events are lost", lost())
 	}
 }
+
+// The report is new, and its event has waited until after the erasure. Whichever is stored
+// first, the report goes with the event, and a report about another event stays.
+func TestANewReportGoesWithItsLateEvent(t *testing.T) {
+	alice, bob := mac(make([]byte, 32), "alice"), mac(make([]byte, 32), "bob")
+	for _, first := range []string{"event", "report"} {
+		t.Run(first+" first", func(t *testing.T) {
+			pool, _, events := writerFixture(t)
+			userErasure(t, pool, alice, "done")
+			ctx := context.Background()
+			writes := []func() error{
+				func() error {
+					return events.flush(ctx, []Queued{lateEvent(7, "of alice", alice), lateEvent(7, "of bob", bob)})
+				},
+				func() error {
+					var items []appissues.FeedbackItem
+					for _, id := range []string{"of alice", "of bob"} {
+						items = append(items, appissues.FeedbackItem{SiteID: 7, At: time.Now(), EventID: id, Message: id})
+					}
+					return appissues.NewFeedbackWriter(pool, 0).Write(ctx, items)
+				},
+			}
+			if first == "report" {
+				slices.Reverse(writes)
+			}
+			for _, write := range writes {
+				if err := write(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if e, r := storedPairs(t, pool); e != "of alice, of bob with user" || r != "of bob" {
+				t.Fatalf("events: %s; reports: %s", e, r)
+			}
+		})
+	}
+}

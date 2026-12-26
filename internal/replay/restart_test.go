@@ -56,7 +56,7 @@ func TestARestartOpensNoRecordingThatWasNotAllowed(t *testing.T) {
 		code  int
 	}{
 		{"not chosen by the sample rate", replayInput(lowestRate(t, visitorID) - 1), nil, http.StatusForbidden},
-		{"a sample rate of zero", replayInput(0), nil, http.StatusForbidden},
+		{"a sample rate of zero", replayInput(0), nil, http.StatusBadRequest},
 		{"switched off", sites.ReplaySiteInput{}, nil, http.StatusBadRequest},
 		{"GPC", replayInput(100), func(_ *session.Memory, _ session.Result, r *http.Request) { r.Header.Set("Sec-GPC", "1") }, http.StatusForbidden},
 		{"DNT", replayInput(100), func(_ *session.Memory, _ session.Result, r *http.Request) { r.Header.Set("DNT", "1") }, http.StatusForbidden},

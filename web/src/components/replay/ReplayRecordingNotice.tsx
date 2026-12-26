@@ -3,6 +3,8 @@ import { Button } from '@/components/ui/button'
 import type { SiteSettings } from '@/lib/replay-api'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
+import { replayOffReason } from './off-reason'
+
 // Recording permission is independent of authorization to read retained replays.
 export function ReplayRecordingNotice({ settings, pending, error, onRetry, org, site }: {
   settings?: SiteSettings
@@ -32,10 +34,11 @@ export function ReplayRecordingNotice({ settings, pending, error, onRetry, org, 
 
   const instanceOff = settings.restrictions?.includes('instance_replay_disabled') || settings.instance_enabled === false
   const projectOff = settings.restrictions?.includes('project_replay_disabled') || settings.configured_enabled === false
+  const offReason = replayOffReason(settings)
   const instanceText = t.instanceOff
   const projectText = t.projectOff
   // The strip shows only the most relevant sentence; the rest stays in the DOM for assistive tech.
-  const primary = instanceOff ? instanceText : projectOff ? projectText : settings.enabled ? t.recordingFollowsSettings : ''
+  const primary = instanceOff ? instanceText : projectOff ? projectText : offReason ? offReason : settings.enabled ? t.recordingFollowsSettings : ''
   const extra = instanceOff && projectOff ? projectText : ''
   const stateOf = (value?: boolean) => value === undefined ? states.unavailable : value ? states.on : states.off
   const permission = t.permission(stateOf(settings.instance_enabled), stateOf(settings.configured_enabled))

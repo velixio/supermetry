@@ -24,7 +24,7 @@ declare global {
       _replay?: ReplayConfig;
       _replayTrigger?: string;
       _replayDenied?: number | boolean;
-      // This page load has had a recording with masking.
+      // The project has asked for masking during this page load.
       _replayMasked?: boolean;
       _replayConsent?: boolean;
       _allowed?: () => boolean;
@@ -80,7 +80,11 @@ function forget(supermetry: NonNullable<Window["supermetry"]>) {
 
 // refused is the version of the settings that the server no longer takes, if there was one.
 async function start(supermetry: NonNullable<Window["supermetry"]>, config: ReplayConfig, refused?: string) {
-  if (!allowed(supermetry)) return;
+  if (!allowed(supermetry)) {
+    // The visitor withdrew the consent while the script was loading. A later consent starts anew.
+    forget(supermetry);
+    return;
+  }
   let response: Response | undefined;
   try {
     response = await fetch(endpoint("/api/replay/start", "/s") + "?r=2", {
@@ -99,6 +103,8 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
   }
 
   const startConfig = await response.json() as StartResponse;
+  // Before every other decision: also a page that is not recorded now can be recorded later.
+  if (startConfig.mask) supermetry._replayMasked = true;
   if (supermetry._replay !== config) return;
   if (startConfig.m === "off") {
     if (refused) forget(supermetry);
@@ -117,8 +123,7 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
   // What the visitor has typed under masking can still be on the page. So the page is recorded
   // without masking only after the next page load. The mark is on the page, because the tracker
   // loads a new recorder when the visitor withdraws the consent and gives it again.
-  if (startConfig.mask) supermetry._replayMasked = true;
-  else if (supermetry._replayMasked) {
+  if (!startConfig.mask && supermetry._replayMasked) {
     // Nothing ends this quiet: _replay stays set, so the tracker loads no other recorder.
     supermetry._replayStop = undefined;
     return;

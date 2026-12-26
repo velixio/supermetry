@@ -1,3 +1,4 @@
+import { replayOffReason } from '@/components/replay/off-reason'
 import { ReplayRecordingNotice } from '@/components/replay/ReplayRecordingNotice'
 import { hasCapability, AccessDenied } from '@/lib/authorization'
 import { createFileRoute } from '@tanstack/react-router'
@@ -40,6 +41,7 @@ function ReplaysRoute() {
     <div className="flex min-w-0 flex-col gap-3">
       <ReplayRecordingNotice settings={replay.data} pending={replay.isPending} error={replay.isError ? replay.error : null} onRetry={() => void replay.refetch()} org={org} site={siteSlug} />
       <ReplaysPage
+        offReason={replayOffReason(replay.data)}
         toolbar={<DatePicker timezone={site.timezone || 'UTC'} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: firstPage({ ...search, ...next }) })} />}
         cursor={currentCursor(search)}
         filters={{
