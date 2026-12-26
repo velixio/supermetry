@@ -724,7 +724,6 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 			if dump != nil {
 				body.Minidump, dump = dump, nil
 			}
-			skipped := false
 			if h.symb != nil && (h.symb.wants(body) || len(body.Minidump) > 0) {
 				// The queued event is accepted later, so answer an exhausted
 				// budget now: the sender must see 429, not a silent 200.
@@ -744,12 +743,12 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 					continue
 				}
 				places.Join(place)
-				skipped = true
+				body.Unfinished = true
 			}
 			body.Minidump = nil // not processed: the dump is dropped, never stored
 			if count(places.Accept(site, budgetKey, now, ev)) {
 				body.Attachments, body.Files = prep.Metas, prep.Files
-				h.storeBody(site, now, body, incomplete{unreadable, skipped, req.EventLost})
+				h.storeBody(site, now, body, incomplete{unreadable, body.Unfinished, req.EventLost})
 			}
 		case "session", "sessions":
 			events, updates, start, err := parseSession(it.Payload, ctx, site, now)
