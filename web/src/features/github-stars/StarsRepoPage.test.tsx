@@ -186,19 +186,31 @@ describe('StarsRepoPage', () => {
     expect(screen.getByText('No annotations yet.')).toBeVisible()
   })
 
-  it('adds an annotation at a time on the clocks of the reader, but not at one that they skip', () => {
+  it('adds an annotation at a time on the clocks of the repository, but not at one that they skip', () => {
     const add = mutation()
-    ready({ add })
+    ready({ add, repos: [repo({ time_zone: 'America/New_York' })] })
     render(<Detail />)
     const at = screen.getByLabelText('Date and time')
     fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Release' } })
-    fireEvent.change(at, { target: { value: '2030-03-31T02:30' } })
+    fireEvent.change(at, { target: { value: '2030-03-10T02:30' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add annotation' }))
     expect(at).toBeInvalid()
     expect(add.mutate).not.toHaveBeenCalled()
-    fireEvent.change(at, { target: { value: '2030-03-31T03:30' } })
+    fireEvent.change(at, { target: { value: '2030-03-10T03:30' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add annotation' }))
-    expect(add.mutate).toHaveBeenCalledWith({ at: '2030-03-31T01:30:00.000Z', label: 'Release' }, expect.anything())
+    expect(add.mutate).toHaveBeenCalledWith({ at: '2030-03-10T07:30:00.000Z', label: 'Release' }, expect.anything())
+  })
+
+  it('lists the annotations in the zone of the chart, and names it when the browser has another one', () => {
+    ready({ annotations: [{ id: 9, at: '2026-10-02T20:00:00Z', label: 'Launch', created_by: 1 }] })
+    const { unmount } = render(<Detail />)
+    const section = () => within(screen.getByRole('region', { name: 'Annotations' }))
+    expect(section().getByRole('listitem')).toHaveTextContent(/Oct 3, 2026, 1:45\sAM/)
+    expect(section().getByText('Times in Asia/Kathmandu')).toBeVisible()
+    unmount()
+    ready({ repos: [repo({ time_zone: 'Europe/Berlin' })] })
+    render(<Detail />)
+    expect(section().queryByText(/^Times in/)).toBeNull()
   })
 
   it('loads more events with the cursor', () => {
@@ -222,7 +234,7 @@ describe('StarsRepoPage', () => {
     fireEvent.change(screen.getByLabelText('Label'), { target: { value: '  Show HN  ' } })
     fireEvent.change(screen.getByLabelText('Date and time'), { target: { value: '2026-10-02T10:30' } })
     fireEvent.click(submit)
-    expect(add.mutate).toHaveBeenCalledWith({ at: '2026-10-02T08:30:00.000Z', label: 'Show HN' }, expect.any(Object))
+    expect(add.mutate).toHaveBeenCalledWith({ at: '2026-10-02T04:45:00.000Z', label: 'Show HN' }, expect.any(Object))
     fireEvent.click(screen.getByRole('button', { name: 'Delete annotation Launch' }))
     expect(remove.mutate).toHaveBeenCalledWith(9)
   })

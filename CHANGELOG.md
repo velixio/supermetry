@@ -29,6 +29,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The metric `supermetry_dimension_dictionary_fill_ratio` and the warnings in the log at 80% and 95% also count the names that the daily cleanup has marked, until it deletes them. They take up room until then, so for a day or two the level was shown too low.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
+- GitHub stars: the marker line of an annotation is clear on the bars of the chart, in light and in dark mode.
+- GitHub stars: the times of the annotations are in the time zone of the repository, as in the chart. Before, they were in that of the browser.
+- API keys: the field for the expiry date says that the key stops working at the start of that date in UTC.
 - Exports, imports and the calendar of the reports take today from the time zone of the project, and the Search Console report takes it from Pacific time, in which Google counts. Before, they used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
 - GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
 
