@@ -222,14 +222,13 @@
     denied = !granted;
     if (!granted) { profileID = 0; supermetry._clearHeatmap?.(); }
     supermetry._privacyState = !!granted;
-    supermetry._privacy?.(!!granted);
-    if (!gated) {
-      return;
+    if (gated) {
+      var queued = paused;
+      paused = granted ? 0 : [];
+      if (granted && queued) queued.forEach(emit);
     }
-    var queued = paused;
-    denied = !granted;
-    paused = granted ? 0 : [];
-    if (granted && queued) queued.forEach(emit);
+    // After the pause has ended: the recorder starts only while events may be sent.
+    supermetry._privacy?.(!!granted);
   };
   /*@end*/
   supermetry.track = (name, props, options) => send(name, props, 0, 0, options?.revenue);

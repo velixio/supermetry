@@ -7,7 +7,7 @@ import type { ReplayData } from '@/lib/replay-api'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 import { uiFlows } from '@/messages/uiFlows'
 
-import { rehydrateCSS } from './css-rehydrate'
+import { rehydrateCSS, type FetchCSS } from './css-rehydrate'
 import { fitReplayViewport, type ReplaySize } from './replay-fit'
 
 import './ReplayPlayer.css'
@@ -96,13 +96,14 @@ export function ReplayPlayer({
   onReady,
 }: {
   load: (signal: AbortSignal) => Promise<ReplayData>
-  fetchCSS?: (hash: string) => Promise<string>
+  fetchCSS?: FetchCSS
   mountPlayer?: MountPlayer
   onReady?: (player: ReplayPlayerHandle | null) => void
 }) {
   const target = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<{ loading: boolean; error?: string; truncated: boolean; unstyled?: boolean }>({ loading: true, truncated: false })
   const [attempt, setAttempt] = useState(0)
+  const sheets = useRef(new Map<string, string>()) // those that arrived, for the next try
 
   useEffect(() => {
     const controller = new AbortController()
@@ -111,8 +112,9 @@ export function ReplayPlayer({
     void load(controller.signal)
       .then(async (data) => {
         if (disposed || !target.current) return
-        const { events, complete } = fetchCSS ? await rehydrateCSS(data.events, fetchCSS) : { events: data.events, complete: true }
+        const { events, complete } = fetchCSS ? await rehydrateCSS(data.events, fetchCSS, { signal: controller.signal, sheets: sheets.current }) : { events: data.events, complete: true }
         if (disposed || !target.current) return
+        if (complete) sheets.current.clear()
         const mounted = await mountPlayer(target.current, events)
         const player = typeof mounted === 'function' || !mounted ? undefined : mounted
         if (typeof mounted === 'function') {

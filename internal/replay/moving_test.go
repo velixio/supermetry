@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/minio/minio-go/v7"
 
 	"supermetry/internal/testpg"
 )
@@ -545,10 +546,10 @@ type hookTaker struct {
 	copied func()
 }
 
-func (s hookTaker) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (bool, error) {
-	taken, err := s.taker.take(ctx, key, source, size, mode)
+func (s hookTaker) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (taken, error) {
+	had, err := s.taker.take(ctx, key, source, size, mode)
 	s.copied()
-	return taken, err
+	return had, err
 }
 
 // Another server deletes the file in both storages before the copy has its name in the
@@ -886,4 +887,169 @@ func TestTheStateOfTheOldStorage(t *testing.T) {
 	want(OldMoving)
 	from.dir = t.TempDir()
 	want(OldUnreachable)
+}
+
+// refusingStore takes files and lists them, but deletes none.
+type refusingStore struct {
+	*DiskStore
+	refuses bool
+	opened  int
+}
+
+func (s *refusingStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	if isMoved(key) {
+		s.opened++
+	}
+	return s.DiskStore.Open(ctx, key)
+}
+
+func (s *refusingStore) Delete(ctx context.Context, key string) (int64, error) {
+	if s.refuses {
+		return 0, minio.ErrorResponse{StatusCode: 403, Code: "AccessDenied"}
+	}
+	return s.DiskStore.Delete(ctx, key)
+}
+
+// Once all files are copied, a storage that refuses deletions can be given up.
+func TestAnOldStorageThatRefusesDeletions(t *testing.T) {
+	ctx := context.Background()
+	pool, _ := testpg.New(t)
+	from, to := &refusingStore{DiskStore: newMigrationDiskStore(t), refuses: true}, newMigrationDiskStore(t)
+	putBlobs(t, from, "text", firstRecording, secondRecording, "difs/1/abc")
+	mustIndex(t, pool, from)
+	server := newMoving(pool, &MoveRequest{}, from, to)
+	want := func(want OldState) {
+		t.Helper()
+		shown := &OldStorage{State: OldNotBegun}
+		if shown.Look(ctx, server); shown.State != want || shown.CanStop() != (want == OldRefuses) {
+			t.Errorf("state %s, stop offered %v; want %s", shown.State, shown.CanStop(), want)
+		}
+	}
+	err := server.Move(ctx)
+	if err == nil || !strings.Contains(err.Error(), "did not delete 3 files") || !strings.Contains(err.Error(), "Stop using the old storage") || !strings.Contains(err.Error(), "status 403") || strings.Contains(err.Error(), "not moved") {
+		t.Fatalf("error = %v, want one about the deletions", err)
+	}
+	for _, key := range []string{firstRecording, secondRecording, "difs/1/abc"} {
+		assertBlob(t, ctx, to, key, "text")
+		assertBlob(t, ctx, from, key, "text")
+	}
+	want(OldRefuses)
+	if _, err := server.Delete(ctx, secondRecording); err == nil || !strings.Contains(err.Error(), oldStorageWayOut) {
+		t.Fatalf("error = %v, want one with the way out", err)
+	}
+	want(OldRefuses)
+
+	from.opened = 0
+	if err := server.Move(ctx); err != nil || from.opened != 0 {
+		t.Errorf("the next run reads %d files again, %v", from.opened, err)
+	}
+
+	from.refuses = false
+	server.paused = time.Time{}
+	if err := server.Move(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if server.oldRefuses.Load() || !finished(t, pool) {
+		t.Error("the move does not end once deletions are allowed")
+	}
+	assertBlobMissing(t, ctx, from, firstRecording)
+
+	// A deletion that works ends the pause too.
+	server.oldRefuses.Store(true)
+	server.pause()
+	if !server.isPaused() {
+		t.Error("no pause")
+	}
+	if server.noteDeletion(ctx, nil); server.isPaused() {
+		t.Error("the pause goes on")
+	}
+}
+
+// Only one of them is refused: that says nothing about the others, so the next run comes soon.
+func TestOneRefusedDeletionDoesNotPauseTheMove(t *testing.T) {
+	ctx := context.Background()
+	pool, _ := testpg.New(t)
+	from, to := &refusingStore{DiskStore: newMigrationDiskStore(t), refuses: true}, newMigrationDiskStore(t)
+	putBlobs(t, from, "text", firstRecording, "difs/1/abc")
+	mustIndex(t, pool, from)
+	server := newMoving(pool, &MoveRequest{}, from, afterCopy{to, func(key string) { from.refuses = key == firstRecording }})
+	if err := server.Move(ctx); err == nil || !strings.Contains(err.Error(), "did not delete 1 files") {
+		t.Fatalf("error = %v", err)
+	}
+	if server.isPaused() {
+		t.Error("the move waits")
+	}
+}
+
+// An error of the new storage or of this server's disk must not send anybody to the old one.
+func TestTheErrorNamesTheRightPlace(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every folder")
+	}
+	ctx := context.Background()
+	want := func(t *testing.T, server *MovingStore, place string) {
+		t.Helper()
+		if err := server.Move(ctx); err == nil || !strings.Contains(err.Error(), place+": ") {
+			t.Errorf("the move: %v, want an error with %q", err, place)
+		}
+		if server.oldFailed.Load() || server.oldRefuses.Load() {
+			t.Error("it counts as an error of the old storage")
+		}
+		shown := &OldStorage{State: OldNotBegun}
+		if shown.Look(ctx, server); shown.CanStop() {
+			t.Errorf("state %s: a good old storage can be given up", shown.State)
+		}
+	}
+	t.Run("new storage", func(t *testing.T) {
+		pool, _ := testpg.New(t)
+		dir := t.TempDir()
+		loop := filepath.Join(dir, "loop")
+		if err := os.Symlink("loop", loop); err != nil {
+			t.Fatal(err)
+		}
+		disk := func(dir string) StorageSettings {
+			return StorageSettings{Backend: Value[string]{V: "disk"}, Dir: Value[string]{V: dir}}
+		}
+		if _, err := SameAsNew(disk(loop), disk(dir)); err == nil || inOtherPlace(err) {
+			t.Errorf("the old folder: %v", err)
+		}
+		if same, err := SameAsNew(disk(dir), disk(dir)); err != nil || !same {
+			t.Errorf("the same folder: %v, %v", same, err)
+		}
+		_, placeErr := SameAsNew(disk(dir), disk(loop))
+		server := NewMovingStore(pool, &MoveRequest{}, newMigrationDiskStore(t), func() (BlobStore, error) { return nil, placeErr })
+		want(t, server, newPlace)
+		_, err := server.Delete(ctx, firstRecording)
+		if err == nil || !strings.HasPrefix(err.Error(), OldStorageFailure+": "+newPlace+": ") || strings.Contains(err.Error(), oldStorageWayOut) || strings.Contains(err.Error(), dir) {
+			t.Fatalf("deletion: %v", err)
+		}
+		if got := OldStorageText(err.Error()); got != err.Error() {
+			t.Errorf("shown %q", got)
+		}
+		if got := OldStorageText(err.Error() + "\nmore"); got != "" {
+			t.Errorf("shown %q", got)
+		}
+	})
+	t.Run("waiting parts", func(t *testing.T) {
+		pool, _ := testpg.New(t)
+		f := newPartsFixture(t)
+		f.add(t, f.S3Store, "one ")
+		mustIndex(t, pool, f.S3Store)
+		server := newMoving(pool, &MoveRequest{}, f.S3Store, newMigrationDiskStore(t))
+		if err := os.Chmod(f.dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(f.dir, 0o700) })
+		want(t, server, waitingPlace)
+		if err := os.Chmod(f.dir, 0o500); err != nil { // to read is enough for the copy
+			t.Fatal(err)
+		}
+		want(t, server, waitingPlace)
+		if _, err := server.Delete(ctx, f.key); err == nil || strings.Contains(err.Error(), oldStorageWayOut) {
+			t.Errorf("deletion: %v", err)
+		}
+		if err := os.Chmod(f.dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

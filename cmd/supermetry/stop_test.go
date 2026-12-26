@@ -332,6 +332,12 @@ func stopServerWithWork(t *testing.T, state string) {
 		// as one without full details instead.
 		misses = `select (` + misses + `) + (select coalesce(sum(count),0) from site_drop_daily where reason='app_details_skipped')`
 	}
+	if returns {
+		var unfinished int
+		if err := pool.QueryRow(ctx, `select coalesce(sum(count),0) from site_drop_daily where reason='app_details_skipped'`).Scan(&unfinished); err != nil || unfinished == 0 {
+			t.Errorf("errors without full details: %d, %v, want some", unfinished, err)
+		}
+	}
 	for _, query := range []string{
 		misses,
 		`select count(*) from events`, `select count(*) from sessions`, `select coalesce(sum(clicks),0) from heatmap_cells`,

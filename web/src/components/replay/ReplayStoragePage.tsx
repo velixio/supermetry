@@ -39,7 +39,7 @@ export function ReplayStoragePage() {
         <OldReplayStorage
           stopping={stop.isPending}
           storage={storage.data.old_storage}
-          onStop={(place) => stop.mutate(place, {
+          onStop={(place, notCopied) => stop.mutate({ place, notCopied }, {
             onSuccess: () => toast.success(pagesSiteReplay.storage.stopOldDone),
             onError: showError,
           })}

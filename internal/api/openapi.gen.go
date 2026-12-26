@@ -1009,6 +1009,42 @@ func (e AppUserErasureStatus) Valid() bool {
 	}
 }
 
+// Defines values for AuditActorKind.
+const (
+	AuditActorKindAdminApiKey           AuditActorKind = "admin_api_key"
+	AuditActorKindApiKey                AuditActorKind = "api_key"
+	AuditActorKindDeletedUser           AuditActorKind = "deleted_user"
+	AuditActorKindNotMember             AuditActorKind = "not_member"
+	AuditActorKindSystem                AuditActorKind = "system"
+	AuditActorKindSystemOrDeletedApiKey AuditActorKind = "system_or_deleted_api_key"
+	AuditActorKindUnknown               AuditActorKind = "unknown"
+	AuditActorKindUser                  AuditActorKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the AuditActorKind enum.
+func (e AuditActorKind) Valid() bool {
+	switch e {
+	case AuditActorKindAdminApiKey:
+		return true
+	case AuditActorKindApiKey:
+		return true
+	case AuditActorKindDeletedUser:
+		return true
+	case AuditActorKindNotMember:
+		return true
+	case AuditActorKindSystem:
+		return true
+	case AuditActorKindSystemOrDeletedApiKey:
+		return true
+	case AuditActorKindUnknown:
+		return true
+	case AuditActorKindUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateSiteRequestKind.
 const (
 	CreateSiteRequestKindApp   CreateSiteRequestKind = "app"
@@ -2052,10 +2088,11 @@ func (e ReplayOldStorageBackend) Valid() bool {
 
 // Defines values for ReplayOldStorageState.
 const (
-	FilesLeft   ReplayOldStorageState = "files_left"
-	Moving      ReplayOldStorageState = "moving"
-	NotBegun    ReplayOldStorageState = "not_begun"
-	Unreachable ReplayOldStorageState = "unreachable"
+	FilesLeft        ReplayOldStorageState = "files_left"
+	Moving           ReplayOldStorageState = "moving"
+	NotBegun         ReplayOldStorageState = "not_begun"
+	RefusesDeletions ReplayOldStorageState = "refuses_deletions"
+	Unreachable      ReplayOldStorageState = "unreachable"
 )
 
 // Valid indicates whether the value is a known member of the ReplayOldStorageState enum.
@@ -2066,6 +2103,8 @@ func (e ReplayOldStorageState) Valid() bool {
 	case Moving:
 		return true
 	case NotBegun:
+		return true
+	case RefusesDeletions:
 		return true
 	case Unreachable:
 		return true
@@ -2454,19 +2493,19 @@ func (e ShareSection) Valid() bool {
 
 // Defines values for ShareTheme.
 const (
-	Dark   ShareTheme = "dark"
-	Light  ShareTheme = "light"
-	System ShareTheme = "system"
+	ShareThemeDark   ShareTheme = "dark"
+	ShareThemeLight  ShareTheme = "light"
+	ShareThemeSystem ShareTheme = "system"
 )
 
 // Valid indicates whether the value is a known member of the ShareTheme enum.
 func (e ShareTheme) Valid() bool {
 	switch e {
-	case Dark:
+	case ShareThemeDark:
 		return true
-	case Light:
+	case ShareThemeLight:
 		return true
-	case System:
+	case ShareThemeSystem:
 		return true
 	default:
 		return false
@@ -4007,7 +4046,7 @@ type AppEventPlatform string
 
 // AppEventBody defines model for AppEventBody.
 type AppEventBody struct {
-	// Body message, release, symbolication (empty, ok, missing or partial), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional.
+	// Body message, release, symbolication (empty, ok, missing or partial), unfinished (true when the server could not look for every source map or debug file; symbolication is empty then), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional.
 	Body    map[string]interface{} `json:"body"`
 	EventId string                 `json:"event_id"`
 
@@ -4857,6 +4896,49 @@ type AppUserErasure struct {
 
 // AppUserErasureStatus defines model for AppUserErasure.Status.
 type AppUserErasureStatus string
+
+// AuditActor Who caused an entry.
+type AuditActor struct {
+	// Email Of a member.
+	Email *string `json:"email,omitempty"`
+
+	// Kind user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry without an actor that is older than the deletion of an API key.
+	Kind AuditActorKind `json:"kind"`
+
+	// Name Of a member or an API key.
+	Name *string `json:"name,omitempty"`
+
+	// Prefix Of an API key.
+	Prefix *string `json:"prefix,omitempty"`
+}
+
+// AuditActorKind user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry without an actor that is older than the deletion of an API key.
+type AuditActorKind string
+
+// AuditEntry defines model for AuditEntry.
+type AuditEntry struct {
+	Action string `json:"action"`
+
+	// Actor Who caused an entry.
+	Actor       AuditActor `json:"actor"`
+	ActorKeyId  *int64     `json:"actor_key_id,omitempty"`
+	ActorUserId *int64     `json:"actor_user_id,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	Id          int64      `json:"id"`
+
+	// Metadata Details of the action. impersonated_by is the ID of an instance admin who was signed in as the user.
+	Metadata   map[string]interface{} `json:"metadata"`
+	TargetId   int64                  `json:"target_id"`
+	TargetType string                 `json:"target_type"`
+}
+
+// AuditResponse defines model for AuditResponse.
+type AuditResponse struct {
+	Data []AuditEntry `json:"data"`
+
+	// NextCursor Cursor of the next page; null on the last page.
+	NextCursor *string `json:"next_cursor"`
+}
 
 // ChangeShareExpiryRequest defines model for ChangeShareExpiryRequest.
 type ChangeShareExpiryRequest struct {
@@ -6663,20 +6745,38 @@ type ReplayList struct {
 type ReplayOldStorage struct {
 	Backend ReplayOldStorageBackend `json:"backend"`
 
+	// FailedFiles How many files the last run of the move could not move. The next run tries again.
+	FailedFiles int64 `json:"failed_files"`
+
+	// FailedNames Where these files are, at most 20 places and then "…". For recordings only the folder of the project and the day, with the number of files.
+	FailedNames []string `json:"failed_names"`
+
 	// Files How many files a finished move has left there.
 	Files int64 `json:"files"`
+
+	// NotCopied How many files there are not copied to the new storage. The server can no longer use them once the use of this storage is stopped. A folder that cannot be read counts as one. null if it is not known, for example before the first run of the move.
+	NotCopied *int64 `json:"not_copied"`
+
+	// OtherFiles How many files stay there because the new storage has another content under the same name. They are not moved and count as not copied.
+	OtherFiles int64 `json:"other_files"`
+
+	// OtherNames Where these files are, like failed_names.
+	OtherNames []string `json:"other_names"`
 
 	// Place The folder, or endpoint, bucket and prefix.
 	Place string `json:"place"`
 
-	// State not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.
+	// RefusedFiles How many files this storage has refused to delete in the last run of the move.
+	RefusedFiles int64 `json:"refused_files"`
+
+	// State not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. refuses_deletions: the new storage has all files, but this one refuses to delete them. Its use can be stopped with files_left, unreachable and refuses_deletions.
 	State ReplayOldStorageState `json:"state"`
 }
 
 // ReplayOldStorageBackend defines model for ReplayOldStorage.Backend.
 type ReplayOldStorageBackend string
 
-// ReplayOldStorageState not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.
+// ReplayOldStorageState not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. refuses_deletions: the new storage has all files, but this one refuses to delete them. Its use can be stopped with files_left, unreachable and refuses_deletions.
 type ReplayOldStorageState string
 
 // ReplayRetentionCap defines model for ReplayRetentionCap.
@@ -7723,6 +7823,9 @@ type ConfirmCurrentUserEmailChangeJSONBody struct {
 type StopOldReplayStorageParams struct {
 	// Place The place of old_storage, so that never another storage is meant.
 	Place string `form:"place" json:"place"`
+
+	// NotCopied The number not_copied of old_storage that the user has seen, or "unknown" for null. If it is another one now, the answer is 409. Required for a storage that is unreachable, because the server cannot compare its files then.
+	NotCopied *string `form:"not_copied,omitempty" json:"not_copied,omitempty"`
 }
 
 // IntegrationOAuthCallbackParams defines parameters for IntegrationOAuthCallback.
@@ -7763,6 +7866,14 @@ type DeleteOrganizationJSONBody struct {
 // RenameOrganizationJSONBody defines parameters for RenameOrganization.
 type RenameOrganizationJSONBody struct {
 	Name string `json:"name"`
+}
+
+// ListAuditParams defines parameters for ListAudit.
+type ListAuditParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor next_cursor of the page before.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // OrgListExportRunsParams defines parameters for OrgListExportRuns.
@@ -9500,6 +9611,9 @@ type ServerInterface interface {
 	// RenameOrganization Rename an organization without changing its slug
 	// (PATCH /api/private/orgs/{org})
 	RenameOrganization(w http.ResponseWriter, r *http.Request, org OrgPathID)
+	// ListAudit List the audit log of the organization, newest first
+	// (GET /api/private/orgs/{org}/audit)
+	ListAudit(w http.ResponseWriter, r *http.Request, org OrgPathID, params ListAuditParams)
 	// CreateDemoProject Create and start seeding the organization's demo project
 	// (POST /api/private/orgs/{org}/demo)
 	CreateDemoProject(w http.ResponseWriter, r *http.Request, org int64)
@@ -11615,6 +11729,19 @@ func (siw *ServerInterfaceWrapper) StopOldReplayStorage(w http.ResponseWriter, r
 		return
 	}
 
+	// ------------- Optional query parameter "not_copied" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "not_copied", r.URL.Query(), &params.NotCopied, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "not_copied"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "not_copied", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StopOldReplayStorage(w, r, params)
 	}))
@@ -11901,6 +12028,61 @@ func (siw *ServerInterfaceWrapper) RenameOrganization(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RenameOrganization(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAudit operation middleware
+func (siw *ServerInterfaceWrapper) ListAudit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgPathID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", r.PathValue("org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAudit(w, r, org, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22567,6 +22749,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/orgs/{org}/export-schedules/{schedule}/run", wrapper.OrgRunExportSchedule)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/orgs/{org}/export-schedules/{schedule}/test", wrapper.OrgTestExportSchedule)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/export-schedules/{schedule}/runs", wrapper.OrgListExportRuns)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/audit", wrapper.ListAudit)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/settings-export", wrapper.OrgExportSettings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/orgs/{org}/settings-import", wrapper.OrgImportSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/github-stars/repos", wrapper.OrgListGitHubStarsRepos)

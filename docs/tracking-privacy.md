@@ -82,7 +82,7 @@ does not call back emails, webhooks and exports that were already sent.
 |---|---|
 | Record visits and events without page paths, sources, referrers, campaigns, properties and profiles | `SUPERMETRY_TRACKING_MODE=anonymous` on the server, then restart. Paths you list in `SUPERMETRY_TRACKING_PUBLIC_PATHS` stay readable. Visits then have no source: reports show them as "Direct or unknown" |
 | The same for one project, but keep page paths | Turn off **Enable profiles** in the project's settings |
-| Wait for consent before anything is sent | Add `data-consent="required"` to the script tag and call `supermetry.consent(true)` when the visitor agrees |
+| Wait for consent before anything is sent | Add `data-consent="required"` to the script tag and call `supermetry.consent(true)` when the visitor agrees. Session replay, if it is on, begins at that moment, with the page as it is then |
 | Let a visitor opt out | Call `supermetry.optOut()` in their browser |
 | Leave out networks, pages or countries | Add exclusions in the project's **Tracking** settings |
 | Keep heatmaps and replay off | Do nothing, both are off by default. Replay also needs `SUPERMETRY_REPLAY_ENABLED=true` on the server |
@@ -245,8 +245,11 @@ only the recordings that it no longer selects; a rate of zero ends all.
 `site.replay_settings_changed`, with the time, the user, the project, and the old and new value
 of each changed setting. These are the values that the project has chosen, not the limits of
 the instance. The settings that an import gives a new project are there too. Changes of the
-organization's retention cap are `replay.retention_cap_changed`. Changes of environment
-variables are not in the audit log.
+organization's retention cap are `replay.retention_cap_changed`. The page shows a user with
+name and email address while they are a member of the organization, and otherwise only by
+number, for example an instance admin who set the cap or a former member. When an instance
+admin was signed in as the user, the page says so. Changes of environment variables are not in
+the audit log.
 
 **Replay limits:** consent is a client assertion, not a cryptographically verified
 consent receipt. Masking runs in the recorder; the server accepts opaque compressed

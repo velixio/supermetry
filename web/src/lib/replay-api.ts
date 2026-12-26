@@ -115,8 +115,9 @@ export async function putReplayStorage(settings: ReplayStorageSettings, migrate:
   })) as ReplayStorageSettings
 }
 
-export async function stopOldReplayStorage(place: string): Promise<ReplayStorageSettings> {
-  return requireData(await api.DELETE('/api/private/instance/replay-storage/old', { params: { query: { place } } })) as ReplayStorageSettings
+/** notCopied is the number of files that the person has seen; null means that it was not known. */
+export async function stopOldReplayStorage(place: string, notCopied: number | null): Promise<ReplayStorageSettings> {
+  return requireData(await api.DELETE('/api/private/instance/replay-storage/old', { params: { query: { place, not_copied: notCopied === null ? 'unknown' : String(notCopied) } } })) as ReplayStorageSettings
 }
 
 export type ReplayData = { events: unknown[]; truncated: boolean }
@@ -146,8 +147,22 @@ export async function getReplayData(siteId: number, sessionId: string, signal?: 
   return parseReplayNDJSON(requireData(result))
 }
 
-export async function getReplayCSS(siteId: number, hash: string, signal?: AbortSignal): Promise<string> {
-  return requireData(await api.GET('/api/private/sites/{site_id}/replays/css/{hash}', {
-    params: { path: { site_id: siteId, hash } }, signal, parseAs: 'text',
+/** Calls `arrived` for every piece, so that a slow download can be told from one that has stopped. */
+export async function getReplayCSS(siteId: number, hash: string, signal: AbortSignal, arrived: () => void): Promise<string> {
+  const body = requireData(await api.GET('/api/private/sites/{site_id}/replays/css/{hash}', {
+    params: { path: { site_id: siteId, hash } }, signal, parseAs: 'stream',
   }))
+  if (!body) return ''
+  const reader = body.getReader()
+  // The signal of a request can lose its hold on a long download, so the download is ended itself.
+  signal.addEventListener('abort', () => { reader.cancel().catch(() => undefined) }, { once: true })
+  const decoder = new TextDecoder()
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    signal.throwIfAborted()
+    if (done) return text + decoder.decode()
+    arrived()
+    text += decoder.decode(value, { stream: true })
+  }
 }

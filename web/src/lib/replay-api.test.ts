@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { del, get, put } = vi.hoisted(() => ({ del: vi.fn(), get: vi.fn(), put: vi.fn() }))
 vi.mock('./api', () => ({ api: { DELETE: del, GET: get, PUT: put } }))
 
-import { listReplays, normalizeReplaySettings, parseReplayNDJSON, replaySettingsBody, setReplaySaved } from './replay-api'
+import { getReplayCSS, listReplays, normalizeReplaySettings, parseReplayNDJSON, replaySettingsBody, setReplaySaved } from './replay-api'
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -80,5 +80,32 @@ describe('replay triage API', () => {
 
     expect(put).toHaveBeenCalledWith('/api/private/sites/{site_id}/replays/{session_id}/saved', { params: { path: { site_id: 7, session_id: '401' } } })
     expect(del).toHaveBeenCalledWith('/api/private/sites/{site_id}/replays/{session_id}/saved', { params: { path: { site_id: 7, session_id: '401' } } })
+  })
+})
+
+describe('getReplayCSS', () => {
+  it('reports every piece and joins characters that were cut in two', async () => {
+    const bytes = new TextEncoder().encode('a::after{content:"é"}')
+    const cut = bytes.indexOf(0xc3) + 1
+    get.mockResolvedValue({ response: new Response(), data: new ReadableStream({
+      start(controller) { controller.enqueue(bytes.slice(0, cut)); controller.enqueue(bytes.slice(cut)); controller.close() },
+    }) })
+    const arrived = vi.fn()
+    const { signal } = new AbortController()
+
+    expect(await getReplayCSS(7, 'abc', signal, arrived)).toBe('a::after{content:"é"}')
+    expect(arrived).toHaveBeenCalledTimes(2)
+    expect(get.mock.calls[0][1]).toMatchObject({ signal, parseAs: 'stream' })
+  })
+
+  it('ends the download itself when it is no longer wanted', async () => {
+    const cancel = vi.fn()
+    get.mockResolvedValue({ response: new Response(), data: new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array([97])) }, cancel,
+    }) })
+    const wanted = new AbortController()
+
+    await expect(getReplayCSS(7, 'abc', wanted.signal, () => { setTimeout(() => wanted.abort()) })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(cancel).toHaveBeenCalledOnce()
   })
 })

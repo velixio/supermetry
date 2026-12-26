@@ -57,7 +57,7 @@ describe('ReplayStorageForm', () => {
           backend: { value: 'disk', locked: false },
           dir: { value: '/mnt/new', locked: false },
           s3: { value: { endpoint: '', bucket: '', region: '', access_key: '', prefix: '', secret_key_set: false }, locked: false },
-          old_storage: { backend: 'disk', place: '/mnt/old', state: 'files_left', files: 2 },
+          old_storage: { backend: 'disk', place: '/mnt/old', state: 'files_left', files: 2, not_copied: 2, refused_files: 0, failed_files: 0, failed_names: [], other_files: 0, other_names: [] },
         }}
         saving={false}
         onSave={vi.fn()}

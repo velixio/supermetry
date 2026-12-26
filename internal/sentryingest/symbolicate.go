@@ -414,12 +414,17 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 	case resolved < attempted:
 		status = "partial"
 	}
-	s.cfg.Stats.Add("symbolication_"+status, 1)
-	ev.Symbolication, body.Symbolication = status, status
 	if status != "ok" && !cut {
 		body.MissingDebug, cut = s.missingDebug(ctx, work)
 	}
 	body.Unfinished = cut
+	if cut {
+		// "missing" and "partial" say that there are no files, and count so per platform.
+		status = ""
+	} else {
+		s.cfg.Stats.Add("symbolication_"+status, 1)
+	}
+	ev.Symbolication, body.Symbolication = status, status
 	if dump {
 		ev.ErrorType, ev.Signal = errorTypeAndSignal(exceptions)
 		body.Row.Title = titleOf(body)

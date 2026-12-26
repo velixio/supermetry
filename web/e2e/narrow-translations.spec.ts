@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { axePath } from './axe'
+import { removeSavedDashboards } from './dashboards-cleanup'
 import { expect, test } from './fixtures'
 
 const locales = ['en', 'ar', 'bn', 'de', 'es', 'fr', 'hi', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'tr', 'zh']
@@ -206,6 +207,26 @@ test('account, organization and administration pages fit a 320 px window while a
   await page.setViewportSize({ width: 1000, height: 700 })
   await page.goto(`${site}/heatmaps`)
   await expect(page.getByRole('button', { name: /Site 1\s*Acme/ })).toBeVisible()
+})
+
+test('a saved dashboard fits a 320 px window in every language', async ({ page, owner }) => {
+  test.setTimeout(180_000)
+  await removeSavedDashboards(page.request, owner)
+  const saved = await page.request.post(`/api/private/sites/${owner.siteId}/dashboards`, {
+    headers: owner.apiHeaders,
+    data: { name: 'Marketing', layout: { schema_version: 1, period: '7d', widgets: [
+      { id: 'kpis', kind: 'kpi_strip', x: 0, y: 0, w: 12, h: 2, config: { metrics: ['visitors', 'bounce_rate'] } },
+      { id: 'trend', kind: 'time_series', x: 0, y: 2, w: 12, h: 5, config: { metric: 'visitors' } },
+      { id: 'rhythm', kind: 'weekly_rhythm', x: 0, y: 7, w: 5, h: 5, config: { metric: 'visitors' } },
+    ] } },
+  })
+  expect(saved.status(), await saved.text()).toBe(201)
+  const { id } = await saved.json() as { id: number }
+  const path = `/app/${owner.orgSlug}/${owner.siteSlug}?dash=${id}`
+  await owner.login(page, path)
+  // The button to edit loads later than the page.
+  await inEveryLanguage(page, path, `main:has([data-dashboard-id="${id}"]) [data-testid=filters-trailing] .lucide-pencil`, () => tooWide(page))
+  await removeSavedDashboards(page.request, owner)
 })
 
 /** An error and a transaction of one release, as a Sentry SDK sends them. */
@@ -483,4 +504,25 @@ test('realtime, goals and replays fit a 320 px window while an update waits, in 
     }
   }
   expect(problems).toEqual({})
+})
+
+test('the audit log fits a 320 px window with the user of each entry in every language', async ({ page, owner }) => {
+  test.setTimeout(180_000)
+  const actors = [
+    { kind: 'user', name: 'Maximiliane Oberschmidt-Hohenstein', email: 'maximiliane.oberschmidt-hohenstein@accounting.example.test' },
+    { kind: 'not_member' }, { kind: 'deleted_user' }, { kind: 'admin_api_key' }, { kind: 'unknown' }, { kind: 'system' }, { kind: 'system_or_deleted_api_key' },
+    { kind: 'api_key', name: 'Nightly_export_of_the_accounting_department', prefix: 'abcd1234' },
+  ]
+  const path = `/app/${owner.orgSlug}/settings/audit`
+  await page.route('**/api/private/orgs/*/audit*', (route) => route.fulfill({ json: { next_cursor: null, data: actors.map((actor, i) => ({
+    id: 100 - i, actor_user_id: 7, actor, action: 'site.replay_settings_changed', target_type: 'site', target_id: 7, created_at: '2026-12-25T20:15:00Z',
+    metadata: { impersonated_by: i ? undefined : 1, changes: [{ setting: 'mask', old: false, new: true }, { setting: 'triggers.url_patterns', old: [], new: Array.from({ length: 900 }, (_, n) => `/a-long-path-without-a-break-in-it/${n}`) }] },
+  })) } }))
+  await owner.login(page, path)
+  await inEveryLanguage(page, path, 'tbody tr', async () => {
+    const hidden = await page.locator('tbody td').evaluateAll((cells) => cells
+      .filter((cell) => { const box = cell.getBoundingClientRect(); return box.left < 0 || box.right > document.documentElement.clientWidth || cell.scrollWidth > cell.clientWidth })
+      .map((cell) => cell.textContent ?? ''))
+    return [...await tooWide(page), ...hidden]
+  })
 })

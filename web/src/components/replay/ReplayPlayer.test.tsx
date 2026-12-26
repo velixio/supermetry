@@ -125,7 +125,7 @@ describe('ReplayPlayer', () => {
 		)
 
 		await waitFor(() => {
-			expect(fetchCSS).toHaveBeenCalledWith('abc123')
+			expect(fetchCSS).toHaveBeenCalledWith('abc123', expect.any(AbortSignal), expect.any(Function))
 			expect(mountPlayer).toHaveBeenCalledWith(expect.any(HTMLElement), [
 				{ type: 2, data: { node: { attributes: { _cssText: 'body { color: navy; }' } } } },
 			])
@@ -147,5 +147,24 @@ describe('ReplayPlayer', () => {
     await waitFor(() => expect(mountPlayer).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByLabelText('Loading replay')).not.toBeInTheDocument())
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('asks only for the missing style sheets again, and stops their download when it closes', async () => {
+    const signals: AbortSignal[] = []
+    const fetchCSS = vi.fn((hash: string, signal: AbortSignal) => {
+      if (hash === 'here') return Promise.resolve('a{}')
+      signals.push(signal)
+      return signals.length === 1 ? Promise.reject(new Error('The storage is away.')) : new Promise<string>(() => {})
+    })
+    const load = () => Promise.resolve({ events: ['here', 'away'].map((hash) => ({ attributes: { _cssRef: hash } })), truncated: false })
+    const view = render(<ReplayPlayer load={load} fetchCSS={fetchCSS} mountPlayer={() => () => undefined} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(signals).toHaveLength(2))
+    expect(fetchCSS.mock.calls.map(([hash]) => hash)).toEqual(['here', 'away', 'away'])
+    expect(signals[1].aborted).toBe(false)
+    view.unmount()
+    expect(signals[1].aborted).toBe(true)
   })
 })
