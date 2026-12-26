@@ -395,7 +395,7 @@ func TestNoEventIsMadeOfWhatFollowsACut(t *testing.T) {
 func TestTwoLargeCutPartsDoNotEndTheRecording(t *testing.T) {
 	var large bytes.Buffer
 	zw := gzip.NewWriter(&large)
-	for size := 0; size < 10<<20; {
+	for size := 0; size < 12<<20; {
 		n, _ := fmt.Fprintf(zw, `{"type":3,"pad":"%s","n":%d}`+"\n", strings.Repeat("a", 1000), size)
 		size += n
 	}
@@ -404,7 +404,7 @@ func TestTwoLargeCutPartsDoNotEndTheRecording(t *testing.T) {
 	next := packedPart(`{"type":3,"id":"next"}` + "\n")
 	reader := NewConcatReader(bytes.NewReader(slices.Concat(cut, cut, next)))
 	size, err := io.Copy(io.Discard, reader)
-	if skipped := reader.Skipped(); err != nil || skipped.Limit || skipped.Places != 1 || size < 19<<20 || reader.complete == 0 {
+	if skipped := reader.Skipped(); err != nil || skipped.Limit || skipped.Places != 1 || size < 23<<20 || reader.complete == 0 {
 		t.Errorf("read %d bytes, %+v, %v", size, skipped, err)
 	}
 }
