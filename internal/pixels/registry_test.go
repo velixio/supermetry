@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -31,32 +32,33 @@ func TestTotalCacheAddGetSeed(t *testing.T) {
 }
 
 func TestRegistryRunRefreshesPeriodically(t *testing.T) {
-	var calls atomic.Int32
-	r := NewRegistry(
-		func(context.Context) ([]Pixel, error) {
-			id := calls.Add(1)
-			return []Pixel{{ID: int64(id), PublicID: "pAAAAAAAAAAA"}}, nil
-		},
-		func(context.Context) (map[int64]int64, error) { return map[int64]int64{}, nil },
-		NewTotalCache(),
-	)
-	if err := r.Reload(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- r.Run(ctx, time.Millisecond) }()
-	deadline := time.Now().Add(time.Second)
-	for calls.Load() < 2 && time.Now().Before(deadline) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		r := NewRegistry(
+			func(context.Context) ([]Pixel, error) {
+				id := calls.Add(1)
+				return []Pixel{{ID: int64(id), PublicID: "pAAAAAAAAAAA"}}, nil
+			},
+			func(context.Context) (map[int64]int64, error) { return map[int64]int64{}, nil },
+			NewTotalCache(),
+		)
+		if err := r.Reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx, time.Millisecond) }()
+		synctest.Wait()
 		time.Sleep(time.Millisecond)
-	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if calls.Load() < 2 {
-		t.Fatalf("reload calls = %d, want periodic refresh", calls.Load())
-	}
+		synctest.Wait()
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if calls.Load() < 2 {
+			t.Fatalf("reload calls = %d, want periodic refresh", calls.Load())
+		}
+	})
 }
 
 func TestRegistryReloadAndLookup(t *testing.T) {

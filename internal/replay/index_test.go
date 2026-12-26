@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -547,25 +548,27 @@ func TestIndexWriterReservesOnlyPlacesThatItHas(t *testing.T) {
 }
 
 func TestIndexWriterAddDropsWhenFull(t *testing.T) {
-	var dropped atomic.Int64
-	writer := NewIndexWriter(nil, time.Hour, func() { dropped.Add(1) })
-	for i := 0; i < cap(writer.ch); i++ {
-		writer.Add(IndexUpdate{SessionID: int64(i)})
-	}
+	synctest.Test(t, func(t *testing.T) {
+		var dropped atomic.Int64
+		writer := NewIndexWriter(nil, time.Hour, func() { dropped.Add(1) })
+		for i := 0; i < cap(writer.ch); i++ {
+			writer.Add(IndexUpdate{SessionID: int64(i)})
+		}
 
-	done := make(chan struct{})
-	go func() {
-		writer.Add(IndexUpdate{SessionID: -1})
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("Add blocked on a full buffer")
-	}
-	if got := dropped.Load(); got != 1 {
-		t.Fatalf("onDrop calls = %d, want 1", got)
-	}
+		done := make(chan struct{})
+		go func() {
+			writer.Add(IndexUpdate{SessionID: -1})
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("Add blocked on a full buffer")
+		}
+		if got := dropped.Load(); got != 1 {
+			t.Fatalf("onDrop calls = %d, want 1", got)
+		}
+	})
 }
 
 func TestIndexWriterForgetsTheStartsOfOldVisits(t *testing.T) {

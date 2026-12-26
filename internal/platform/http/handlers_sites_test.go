@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -454,6 +455,10 @@ func TestRefetchSiteIconAuthorizationAndRateLimit(t *testing.T) {
 }
 
 func TestCreateSiteReturnsBeforeIconDiscoveryFinishes(t *testing.T) {
+	synctest.Test(t, createSiteReturnsBeforeIconDiscoveryFinishes)
+}
+
+func createSiteReturnsBeforeIconDiscoveryFinishes(t *testing.T) {
 	principal := authz.Principal{UserID: 1, OrgID: 1, Role: authz.RoleOwner}
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -500,6 +505,10 @@ func TestCreateSiteReturnsBeforeIconDiscoveryFinishes(t *testing.T) {
 }
 
 func TestCreateSiteLimitsConcurrentIconDiscovery(t *testing.T) {
+	synctest.Test(t, createSiteLimitsConcurrentIconDiscovery)
+}
+
+func createSiteLimitsConcurrentIconDiscovery(t *testing.T) {
 	principal := authz.Principal{UserID: 1, OrgID: 1, Role: authz.RoleOwner}
 	release := make(chan struct{})
 	mutations := &concurrentIconMutations{started: make(chan struct{}, 10), release: release}

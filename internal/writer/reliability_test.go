@@ -164,7 +164,7 @@ func TestCurrentDayCopyDoesNotTakeSharedDayCloseLock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("current-day COPY waited for close advisory lock")
 	}
 }

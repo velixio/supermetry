@@ -4,10 +4,15 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestRunEventsDoesNotReplayInFlightBatchAtShutdown(t *testing.T) {
+	synctest.Test(t, runEventsDoesNotReplayInFlightBatchAtShutdown)
+}
+
+func runEventsDoesNotReplayInFlightBatchAtShutdown(t *testing.T) {
 	runCtx, cancel := context.WithCancel(context.Background())
 	started := make(chan struct{})
 	checkContext := make(chan struct{})

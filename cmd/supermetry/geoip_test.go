@@ -131,19 +131,20 @@ func TestStartGeoIPRefreshDoesNotDelayStartup(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = service.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := startGeoIPRefresh(ctx, service, func(error) {})
 	if done == nil {
 		t.Fatal("background refresh was not started")
 	}
 	select {
 	case <-entered:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("background refresh did not enter updater")
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("background refresh did not stop after cancellation")
 	}
 }

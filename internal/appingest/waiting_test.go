@@ -328,8 +328,12 @@ func TestEventsDoNotWaitForeverWhileOthersAreStored(t *testing.T) {
 		accept(t, in, sessionsOf(8, fmt.Sprint("session", i), 1))
 		time.Sleep(100 * time.Millisecond)
 	}
+	waitFor(t, func() bool { return lost() != 0 || in.places.Load() <= 30 })
 	if lost() != 0 || in.places.Load() != 30 {
 		t.Fatalf("%d given up, %d wait, while only sessions were stored", lost(), in.places.Load())
+	}
+	if n := countEvents(t, pool); n != 20 {
+		t.Fatalf("%d stored, want 20 sessions", n)
 	}
 	accept(t, in, eventsOf(8, "good", "1.0.0", 1))
 	waitFor(t, in.Settled)
