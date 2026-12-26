@@ -8,11 +8,11 @@ import { ErrorState } from '@/components/ErrorState'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatDate } from '@/features/admin/AdminCommon'
 import { fmt } from '@/lib/format'
 import { focusInstead } from '@/lib/returnFocus'
 import { mainGithubStars } from '@/messages/mainGithubStars'
 import { useStarsRepos, useStarsSeries, useStarsSummary, type StarsPoint, type StarsRepo } from './githubStarsApi'
+import { OtherZone } from '@/components/TimesIn'
 import { ImportProgress } from './ImportProgress'
 import { StarsOrgProvider, useStarsOrg } from './starsOrg'
 import { AddRepoDialog, RevealPanel, type Reveal } from './StarsRepos'
@@ -44,7 +44,7 @@ function Sparkline({ points }: { points: StarsPoint[] }) {
 function statusLine(repo: StarsRepo): string {
   if (!repo.enabled) return t.statusDisabled
   if (repo.last_error) return repo.last_error.length > maxErrorChars ? `${repo.last_error.slice(0, maxErrorChars)}…` : repo.last_error
-  return repo.last_reconcile_at ? t.statusSynced(formatDate(repo.last_reconcile_at)) : t.statusNever
+  return repo.last_reconcile_at ? t.statusSynced(fmt.dateTime(repo.last_reconcile_at, repo.time_zone)) : t.statusNever
 }
 
 /** One repository: a single link to its page. Each card loads and fails on its own. */
@@ -73,6 +73,7 @@ export function RepoCard({ org, repo }: { org: string; repo: StarsRepo }) {
       {summary.data ? <ImportProgress recorded={summary.data.recorded} stars={summary.data.stars} hasToken={repo.has_token} historyComplete={repo.history_complete} className="text-xs text-muted-foreground" /> : null}
       {series.isPending ? <Skeleton aria-hidden="true" className="h-10 w-full" /> : series.isError ? null : <Sparkline points={series.data.data} />}
       <span className="truncate text-xs text-muted-foreground" title={repo.last_error ?? undefined}>{statusLine(repo)}</span>
+      {repo.enabled && !repo.last_error && repo.last_reconcile_at ? <OtherZone timeZone={repo.time_zone} /> : null}
     </Link>
   )
 }

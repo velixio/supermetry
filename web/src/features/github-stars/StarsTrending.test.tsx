@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const api = vi.hoisted(() => ({ useTrending: vi.fn(), useSetTrendingEnabled: vi.fn() }))
 vi.mock('./trendingApi', async (importOriginal) => ({ ...(await importOriginal<typeof import('./trendingApi')>()), ...api }))
 
+vi.mock('@/lib/localTime', async (original) => ({ ...await original<typeof import('@/lib/localTime')>(), browserZone: () => 'Europe/Berlin' }))
+
 import { StarsTrending } from './StarsTrending'
 import { StarsOrgProvider } from './starsOrg'
 
 const ui = (canManage = true) => (
-  <StarsOrgProvider value={{ orgId: 1, canManage }}><StarsTrending repoId={1} /></StarsOrgProvider>
+  <StarsOrgProvider value={{ orgId: 1, canManage }}><StarsTrending repoId={1} timeZone="Asia/Kathmandu" /></StarsOrgProvider>
 )
 
 const sighting = (over: Record<string, unknown> = {}) => ({
@@ -44,7 +46,9 @@ describe('StarsTrending', () => {
     const history = within(screen.getByRole('region', { name: 'History' }))
     expect(history.getAllByRole('listitem')).toHaveLength(1)
     expect(history.getByText('best #1')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent(/^Watching\. Last checked /)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Watching\. Last checked Oct 27, 2026, 4:45\sPM/)
+    expect(history.getByText(/Oct 26, 2026, 1:45\sPM.*Oct 26, 2026, 5:45\sPM/)).toBeInTheDocument()
+    expect(screen.getByText('Times in Asia/Kathmandu')).toBeInTheDocument()
   })
 
   it('says so when the page cannot be read, without claiming the repository left', () => {

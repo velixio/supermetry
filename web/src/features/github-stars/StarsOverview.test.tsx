@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('./githubStarsApi', async (importOriginal) => ({ ...(await importOriginal<typeof import('./githubStarsApi')>()), ...api }))
 
+vi.mock('@/lib/localTime', async (original) => ({ ...await original<typeof import('@/lib/localTime')>(), browserZone: () => 'Europe/Berlin' }))
+
 import { StarsOverview } from './StarsOverview'
 
 const repo = (over: Record<string, unknown> = {}) => ({
@@ -41,7 +43,7 @@ afterEach(() => {
 
 describe('StarsOverview', () => {
   it('shows one card per repository with the full count, change and sparkline, as a single link', () => {
-    ready([repo(), repo({ id: 2, repo: 'velixio/docs', last_reconcile_at: null })])
+    ready([repo({ time_zone: 'Asia/Kathmandu' }), repo({ id: 2, repo: 'velixio/docs', last_reconcile_at: null })])
     api.useStarsSummary.mockImplementation((id: number) => (id === 1 ? summary(82412, 1500) : summary(9, -3)))
     api.useStarsSeries.mockImplementation((id: number) => (id === 1 ? series(82100, 82412) : series(12, 9)))
     render(<StarsOverview org="acme" orgId={1} canManage />)
@@ -54,7 +56,8 @@ describe('StarsOverview', () => {
     expect(within(first).queryByText(/82\.4K/)).not.toBeInTheDocument()
     expect(within(first).getByText('+1,500 this week')).toBeVisible()
     expect(within(first).getByRole('img', { name: 'Stars over the last 30 days: from 82,100 to 82,412' })).toBeInTheDocument()
-    expect(within(first).getByText(/^Synced /)).toBeVisible()
+    expect(within(first).getByText(/^Synced Oct 3, 2026, 5:45\sAM/)).toBeVisible()
+    expect(within(first).getByText('Times in Asia/Kathmandu')).toBeVisible()
     const second = screen.getByRole('link', { name: 'velixio/docs, 9 stars' })
     expect(within(second).getByText('-3 this week')).toBeVisible()
     expect(within(second).getByText('Never synced')).toBeVisible()

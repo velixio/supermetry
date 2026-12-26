@@ -142,16 +142,19 @@ func (w *Writer) Enqueue(ci CheckIn) bool {
 	return true
 }
 
-// Close stops accepting check-ins, records what is queued and waits. After 15
-// seconds it gives up what is left. It is safe to call more than once.
-func (w *Writer) Close() {
+// Close is CloseBy with the usual limit.
+func (w *Writer) Close() { w.CloseBy(time.Now().Add(shutdownTimeout)) }
+
+// CloseBy stops accepting check-ins, records what is queued and waits. When the time is
+// over it gives up what is left. It is safe to call more than once.
+func (w *Writer) CloseBy(until time.Time) {
 	w.mu.Lock()
 	first := !w.closed
 	w.closed = true
 	w.mu.Unlock()
 	if first {
 		close(w.stop)
-		defer time.AfterFunc(shutdownTimeout, w.stopWork).Stop()
+		defer time.AfterFunc(time.Until(until), w.stopWork).Stop()
 	}
 	<-w.done
 }

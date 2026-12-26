@@ -23,7 +23,7 @@ const (
 	LongestPause = 5 * time.Second
 	FirstAttempt = 15 * time.Second // how long one attempt may take
 	LongestTry   = 2 * time.Minute  // for a large write, when the database is slow
-	StopAttempt  = 5 * time.Second  // the same during a stop, until one attempt was cut off by it
+	StopAttempt  = 5 * time.Second  // for the first attempt during a stop, see Tries
 
 	rollbackLimit = 3 * time.Second
 	slowAttempts  = 3 // that ran out of time with the longest limit, before DoOrSplit gives up
@@ -109,7 +109,7 @@ type Keeper struct {
 	Growing  bool             // an attempt that runs out of time gets twice as long the next time
 
 	stopping bool // Stopping was seen
-	cut      bool // an attempt was cut off during a stop
+	tries    Tries
 	// What DoOrSplit has learned: how long the first attempt gets, and how many rows a write
 	// may have. 0 means what it is by default, and any number.
 	limit time.Duration
@@ -119,37 +119,11 @@ type Keeper struct {
 // Away reports whether the database could not work, so that any rows would have failed.
 func Away(err error) bool { return Blame(err) == Database }
 
-// attempt runs write once. A connection that has gone silent must not use up the little time
-// that a stop has, so from then on the attempt has StopAttempt left. The next one gets all
-// the time there is: perhaps the write only takes longer than that.
+// attempt runs write once, see Tries.
 func (k *Keeper) attempt(work context.Context, limit time.Duration, write func(context.Context) error) error {
-	if k.cut {
-		return write(work)
-	}
-	attempt, cancel := context.WithTimeout(work, limit)
-	defer cancel()
-	ended, over := make(chan struct{}), make(chan bool, 1)
-	defer func() {
-		close(ended)
-		k.cut = <-over
-	}()
-	go func() {
-		cut := false
-		defer func() { over <- cut }()
-		select {
-		case <-k.Stopping:
-		case <-ended:
-			return
-		}
-		timer := time.NewTimer(StopAttempt)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-			cut = true
-			cancel()
-		case <-ended:
-		}
-	}()
+	k.tries.Stopping = k.Stopping
+	attempt, end := k.tries.Begin(work, limit)
+	defer end()
 	return write(attempt)
 }
 

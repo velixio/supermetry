@@ -15,11 +15,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/appingest"
+	"supermetry/internal/dbretry"
 	"supermetry/internal/debugfile"
 )
 
 // DefaultMaxKeys bounds the keys held between flushes.
 const DefaultMaxKeys = 10000
+
+// closeLimit is how long Close may take when the stop does not name a time.
+const closeLimit = 10 * time.Second
 
 // Counter receives named counts (the ingest Stats satisfies it).
 type Counter interface {
@@ -53,6 +57,10 @@ type MissRecorder struct {
 	stop    chan struct{}
 	done    chan struct{}
 	once    sync.Once
+
+	closeLimit time.Duration
+	work       context.Context // of the periodic flushes
+	stopWork   context.CancelFunc
 }
 
 // NewMissRecorder returns a recorder; Start launches the periodic flush. A
@@ -64,7 +72,9 @@ func NewMissRecorder(pool *pgxpool.Pool, flushEvery time.Duration, max int) *Mis
 	if flushEvery <= 0 {
 		flushEvery = 10 * time.Second
 	}
-	return &MissRecorder{pool: pool, max: max, every: flushEvery, pending: map[missKey]*missVal{}, stop: make(chan struct{}), done: make(chan struct{})}
+	work, stopWork := context.WithCancel(context.Background())
+	return &MissRecorder{pool: pool, max: max, every: flushEvery, pending: map[missKey]*missVal{}, stop: make(chan struct{}), done: make(chan struct{}),
+		closeLimit: closeLimit, work: work, stopWork: stopWork}
 }
 
 // SetStats makes overflow drops visible as symbol_miss_dropped.
@@ -161,7 +171,7 @@ func (r *MissRecorder) Start() {
 		for {
 			select {
 			case <-t.C:
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				ctx, cancel := context.WithTimeout(r.work, 15*time.Second)
 				if err := r.Flush(ctx); err != nil {
 					slog.Error("appdebug: flush missing debug files", "err", err)
 				}
@@ -173,19 +183,28 @@ func (r *MissRecorder) Start() {
 	}()
 }
 
-// Close stops the flush loop (if started) and writes what is left.
-func (r *MissRecorder) Close() {
+// Close is CloseBy with the usual limit.
+func (r *MissRecorder) Close() { r.CloseBy(time.Now().Add(r.closeLimit)) }
+
+// CloseBy stops the flush loop (if started) and writes what is left. Misses it could not
+// write in time are lost.
+func (r *MissRecorder) CloseBy(until time.Time) {
 	r.once.Do(func() {
 		r.mu.Lock()
 		started := r.started
 		r.mu.Unlock()
+		ctx, cancel := context.WithDeadline(context.Background(), until)
+		defer cancel()
 		close(r.stop)
 		if started {
+			// A flush under way gets the time of one attempt, and at most half of all. If that
+			// is not enough, it puts its misses back, and the flush below writes them.
+			cut := time.AfterFunc(min(dbretry.StopAttempt, time.Until(until)/2), r.stopWork)
 			<-r.done
+			cut.Stop()
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := r.Flush(ctx); err != nil {
+		r.stopWork()
+		if err := dbretry.LastWrite(ctx, "missing debug files", r.Flush); err != nil {
 			slog.Error("appdebug: final flush of missing debug files", "err", err)
 		}
 	})
@@ -233,17 +252,8 @@ on conflict (site_id, kind, debug_id) do update set
 		v := batch[k]
 		b.Queue(q, k.site, k.kind, k.id, v.file, v.arch, v.first, v.last, v.events)
 	}
-	res := r.pool.SendBatch(ctx, b)
-	var firstErr error
-	for range keys {
-		if _, err := res.Exec(); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	if err := res.Close(); err != nil && firstErr == nil {
-		firstErr = err
-	}
-	if firstErr != nil {
+	failed := dbretry.Add(ctx, r.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, b).Close() })
+	if failed != nil {
 		r.mu.Lock()
 		for k, v := range batch { // keep for the next flush, merging newer misses
 			if cur := r.pending[k]; cur != nil {
@@ -257,5 +267,5 @@ on conflict (site_id, kind, debug_id) do update set
 		}
 		r.mu.Unlock()
 	}
-	return firstErr
+	return failed
 }

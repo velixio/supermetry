@@ -48,6 +48,8 @@ func ErrorKind(err error) string {
 		return errBlobPath.Error()
 	case errors.Is(err, gzip.ErrHeader), errors.Is(err, gzip.ErrChecksum), errors.As(err, &content):
 		return "the file is damaged"
+	case errors.As(err, &answer) && answer.Code == "NoSuchBucket":
+		return "the storage has no such bucket"
 	case errors.As(err, &answer):
 		return fmt.Sprintf("the storage answered with status %d", answer.StatusCode)
 	case errors.Is(err, context.Canceled):
@@ -62,6 +64,12 @@ func ErrorKind(err error) string {
 		return "the connection to the storage failed"
 	}
 	return "unknown error"
+}
+
+// Missing is whether the error of a BlobStore says that it does not have the file. After
+// every other error it can still have it.
+func Missing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(unstorable(err), errUnstorable) || isS3Missing(err)
 }
 
 // kindError shows only the kind of an error, and still is that error for errors.Is.

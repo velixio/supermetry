@@ -24,7 +24,7 @@ const (
 	defaultQueueBytes = 64 << 20
 	defaultBatch      = 5000
 	defaultFlush      = time.Second
-	shutdownTimeout   = 20 * time.Second
+	shutdownTimeout   = 20 * time.Second // when the stop does not name a time
 )
 
 // WriterConfig tunes a Writer. Zero values use the defaults.
@@ -183,14 +183,12 @@ func newKeeper(stopping <-chan struct{}) *dbretry.Keeper {
 }
 
 // Run flushes on size and on an interval until ctx ends, then closes the queue
-// to new spans and drains what is left. After 20 seconds it gives that up.
+// to new spans and drains what is left. It gives that up when the stop has no time left, see
+// dbretry.StopBy.
 func (w *Writer) Run(ctx context.Context) error {
-	work, stop := context.WithCancel(context.WithoutCancel(ctx))
-	defer stop()
-	defer context.AfterFunc(ctx, func() {
-		w.Close()
-		time.AfterFunc(w.stopLimit, stop)
-	})()
+	work, end := dbretry.Outlast(ctx, w.stopLimit)
+	defer end()
+	defer context.AfterFunc(ctx, w.Close)()
 	keep := newKeeper(ctx.Done())
 	ticker := time.NewTicker(w.cfg.Flush)
 	defer ticker.Stop()

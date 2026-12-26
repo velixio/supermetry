@@ -27,7 +27,7 @@ type bodyOutage struct {
 	dropped []string
 }
 
-func startBodies(t *testing.T, cfg BodyWriterConfig) *bodyOutage {
+func startBodies(t *testing.T, cfg BodyWriterConfig, set ...func(*BodyWriter)) *bodyOutage {
 	t.Helper()
 	pool, _, _ := writerFixture(t)
 	linked, link := testpg.Linked(t, pool)
@@ -39,6 +39,9 @@ func startBodies(t *testing.T, cfg BodyWriterConfig) *bodyOutage {
 		o.dropped = append(o.dropped, fmt.Sprint(site, " ", reason == dropstats.AppNotStored))
 	}
 	o.BodyWriter = NewBodyWriter(linked, cfg)
+	for _, set := range set { // before Run, which reads them
+		set(o.BodyWriter)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _ = o.Run(ctx); close(done) }()
@@ -126,8 +129,7 @@ func TestStoppingBodyWriter(t *testing.T) {
 	for name, back := range map[string]bool{"the database comes back": true, "it stays away": false} {
 		t.Run(name, func(t *testing.T) {
 			log := captureLog(t)
-			o := startBodies(t, BodyWriterConfig{})
-			o.stopLimit = 4 * time.Second
+			o := startBodies(t, BodyWriterConfig{}, func(w *BodyWriter) { w.stopLimit = 4 * time.Second })
 			o.link.Set(true)
 			for i := range 5 {
 				o.Enqueue(testBody(7, fmt.Sprint("e", i)))

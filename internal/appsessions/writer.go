@@ -99,6 +99,9 @@ type Writer struct {
 	done    chan struct{}
 	stop    chan struct{}
 
+	work     context.Context // ends when the time for the stop is over
+	stopWork context.CancelFunc
+
 	mu         sync.Mutex
 	partitions map[time.Time]struct{}
 }
@@ -120,7 +123,9 @@ func newWriter(pool *pgxpool.Pool, cfg WriterConfig, stats Stats) *Writer {
 	if cfg.FlushEvery <= 0 {
 		cfg.FlushEvery = defaultFlushEvery
 	}
+	work, stopWork := context.WithCancel(context.Background())
 	return &Writer{
+		work: work, stopWork: stopWork,
 		pool: pool, stats: stats, ch: make(chan *Update, cfg.QueueSize), batchSize: cfg.BatchSize,
 		flushEvery: cfg.FlushEvery, drop: cfg.Drop, stopLimit: shutdownTimeout,
 		done: make(chan struct{}), stop: make(chan struct{}), partitions: map[time.Time]struct{}{},
@@ -149,10 +154,12 @@ func (w *Writer) Enqueue(u Update) bool {
 	return true
 }
 
-// Close stops accepting updates, writes what is queued and waits for the
-// flush loop to end. After 15 seconds it gives up what is left. It is safe to call more
-// than once.
-func (w *Writer) Close() {
+// Close is CloseBy with the usual limit.
+func (w *Writer) Close() { w.CloseBy(time.Now().Add(w.stopLimit)) }
+
+// CloseBy stops accepting updates, writes what is queued and waits for the flush loop to
+// end. When the time is over it gives up what is left. It is safe to call more than once.
+func (w *Writer) CloseBy(until time.Time) {
 	w.closeMu.Lock()
 	if w.closed {
 		w.closeMu.Unlock()
@@ -161,18 +168,15 @@ func (w *Writer) Close() {
 	}
 	w.closed = true
 	w.closeMu.Unlock()
+	defer time.AfterFunc(time.Until(until), w.stopWork).Stop()
 	close(w.stop)
 	<-w.done
 }
 
 func (w *Writer) loop() {
 	defer close(w.done)
-	work, stopWork := context.WithCancel(context.Background())
-	defer stopWork()
-	go func() {
-		<-w.stop
-		time.AfterFunc(w.stopLimit, stopWork)
-	}()
+	defer w.stopWork()
+	work := w.work
 	keep := &dbretry.Keeper{Stopping: w.stop, Growing: true, Log: outage.Log{
 		Start: "app sessions cannot be stored; they wait and are tried again", Still: "app sessions still cannot be stored",
 		End: "app sessions can be stored again"}}

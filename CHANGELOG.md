@@ -25,7 +25,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Cohorts: the name that screen readers and voice control get for "Use as filter" now contains this text, in every language.
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
+- The server always stops within 75 seconds, also when the database or the storage for recordings gives no answer. The Compose files and the Helm chart give it 90, and now `supermetry.service` does too; an older installation keeps its limit until this file is updated. Before, a stop could take two and a half minutes, so that it was ended by force. For up to 50 seconds it tries again to store visits, events and all else that waits in memory. The erase of deleted projects and the uploads of recordings come last, because the next start goes on with them. The server log names what was left out.
+- A new connection of the server to PostgreSQL that gets no answer is given up after 10 seconds. Before, it kept its place in the pool for two minutes. `connect_timeout` in the database URL sets another limit.
+- When PostgreSQL has stored visits or clicks for heatmaps, but its answer was lost, they are not stored a second time.
+- When the storage for recordings cannot be reached, playing a recording says so and asks to try again in a few minutes. Before, it said that the recording was not found, or nothing helpful after a long wait. The API answers with status 503 and the code `replay_storage_unavailable`, also when the storage gives no data within 30 seconds. A recording that the storage does not have is still a 404. If its bucket does not exist, it counts as not reachable. The error in the player has a "Try again" button.
 - Values in the address of a page that do not exist, for example `?granularity=junk`, are ignored. Before, the dashboard then had no chart, and the lists of replays and of the instance administration could fail.
+- When the masking, consent or trigger settings of session replay change, open pages record again with the new settings after about one to two minutes. Before, they did so only when the visitor loaded the next page. A page that was recorded with masking is recorded without it only after the next page load.
 - Search fields accept the words true and false: in the lists of the administration, the overview of all projects, replays, profiles, events, issues and logs. Before, the word was lost, and the logs page could fail.
 - The metric `supermetry_dimension_dictionary_fill_ratio` and the warnings in the log at 80% and 95% also count the names that the daily cleanup has marked, until it deletes them. They take up room until then, so for a day or two the level was shown too low.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
@@ -35,6 +40,17 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - API keys: the field for the expiry date says that the key stops working at the start of that date in UTC.
 - Exports, imports and the calendar of the reports take today from the time zone of the project, and the Search Console report takes it from Pacific time, in which Google counts. Before, they used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
 - GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
+- Scheduled exports: the next run and the past runs have a time, in the time zone of the project. Exports of all projects show them in UTC, in which the server plans every run. Before, there was only the date in UTC.
+- Pages of projects name the time zone of their dates when the browser has another one: apps, their releases, issues and keys, integrations, share links, imports and customers. The end of keys and share links and the last sync have a time too.
+- The audit log of an organization shows the time of each entry and says that it is in UTC. Before, it had only the date.
+- GitHub stars: when the clocks are set back, a marker in the repeated hour is on the bar that counts its stars, also in Europe and New Zealand. Before, it was one bar too far left. The hour that is skipped in spring has no bar any more.
+- Search text that looks like JSON, for example `[1]` or `{}`, stays in the address of the page. Before, it was lost.
+- API keys: the details show when a key ends, was made and was last used with the time, and say that it is UTC. Before, they had only the date. The list also gives the time of the last use.
+- Charts of GitHub stars, App Monitoring, web vitals and pixels: the grid lines are as quiet in dark mode as in the other charts.
+- GitHub stars: star events, GitHub Trending, the last webhook, the last sync and the last update are in the time zone of the repository, as in the chart and on the pages of projects. The pages name the zone when the browser has another one.
+- The line that names the time zone of a page no longer appears when the browser only has another name for the same time, for example Asia/Calcutta and Asia/Kolkata.
+- App Monitoring: the pages of an event, a transaction and a trace, the feedback, the logs and the metrics name the time zone of the project when the browser has another one. The feedback named it in every row.
+- Share links: on a narrow phone long words in the list of sections, for example in German, no longer stick out of the card.
 
 ## v0.2.0 (2026-12-25)
 

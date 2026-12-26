@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/dbretry"
 	"supermetry/internal/outage"
 )
 
@@ -593,7 +594,9 @@ func (r *Recorder) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return r.flushWithin(context.Background())
+			work, end := dbretry.Outlast(ctx, flushTimeout)
+			defer end()
+			return dbretry.LastWrite(work, "drop statistics", r.Flush)
 		case <-ticker.C:
 			// The counts of a failed flush stay for the next one.
 			if err := r.flushWithin(ctx); err == nil {

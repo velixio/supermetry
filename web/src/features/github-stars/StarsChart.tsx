@@ -38,7 +38,7 @@ export function bucketLabel(bucket: string, granularity: StarsGranularity, timeZ
   return new Date(bucket).toLocaleString(activeLocale(), options)
 }
 
-/** Tokens of the marker line; contrast.test.ts checks them. */
+/** Tokens of the marker line; StarsChart.test.tsx checks them. */
 export const markerColors = { line: 'var(--foreground)', edge: 'var(--background)' }
 
 type Props = {
@@ -62,7 +62,7 @@ export function StarsChart({ points, granularity, timeZone, annotations }: Props
       <div role="img" aria-label={mainGithubStars.chartLabel} className="h-64 w-full min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={rows} margin={{ top: 16, right: 8, bottom: 0, left: 0 }} stackOffset="sign">
-            <CartesianGrid yAxisId="change" vertical={false} strokeDasharray="3 3" />
+            <CartesianGrid yAxisId="change" vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
             <XAxis dataKey="bucket" tickFormatter={(value: string) => bucketLabel(value, granularity, timeZone)} minTickGap={32} tickMargin={6} fontSize={12} />
             <YAxis yAxisId="change" allowDecimals={false} width={36} fontSize={12} />
             <YAxis yAxisId="total" orientation="right" allowDecimals={false} width={44} fontSize={12} domain={['auto', 'auto']} />

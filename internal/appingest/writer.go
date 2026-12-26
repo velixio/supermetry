@@ -23,6 +23,7 @@ import (
 	"supermetry/internal/appissues"
 	"supermetry/internal/apprelease"
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
 	"supermetry/internal/lateerase"
 )
 
@@ -54,6 +55,7 @@ type Writer struct {
 	// attemptLimit bounds the first attempt at a batch, shutdownLimit the whole
 	// shutdown. Tests shorten them.
 	attemptLimit, shutdownLimit time.Duration
+	tries                       dbretry.Tries // Run sets it
 	// silenceLimit is how long the database waits for the next statement of a
 	// transaction before it ends it.
 	silenceLimit time.Duration

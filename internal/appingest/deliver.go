@@ -31,12 +31,10 @@ const (
 func (w *Writer) Run(ctx context.Context) error {
 	// work outlives ctx by the shutdown limit, so a write under way at shutdown
 	// is not cut short.
-	work, stop := context.WithCancel(context.WithoutCancel(ctx))
+	work, stop := dbretry.Outlast(ctx, w.shutdownLimit)
 	defer stop()
-	defer context.AfterFunc(ctx, func() {
-		w.in.close()
-		time.AfterFunc(w.shutdownLimit, stop)
-	})()
+	defer context.AfterFunc(ctx, w.in.close)()
+	w.tries = dbretry.Tries{Stopping: ctx.Done()}
 
 	ticker := time.NewTicker(w.flushEvery)
 	defer ticker.Stop()
@@ -157,7 +155,7 @@ func (w *Writer) deliver(ctx, work context.Context, batch []Queued) []Queued {
 		case <-timer.C:
 			pause = min(pause*2, longestPause)
 		case <-stopping: // try at once, there is little time left
-			stopping, pause = nil, firstPause
+			stopping, pause, limit = nil, firstPause, w.attemptLimit
 		case <-work.Done():
 		}
 		timer.Stop()
@@ -430,8 +428,8 @@ func (w *Writer) comparable(q Queued) bool {
 // a refused write of the suspect, so it counts as one.
 func (w *Writer) takesWitness(ctx context.Context, limit time.Duration, suspect Queued, p *pass) bool {
 	p.refusals[suspect.SiteID]++
-	one, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
+	one, end := w.tries.Begin(ctx, limit)
+	defer end()
 	return errors.Is(w.write(one, []Queued{*w.witness}, true), errRehearsed)
 }
 
@@ -441,8 +439,8 @@ func (w *Writer) takesErrors(ctx context.Context, limit time.Duration) bool {
 	if w.witness == nil || !hasIssue(*w.witness) {
 		return false
 	}
-	one, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
+	one, end := w.tries.Begin(ctx, limit)
+	defer end()
 	return errors.Is(w.write(one, []Queued{*w.witness}, true), errRehearsed)
 }
 
@@ -459,9 +457,9 @@ func tooSlow(err error, limit time.Duration) bool {
 // attempt writes one part in one transaction. An error means that nothing of it
 // is stored, except errUnclear.
 func (w *Writer) attempt(ctx context.Context, limit time.Duration, part []Queued) error {
-	one, cancel := context.WithTimeout(ctx, limit)
+	one, end := w.tries.Begin(ctx, limit)
 	err := w.flush(one, part)
-	cancel()
+	end()
 	var unclear *unclearCommit
 	if !errors.As(err, &unclear) {
 		return err
@@ -524,8 +522,8 @@ func (w *Writer) committed(ctx context.Context, c *unclearCommit) (bool, error) 
 }
 
 func (w *Writer) askCommit(ctx context.Context, c *unclearCommit) (stored, known bool, err error) {
-	one, cancel := context.WithTimeout(ctx, firstAttempt)
-	defer cancel()
+	one, end := w.tries.Begin(ctx, firstAttempt)
+	defer end()
 	// A server process can still be busy with a commit whose client is gone.
 	// After a crash the id may be one the database never recorded; it reports
 	// that as an invalid parameter, and the transaction is over in any case.

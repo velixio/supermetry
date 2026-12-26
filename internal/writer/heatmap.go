@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/dbretry"
 	"supermetry/internal/health"
 )
 
@@ -75,8 +76,10 @@ func (w *Writer) runHeatmaps(ctx context.Context, write func(context.Context, ma
 	defer timer.Stop()
 	pending := make(map[heatmapCell]int32)
 	events := 0
-	flush := func(waitCtx, attemptCtx context.Context) error {
-		if err := writeHeatmaps(waitCtx, attemptCtx, w.heatmapRows, pending, write); err != nil {
+	flush := func() error {
+		attemptCtx, end := dbretry.OutlastBy(ctx, stopAttempt)
+		defer end()
+		if err := writeHeatmaps(ctx, attemptCtx, w.heatmapRows, pending, write); err != nil {
 			return err
 		}
 		for range events {
@@ -91,13 +94,13 @@ func (w *Writer) runHeatmaps(ctx context.Context, write func(context.Context, ma
 			mergeHeatmap(pending, event)
 			events++
 			if events >= heatmapBatchSize || len(pending) >= heatmapMaxCells {
-				if err := flush(ctx, context.WithoutCancel(ctx)); err != nil {
+				if err := flush(); err != nil {
 					return w.shutdownHeatmaps(pending, events, write)
 				}
 				timer.Reset(w.flushEvery)
 			}
 		case <-timer.C:
-			if err := flush(ctx, context.WithoutCancel(ctx)); err != nil {
+			if err := flush(); err != nil {
 				return w.shutdownHeatmaps(pending, events, write)
 			}
 			timer.Reset(w.flushEvery)
@@ -109,8 +112,9 @@ func (w *Writer) runHeatmaps(ctx context.Context, write func(context.Context, ma
 
 func (w *Writer) shutdownHeatmaps(pending map[heatmapCell]int32, events int, write func(context.Context, map[heatmapCell]int32) error) error {
 	w.stopAccepting()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := w.shutdownContext()
 	defer cancel()
+	w.heatmapRows.tries = dbretry.StopTries()
 	for {
 		for {
 			select {
@@ -204,9 +208,9 @@ func (w *Writer) upsertHeatmaps(ctx context.Context, cells map[heatmapCell]int32
 	if pool == nil {
 		return errors.New("writer: database pool is nil")
 	}
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	return dbretry.Once{Pool: pool, What: "heatmap cells"}.Do(ctx, w.working(ctx), func(ctx context.Context, tx pgx.Tx) (*dbretry.Sample, error) {
 		if _, err := tx.Exec(ctx, `create temporary table heatmap_cells_stage (like heatmap_cells including defaults) on commit drop`); err != nil {
-			return err
+			return nil, err
 		}
 		rows := make([][]any, 0, len(cells))
 		for key, clicks := range cells {
@@ -214,7 +218,7 @@ func (w *Writer) upsertHeatmaps(ctx context.Context, cells map[heatmapCell]int32
 		}
 		columns := []string{"site_id", "day", "path_id", "device", "gx", "gy", "clicks"}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"heatmap_cells_stage"}, columns, pgx.CopyFromRows(rows)); err != nil {
-			return err
+			return nil, err
 		}
 		// In one order: two servers that lock the same rows in different orders deadlock.
 		_, err := tx.Exec(ctx, `
@@ -224,6 +228,14 @@ func (w *Writer) upsertHeatmaps(ctx context.Context, cells map[heatmapCell]int32
 			order by site_id, day, path_id, device, gx, gy
 			on conflict (site_id, day, path_id, device, gx, gy)
 			do update set clicks = heatmap_cells.clicks + excluded.clicks`)
-		return err
+		if err != nil || len(rows) == 0 {
+			return nil, err
+		}
+		// After a crash, a cell that had clicks before counts as stored: some clicks too few
+		// are better than too many.
+		return &dbretry.Sample{
+			SQL:  `select exists(select 1 from heatmap_cells where site_id=$1 and day=$2 and path_id=$3 and device=$4 and gx=$5 and gy=$6)`,
+			Args: rows[0][:6],
+		}, nil
 	})
 }

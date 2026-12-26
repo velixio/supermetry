@@ -9,15 +9,17 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { fmt } from '@/lib/format'
 import { useLoadMore } from '@/lib/useLoadMore'
 import { mainGithubStars } from '@/messages/mainGithubStars'
-import { ErrorLine, formatDate, rowFocusClass } from '@/features/admin/AdminCommon'
+import { ErrorLine, rowFocusClass } from '@/features/admin/AdminCommon'
 import { useEraseStarsUser, useStarsEvents } from './githubStarsApi'
+import { OtherZone } from '@/components/TimesIn'
 import { useStarsOrg } from './starsOrg'
 
 const loginPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
 
-export function StarsEvents({ repoId }: { repoId: number }) {
+export function StarsEvents({ repoId, timeZone }: { repoId: number; timeZone: string }) {
   const { canManage } = useStarsOrg()
   const events = useStarsEvents(repoId)
   const erase = useEraseStarsUser(repoId)
@@ -39,6 +41,7 @@ export function StarsEvents({ repoId }: { repoId: number }) {
   return (
     <section aria-labelledby="stars-events" className="flex min-w-0 flex-col gap-3">
       <h2 id="stars-events" className="text-base font-semibold">{mainGithubStars.events}</h2>
+      {rows.length > 0 ? <OtherZone timeZone={timeZone} /> : null}
       <ErrorLine error={listError} />
       {events.isSuccess && rows.length === 0 ? (
         <Empty><EmptyHeader><EmptyTitle>{mainGithubStars.eventsEmpty}</EmptyTitle><EmptyDescription>{mainGithubStars.eventsEmptyHint}</EmptyDescription></EmptyHeader></Empty>
@@ -57,7 +60,7 @@ export function StarsEvents({ repoId }: { repoId: number }) {
                 <TableRow key={row.id} tabIndex={-1} className={rowFocusClass}>
                   <TableCell className="font-medium">{row.login}</TableCell>
                   <TableCell><Badge variant={row.action === 'starred' ? 'secondary' : 'outline'}>{row.action === 'starred' ? mainGithubStars.starred : mainGithubStars.unstarred}</Badge></TableCell>
-                  <TableCell>{formatDate(row.occurred_at)}</TableCell>
+                  <TableCell>{fmt.dateTime(row.occurred_at, timeZone)}</TableCell>
                   <TableCell>{row.source}</TableCell>
                   {canManage ? <TableCell className="text-end">
                     <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11" aria-label={mainGithubStars.eraseRow(row.login)} onClick={() => ask(row.login)}>{mainGithubStars.erase}</Button>

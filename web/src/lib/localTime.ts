@@ -1,5 +1,7 @@
 import { knownZone } from '@/lib/format'
 
+const day = 86_400_000
+
 /** The zone of the browser, for pages that belong to no project. */
 export const browserZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -15,6 +17,27 @@ export function zoneOffset(at: number, timeZone: string): number {
   clock.setUTCFullYear(text('era') === 'BC' ? 1 - get('year') : get('year'), get('month') - 1, get('day'))
   clock.setUTCHours(get('hour'), get('minute'), get('second'))
   return clock.getTime() - Math.floor(at / 1000) * 1000
+}
+
+const compared = new Map<string, boolean>()
+
+/**
+ * Whether the clocks of two zones agree, on every day from 2015 until two years from now. The names do not tell: zones
+ * were renamed, and browsers differ in which name they use, for example Asia/Calcutta or Asia/Kolkata.
+ */
+export function sameClocks(one: string, other: string): boolean {
+  const zones = [knownZone(one), knownZone(other)]
+  if (zones[0] === zones[1]) return true
+  const key = zones.join()
+  let same = compared.get(key)
+  if (same === undefined) {
+    const [a, b] = zones.map((timeZone) => new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', day: 'numeric', hour: 'numeric', minute: 'numeric' }))
+    same = true
+    const end = Date.now() + 730 * day
+    for (let at = Date.UTC(2015, 0, 1, 12); same && at < end; at += day) same = a!.format(at) === b!.format(at)
+    compared.set(key, same)
+  }
+  return same
 }
 
 /** An instant as the value of a datetime-local input: the time on the clocks of a zone, to the minute. */
@@ -37,8 +60,6 @@ export type LocalTime =
   | { iso: null }
   /** `skipped`: the clocks skip the time, as on the day that summer time starts. `unreadable`: anything else but a date and a time. */
   | { error: 'skipped' | 'unreadable' }
-
-const day = 86_400_000
 
 /** Reads the value of a datetime-local input ("2026-11-15T08:30") as the time on the clocks of a zone. */
 export function readLocalTime(value: string, timeZone: string): LocalTime {

@@ -9,6 +9,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -171,7 +172,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
   }
 
   const m = pagesSettingsApp
-  const date = (value: string) => fmt.date(value, timezone)
+  const date = (value: string) => fmt.dateTime(value, timezone)
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={ui.sidebar.subPages.app} />
@@ -228,6 +229,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
 
       <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.ingestKeys.title}>
         <h2 className="text-sm font-medium">{m.ingestKeys.title}</h2>
+        {keys.data?.keys.length ? <OtherZone timeZone={timezone} /> : null}
         <ul className="text-sm">
           {(keys.data?.keys ?? []).map((key) => (
             <li key={key.prefix} className="flex flex-wrap items-center justify-between gap-2 py-2">

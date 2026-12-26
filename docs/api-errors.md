@@ -150,6 +150,7 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `replay_place_unknown` | the recordings cannot be moved: the server cannot tell whether the new place is another one |
 | `replay_same_place` | the recordings cannot be moved: the new place is the same as the old one, or one is inside the other |
 | `replay_storage_locked` | a replay storage setting is locked by the environment |
+| `replay_storage_unavailable` | the storage for recordings is unavailable; try again later |
 | `report_cadence_invalid` | cadence must be weekly or monthly |
 | `report_not_found` | report not found |
 | `repository_exists` | ghstars: repository already tracked |

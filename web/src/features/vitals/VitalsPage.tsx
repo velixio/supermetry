@@ -148,7 +148,7 @@ function TrendChart({ timeseries }: { timeseries: VitalsResponse['timeseries'] }
         <div dir="ltr" className="h-64 min-h-64 w-full" aria-label={pagesReportVitals.trend.percentiles(pagesReportVitals.metrics[definition.key])} role="img">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart accessibilityLayer data={points} margin={{ left: 4, right: 8 }}>
-              <CartesianGrid yAxisId="value" vertical={false} />
+              <CartesianGrid yAxisId="value" vertical={false} stroke="var(--border)" />
               <XAxis dataKey="date" axisLine={false} tickLine={false} minTickGap={24} fontSize={12} tickFormatter={formatDay} />
               <YAxis yAxisId="value" axisLine={false} tickLine={false} width={56} fontSize={12} tickFormatter={(value: number) => formatP75(metric, value)} />
               {/* On the left it would push the numbers of the visible axis out of the chart, although it is hidden. */}
