@@ -3569,6 +3569,7 @@
   "pagesSettingsSite.audit.actor.adminApiKey": "Klucz API administracji serwera",
   "pagesSettingsSite.audit.actor.unknown": "Nieznana osoba",
   "pagesSettingsSite.audit.actor.system": "System",
+  "pagesSettingsSite.audit.actor.commandLine": "Wiersz poleceń serwera",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "System lub usunięty klucz API",
   "pagesSettingsSite.audit.actor.signedInAs": "Administrator tego serwera był zalogowany jako ten użytkownik",
   "pagesSettingsTracking.icon.heading": "Ikona projektu",

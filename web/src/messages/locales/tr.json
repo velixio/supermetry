@@ -3569,6 +3569,7 @@
   "pagesSettingsSite.audit.actor.adminApiKey": "Sunucu yönetiminin API anahtarı",
   "pagesSettingsSite.audit.actor.unknown": "Bilinmeyen kişi",
   "pagesSettingsSite.audit.actor.system": "Sistem",
+  "pagesSettingsSite.audit.actor.commandLine": "Sunucunun komut satırı",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "Sistem veya silinmiş bir API anahtarı",
   "pagesSettingsSite.audit.actor.signedInAs": "Bu sunucunun bir yöneticisi bu kullanıcı olarak oturum açmıştı",
   "pagesSettingsTracking.icon.heading": "Proje simgesi",

@@ -3569,6 +3569,7 @@
   "pagesSettingsSite.audit.actor.adminApiKey": "서버 관리용 API 키",
   "pagesSettingsSite.audit.actor.unknown": "알 수 없는 사람",
   "pagesSettingsSite.audit.actor.system": "시스템",
+  "pagesSettingsSite.audit.actor.commandLine": "서버의 명령줄",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "시스템 또는 삭제된 API 키",
   "pagesSettingsSite.audit.actor.signedInAs": "이 서버의 관리자가 이 사용자로 로그인한 상태였습니다",
   "pagesSettingsTracking.icon.heading": "프로젝트 아이콘",

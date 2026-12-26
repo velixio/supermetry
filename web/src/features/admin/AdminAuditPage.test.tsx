@@ -31,6 +31,7 @@ describe('AdminAuditPage', () => {
       { ...entry, id: 3, actor_user_id: 13, actor: { kind: 'admin_api_key' } },
       { ...entry, id: 2, actor: { kind: 'unknown' } },
       { ...entry, id: 1 },
+      { ...entry, id: 0, metadata: { method: 'command_line', printed: true } },
     ]
     render(<AdminAuditPage />)
     const rows = screen.getAllByRole('listitem').map((row) => [...row.querySelectorAll('p, span')].map((part) => part.textContent!.replace(/ · [^·]*$/, '')).slice(1))
@@ -40,6 +41,7 @@ describe('AdminAuditPage', () => {
       ['API key of the server administration', 'user #13 · instance #1'],
       ['Unknown person', 'instance #1'],
       ['System', 'instance #1'],
+      ['Command line of the server', 'instance #1'],
     ])
   })
 

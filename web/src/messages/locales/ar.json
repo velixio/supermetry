@@ -3569,6 +3569,7 @@
   "pagesSettingsSite.audit.actor.adminApiKey": "مفتاح API الخاص بإدارة الخادم",
   "pagesSettingsSite.audit.actor.unknown": "شخص مجهول",
   "pagesSettingsSite.audit.actor.system": "النظام",
+  "pagesSettingsSite.audit.actor.commandLine": "سطر أوامر الخادم",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "النظام أو مفتاح API محذوف",
   "pagesSettingsSite.audit.actor.signedInAs": "كان أحد مسؤولي هذا الخادم مسجّل الدخول باسم هذا المستخدم",
   "pagesSettingsTracking.icon.heading": "أيقونة المشروع",

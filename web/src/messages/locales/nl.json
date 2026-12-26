@@ -3569,6 +3569,7 @@
   "pagesSettingsSite.audit.actor.adminApiKey": "API-sleutel van het serverbeheer",
   "pagesSettingsSite.audit.actor.unknown": "Onbekende persoon",
   "pagesSettingsSite.audit.actor.system": "Systeem",
+  "pagesSettingsSite.audit.actor.commandLine": "Opdrachtregel van de server",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "Systeem of een verwijderde API-sleutel",
   "pagesSettingsSite.audit.actor.signedInAs": "Een beheerder van deze server was ingelogd als deze gebruiker",
   "pagesSettingsTracking.icon.heading": "Projecticoon",

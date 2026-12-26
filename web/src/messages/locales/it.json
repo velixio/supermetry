@@ -3569,6 +3569,7 @@
   "pagesSettingsSite.audit.actor.adminApiKey": "Chiave API dell’amministrazione del server",
   "pagesSettingsSite.audit.actor.unknown": "Persona sconosciuta",
   "pagesSettingsSite.audit.actor.system": "Sistema",
+  "pagesSettingsSite.audit.actor.commandLine": "Riga di comando del server",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "Sistema o una chiave API eliminata",
   "pagesSettingsSite.audit.actor.signedInAs": "Un amministratore di questo server aveva effettuato l’accesso come questo utente",
   "pagesSettingsTracking.icon.heading": "Icona del progetto",

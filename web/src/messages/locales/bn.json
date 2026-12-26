@@ -3569,6 +3569,7 @@
   "pagesSettingsSite.audit.actor.adminApiKey": "সার্ভার প্রশাসনের API কী",
   "pagesSettingsSite.audit.actor.unknown": "অজানা ব্যক্তি",
   "pagesSettingsSite.audit.actor.system": "সিস্টেম",
+  "pagesSettingsSite.audit.actor.commandLine": "সার্ভারের কমান্ড লাইন",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "সিস্টেম অথবা মুছে ফেলা একটি API কী",
   "pagesSettingsSite.audit.actor.signedInAs": "এই সার্ভারের একজন অ্যাডমিন এই ব্যবহারকারী হিসেবে সাইন ইন ছিলেন",
   "pagesSettingsTracking.icon.heading": "প্রকল্পের আইকন",

@@ -3569,6 +3569,7 @@
   "pagesSettingsSite.audit.actor.adminApiKey": "API key of the server administration",
   "pagesSettingsSite.audit.actor.unknown": "Unknown person",
   "pagesSettingsSite.audit.actor.system": "System",
+  "pagesSettingsSite.audit.actor.commandLine": "Command line of the server",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "System or a deleted API key",
   "pagesSettingsSite.audit.actor.signedInAs": "An administrator of this server was signed in as this user",
   "pagesSettingsTracking.icon.heading": "Project icon",
