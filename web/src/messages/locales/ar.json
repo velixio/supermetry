@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "هذه المشاريع فقط",
   "mainApiKeys.sitesRequired": "اختر مشروعًا واحدًا على الأقل",
   "mainApiKeys.expiry": "تاريخ الانتهاء",
-  "mainApiKeys.expiryDescription": "اختياري. يتوقف المفتاح عن العمل في بداية هذا التاريخ (UTC).",
+  "mainApiKeys.expiryDescription": "يتوقف المفتاح عن العمل في بداية هذا التاريخ (UTC).",
   "mainApiKeys.expiryFuture": "يجب أن يكون تاريخ الانتهاء في المستقبل",
   "mainApiKeys.never": "أبدًا",
   "mainApiKeys.active": "نشط",

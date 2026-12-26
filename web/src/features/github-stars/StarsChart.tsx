@@ -38,6 +38,9 @@ export function bucketLabel(bucket: string, granularity: StarsGranularity, timeZ
   return new Date(bucket).toLocaleString(activeLocale(), options)
 }
 
+/** Tokens of the marker line; contrast.test.ts checks them. */
+export const markerColors = { line: 'var(--foreground)', edge: 'var(--background)' }
+
 type Props = {
   points: StarsPoint[]
   granularity: StarsGranularity
@@ -59,7 +62,7 @@ export function StarsChart({ points, granularity, timeZone, annotations }: Props
       <div role="img" aria-label={mainGithubStars.chartLabel} className="h-64 w-full min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={rows} margin={{ top: 16, right: 8, bottom: 0, left: 0 }} stackOffset="sign">
-            <CartesianGrid yAxisId="change" vertical={false} strokeDasharray="3 3" />
+            <CartesianGrid yAxisId="change" vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
             <XAxis dataKey="bucket" tickFormatter={(value: string) => bucketLabel(value, granularity, timeZone)} minTickGap={32} tickMargin={6} fontSize={12} />
             <YAxis yAxisId="change" allowDecimals={false} width={36} fontSize={12} />
             <YAxis yAxisId="total" orientation="right" allowDecimals={false} width={44} fontSize={12} domain={['auto', 'auto']} />
@@ -67,9 +70,11 @@ export function StarsChart({ points, granularity, timeZone, annotations }: Props
             <Bar yAxisId="change" dataKey="gained" name={mainGithubStars.gained} stackId="change" fill="var(--chart-3)" />
             <Bar yAxisId="change" dataKey="lostBelow" name={mainGithubStars.lost} stackId="change" fill="var(--destructive)" />
             <Line yAxisId="total" dataKey="cumulative" name={mainGithubStars.cumulative} type="monotone" stroke="var(--chart-1)" strokeWidth={2} dot={false} />
-            {markers.map((marker) => (
-              <ReferenceLine key={marker.id} yAxisId="change" x={marker.bucket} stroke="var(--muted-foreground)" strokeDasharray="4 3" ifOverflow="extendDomain" />
-            ))}
+            {/* The line stands on the page and on bars, and no one color is clear on both, so it has an edge in the color of the page. */}
+            {markers.flatMap((marker) => [
+              <ReferenceLine key={`${marker.id}-edge`} yAxisId="change" x={marker.bucket} stroke={markerColors.edge} strokeWidth={4} ifOverflow="extendDomain" />,
+              <ReferenceLine key={marker.id} yAxisId="change" x={marker.bucket} stroke={markerColors.line} strokeWidth={2} strokeDasharray="6 3" ifOverflow="extendDomain" />,
+            ])}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

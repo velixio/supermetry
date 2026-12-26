@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 
 import { PageHeader } from '@/components/PageHeader'
 import { subPageLabel } from '@/components/Sidebar'
+import { OtherZone } from '@/components/TimesIn'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CopyButton } from '@/features/settings/InstallRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
@@ -218,11 +219,12 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
                 {(keys.data?.keys ?? []).map((key) => (
                   <span key={key.prefix} className="flex items-center gap-2">
                     <code className="rounded-md bg-muted px-3 py-2">{`smk_${key.prefix}…`}</code>
-                    {key.expires_at ? <span className="font-sans text-xs text-muted-foreground">{t.legacy.validUntil(fmt.date(key.expires_at, timezone))}</span> : null}
+                    {key.expires_at ? <span className="font-sans text-xs text-muted-foreground">{t.legacy.validUntil(fmt.dateTime(key.expires_at, timezone))}</span> : null}
                   </span>
                 ))}
                 {keys.isSuccess && keys.data.keys.length === 0 ? <span className="font-sans text-muted-foreground">{t.legacy.noActiveKey}</span> : null}
               </dd>
+              {keys.data?.keys.some((key) => key.expires_at) ? <dd><OtherZone timeZone={timezone} /></dd> : null}
               <dd className="text-sm text-muted-foreground">
                 {t.legacy.lostKey.beforeLink}{' '}
                 <Link className="font-medium text-foreground underline" to="/app/$org/$site/settings/app" params={{ org, site }}>{t.legacy.lostKey.link}</Link>

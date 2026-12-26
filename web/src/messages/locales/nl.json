@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "Alleen deze projecten",
   "mainApiKeys.sitesRequired": "Selecteer minstens één project",
   "mainApiKeys.expiry": "Vervaldatum",
-  "mainApiKeys.expiryDescription": "Optioneel. De sleutel werkt niet meer vanaf het begin van deze datum (UTC).",
+  "mainApiKeys.expiryDescription": "De sleutel werkt niet meer vanaf het begin van deze datum (UTC).",
   "mainApiKeys.expiryFuture": "De vervaldatum moet in de toekomst liggen",
   "mainApiKeys.never": "Nooit",
   "mainApiKeys.active": "Actief",

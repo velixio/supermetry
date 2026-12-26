@@ -56,6 +56,8 @@ exec ../bin/supermetry serve
 
 export default defineConfig({
   testDir: "./e2e",
+  // A test.only that was left in a file would leave out all the others.
+  forbidOnly: !!process.env.CI,
   fullyParallel: false,
   workers: 1,
   timeout: 30_000,

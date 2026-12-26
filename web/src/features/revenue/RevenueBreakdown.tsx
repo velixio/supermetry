@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -91,6 +92,7 @@ function Customers({ siteId, orgId, currency, timezone, from, to }: Props) {
         <td className="py-2 ps-3 text-end tabular-nums">{fmt.date(customer.last_order_at, timezone)}</td>
       </tr>)}</tbody>
     </table>
+    <OtherZone className="mt-2" timeZone={timezone} />
   </div>
   return <Card aria-busy={query.isPending} aria-labelledby={`${searchId}-title`}>
     <CardHeader>

@@ -367,8 +367,8 @@ order by g.bucket`
 
 // Series returns gained, lost, net and cumulative stars per bucket for
 // [from, to), bucketed in the store's time zone. granularity is "hour", "day" or "month" (calendar months).
-// Buckets are local wall-clock hours or days, so a daylight-saving change can
-// repeat or skip an hour in hour mode.
+// Buckets are local wall-clock hours or days. An hour that the clock repeats is one
+// bucket from the start of its first pass; one that it skips has no bucket.
 func (s *Store) Series(ctx context.Context, granularity string, from, to time.Time) ([]Point, error) {
 	step, limit := "", 0
 	switch granularity {
@@ -415,7 +415,10 @@ func (s *Store) Series(ctx context.Context, granularity string, from, to time.Ti
 			return nil, err
 		}
 		if granularity == "hour" {
-			p.Bucket = time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, s.loc)
+			p.Bucket = localday.Hour(local, s.loc)
+			if p.Bucket.Hour() != local.Hour() {
+				continue // the clock skips this hour, so nothing happened in it
+			}
 		} else {
 			p.Bucket = localday.Start(local, s.loc)
 		}

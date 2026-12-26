@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "이 프로젝트만",
   "mainApiKeys.sitesRequired": "프로젝트를 하나 이상 선택하세요",
   "mainApiKeys.expiry": "만료일",
-  "mainApiKeys.expiryDescription": "선택 사항입니다. 이 날짜(UTC)가 시작되면 키가 작동을 멈춥니다.",
+  "mainApiKeys.expiryDescription": "이 날짜(UTC)가 시작되면 키가 작동을 멈춥니다.",
   "mainApiKeys.expiryFuture": "만료일은 미래여야 합니다",
   "mainApiKeys.never": "없음",
   "mainApiKeys.active": "활성",

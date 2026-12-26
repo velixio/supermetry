@@ -110,7 +110,7 @@ describe('integrations page', () => {
   it('shows status and the report, and confirms disconnect with the data-deletion warning', async () => {
     serve([{ provider: 'search-console', name: 'Google Search Console', available: true, connection }])
     renderPage()
-    expect(await screen.findByText('Oct 12, 2026')).toBeVisible()
+    expect(await screen.findByText(/^Oct 12, 2026, 1:30\sAM$/)).toBeVisible()
     expect(await screen.findByText('sc-domain:example.test')).toBeVisible()
     expect(screen.getByText('Connected')).toBeVisible()
     expect(await screen.findByText('privacy analytics')).toBeVisible()
@@ -148,7 +148,7 @@ describe('integrations page', () => {
   it('sorts and filters the report with accessible sort state', async () => {
     serve([{ provider: 'search-console', name: 'Google Search Console', available: true, connection }])
     renderPage()
-    expect(await screen.findByText('Oct 12, 2026')).toBeVisible()
+    expect(await screen.findByText(/^Oct 12, 2026, 1:30\sAM$/)).toBeVisible()
     await screen.findByText('privacy analytics')
     const body = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent)
     expect(body()).toEqual(['privacy analytics', 'analytics tool'])

@@ -3,6 +3,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { useState, type FormEvent } from 'react'
 
 import { ErrorState } from '@/components/ErrorState'
+import { OtherZone } from '@/components/TimesIn'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -145,7 +146,8 @@ function ProviderCard({
           </div>
           <div>
             <dt className="text-muted-foreground">{t.lastSync}</dt>
-            <dd className="font-medium">{connection.last_sync_at ? fmt.date(connection.last_sync_at, timezone) : t.never}</dd>
+            <dd className="font-medium">{connection.last_sync_at ? fmt.dateTime(connection.last_sync_at, timezone) : t.never}</dd>
+            {connection.last_sync_at ? <dd><OtherZone timeZone={timezone} /></dd> : null}
           </div>
           <div>
             <dt className="text-muted-foreground">{t.syncedThrough}</dt>

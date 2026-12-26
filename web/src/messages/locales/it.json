@@ -1894,7 +1894,7 @@
   "mainApiKeys.onlySites": "Solo questi progetti",
   "mainApiKeys.sitesRequired": "Seleziona almeno un progetto",
   "mainApiKeys.expiry": "Data di scadenza",
-  "mainApiKeys.expiryDescription": "Facoltativa. La chiave smette di funzionare all'inizio di questa data (UTC).",
+  "mainApiKeys.expiryDescription": "La chiave smette di funzionare all'inizio di questa data (UTC).",
   "mainApiKeys.expiryFuture": "La data di scadenza deve essere nel futuro",
   "mainApiKeys.never": "Mai",
   "mainApiKeys.active": "Attiva",
