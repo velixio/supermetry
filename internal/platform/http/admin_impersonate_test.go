@@ -97,7 +97,7 @@ func newImpersonateEnv(t *testing.T) *impersonateEnv {
 		Admin:              admin.New(data),
 		Orgs:               orgService,
 		Sites:              registry,
-		Mutations:          platformhttp.Services{Store: data, Sites: sitesvc.New(data, registry)},
+		Mutations:          withoutIconSearch{platformhttp.Services{Store: data, Sites: sitesvc.New(data, registry)}},
 		Now:                e.clock.Now,
 		AdminAPIKey:        testAdminKey,
 		AdminServiceUserID: e.serviceUserID,
