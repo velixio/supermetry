@@ -32,7 +32,8 @@ type MovingStore struct {
 	recount atomic.Bool
 	// oldFailed: the last run ended with an error of the old storage.
 	oldFailed atomic.Bool
-	// oldRefuses: the last deletion in the old storage failed.
+	// oldRefuses: the last deletion in the old storage failed. That says nothing about the files
+	// that are not copied yet, so it is only for the pause of the move.
 	oldRefuses atomic.Bool
 	putOff     atomic.Bool // another server moved recordings at the last try
 
@@ -43,6 +44,10 @@ type MovingStore struct {
 	old     BlobStore
 	counted time.Time
 	paused  time.Time // until then no run, while the old storage refuses deletions
+
+	// unread are copies in the new storage that did not read back as they were written, and
+	// could not be deleted. Only the move uses it, under its lock.
+	unread map[string]bool
 }
 
 // NewMovingStore returns a store that knows the old storage of the request. open is

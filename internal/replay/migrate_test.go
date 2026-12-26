@@ -106,9 +106,9 @@ type failForStore struct {
 	key string
 }
 
-func (s *failForStore) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) error {
+func (s *failForStore) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (taken, error) {
 	if key == s.key {
-		return errors.New("injected destination failure")
+		return taken{}, errors.New("injected destination failure")
 	}
 	return s.taker.take(ctx, key, source, size, mode)
 }
@@ -118,9 +118,9 @@ type failAfterStore struct {
 	remaining int
 }
 
-func (s *failAfterStore) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) error {
+func (s *failAfterStore) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (taken, error) {
 	if s.remaining == 0 {
-		return errors.New("injected destination failure")
+		return taken{}, errors.New("injected destination failure")
 	}
 	s.remaining--
 	return s.taker.take(ctx, key, source, size, mode)

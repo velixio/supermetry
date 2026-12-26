@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -812,7 +813,7 @@ func TestStopUsingTheOldStorage(t *testing.T) {
 		t.Errorf("before the restart: status=%d body=%s", response.Code, response.Body.String())
 	}
 	running.Dir.V = to // the restart
-	if got := old(); got == nil || *got != (replay.OldStorage{Backend: "disk", Place: from, State: replay.OldNotBegun}) {
+	if got := old(); got == nil || !reflect.DeepEqual(*got, replay.OldStorage{Backend: "disk", Place: from, State: replay.OldNotBegun, FailedNames: []string{}}) {
 		t.Errorf("during the move: %+v", got)
 	}
 	if response := stop("owner", from); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"replay_move_running"`) {
@@ -823,6 +824,7 @@ func TestStopUsingTheOldStorage(t *testing.T) {
 		t.Errorf("after a move that left nothing: %+v, want none", got)
 	}
 	setMove(`{"left":2}`)
+	left := int64(2)
 	raw, err := store.InstanceReplayMove(ctx, f.pool)
 	if err != nil {
 		t.Fatal(err)
@@ -833,7 +835,7 @@ func TestStopUsingTheOldStorage(t *testing.T) {
 	}
 	f.deps.ReplayStore = replay.NewMovingStore(f.pool.Pool, move, f.blobs, func() (replay.BlobStore, error) { return nil, errors.New("no answer") })
 	f.handler = platformhttp.New(f.deps)
-	if got := old(); got == nil || *got != (replay.OldStorage{Backend: "disk", Place: from, State: replay.OldUnreachable, Files: 2}) {
+	if got := old(); got == nil || !reflect.DeepEqual(*got, replay.OldStorage{Backend: "disk", Place: from, State: replay.OldUnreachable, Files: 2, NotCopied: &left, FailedNames: []string{}}) {
 		t.Errorf("after a move that left files: %+v", got)
 	}
 
@@ -1138,5 +1140,90 @@ func TestReplayDataWhenTheStorageFails(t *testing.T) {
 				t.Errorf("log = %q, want nothing", got)
 			}
 		})
+	}
+}
+
+// keepingStore refuses to delete the files of releases.
+type keepingStore struct{ *replay.DiskStore }
+
+func (s keepingStore) Delete(ctx context.Context, key string) (int64, error) {
+	if strings.HasPrefix(key, "difs/") {
+		return 0, errors.New("access denied")
+	}
+	return s.DiskStore.Delete(ctx, key)
+}
+
+// The server itself refuses the stop while the new storage does not have every file.
+func TestTheStopIsRefusedWhileFilesAreNotCopied(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	from, to := t.TempDir(), t.TempDir()
+	const path = "/api/private/instance/replay-storage"
+	running := replay.ResolveStorage(config.ReplayEnv{}, "", replay.StoredStorage{Backend: "disk", Dir: from})
+	f.deps.ReplayRunning = &running
+	f.handler = platformhttp.New(f.deps)
+	for _, body := range []string{fmt.Sprintf(`{"backend":"disk","dir":%q}`, from), fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":true}`, to)} {
+		if response := f.request(t, "owner", http.MethodPut, path, body); response.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+	running.Dir.V = to // the restart
+	raw, err := store.InstanceReplayMove(ctx, f.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	move, err := replay.OpenMoveRequest(f.deps.SecretKey, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldDisk, err := replay.NewDiskStore(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newDisk, err := replay.NewDiskStore(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(key string) {
+		t.Helper()
+		if _, err := oldDisk.PutIfAbsent(ctx, key, strings.NewReader("text")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("difs/1/abc")
+	moving := replay.NewMovingStore(f.pool.Pool, move, newDisk, func() (replay.BlobStore, error) { return keepingStore{oldDisk}, nil })
+	f.deps.ReplayStore = moving
+	f.handler = platformhttp.New(f.deps)
+	stop := func(want int, code string) {
+		t.Helper()
+		response := f.request(t, "owner", http.MethodDelete, path+"/old?place="+url.QueryEscape(from), "")
+		if response.Code != want || !strings.Contains(response.Body.String(), code) {
+			t.Errorf("status=%d body=%s, want %d %s", response.Code, response.Body.String(), want, code)
+		}
+	}
+	shown := func(texts ...string) {
+		t.Helper()
+		response := f.request(t, "owner", http.MethodGet, path, "")
+		for _, text := range texts {
+			if !strings.Contains(response.Body.String(), text) {
+				t.Errorf("body=%s, want %s", response.Body.String(), text)
+			}
+		}
+	}
+	shown(`"state":"not_begun"`, `"not_copied":null`, `"failed_files":0`, `"failed_names":[]`)
+	if err := moving.Move(ctx); err == nil {
+		t.Fatal("no error")
+	}
+	shown(`"state":"refuses_deletions"`, `"not_copied":0`)
+	put("difs/1/later")
+	stop(http.StatusConflict, `"replay_move_running"`)
+	shown(`"state":"moving"`, `"not_copied":null`)
+	if err := moving.Move(ctx); err == nil {
+		t.Fatal("no error")
+	}
+	shown(`"state":"refuses_deletions"`, `"not_copied":0`)
+	stop(http.StatusOK, `"backend"`)
+	if got, err := store.InstanceReplayMove(ctx, f.pool); err != nil || got != nil {
+		t.Errorf("the request is still there: %s, %v", got, err)
 	}
 }

@@ -19,6 +19,7 @@ type MoveRequest struct {
 	Left int64
 
 	raw, from, to json.RawMessage
+	run           *moveRun
 	fromKnown     bool // From can be read, apart from its secret
 }
 
@@ -56,6 +57,7 @@ func OpenMoveRequest(masterKey, raw []byte) (*MoveRequest, error) {
 		Finished:   wire.Complete && wire.Version >= MoveVersion,
 		OldVersion: wire.LastKey != "" || wire.PendingDelete != "" || wire.Complete && wire.Version == 0,
 		Left:       wire.Left,
+		run:        wire.Run,
 		raw:        raw, from: wire.From, to: wire.To,
 	}, nil
 }

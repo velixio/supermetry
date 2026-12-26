@@ -1992,10 +1992,11 @@ func (e ReplayOldStorageBackend) Valid() bool {
 
 // Defines values for ReplayOldStorageState.
 const (
-	FilesLeft   ReplayOldStorageState = "files_left"
-	Moving      ReplayOldStorageState = "moving"
-	NotBegun    ReplayOldStorageState = "not_begun"
-	Unreachable ReplayOldStorageState = "unreachable"
+	FilesLeft        ReplayOldStorageState = "files_left"
+	Moving           ReplayOldStorageState = "moving"
+	NotBegun         ReplayOldStorageState = "not_begun"
+	RefusesDeletions ReplayOldStorageState = "refuses_deletions"
+	Unreachable      ReplayOldStorageState = "unreachable"
 )
 
 // Valid indicates whether the value is a known member of the ReplayOldStorageState enum.
@@ -2006,6 +2007,8 @@ func (e ReplayOldStorageState) Valid() bool {
 	case Moving:
 		return true
 	case NotBegun:
+		return true
+	case RefusesDeletions:
 		return true
 	case Unreachable:
 		return true
@@ -6594,20 +6597,32 @@ type ReplayList struct {
 type ReplayOldStorage struct {
 	Backend ReplayOldStorageBackend `json:"backend"`
 
+	// FailedFiles How many files the last run of the move could not move. The next run tries again.
+	FailedFiles int64 `json:"failed_files"`
+
+	// FailedNames Where these files are, at most 20 places and then "…". For recordings only the folder of the project and the day, with the number of files.
+	FailedNames []string `json:"failed_names"`
+
 	// Files How many files a finished move has left there.
 	Files int64 `json:"files"`
+
+	// NotCopied How many files there are not copied to the new storage. The server can no longer use them once the use of this storage is stopped. A folder that cannot be read counts as one. null if it is not known, for example before the first run of the move.
+	NotCopied *int64 `json:"not_copied"`
 
 	// Place The folder, or endpoint, bucket and prefix.
 	Place string `json:"place"`
 
-	// State not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.
+	// RefusedFiles How many files this storage has refused to delete in the last run of the move.
+	RefusedFiles int64 `json:"refused_files"`
+
+	// State not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. refuses_deletions: the new storage has all files, but this one refuses to delete them. Its use can be stopped with files_left, unreachable and refuses_deletions.
 	State ReplayOldStorageState `json:"state"`
 }
 
 // ReplayOldStorageBackend defines model for ReplayOldStorage.Backend.
 type ReplayOldStorageBackend string
 
-// ReplayOldStorageState not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. Its use can be stopped with files_left and unreachable.
+// ReplayOldStorageState not_begun: the move begins about five minutes after the start of the server, and deletions wait. moving: files are still being moved. files_left: the move is finished and has left files there. unreachable: the server cannot use this storage, or its files are missing, and deletions wait. refuses_deletions: the new storage has all files, but this one refuses to delete them. Its use can be stopped with files_left, unreachable and refuses_deletions.
 type ReplayOldStorageState string
 
 // ReplayRetentionCap defines model for ReplayRetentionCap.

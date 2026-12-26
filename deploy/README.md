@@ -1077,8 +1077,10 @@ replay turned on in each project's settings. Apply the server setting as describ
   until the move has ended, and as long as the replay storage page says that files were left there:
   deletions need it. If you no longer have it, choose "Stop using the old storage" on that page;
   no restart is needed. Supermetry then no longer reads or deletes anything there, and you
-  have to delete by hand what is left. The page offers this when files were left or the storage
-  cannot be used. "Leave in place" ends the use of an older storage in the same way. Both
+  have to delete by hand what is left. The page offers this when files were left, when the storage
+  cannot be used, or when it refuses deletions and the new one has all its files. Page and dialog say
+  how many files are not copied. If files can never be read, the page names them, and only "Leave in
+  place" ends the move. "Leave in place" ends the use of an older storage in the same way. Both
   write `instance.replay_storage.old_stopped` to the audit log of the instance (Admin, Audit log),
   with the IDs of the deletion requests for people that were open then. If you move back to a
   storage in which files were left, deletions between the save and the restart do not reach

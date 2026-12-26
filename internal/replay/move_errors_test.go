@@ -133,6 +133,7 @@ func TestAFileThatIsNotReadBackStays(t *testing.T) {
 			}
 			return nil, errors.New("no answer")
 		},
+		"is another one of the same size": func(string) (io.ReadCloser, error) { return text("tex!"), nil },
 		"is another one with this content, damaged": func(key string) (io.ReadCloser, error) {
 			if isRecording(key) {
 				return nil, errors.New("no answer")
@@ -364,7 +365,7 @@ func TestKeptFiles(t *testing.T) {
 					}
 				}
 				store.changes.RLock() // a recording is being written
-				err := store.take(ctx, key, source, 4, takeKeep)
+				_, err := store.take(ctx, key, source, 4, takeKeep)
 				store.changes.RUnlock()
 				if err != nil {
 					t.Fatalf("%s, %q: %v", key, has, err)
@@ -395,7 +396,7 @@ func TestKeptFiles(t *testing.T) {
 			}
 			return false
 		})
-		if err := f.take(ctx, sheet, source, 4, takeKeep); err != nil || uploads != 1 {
+		if _, err := f.take(ctx, sheet, source, 4, takeKeep); err != nil || uploads != 1 {
 			t.Fatalf("take = %v with %d uploads, want one", err, uploads)
 		}
 		assertBlob(t, ctx, f.S3Store, sheet, "text")

@@ -104,7 +104,7 @@ func TestTake(t *testing.T) {
 				source := func() (io.ReadCloser, error) {
 					return io.NopCloser(strings.NewReader(test.source + "added meanwhile")), nil
 				}
-				if err := to.take(ctx, recording, source, int64(len(test.source)), test.mode); err != nil {
+				if _, err := to.take(ctx, recording, source, int64(len(test.source)), test.mode); err != nil {
 					t.Fatal(err)
 				}
 				assertBlob(t, ctx, to, recording, test.want)
@@ -113,7 +113,7 @@ func TestTake(t *testing.T) {
 		t.Run(store+"/source cut off", func(t *testing.T) {
 			to := open(t)
 			source := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("one")), nil }
-			if err := to.take(ctx, recording, source, 4, takeJoin); err == nil {
+			if _, err := to.take(ctx, recording, source, 4, takeJoin); err == nil {
 				t.Fatal("no error")
 			}
 			assertBlobMissing(t, ctx, to, recording)
@@ -167,9 +167,9 @@ func TestPartsThatArriveDuringTheJoinAreKept(t *testing.T) {
 				for i := files; i > 0; i-- { // each one before the last
 					part := "f" + strconv.Itoa(i) + ","
 					source := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(part)), nil }
-					err := to.take(ctx, recording, source, int64(len(part)), takeJoin)
+					_, err := to.take(ctx, recording, source, int64(len(part)), takeJoin)
 					for errors.Is(err, errObjectChanges) { // the next run of the job tries again
-						err = to.take(ctx, recording, source, int64(len(part)), takeJoin)
+						_, err = to.take(ctx, recording, source, int64(len(part)), takeJoin)
 					}
 					if err != nil {
 						t.Errorf("take = %v", err)

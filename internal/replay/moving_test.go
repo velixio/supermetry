@@ -546,10 +546,10 @@ type hookTaker struct {
 	copied func()
 }
 
-func (s hookTaker) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) error {
-	err := s.taker.take(ctx, key, source, size, mode)
+func (s hookTaker) take(ctx context.Context, key string, source openFunc, size int64, mode takeMode) (taken, error) {
+	had, err := s.taker.take(ctx, key, source, size, mode)
 	s.copied()
-	return err
+	return had, err
 }
 
 // Another server deletes the file in both storages before the copy has its name in the
@@ -910,8 +910,7 @@ func (s *refusingStore) Delete(ctx context.Context, key string) (int64, error) {
 	return s.DiskStore.Delete(ctx, key)
 }
 
-// The error of a deletion says that the old storage can be given up, so that must be possible
-// while it is so.
+// Once all files are copied, a storage that refuses deletions can be given up.
 func TestAnOldStorageThatRefusesDeletions(t *testing.T) {
 	ctx := context.Background()
 	pool, _ := testpg.New(t)
@@ -922,7 +921,7 @@ func TestAnOldStorageThatRefusesDeletions(t *testing.T) {
 	want := func(want OldState) {
 		t.Helper()
 		shown := &OldStorage{State: OldNotBegun}
-		if shown.Look(ctx, server); shown.State != want || shown.CanStop() != (want == OldUnreachable) {
+		if shown.Look(ctx, server); shown.State != want || shown.CanStop() != (want == OldRefuses) {
 			t.Errorf("state %s, stop offered %v; want %s", shown.State, shown.CanStop(), want)
 		}
 	}
@@ -934,11 +933,11 @@ func TestAnOldStorageThatRefusesDeletions(t *testing.T) {
 		assertBlob(t, ctx, to, key, "text")
 		assertBlob(t, ctx, from, key, "text")
 	}
-	want(OldUnreachable)
+	want(OldRefuses)
 	if _, err := server.Delete(ctx, secondRecording); err == nil || !strings.Contains(err.Error(), oldStorageWayOut) {
 		t.Fatalf("error = %v, want one with the way out", err)
 	}
-	want(OldUnreachable)
+	want(OldRefuses)
 
 	from.opened = 0
 	if err := server.Move(ctx); err != nil || from.opened != 0 {

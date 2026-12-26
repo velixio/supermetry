@@ -71,6 +71,28 @@ type OldStorage struct {
 	Place   string   `json:"place"`
 	State   OldState `json:"state"`
 	Files   int64    `json:"files"` // that a finished move has left there
+	// NotCopied is how many files of it the new storage does not have for certain; nil if that
+	// is not known, for example before the first run of the move.
+	NotCopied *int64 `json:"not_copied"`
+	// RefusedFiles counts those that it did not delete in the last run of the move.
+	RefusedFiles int64 `json:"refused_files"`
+	// FailedFiles counts those that the last run could not move, and FailedNames has where
+	// they are: for a recording only the project and the day.
+	FailedFiles int64    `json:"failed_files"`
+	FailedNames []string `json:"failed_names"`
+
+	allCopied bool
+}
+
+// AllCopied reports whether a whole run of the move has copied every file.
+func (o *OldStorage) AllCopied() bool { return o.allCopied }
+
+func (o *OldStorage) take(run *moveRun) {
+	o.NotCopied, o.RefusedFiles, o.FailedFiles, o.FailedNames, o.allCopied = nil, 0, 0, []string{}, false
+	if run != nil {
+		o.NotCopied, o.RefusedFiles, o.FailedFiles, o.allCopied = &run.NotCopied, run.Refused, run.Failed, run.AllCopied
+		o.FailedNames = append(o.FailedNames, run.Names...)
+	}
 }
 
 type OldState string
@@ -79,11 +101,15 @@ const (
 	OldNotBegun    OldState = "not_begun" // the move begins some minutes after the start; deletions wait
 	OldMoving      OldState = "moving"
 	OldFilesLeft   OldState = "files_left"
-	OldUnreachable OldState = "unreachable" // or without its files, or it refuses the marker of the move or deletions; deletions wait
+	OldUnreachable OldState = "unreachable"       // or without its files, or it refuses the marker of the move; deletions wait
+	OldRefuses     OldState = "refuses_deletions" // and the new storage has all its files
 )
 
-// CanStop is false while the move goes on by itself.
-func (o *OldStorage) CanStop() bool { return o.State == OldFilesLeft || o.State == OldUnreachable }
+// CanStop is false while the move goes on by itself, or has files that are not copied. A
+// storage that is gone for good can be given up all the same.
+func (o *OldStorage) CanStop() bool {
+	return o.State == OldFilesLeft || o.State == OldUnreachable || o.State == OldRefuses
+}
 
 // Look asks the storage of the server how the old one is now.
 func (o *OldStorage) Look(ctx context.Context, store BlobStore) {
@@ -105,8 +131,11 @@ func (o *OldStorage) Look(ctx context.Context, store BlobStore) {
 		o.State = OldUnreachable
 	case !notBegun && o.State == OldNotBegun:
 		o.State = OldMoving
-		if moving.oldRefuses.Load() { // what a deletion says about it then has to be possible
-			o.State = OldUnreachable
+		if checkpoint, err := loadMigrationCheckpoint(ctx, moving.pool); err == nil {
+			o.take(checkpoint.Run)
+		}
+		if o.allCopied {
+			o.State = OldRefuses
 		}
 	}
 }
@@ -126,9 +155,9 @@ func OldStorageOf(masterKey, raw []byte, running StorageSettings, resolve func(S
 	if err != nil && request != nil {
 		// The server cannot open this storage, so every deletion fails.
 		if !request.fromKnown {
-			return &OldStorage{Backend: "unknown", Place: "unknown", State: OldUnreachable}
+			return &OldStorage{Backend: "unknown", Place: "unknown", State: OldUnreachable, FailedNames: []string{}}
 		}
-		return &OldStorage{Backend: resolve(request.From).Backend.V, Place: placeText(resolve(request.From)), State: OldUnreachable}
+		return &OldStorage{Backend: resolve(request.From).Backend.V, Place: placeText(resolve(request.From)), State: OldUnreachable, FailedNames: []string{}}
 	}
 	if !request.NeedsOld() {
 		return nil
@@ -141,7 +170,12 @@ func OldStorageOf(masterKey, raw []byte, running StorageSettings, resolve func(S
 	if request.Finished {
 		state = OldFilesLeft
 	}
-	return &OldStorage{Backend: source.Backend.V, Place: placeText(source), State: state, Files: request.Left}
+	old := &OldStorage{Backend: source.Backend.V, Place: placeText(source), State: state, Files: request.Left}
+	old.take(request.run)
+	if request.Finished {
+		old.NotCopied = &request.Left
+	}
+	return old
 }
 
 // NeedsOld reports whether files of the request may be in the old storage.
