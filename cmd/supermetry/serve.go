@@ -964,7 +964,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if geoRefreshDone != nil {
 		jobsEnd = append(jobsEnd, ending.start("GeoIP update", func() error { <-geoRefreshDone; return nil }))
 	}
-	ending.wait(ending.jobs, jobsEnd...)
+	ending.wait(ending.jobs, resume(jobsEnd...)...)
 
 	// Nothing brings new work now, so everything that does not wait for another part is
 	// stopped at the same time. With the database away each of them tries until the same
@@ -1003,15 +1003,15 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	// The others count what they lose, so this one comes after them.
 	ending.wait(ending.counts, ending.part(dropStats, ending.counts))
 
-	ending.wait(ending.erase, ending.start("erase of deleted projects", func() error {
+	ending.wait(ending.erase, resume(ending.start("erase of deleted projects", func() error {
 		return eraseAtShutdown(pool, replayStore, settings.clock.Now(), min(eraseShutdownTimeout, time.Until(ending.began.Add(ending.erase))))
-	}))
+	}))...)
 	if closer, ok := replay.Opened(replayStore).(interface{ Close(context.Context) error }); ok {
-		ending.wait(ending.uploads, ending.start("uploads of recordings", func() error {
+		ending.wait(ending.uploads, resume(ending.start("uploads of recordings", func() error {
 			closeCtx, cancel := context.WithTimeout(context.Background(), min(replayShutdownTimeout, time.Until(ending.began.Add(ending.uploads))))
 			defer cancel()
 			return closer.Close(closeCtx)
-		}))
+		}))...)
 	}
 	return errors.Join(cause, ending.err, httpErr)
 }
