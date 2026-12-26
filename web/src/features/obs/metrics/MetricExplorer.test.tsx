@@ -50,6 +50,15 @@ describe('MetricExplorer', () => {
     expect(Date.parse(query.to) - Date.parse(query.from)).toBe(24 * 3_600_000)
   })
 
+  it('asks for a usable aggregation as soon as a metric is chosen', async () => {
+    render(<MetricExplorer siteId={5} timezone="UTC" />)
+    await choose(screen.getByRole('combobox', { name: 'Metric' }), 'http.latency')
+    expect(screen.getByRole('combobox', { name: 'Aggregation' })).toHaveTextContent('Average')
+    const queries = useObsMetricQuery.mock.calls.map(([, query]) => query).filter(Boolean)
+    expect(queries.length).toBeGreaterThan(0)
+    expect(queries.filter((query) => query.agg !== 'avg')).toEqual([])
+  })
+
   it('offers percentiles only for histograms', async () => {
     render(<MetricExplorer siteId={5} timezone="UTC" />)
     await choose(screen.getByRole('combobox', { name: 'Metric' }), 'http.latency')
