@@ -52,7 +52,7 @@ func newSpillSet(dir string) (*spillSet, error) {
 		return nil, fmt.Errorf("resolve replay spill directory: %w", err)
 	}
 	if err := os.MkdirAll(abs, blobDirMode); err != nil {
-		return nil, fmt.Errorf("create replay spill directory: %w", err)
+		return nil, fmt.Errorf("create replay spill directory %s: %w", abs, waitingError(err))
 	}
 
 	set := &spillSet{dir: abs, files: make(map[string]*spillFile), appending: make(map[*spillFile]int)}
@@ -63,7 +63,7 @@ func newSpillSet(dir string) (*spillSet, error) {
 func (s *spillSet) scan() error {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return fmt.Errorf("scan replay spill directory: %w", err)
+		return fmt.Errorf("scan replay spill directory %s: %w", s.dir, waitingError(err))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -202,7 +202,7 @@ func (s *spillSet) append(ctx context.Context, key string, r io.Reader) (int64, 
 
 	handle, err := os.OpenFile(file.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, blobFileMode)
 	if err != nil {
-		return 0, fmt.Errorf("open replay spill: %w", kindError{err})
+		return 0, fmt.Errorf("open replay spill: %w", waitingError(err))
 	}
 	written, copyErr := io.Copy(handle, contextReader{ctx: ctx, reader: r})
 	closeErr := handle.Close()
@@ -229,7 +229,7 @@ func (s *spillSet) open(key string) (*os.File, bool, error) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("open replay spill: %w", kindError{err})
+		return nil, false, fmt.Errorf("open replay spill: %w", waitingError(err))
 	}
 	return handle, true, nil
 }
@@ -259,7 +259,7 @@ func (s *spillSet) markClosed() {
 
 func (s *spillSet) remove(file *spillFile) error {
 	if err := os.Remove(file.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove replay spill: %w", kindError{err})
+		return fmt.Errorf("remove replay spill: %w", waitingError(err))
 	}
 	s.mu.Lock()
 	if s.files[file.key] == file {
@@ -299,7 +299,7 @@ func (s *spillSet) removePrefix(prefix string) (int64, error) {
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			file.mu.Unlock()
-			return freed, fmt.Errorf("stat replay spill: %w", kindError{err})
+			return freed, fmt.Errorf("stat replay spill: %w", waitingError(err))
 		}
 		err = s.remove(file)
 		file.mu.Unlock()
@@ -324,7 +324,7 @@ func (s *spillSet) removeKey(key string) (int64, error) {
 	if err == nil {
 		size = info.Size()
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return 0, fmt.Errorf("stat replay spill: %w", kindError{err})
+		return 0, fmt.Errorf("stat replay spill: %w", waitingError(err))
 	}
 	if err := s.remove(file); err != nil {
 		return 0, err

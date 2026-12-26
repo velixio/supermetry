@@ -685,3 +685,104 @@ test("a withdrawn consent also ends a recording that waits", async ({ page }) =>
   expect(await page.evaluate(() => (window as unknown as { parts: number }).parts)).toBe(before);
   expect((await state(page)).uploads).toEqual([]);
 });
+
+type Consent = { consent(granted: boolean): void; optOut(): void };
+const say = (page: Page, granted: boolean) => page.evaluate((value) => (window.supermetry as unknown as Consent).consent(value), granted);
+
+// Everything the page asks for, apart from itself and the tracker.
+function watch(page: Page) {
+  const seen: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (!/^\/(consent-required|tracker\.js|favicon\.ico|test\/)/.test(pathname)) seen.push(pathname);
+  });
+  return seen;
+}
+
+for (const path of ["/consent-required", "/consent-required/always"]) {
+  test(`the first consent starts one recording, and a withdrawal ends it, ${path}`, async ({ page }) => {
+    await page.clock.install();
+    const seen = watch(page);
+    await page.goto(path);
+    await page.locator("#ordinary").fill("typed-before-consent");
+    await page.locator("#ready").click();
+    await page.locator("#ordinary").fill("");
+    await page.locator("#ready").click();
+    await wait(page, 30);
+    expect(seen).toEqual([]);
+
+    await say(page, true);
+    await expect.poll(() => page.evaluate(() => typeof (window.supermetry as { _replayStop?: unknown })._replayStop)).toBe("function");
+    await say(page, true);
+    await page.locator("#ordinary").fill("typed-with-consent");
+    await page.locator("#ready").click();
+    await pass(page, 1);
+    await until(page, ({ uploads }) => uploads.some(({ text }) => text.includes("typed-with-consent")));
+    const { starts, started, uploads } = await state(page);
+    expect(starts).toBe(1);
+    expect(started[0]!.c).toBe(true);
+    expect(seen.filter((asked) => asked === "/replay.js")).toHaveLength(1);
+    expect(uploads.map(({ text }) => text).join()).not.toContain("typed-before-consent");
+
+    await page.locator("#ordinary").fill("typed-before-withdrawal");
+    await page.locator("#ready").click();
+    await say(page, false);
+    await page.locator("#ordinary").fill("typed-after-withdrawal");
+    await page.locator("#ready").click();
+    const known = seen.length;
+    await wait(page, 100);
+    await page.evaluate(() => dispatchEvent(new Event("pagehide")));
+    await wait(page, 5);
+    expect(seen.slice(known)).toEqual([]);
+    expect((await state(page)).uploads).toEqual(uploads);
+  });
+}
+
+for (const [name, prepare] of Object.entries({
+  "Global Privacy Control": (page: Page) => page.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { get: () => true })),
+  "Do Not Track": (page: Page) => page.addInitScript(() => Object.defineProperty(navigator, "doNotTrack", { get: () => "1" })),
+  "a stored opt-out": (page: Page) => page.addInitScript(() => { localStorage.supermetry_ignore = "1"; }),
+})) {
+  test(`consent does not start a recording against ${name}`, async ({ page }) => {
+    await page.clock.install();
+    const seen = watch(page);
+    await prepare(page);
+    await page.goto("/consent-required");
+    await say(page, true);
+    await wait(page, 30);
+    expect(seen).toEqual([]);
+  });
+}
+
+test("a visitor who opts out before the consent is not recorded", async ({ page }) => {
+  await page.clock.install();
+  const seen = watch(page);
+  await page.goto("/consent-required");
+  await page.evaluate(() => (window.supermetry as unknown as Consent).optOut());
+  await say(page, true);
+  await wait(page, 30);
+  expect(seen).toEqual([]);
+});
+
+test("after the first consent the server still decides whether to record", async ({ page }) => {
+  await page.clock.install();
+  await page.request.post("/test/settings", { data: [{ m: "off" }] });
+  await page.goto("/consent-required");
+  await say(page, true);
+  await until(page, ({ starts }) => starts === 1);
+  await page.locator("#ordinary").fill("typed-while-off");
+  await page.locator("#ready").click();
+  await wait(page, 100);
+  expect(await state(page)).toMatchObject({ starts: 1, uploads: [] });
+});
+
+test("after the first consent a recording still waits for its trigger", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/consent-required/trigger");
+  await say(page, true);
+  await until(page, ({ starts }) => starts === 1);
+  await wait(page, 30);
+  expect((await state(page)).uploads).toEqual([]);
+  await page.evaluate(() => (window.supermetry as unknown as { replay: { trigger(): void } }).replay.trigger());
+  await until(page, ({ uploads }) => uploads.length > 0);
+});

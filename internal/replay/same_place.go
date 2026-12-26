@@ -42,6 +42,19 @@ func SamePlace(a, b StorageSettings) (bool, error) {
 		leftInfo != nil && rightInfo != nil && os.SameFile(leftInfo, rightInfo), nil
 }
 
+// SameAsNew is SamePlace for the two storages of a move. If the new one is the reason that it
+// cannot tell, the error says so.
+func SameAsNew(from, to StorageSettings) (bool, error) {
+	same, err := SamePlace(from, to)
+	if err == nil {
+		return same, nil
+	}
+	if _, toErr := SamePlace(to, to); toErr != nil {
+		return false, &placeError{newPlace, toErr}
+	}
+	return false, err
+}
+
 // IsPlace reports whether two storages are exactly the same place. It returns an error
 // if it cannot tell.
 func IsPlace(a, b StorageSettings) (bool, error) {

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -258,7 +259,11 @@ func (h *handler) replayData(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "Not found", "replay not found")
 		return
 	}
-	recording, closeRecording, err := h.openReplayFile(r.Context(), key, replay.NewConcatReader)
+	var parts *replay.ConcatReader
+	recording, closeRecording, err := h.openReplayFile(r.Context(), key, func(body io.Reader) io.Reader {
+		parts = replay.NewConcatReader(body)
+		return parts
+	})
 	if err != nil {
 		replayFileError(w, r, err)
 		return
@@ -278,6 +283,10 @@ func (h *handler) replayData(w http.ResponseWriter, r *http.Request) {
 		// The status is sent, so only a broken connection shows that the recording is
 		// incomplete. The gzip stream must not get its end either.
 		panic(http.ErrAbortHandler)
+	}
+	if skipped := parts.Skipped(); skipped.Any() {
+		slog.WarnContext(r.Context(), "a recording is played without what cannot be read of it", append(reqlog.Attrs(w, r),
+			"site_id", site.ID, "incomplete_parts", skipped.Places, "their_bytes", skipped.Bytes, "their_events_shown", skipped.Events, "ended_early", skipped.Limit)...)
 	}
 	_ = zw.Close() // fails only when the viewer has left
 }
@@ -514,7 +523,19 @@ func (h *handler) oldReplayStorage(stored replay.StoredStorage, move []byte) *re
 
 const replayMoveRunning = "the recordings are still being moved to the storage saved before: wait until that is finished, or leave them in place"
 
+// oldFilesWait is how long the old storage may take to list its files before its use ends.
+const oldFilesWait = 40 * time.Second
+
 var errOldStorageChanged = errors.New("this storage is not in use as the old one any more: load the page again")
+
+var errOldFilesChanged = errors.New("the number of files that are not in the new storage has changed: load the page again")
+
+func notCopiedText(old *replay.OldStorage) string {
+	if old.NotCopied == nil {
+		return "unknown"
+	}
+	return strconv.FormatInt(*old.NotCopied, 10)
+}
 
 func (h *handler) stopOldReplayStorage(w http.ResponseWriter, r *http.Request) {
 	actorUserID, ok := h.instanceReplayEditor(w, r)
@@ -542,14 +563,45 @@ func (h *handler) stopOldReplayStorage(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusConflict, "Conflict", replayMoveRunning)
 		return
 	}
+	seen := r.URL.Query()
+	if now.State == replay.OldUnreachable && !seen.Has("not_copied") || seen.Has("not_copied") && seen.Get("not_copied") != notCopiedText(now) {
+		writeProblem(w, http.StatusConflict, "Conflict", errOldFilesChanged.Error())
+		return
+	}
+	if now.State == replay.OldRefuses {
+		// A list of many files can take longer than the write timeout of the server.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * oldFilesWait))
+		list, cancel := context.WithTimeout(r.Context(), oldFilesWait)
+		copied, err := now.StillCopied(list, h.deps.ReplayStore)
+		cancel()
+		if err != nil {
+			reqlog.Failure(w, r, "the files of the old storage could not be listed", replay.KindError(err))
+			writeProblem(w, http.StatusServiceUnavailable, "Service unavailable", "the storage for recordings is unavailable; try again later")
+			return
+		}
+		if !copied {
+			writeProblem(w, http.StatusConflict, "Conflict", replayMoveRunning)
+			return
+		}
+	}
 	err = store.StopOldReplayStorage(r.Context(), h.deps.Store, actorUserID, replay.OldStorageFailure, func(stored []byte) (map[string]any, error) {
 		old := h.oldReplayStorage(current, stored)
 		if old == nil || old.Place != now.Place {
 			return nil, errOldStorageChanged
 		}
-		return map[string]any{"backend": old.Backend, "place": old.Place, "state": now.State, "files": old.Files}, nil
+		if now.State == replay.OldRefuses && !old.AllCopied() {
+			return nil, replay.ErrMoveRunning // a run has found something meanwhile
+		}
+		if notCopiedText(old) != notCopiedText(now) {
+			return nil, errOldFilesChanged
+		}
+		return map[string]any{"backend": old.Backend, "place": old.Place, "state": now.State, "files": old.Files, "not_copied": old.NotCopied}, nil
 	})
-	if errors.Is(err, errOldStorageChanged) {
+	if errors.Is(err, replay.ErrMoveRunning) {
+		writeProblem(w, http.StatusConflict, "Conflict", replayMoveRunning)
+		return
+	}
+	if errors.Is(err, errOldStorageChanged) || errors.Is(err, errOldFilesChanged) {
 		writeProblem(w, http.StatusConflict, "Conflict", err.Error())
 		return
 	}

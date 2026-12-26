@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { axePath } from './axe'
+import { removeSavedDashboards } from './dashboards-cleanup'
 import { expect, test } from './fixtures'
 
 const locales = ['en', 'ar', 'bn', 'de', 'es', 'fr', 'hi', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'tr', 'zh']
@@ -206,6 +207,26 @@ test('account, organization and administration pages fit a 320 px window while a
   await page.setViewportSize({ width: 1000, height: 700 })
   await page.goto(`${site}/heatmaps`)
   await expect(page.getByRole('button', { name: /Site 1\s*Acme/ })).toBeVisible()
+})
+
+test('a saved dashboard fits a 320 px window in every language', async ({ page, owner }) => {
+  test.setTimeout(180_000)
+  await removeSavedDashboards(page.request, owner)
+  const saved = await page.request.post(`/api/private/sites/${owner.siteId}/dashboards`, {
+    headers: owner.apiHeaders,
+    data: { name: 'Marketing', layout: { schema_version: 1, period: '7d', widgets: [
+      { id: 'kpis', kind: 'kpi_strip', x: 0, y: 0, w: 12, h: 2, config: { metrics: ['visitors', 'bounce_rate'] } },
+      { id: 'trend', kind: 'time_series', x: 0, y: 2, w: 12, h: 5, config: { metric: 'visitors' } },
+      { id: 'rhythm', kind: 'weekly_rhythm', x: 0, y: 7, w: 5, h: 5, config: { metric: 'visitors' } },
+    ] } },
+  })
+  expect(saved.status(), await saved.text()).toBe(201)
+  const { id } = await saved.json() as { id: number }
+  const path = `/app/${owner.orgSlug}/${owner.siteSlug}?dash=${id}`
+  await owner.login(page, path)
+  // The button to edit loads later than the page.
+  await inEveryLanguage(page, path, `main:has([data-dashboard-id="${id}"]) [data-testid=filters-trailing] .lucide-pencil`, () => tooWide(page))
+  await removeSavedDashboards(page.request, owner)
 })
 
 /** An error and a transaction of one release, as a Sentry SDK sends them. */

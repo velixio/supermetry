@@ -1670,11 +1670,11 @@ func withOldReplayStore(ctx context.Context, pool *pgxpool.Pool, running replay.
 	if !replay.MoveUses(running, source, destination) {
 		return store, nil
 	}
-	if same, err := replay.SamePlace(source, destination); err == nil && same {
+	if same, err := replay.SameAsNew(source, destination); err == nil && same {
 		return store, nil // the job ends the request
 	}
 	return replay.NewMovingStore(pool, move, store, func() (replay.BlobStore, error) {
-		if same, err := replay.SamePlace(source, destination); err != nil {
+		if same, err := replay.SameAsNew(source, destination); err != nil {
 			return nil, fmt.Errorf("it is not known whether the new place is another one: %w", err)
 		} else if same {
 			return nil, replay.ErrSamePlace
@@ -1692,7 +1692,7 @@ func runReplayMigration(ctx context.Context, pool *pgxpool.Pool, store replay.Bl
 	}
 	source := replay.ResolveStorage(environment, dataDir, move.From)
 	destination := replay.ResolveStorage(environment, dataDir, move.To)
-	same, err := replay.SamePlace(source, destination)
+	same, err := replay.SameAsNew(source, destination)
 	if err != nil {
 		return fmt.Errorf("the recordings are not moved, because it is not known whether the new place is another one: %w", err)
 	}

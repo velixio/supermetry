@@ -546,6 +546,20 @@ function testConsentQueuesManualPageview() {
   assert.equal(tracker.payloads.at(-1).url, "https://supermetry.com/consented");
 }
 
+function testRecorderIsAskedOnceEventsMayBeSent() {
+  const tracker = loadTracker({full: true, dataset: {consent: "required"}});
+  const asked = [];
+  tracker.supermetry._privacy = (granted) => asked.push([granted, tracker.supermetry._allowed()]);
+  tracker.supermetry.track("A");
+  tracker.supermetry.track("B");
+  tracker.supermetry.consent(true);
+  assert.deepEqual(asked, [[true, true]]);
+  tracker.supermetry.consent(true);
+  tracker.supermetry.consent(false);
+  assert.deepEqual(asked.at(-1), [false, false]);
+  assert.deepEqual(tracker.payloads.map((payload) => payload.name), ["pageview", "A", "B"]);
+}
+
 function testConsentWithdrawalWithoutGate() {
   const tracker = loadTracker({full: true});
   tracker.supermetry.consent(false);
@@ -792,6 +806,7 @@ testConsentDenialClearsQueueAndDropsUntilGranted();
 testConsentGrantIsIdempotent();
 testConsentQueuesManualPageview();
 testConsentWithdrawalWithoutGate();
+testRecorderIsAskedOnceEventsMayBeSent();
 testFormSubmitContainsOnlySafeMetadata();
 testFormTrackingCanBeDisabled();
 testClassTaggedFormReplacesAutomaticFormEvent();

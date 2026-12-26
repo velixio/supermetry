@@ -70,12 +70,15 @@ export function NotificationHistoryPage({ siteId, orgId, timezone, filters, onFi
       <ol ref={list} aria-label={t.history.deliveries} className="flex flex-col gap-3">
         {items.map((item) => {
           const Icon = statusIcon[item.status]
+          // The server names the row of a silence in English and puts a word before its reason.
+          const silenced = item.channel_kind === 'none'
+          const errorText = silenced ? item.error_text?.replace(/^silenced(: )?/, '') : item.error_text
           return (
             <li key={item.id} tabIndex={-1} className="grid gap-3 rounded-lg bg-card p-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
               <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={item.status === 'failed' ? 'destructive' : 'secondary'} className="gap-1 capitalize"><Icon aria-hidden className="size-3.5" />{t.history.statuses[item.status].toLocaleLowerCase()}</Badge>
-                  <span className="font-medium">{item.channel_name}</span>
+                  <span className="font-medium">{silenced ? t.history.silenced : item.channel_name}</span>
                   <span className="text-sm text-muted-foreground">{channelKindLabels[item.channel_kind] ?? item.channel_kind}</span>
                 </div>
                 {item.source === 'issue_webhook' ? (
@@ -83,9 +86,9 @@ export function NotificationHistoryPage({ siteId, orgId, timezone, filters, onFi
                 ) : (
                   <p className="text-sm text-muted-foreground"><button type="button" className="underline" onClick={() => onFilters({ ...filters, alertId: item.alert_id })}>{t.history.alert(item.alert_id)}</button> · {t.history.attempts(item.attempts)} · {t.history.fired(formatInZone(new Date(item.fired_at), timezone))}</p>
                 )}
-                {item.error_text ? (
+                {errorText ? (
                   <p className="break-words text-sm text-destructive">
-                    {(item.recipients_total ?? 0) > 1 ? `${t.history.recipientsFailed(item.recipients_failed ?? 0, item.recipients_total ?? 0)} · ` : ''}{item.error_text}
+                    {(item.recipients_total ?? 0) > 1 ? `${t.history.recipientsFailed(item.recipients_failed ?? 0, item.recipients_total ?? 0)} · ` : ''}{errorText}
                   </p>
                 ) : null}
               </div>

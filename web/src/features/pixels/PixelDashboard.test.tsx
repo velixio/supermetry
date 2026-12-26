@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { browserZone } from '@/lib/localTime'
+
 import { PixelDashboard } from './PixelDashboard'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -32,5 +34,19 @@ describe('PixelDashboard', () => {
     expect(screen.getByText(/hide the country/)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /GitHub profile badge preview/ })).toHaveAttribute('src', `${pixel.svg_url}?preview=1`)
     expect(screen.getByRole('button', { name: /Copy linked Markdown badge/ })).toBeInTheDocument()
+  })
+
+  it('names the zone of the project only when the browser has another time', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { headers: { 'Content-Type': 'application/json' } })))
+    const show = (timezone: string) => render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <PixelDashboard site={{ id: 7, name: 'README', kind: 'pixel', timezone }} homepage="https://supermetry.com" />
+      </QueryClientProvider>,
+    )
+    const other = show('Asia/Kathmandu')
+    expect(screen.getAllByText('Times in Asia/Kathmandu')).toHaveLength(1)
+    other.unmount()
+    show(browserZone())
+    expect(screen.queryByText(/^Times in/)).not.toBeInTheDocument()
   })
 })

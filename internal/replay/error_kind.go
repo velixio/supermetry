@@ -32,7 +32,10 @@ func ErrorKind(err error) string {
 	if errors.As(err, &old) {
 		return old.Error()
 	}
-	for _, known := range []error{errNotBegun, errNoMarker, errUnstorable, errSourceCut, errObjectChanges, errNoConditions, ErrSamePlace} {
+	if other := new(placeError); errors.As(err, &other) {
+		return other.Error()
+	}
+	for _, known := range []error{errNotBegun, errNoMarker, errUnstorable, errSourceCut, errNotReadBack, errObjectChanges, errNoConditions, ErrSamePlace} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}
