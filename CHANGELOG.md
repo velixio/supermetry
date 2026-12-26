@@ -52,6 +52,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Dashboards, silences, monitors, the notification history and open profile deletions also name the time zone of the project when the browser has another one.
 - Share links: on a narrow phone long words in the list of sections, for example in German, no longer stick out of the card.
 - Metrics: a chosen metric is charted at once. Before, the aggregation became empty and the page showed an error until one was chosen.
+- Saved dashboards: on a narrow phone the page is no longer wider than the window in languages with long words, for example German. The button to edit the dashboard is an icon there.
+- Alerts: the severity and the subject of an incident, the description of a rule, the type of a channel and silenced deliveries are in the language of the dashboard. Before, some of their words were always in English.
 
 ## v0.2.0 (2026-12-25)
 

@@ -16,6 +16,12 @@ export function useIncidents(siteId: number, orgId: number, alertId: number | un
   })
 }
 
+/** What an incident is about: the whole project or one release. */
+function groupName(key: string): string {
+  if (key === 'site') return t.incidents.project
+  return key.startsWith('release:') ? t.incidents.release(key.slice('release:'.length)) : key
+}
+
 /** One row per incident: when it opened and resolved, its peak, and whether anyone was told. */
 export function IncidentList({ incidents, timezone }: { incidents: AlertIncident[]; timezone: string }) {
   const stamp = (value: string) => formatInZone(new Date(value), timezone)
@@ -26,8 +32,8 @@ export function IncidentList({ incidents, timezone }: { incidents: AlertIncident
         <li key={incident.id} className="grid gap-1 rounded-lg bg-card p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={incident.resolved_at ? 'secondary' : 'destructive'}>{incident.resolved_at ? t.incidents.resolved : t.incidents.open}</Badge>
-            <Badge variant="outline" className="capitalize">{incident.severity}</Badge>
-            <span className="text-sm text-muted-foreground">{incident.group_key}</span>
+            <Badge variant="outline">{t.incidents.severity[incident.severity] ?? incident.severity}</Badge>
+            <span className="text-sm text-muted-foreground">{groupName(incident.group_key)}</span>
           </div>
           <p className="text-sm text-muted-foreground">
             {incident.resolved_at

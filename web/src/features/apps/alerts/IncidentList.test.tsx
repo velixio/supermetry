@@ -26,6 +26,18 @@ describe('IncidentList', () => {
     expect(rows[1]).toHaveTextContent('No notice sent')
   })
 
+  it('names the severity and what the incident is about', () => {
+    render(<IncidentList timezone="Asia/Kathmandu" incidents={[
+      { ...base, group_key: 'site' },
+      { ...base, id: 2, severity: 'warning', group_key: 'release:shop@1.4.0' },
+    ]} />)
+    const [project, release] = within(screen.getByRole('list', { name: 'Incidents' })).getAllByRole('listitem')
+    expect(within(project!).getByText('Critical')).toBeInTheDocument()
+    expect(within(project!).getByText('Whole project')).toBeInTheDocument()
+    expect(within(release!).getByText('Warning')).toBeInTheDocument()
+    expect(within(release!).getByText('Release shop@1.4.0')).toBeInTheDocument()
+  })
+
   it('has an empty state', () => {
     render(<IncidentList timezone="Asia/Kathmandu" incidents={[]} />)
     expect(screen.getByText('No incidents for this rule yet.')).toBeInTheDocument()
