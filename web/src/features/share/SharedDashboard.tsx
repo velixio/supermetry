@@ -269,7 +269,7 @@ export function SharedDashboard({
           <BrandLogo className="h-6 w-auto" />
           <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
         </div>
-        <div className="flex flex-col gap-1 text-end">
+        <div className="flex min-w-0 flex-col gap-1 text-end wrap-anywhere">
           <p className="text-sm text-muted-foreground">{summary.data ? rangeLabel(summary.data) : t.loadingRange}</p>
           {summary.data?.timezone ? <OtherZone timeZone={summary.data.timezone} /> : null}
         </div>
