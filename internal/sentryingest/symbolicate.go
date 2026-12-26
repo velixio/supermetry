@@ -136,6 +136,9 @@ type Symbolicator struct {
 	queue chan *job // pointers: a job is over 1 KB, and the queue is there from the start
 	wg    sync.WaitGroup
 
+	work     context.Context // ends when Close has no time left
+	stopWork context.CancelFunc
+
 	mu     sync.RWMutex // guards closed against the send in submit
 	closed bool
 
@@ -183,7 +186,9 @@ func NewSymbolicator(store ArtifactStore, blobs replay.BlobStore, cfg Symbolicat
 	if cfg.Resolvers == nil {
 		cfg.Resolvers = []Resolver{JSResolver()}
 	}
+	work, stopWork := context.WithCancel(context.Background())
 	s := &Symbolicator{
+		work: work, stopWork: stopWork,
 		store: store, blobs: blobs, cfg: cfg, queue: make(chan *job, cfg.QueueSize),
 		cache: newMapCache(cfg.CacheBytes), lookups: map[string]lookupEntry{}, loading: map[string]*loadCall{},
 	}
@@ -211,6 +216,13 @@ func (s *Symbolicator) Close() {
 	close(s.queue)
 	s.mu.Unlock()
 	s.wg.Wait()
+}
+
+// CloseWithin is Close, but after limit it ends the lookups. The events that still wait are
+// then delivered as they were sent, as they are when a lookup takes too long.
+func (s *Symbolicator) CloseWithin(limit time.Duration) {
+	defer time.AfterFunc(limit, s.stopWork).Stop()
+	s.Close()
 }
 
 // Submit queues an event for symbolication and reports whether it took it; the
@@ -272,7 +284,7 @@ func (s *Symbolicator) run(j *job) {
 				body.Unfinished = true
 			}
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), symbolicateTimeout)
+		ctx, cancel := context.WithTimeout(s.work, symbolicateTimeout)
 		defer cancel()
 		ev, body = s.symbolicate(ctx, j.ev, j.body, j.sdkFP)
 	}()

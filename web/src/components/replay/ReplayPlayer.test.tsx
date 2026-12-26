@@ -1,9 +1,9 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { parseReplayNDJSON } from '@/lib/replay-api'
+import { getReplayData, parseReplayNDJSON } from '@/lib/replay-api'
 
 import { ReplayPlayer } from './ReplayPlayer'
 
@@ -27,6 +27,8 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+
+const loadRecording = (signal: AbortSignal) => getReplayData(7, '123', signal)
 
 describe('ReplayPlayer', () => {
   it('shows a truncation warning while retaining valid replay events', async () => {
@@ -57,6 +59,31 @@ describe('ReplayPlayer', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load replay.')
     expect(screen.queryByLabelText('Loading replay')).not.toBeInTheDocument()
     expect(mountPlayer).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['cannot be reached', 503, 'replay_storage_unavailable', 'The storage for recordings cannot be reached at the moment. Try again in a few minutes.'],
+    ['does not have the recording', 404, 'recording_not_found', 'This recording was not found.'],
+  ])('says so when the storage %s', async (_, status, code, text) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ title: 'Title', status, detail: 'English detail', code }), {
+      status, headers: { 'Content-Type': 'application/problem+json' },
+    })))
+    render(<ReplayPlayer load={loadRecording} mountPlayer={() => undefined} />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+  })
+
+  it('loads the recording again with the button of the error', async () => {
+    const recording = parseReplayNDJSON('{"type":4,"data":{"width":800,"height":600},"timestamp":1}\n')
+    const load = vi.fn<() => Promise<typeof recording>>().mockRejectedValueOnce(new Error('The storage is away.')).mockResolvedValue(recording)
+    const mountPlayer = vi.fn(() => () => undefined)
+    render(<ReplayPlayer load={load} mountPlayer={mountPlayer} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(mountPlayer).toHaveBeenCalledTimes(1))
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('resizes the mounted replay when its available stage changes', async () => {

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { ReplayData } from '@/lib/replay-api'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
+import { uiFlows } from '@/messages/uiFlows'
 
 import { rehydrateCSS } from './css-rehydrate'
 import { fitReplayViewport, type ReplaySize } from './replay-fit'
@@ -100,6 +102,7 @@ export function ReplayPlayer({
 }) {
   const target = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<{ loading: boolean; error?: string; truncated: boolean }>({ loading: true, truncated: false })
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -145,12 +148,17 @@ export function ReplayPlayer({
       onReady?.(null)
       destroy?.()
     }
-  }, [fetchCSS, load, mountPlayer, onReady])
+  }, [attempt, fetchCSS, load, mountPlayer, onReady])
+
+  const retry = () => {
+    setState({ loading: true, truncated: false })
+    setAttempt((current) => current + 1)
+  }
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-4">
       {state.loading ? <Skeleton aria-label={pagesSiteReplay.player.loading} className="h-96 w-full" /> : null}
-      {state.error ? <Card role="alert"><CardHeader><CardTitle>{pagesSiteReplay.player.unavailable}</CardTitle></CardHeader><CardContent>{state.error}</CardContent></Card> : null}
+      {state.error ? <Card role="alert"><CardHeader><CardTitle>{pagesSiteReplay.player.unavailable}</CardTitle></CardHeader><CardContent className="flex flex-col items-start gap-3"><p>{state.error}</p><Button type="button" variant="outline" onClick={retry}>{uiFlows.common.retry}</Button></CardContent></Card> : null}
       {state.truncated ? <Card role="status"><CardHeader><CardTitle>{pagesSiteReplay.player.truncatedTitle}</CardTitle></CardHeader><CardContent>{pagesSiteReplay.player.truncated}</CardContent></Card> : null}
       <div
         ref={target}

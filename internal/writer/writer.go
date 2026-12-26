@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
 	"supermetry/internal/dict"
 	"supermetry/internal/health"
 	"supermetry/internal/privacy"
@@ -32,7 +33,10 @@ const (
 	defaultQueueSize = 1 << 16
 	batchSize        = 5_000
 	sessionBatchSize = 20_000
-	shutdownTimeout  = 10 * time.Second
+	// shutdownTimeout is for all that is left at a stop that does not name a time, see
+	// dbretry.StopBy. The write that is under way has stopAttempt before that.
+	shutdownTimeout = 10 * time.Second
+	stopAttempt     = dbretry.StopAttempt
 	// maxWaitingSessions limits the sessions that wait for a partition, those that
 	// wait for a day close, and the ended ones that collect while none can be stored.
 	maxWaitingSessions = 50_000
@@ -47,8 +51,6 @@ const (
 	dayCloseLockWait = 250 * time.Millisecond
 	lateRetryPause   = time.Second
 
-	// visitsWaitAtStop is the part of shutdownTimeout in which visits wait for their events.
-	visitsWaitAtStop = 7 * time.Second
 	// visitsWaitQuietly is how long visits wait for their events without a line in the log.
 	visitsWaitQuietly = time.Minute
 
@@ -151,6 +153,10 @@ type Writer struct {
 	eventsUntil   time.Time          // at a stop, visits do not wait for events after this
 	eventsAwaited time.Time          // since when some visits wait for their events
 	awaitedTold   bool               // the log says so
+
+	// Run sets these: its context, and one that ends when a stop has no time left, see
+	// dbretry.Once.
+	running, work context.Context
 }
 
 // takenEvents says what the event loop has done, for the loop of the visits.
@@ -378,6 +384,9 @@ func (w *Writer) Run(ctx context.Context) error {
 		return errors.New("writer: Run called more than once")
 	}
 
+	work, end := dbretry.Outlast(ctx, stopAttempt+shutdownTimeout)
+	defer end()
+	w.running, w.work = ctx, work
 	sessionDone := make(chan error, 1)
 	heatmapDone := make(chan error, 1)
 	go func() { sessionDone <- w.runSessions(ctx) }()
@@ -386,6 +395,24 @@ func (w *Writer) Run(ctx context.Context) error {
 	sessionErr := <-sessionDone
 	heatmapErr := <-heatmapDone
 	return errors.Join(eventErr, sessionErr, heatmapErr)
+}
+
+// shutdownContext ends when a stop has no time left. Events, visits and heatmaps each have
+// one, and use the time side by side.
+func (w *Writer) shutdownContext() (context.Context, context.CancelFunc) {
+	running := w.running
+	if running == nil {
+		running = context.Background()
+	}
+	return context.WithDeadline(context.Background(), dbretry.StopTime(running, shutdownTimeout))
+}
+
+// working is the time in which the outcome of a commit can still be found out.
+func (w *Writer) working(attempt context.Context) context.Context {
+	if w.work != nil {
+		return w.work
+	}
+	return attempt
 }
 
 // take moves a queued event into the batch and recycles its storage.
@@ -435,7 +462,8 @@ func (w *Writer) runEvents(ctx context.Context, write func(context.Context, []Ev
 // others: they need the lock of the day close, which can be taken for a while. It
 // returns the part of the batch that is not stored when it fails.
 func (w *Writer) storeEvents(ctx context.Context, batch []Event, write func(context.Context, []Event) error) ([]Event, error) {
-	attemptCtx := context.WithoutCancel(ctx)
+	attemptCtx, end := dbretry.OutlastBy(ctx, stopAttempt)
+	defer end()
 	if len(batch) != 0 {
 		w.newest = batch[len(batch)-1].received
 	}
@@ -607,8 +635,9 @@ func (w *Writer) storeLate(waitCtx, attemptCtx context.Context, write func(conte
 
 func (w *Writer) shutdownEvents(batch []Event, write func(context.Context, []Event) error) error {
 	w.stopAccepting()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := w.shutdownContext()
 	defer cancel()
+	w.eventRows.tries = dbretry.StopTries()
 
 	for {
 		if len(batch) != 0 {
@@ -773,9 +802,13 @@ func (w *Writer) runSessions(ctx context.Context) error {
 
 func (w *Writer) shutdownSessions(pending []session.Snapshot) error {
 	w.stopAccepting()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := w.shutdownContext()
 	defer cancel()
-	w.eventsUntil = time.Now().Add(visitsWaitAtStop)
+	w.sessionRows.tries = dbretry.StopTries()
+	// Visits wait for their events in the first seven tenths of the time, so that some is
+	// left for them when the events cannot be stored.
+	until, _ := shutdownCtx.Deadline()
+	w.eventsUntil = time.Now().Add(time.Until(until) * 7 / 10)
 	pending, err := w.flushSessions(shutdownCtx, pending)
 	for err == nil && len(w.lateVisits) != 0 {
 		if err = w.storeLateVisits(shutdownCtx); errors.Is(err, errDayClosing) {
@@ -963,7 +996,8 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	}
 	w.suppressRestrictedIdentity(events)
 	w.suppressTombstonedProfiles(events)
-	return storeUndeleted(ctx, pool, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting, end: w.endVisits}, func(tx pgx.Tx, events []Event) error {
+	once := dbretry.Once{Pool: pool, What: "events"}
+	return storeUndeleted(ctx, w.working(ctx), once, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting, end: w.endVisits, sample: storedEvent}, func(tx pgx.Tx, events []Event) error {
 		lateDays := olderLocalDays(w, events, w.now(), eventDay)
 		if len(lateDays) != 0 {
 			if err := lockDayClose(ctx, tx, w.dayCloseLockWait); err != nil {
@@ -984,6 +1018,14 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 		}
 		return nil
 	})
+}
+
+// storedEvent asks whether the event is in the table, for dbretry.Once.
+func storedEvent(e *Event) *dbretry.Sample {
+	return &dbretry.Sample{
+		SQL:  `select exists(select 1 from events where site_id=$1 and retention_class=$2 and ts=$3 and local_day=$4 and visitor_id=$5 and session_id=$6 and kind=$7 and path_id=$8 and name_id=$9)`,
+		Args: []any{e.SiteID, e.Retention, e.TS, e.LocalDay, e.VisitorID, e.SessionID, e.Kind, e.PathID, e.NameID},
+	}
 }
 
 func lateEvent(e *Event) (lateRow, bool) {
@@ -1308,7 +1350,8 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 	if pool == nil {
 		return errors.New("writer: database pool is nil")
 	}
-	return storeUndeleted(ctx, pool, w.dayCloseLockWait, snapshots, lateRows[session.Snapshot]{of: lateVisit, wait: w.eventsFirst, end: w.endVisits}, func(tx pgx.Tx, snapshots []session.Snapshot) error {
+	// A visit has one row, so that it can be stored again when a commit got no answer.
+	return storeUndeleted(ctx, ctx, dbretry.Once{Pool: pool}, w.dayCloseLockWait, snapshots, lateRows[session.Snapshot]{of: lateVisit, wait: w.eventsFirst, end: w.endVisits}, func(tx pgx.Tx, snapshots []session.Snapshot) error {
 		// The database can have been away since these were taken.
 		for i := range snapshots {
 			if w.eventsFirst(&snapshots[i]) {

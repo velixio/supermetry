@@ -37,6 +37,34 @@ func TestS3StoreContract(t *testing.T) {
 	testBlobStoreContract(t, store)
 }
 
+// Without its bucket, nobody knows whether a recording exists.
+func TestS3OpenTellsAMissingBucketFromAMissingFile(t *testing.T) {
+	t.Parallel()
+	for code, missing := range map[string]bool{"NoSuchKey": true, "NoSuchBucket": false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusNotFound)
+			if r.Method != http.MethodHead {
+				fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%s</Code><Message>gone</Message></Error>`, code)
+			}
+		}))
+		t.Cleanup(server.Close)
+		store, err := NewS3Store(S3Settings{
+			Endpoint: server.URL, Bucket: "replays", Region: "us-east-1", AccessKey: "test-access", SecretKey: "test-secret",
+		}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = store.Open(t.Context(), "replay/42/a.gz")
+		if err == nil || Missing(err) != missing {
+			t.Errorf("%s: %v, missing = %v, want %v", code, err, Missing(err), missing)
+		}
+		if !missing && ErrorKind(err) != "the storage has no such bucket" {
+			t.Errorf("%s: in the log %q", code, ErrorKind(err))
+		}
+	}
+}
+
 func TestS3DeletePrefixDoesNotDeleteSiblingPrefix(t *testing.T) {
 	t.Parallel()
 	server := newFakeS3(t)

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"net"
 	"runtime"
 	"testing"
 	"time"
@@ -56,6 +57,25 @@ func TestPoolSizeOfAConnectionString(t *testing.T) {
 		if config.MinConns != plain.MinConns || config.MinIdleConns != 0 {
 			t.Errorf("%s: keeps %d and %d idle connections open", dsn, config.MinConns, config.MinIdleConns)
 		}
+	}
+}
+
+// A place in the pool must not be taken for long by a connection that gets no answer.
+func TestConnectionsOfTheServerHaveToBeMadeInTime(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0") // it accepts, and never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	for setting, want := range map[string]time.Duration{"": connectTimeout, "&connect_timeout=2": 2 * time.Second} {
+		t.Run(want.String(), func(t *testing.T) {
+			t.Parallel()
+			began := time.Now()
+			_, err := openForServer(t.Context(), "postgres://u:p@"+listener.Addr().String()+"/db?sslmode=disable&pool_max_conns=1"+setting, 4)
+			if took := time.Since(began); err == nil || took < want-time.Second || took > want+3*time.Second {
+				t.Errorf("%v after %s, want %s", err, took, want)
+			}
+		})
 	}
 }
 

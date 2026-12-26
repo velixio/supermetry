@@ -22,6 +22,9 @@ const SilenceSettings = `set_config('idle_in_transaction_session_timeout', '1000
 set_config('tcp_keepalives_idle', '10', true), set_config('tcp_keepalives_interval', '5', true), set_config('tcp_keepalives_count', '3', true),
 case when version() like '%linux%' then set_config('tcp_user_timeout', '25000', true) end`
 
+// QuietTx begins a transaction with the settings, without a round trip of their own.
+var QuietTx = pgx.TxOptions{BeginQuery: "begin; select " + SilenceSettings}
+
 // LimitSilence applies the settings to a transaction. It is the first statement of one that
 // keeps rows, keys or a lock that others wait for.
 func LimitSilence(ctx context.Context, tx pgx.Tx) error {

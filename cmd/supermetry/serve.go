@@ -112,13 +112,16 @@ import (
 )
 
 const (
-	httpShutdownTimeout = 10 * time.Second
-	mailShutdownTimeout = 3 * time.Second
+	replayShutdownTimeout = 10 * time.Second
+	auditShutdownTimeout  = 10 * time.Second
+	mailShutdownTimeout   = 3 * time.Second
 	// symbolicationDrainTimeout is how long queued events may take to be resolved
 	// at shutdown.
 	symbolicationDrainTimeout = 10 * time.Second
-	partitionLookahead        = 7 * 24 * time.Hour
-	lateEventDays             = 30 // the highest max_report_age_days of an app project
+	// symbolicationEndTimeout is for handing over the events that are not resolved then.
+	symbolicationEndTimeout = 3 * time.Second
+	partitionLookahead      = 7 * 24 * time.Hour
+	lateEventDays           = 30 // the highest max_report_age_days of an app project
 )
 
 type clock interface {
@@ -138,6 +141,7 @@ type serveOptions struct {
 	every   func(time.Duration) time.Duration
 	running func(*background, backgroundInput)
 	diskLow func(directory string) bool
+	stop    stopLimits
 }
 
 type serveOption func(*serveOptions)
@@ -187,10 +191,11 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	logTrackingMode(slog.Default(), cfg.Tracking)
 	warnLocalURLPortMismatch(slog.Default(), cfg.BaseURL, cfg.Listen)
 	warnPublicSignup(ctx, slog.Default(), cfg.Signup)
-	settings := serveOptions{clock: wallClock{}, geoUpdate: geoupdate.Update, listen: net.Listen, every: func(d time.Duration) time.Duration { return d }, diskLow: replay.DiskLow}
+	settings := serveOptions{clock: wallClock{}, geoUpdate: geoupdate.Update, listen: net.Listen, every: func(d time.Duration) time.Duration { return d }, diskLow: replay.DiskLow, stop: usualStop}
 	for _, option := range options {
 		option(&settings)
 	}
+	ending := &stopping{stopLimits: settings.stop}
 	geo, err := prepareGeoIP(ctx, cfg, settings.geoUpdate)
 	if err != nil {
 		return err
@@ -201,7 +206,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer ending.close("database connections", pool.Close)
 	if err := db.Migrate(ctx, pool); err != nil {
 		return err
 	}
@@ -255,7 +260,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		slog.Info("created app hash secrets", "sites", created)
 	}
 	databaseRegistry := sitesvc.NewRegistry(platformStore, 30*time.Second)
-	defer databaseRegistry.Close()
+	defer ending.close("projects", databaseRegistry.Close)
 	var registry sites.Registry = databaseRegistry
 	refreshRegistry := databaseRegistry.Invalidate
 	var compatibility *compatibilityMode
@@ -358,7 +363,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	adminService.SetPasswordResetStarter(authService.StartReset)
 	orgService := orgs.New(platformStore, databaseRegistry)
 	keyService := keys.New(platformStore)
-	defer keyService.Close()
+	defer ending.close("last use of API keys", keyService.Close)
 	// Last-use country comes from the local GeoIP database; the address is not kept.
 	keyService.SetCountryResolver(func(r *http.Request) string {
 		if ip, ok := clientip.ResolveAccessClient(r, cfg.TrustedProxies); ok && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() {
@@ -368,7 +373,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	})
 	shareService := shares.New(platformStore)
 	definitionService := goals.New(platformStore, 30*time.Second)
-	defer definitionService.Close()
+	defer ending.close("goals", definitionService.Close)
 	// goal_id filters resolve goal definitions from this in-memory snapshot.
 	engine.SetGoalLookup(definitionService)
 	reportService := reports.New(platformStore, engine, registry, sender)
@@ -613,7 +618,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		IPPerMin: cfg.SentryAPIIPPerMin, TokenPerMin: cfg.SentryAPITokenPerMin, TrustedProxies: cfg.TrustedProxies, OrgCapBytes: cfg.SentryOrgCapBytes, DIFMaxBytes: int64(cfg.DIFMaxMB) << 20,
 		Builders: map[string]sentryapi.CacheBuilder{"proguard": {Version: 1, Build: sentryingest.BuildProguardCache}, "breakpad": {Version: 1, Build: breakpad.BuildFunc(filepath.Join(cfg.DataDir, "symcache-tmp"))}, "elf": nativeCache, "macho": nativeCache}})
 	sentryAPI.Start(ctx)
-	defer sentryAPI.Close()
+	defer ending.close("uploaded debug files", sentryAPI.Close)
 	// Electron's public symbol server: fetched on a symbolication miss by the
 	// native crash path, never on the ingest path. nil when no blob store.
 	var electronSymbols *symsource.Electron
@@ -626,7 +631,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 			},
 			TmpDir: filepath.Join(cfg.DataDir, "symcache-tmp"),
 		})
-		defer electronSymbols.Close()
+		defer ending.close("downloaded symbols", electronSymbols.Close)
 	}
 	// A typed nil pointer in an interface is not nil, so only a built fetcher is passed on.
 	var remoteSymbols sentryingest.RemoteSymbols
@@ -923,78 +928,92 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		cause = fmt.Errorf("%s ended by itself", part.name) // stop adds its error
 	}
 	ready.Store(false)
+	ending.begin()
 
 	// Open streams never finish on their own, so end them before the graceful
 	// HTTP shutdown waits for active requests.
 	if realtimeHub != nil {
 		realtimeHub.Close()
 	}
-	httpErr := stopHTTP(server, httpShutdownTimeout)
+	httpErr := stopHTTP(server, ending.requests)
 	if serverDone != nil {
 		cause = errors.Join(cause, <-serverDone)
 	}
 	// The mail server can be slow, and the flushes below must not wait for it.
-	mailDone := make(chan struct{})
-	go func() {
-		defer close(mailDone)
-		mailCtx, cancel := context.WithTimeout(context.Background(), mailShutdownTimeout)
-		defer cancel()
-		authService.StopMail(mailCtx)
-	}()
-	authShutdownCtx, cancelAuth := context.WithTimeout(context.Background(), httpShutdownTimeout)
-	cause = errors.Join(cause, authService.Shutdown(authShutdownCtx))
-	cancelAuth()
+	waiting := []*finishing{
+		ending.start("emails", func() error {
+			mailCtx, cancel := context.WithTimeout(context.Background(), mailShutdownTimeout)
+			defer cancel()
+			authService.StopMail(mailCtx)
+			return nil
+		}),
+		ending.start("audit log of sign-ins", func() error {
+			auditCtx, cancel := context.WithTimeout(context.Background(), auditShutdownTimeout)
+			defer cancel()
+			return authService.Shutdown(auditCtx)
+		}),
+	}
 
 	cancelScheduler()
 	cancelDemoResume()
-	cause = errors.Join(cause, stop(schedule, tombstones))
-	<-deletedVisitsDone
+	jobsEnd := []*finishing{
+		ending.part(schedule, ending.jobs), ending.part(tombstones, ending.jobs),
+		ending.start("deleted visits", func() error { <-deletedVisitsDone; return nil }),
+		ending.start("demo projects", func() error { demoService.Close(); <-demoResumeDone; return nil }),
+	}
 	if geoRefreshDone != nil {
-		<-geoRefreshDone
+		jobsEnd = append(jobsEnd, ending.start("GeoIP update", func() error { <-geoRefreshDone; return nil }))
 	}
-	demoService.Close()
-	<-demoResumeDone
+	ending.wait(ending.jobs, jobsEnd...)
 
-	// Nothing brings new work now, so everything that does not wait for another
-	// part is stopped at the same time: with the database away each of them uses
-	// up its limit. deploy/docker-compose.yml, its siblings and the Helm chart
-	// give the server longer than the limits add up to.
-	var draining sync.WaitGroup
-	draining.Go(obsQuota.Close)
-	draining.Go(logWriter.Close)
-	if appSessions != nil {
-		draining.Go(appSessions.Close)
+	// Nothing brings new work now, so everything that does not wait for another part is
+	// stopped at the same time. With the database away each of them tries until the same
+	// moment, and none has to wait for another.
+	closing := func(name string, closeBy func(until time.Time)) {
+		until := ending.until(ending.data)
+		waiting = append(waiting, ending.start(name, func() error { closeBy(until); return nil }))
 	}
-	// Symbolication hands its events to the app event queue, whose writer stops after it.
-	var feeding sync.WaitGroup
-	if symbolicator != nil {
-		feeding.Go(symbolicator.Close)
+	closing("quota of logs, spans and metrics", obsQuota.CloseBy)
+	closing("logs", logWriter.CloseBy)
+	if appSessions != nil {
+		closing("app sessions", appSessions.CloseBy)
 	}
 	if appCheckins != nil {
-		draining.Go(appCheckins.Close)
+		closing("check-ins", appCheckins.CloseBy)
 	}
 	for _, p := range append(independent, siteWriter, spanEvents, metricPoints, reports, feedback) {
-		p.cancel()
+		waiting = append(waiting, ending.part(p, ending.data))
 	}
-	if !waitFor(&feeding, symbolicationDrainTimeout) {
+	// Symbolication hands its events to the app event queue, whose writer stops after it and
+	// needs time of its own. What is not resolved by then is stored as it was sent.
+	left := time.Until(ending.until(ending.data))
+	drain := min(symbolicationDrainTimeout, left/3)
+	var feeding sync.WaitGroup
+	if symbolicator != nil {
+		feeding.Go(func() { symbolicator.CloseWithin(drain) })
+	}
+	if !waitFor(&feeding, min(drain+symbolicationEndTimeout, left/2)) {
 		slog.Warn("events still wait for symbolication at shutdown and are dropped")
 	}
 	// Workers may report misses until the queue drains; write what is left.
 	if symbolMisses != nil {
-		draining.Go(symbolMisses.Close)
+		closing("missing debug files", symbolMisses.CloseBy)
 	}
-	cause = errors.Join(cause, stop(append(independent, siteWriter, spanEvents, metricPoints, reports, feedback, appEvents, bodies)...))
-	draining.Wait()
-	// The others count what they lose, so this one is last.
-	cause = errors.Join(cause, stop(dropStats))
-	cause = errors.Join(cause, eraseAtShutdown(pool, replayStore, settings.clock.Now(), eraseShutdownTimeout))
+	ending.wait(ending.data, append(waiting, ending.part(appEvents, ending.data), ending.part(bodies, ending.data))...)
+	// The others count what they lose, so this one comes after them.
+	ending.wait(ending.counts, ending.part(dropStats, ending.counts))
+
+	ending.wait(ending.erase, ending.start("erase of deleted projects", func() error {
+		return eraseAtShutdown(pool, replayStore, settings.clock.Now(), min(eraseShutdownTimeout, time.Until(ending.began.Add(ending.erase))))
+	}))
 	if closer, ok := replay.Opened(replayStore).(interface{ Close(context.Context) error }); ok {
-		closeCtx, cancelReplayStore := context.WithTimeout(context.Background(), httpShutdownTimeout)
-		cause = errors.Join(cause, closer.Close(closeCtx))
-		cancelReplayStore()
+		ending.wait(ending.uploads, ending.start("uploads of recordings", func() error {
+			closeCtx, cancel := context.WithTimeout(context.Background(), min(replayShutdownTimeout, time.Until(ending.began.Add(ending.uploads))))
+			defer cancel()
+			return closer.Close(closeCtx)
+		}))
 	}
-	<-mailDone
-	return errors.Join(cause, httpErr)
+	return errors.Join(cause, ending.err, httpErr)
 }
 
 func warnLocalURLPortMismatch(logger *slog.Logger, baseURL, listen string) {

@@ -193,9 +193,12 @@ func (w *Writer) run() {
 	}
 }
 
-// Close stops accepting records, writes what is queued and stops the
-// goroutine. After 20 seconds it gives up what is left. Call it before the pool closes. It is safe to call twice.
-func (w *Writer) Close() {
+// Close is CloseBy with the usual limit.
+func (w *Writer) Close() { w.CloseBy(time.Now().Add(w.stopLimit)) }
+
+// CloseBy stops accepting records, writes what is queued and stops the goroutine. When the
+// time is over it gives up what is left. Call it before the pool closes. It is safe to call twice.
+func (w *Writer) CloseBy(until time.Time) {
 	w.mu.Lock()
 	already := w.closed
 	w.closed = true
@@ -205,7 +208,7 @@ func (w *Writer) Close() {
 		return
 	}
 	defer w.stopWork()
-	defer time.AfterFunc(w.stopLimit, w.stopWork).Stop()
+	defer time.AfterFunc(time.Until(until), w.stopWork).Stop()
 	close(w.stop)
 	<-w.done
 	w.flushAll()

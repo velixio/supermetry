@@ -4304,6 +4304,7 @@
   "serverErrors.replay_old_storage_changed": "该存储已不再作为旧存储使用。请重新加载页面。",
   "serverErrors.replay_old_storage_used": "上次迁移的文件仍在旧存储中。请先选择“停止使用旧存储”，或将文件移回该存储。",
   "serverErrors.replay_move_running": "录制仍在移动到您之前保存的存储。请等待完成，或选择“留在原处”：其余录制将留在旧存储中。",
+  "serverErrors.replay_storage_unavailable": "目前无法连接录制的存储。请几分钟后再试。",
   "serverErrors.replay_needs_account": "你需要有账户才能保存录制。",
   "serverErrors.address_taken": "此短名称已被使用。",
   "serverErrors.project_not_web": "仅适用于网站。",
