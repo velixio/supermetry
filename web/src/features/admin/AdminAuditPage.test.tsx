@@ -1,17 +1,20 @@
 import '@testing-library/jest-dom/vitest'
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/localTime', async (original) => ({ ...await original<typeof import('@/lib/localTime')>(), browserZone: () => 'Europe/Berlin' }))
 const asked = vi.hoisted(() => vi.fn())
+const answer = vi.hoisted(() => ({ data: [] as object[] }))
 vi.mock('./adminApi', async (original) => ({
   ...await original<typeof import('./adminApi')>(),
-  useAdminAudit: (filters: unknown) => (asked(filters), { isPending: false, error: null, hasNextPage: true, isFetchingNextPage: false, fetchNextPage: vi.fn(), data: { data: [{ id: 1, action: 'admin.policy.update', target_type: 'instance', target_id: 1, metadata: {}, created_at: '2026-10-12T08:00:00Z' }] } }),
+  useAdminAudit: (filters: unknown) => (asked(filters), { isPending: false, error: null, hasNextPage: true, isFetchingNextPage: false, fetchNextPage: vi.fn(), data: answer }),
 }))
 
 import { AdminAuditPage } from './AdminAuditPage'
 
+const entry = { id: 1, action: 'admin.policy.update', actor: { kind: 'system' }, target_type: 'instance', target_id: 1, metadata: {}, created_at: '2026-10-12T08:00:00Z' }
+beforeEach(() => { answer.data = [entry] })
 afterEach(cleanup)
 
 describe('AdminAuditPage', () => {
@@ -19,6 +22,25 @@ describe('AdminAuditPage', () => {
     render(<AdminAuditPage />)
     expect(screen.getByText('admin.policy.update')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Load more' })).toBeVisible()
+  })
+
+  it('shows who caused an entry, with the number for the filter', () => {
+    answer.data = [
+      { ...entry, id: 5, actor_user_id: 15, actor: { kind: 'user', name: 'Ann', email: 'ann@example.test' } },
+      { ...entry, id: 4, actor_user_id: 14, actor: { kind: 'deleted_user' } },
+      { ...entry, id: 3, actor_user_id: 13, actor: { kind: 'admin_api_key' } },
+      { ...entry, id: 2, actor: { kind: 'unknown' } },
+      { ...entry, id: 1 },
+    ]
+    render(<AdminAuditPage />)
+    const rows = screen.getAllByRole('listitem').map((row) => [...row.querySelectorAll('p, span')].map((part) => part.textContent!.replace(/ · [^·]*$/, '')).slice(1))
+    expect(rows).toEqual([
+      ['Ann', 'ann@example.test', 'user #15 · instance #1'],
+      ['Deleted user 14', 'instance #1'],
+      ['API key of the server administration', 'user #13 · instance #1'],
+      ['Unknown person', 'instance #1'],
+      ['System', 'instance #1'],
+    ])
   })
 
   it('filters by times on the clocks of the reader, but not by one that they skip', () => {

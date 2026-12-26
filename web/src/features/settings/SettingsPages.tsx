@@ -51,6 +51,7 @@ import { InstallGuide, SiteIconSettings, installationStatusInterval } from "./Si
 import { ProfilesSettings } from "./ProfilesSettings";
 import { LabelTip } from "./LabelTip";
 import type { Role } from "@/components/Sidebar";
+import { AuditActor, type ActorOfEntry } from '@/components/AuditActor'
 import { OtherZone } from '@/components/TimesIn'
 import { lowersRetention, retentionOptions, retentionPolicy, useInstanceConfig } from '@/lib/instanceConfig'
 import { retentionLabel } from '@/features/sites/SiteForm'
@@ -110,10 +111,8 @@ type AuditEntry = {
   target_type: string;
   target_id: number;
   created_at: string;
-  actor_user_id?: number;
-  actor?: { kind: string; name?: string; email?: string; prefix?: string };
-  metadata?: { changes?: unknown; impersonated_by?: number } | null;
-};
+  metadata?: { changes?: unknown } | null;
+} & ActorOfEntry;
 
 type AuditChange = { setting: string; old: unknown; new: unknown };
 
@@ -152,28 +151,6 @@ function AuditChangeLine({ change }: { change: AuditChange }) {
           {open ? t.showLess(change.setting) : t.showAll(change.setting)}
         </Button>
       ) : null}
-    </div>
-  );
-}
-
-function AuditActor({ entry }: { entry: AuditEntry }) {
-  const t = pagesSettingsSite.audit.actor;
-  const id = String(entry.actor_user_id ?? "");
-  const { kind, name, email, prefix } = entry.actor ?? {};
-  let first: ReactNode = kind === "system" ? t.system : "–";
-  let second: ReactNode = null;
-  if (kind === "user") [first, second] = [<bdi>{name || email}</bdi>, name ? <bdi>{email}</bdi> : null];
-  else if (kind === "api_key") [first, second] = [<bdi>{name}</bdi>, <>{t.apiKey} <code>{prefix}</code></>];
-  else if (kind === "not_member") first = t.notMember(id);
-  else if (kind === "deleted_user") first = t.deleted(id);
-  else if (kind === "admin_api_key") first = t.adminApiKey;
-  else if (kind === "unknown") first = t.unknown;
-  else if (kind === "system_or_deleted_api_key") first = t.systemOrDeletedKey;
-  return (
-    <div className="sm:min-w-40 wrap-anywhere">
-      <p>{first}</p>
-      {second ? <p className="text-xs text-muted-foreground">{second}</p> : null}
-      {entry.metadata?.impersonated_by ? <p className="text-xs text-muted-foreground">{t.signedInAs}</p> : null}
     </div>
   );
 }

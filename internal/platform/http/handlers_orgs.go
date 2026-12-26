@@ -11,6 +11,7 @@ import (
 
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/platform/store"
 )
 
 func (h *handler) createAPIKey(w http.ResponseWriter, r *http.Request) {
@@ -77,40 +78,19 @@ func (h *handler) listAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": entries, "next_cursor": nullableCursor(next)})
 }
 
-// auditActor says who caused an entry. Name and email are there only for a user whom the
-// members list shows, and name and prefix for a key that the list of API keys shows.
-type auditActor struct {
-	// user, not_member, deleted_user, admin_api_key, api_key, unknown, system, or system_or_deleted_api_key
-	Kind   string  `json:"kind"`
-	Name   *string `json:"name,omitempty"`
-	Email  *string `json:"email,omitempty"`
-	Prefix *string `json:"prefix,omitempty"`
-}
-
-// auditActorOf reads the actor of audit_log a. The entries of a deleted key have none any
-// more; only the time of the deletion tells them from those of the server. A failed sign-in and
-// a locked second factor are written without one: nobody proved who it was.
-const auditActorOf = `
-	case when a.actor_user_id is not null then
-		case when u.is_system then 'admin_api_key' when u.deleted_at is not null then 'deleted_user' when m.user_id is null then 'not_member' else 'user' end
-	when a.actor_key_id is not null then 'api_key'
-	when a.action in ('auth.login_failed','auth.totp_locked') then 'unknown'
-	when a.action <> 'api_key.erased' and a.created_at < (select max(created_at) from audit_log where org_id=$1 and action='api_key.erased') then 'system_or_deleted_api_key'
-	else 'system' end,
-	case when m.user_id is not null and u.deleted_at is null and not u.is_system then u.name else k.name end,
-	case when m.user_id is not null and u.deleted_at is null and not u.is_system then u.email end,
-	k.prefix`
+// Only a member is shown with name and email, as in the members list.
+var auditActorOf = store.AuditActorColumns("m.user_id is not null", "(select max(created_at) from audit_log where org_id=$1 and action='api_key.erased')")
 
 type auditResponse struct {
-	ID          int64           `json:"id"`
-	Actor       auditActor      `json:"actor"`
-	ActorUserID *int64          `json:"actor_user_id,omitempty"`
-	ActorKeyID  *int64          `json:"actor_key_id,omitempty"`
-	Action      string          `json:"action"`
-	TargetType  string          `json:"target_type"`
-	TargetID    int64           `json:"target_id"`
-	Metadata    json.RawMessage `json:"metadata"`
-	CreatedAt   time.Time       `json:"created_at"`
+	ID          int64            `json:"id"`
+	Actor       store.AuditActor `json:"actor"`
+	ActorUserID *int64           `json:"actor_user_id,omitempty"`
+	ActorKeyID  *int64           `json:"actor_key_id,omitempty"`
+	Action      string           `json:"action"`
+	TargetType  string           `json:"target_type"`
+	TargetID    int64            `json:"target_id"`
+	Metadata    json.RawMessage  `json:"metadata"`
+	CreatedAt   time.Time        `json:"created_at"`
 }
 
 type auditCursor struct {

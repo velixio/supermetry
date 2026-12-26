@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 
+import { AuditActor } from '@/components/AuditActor'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { LocalTimeInput } from '@/components/LocalTimeInput'
@@ -62,8 +63,12 @@ export function AdminAuditPage() {
       <ul ref={list} className="flex flex-col rounded-lg text-sm">
         {audit.data?.data.map((entry) => (
           <li key={entry.id} tabIndex={-1} className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg px-3 py-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-            <span className="font-medium">{entry.action}</span>
-            <span className="text-muted-foreground">{entry.actor_user_id
+            <div className="min-w-0">
+              <p className="font-medium wrap-anywhere">{entry.action}</p>
+              <AuditActor entry={entry} />
+            </div>
+            {/* The number of the user is what the filter takes. The name of a deleted user already has it. */}
+            <span className="text-muted-foreground">{entry.actor_user_id && entry.actor?.kind !== 'deleted_user'
               ? pagesAdmin.audit.entryWithActor(entry.actor_user_id, entry.target_type, entry.target_id, formatDate(entry.created_at))
               : pagesAdmin.audit.entry(entry.target_type, entry.target_id, formatDate(entry.created_at))}</span>
           </li>

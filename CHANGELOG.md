@@ -66,6 +66,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Metrics: a chosen metric is charted at once. Before, the aggregation became empty and the page showed an error until one was chosen.
 - Saved dashboards: on a narrow phone the page is no longer wider than the window in languages with long words, for example German. The button to edit the dashboard is an icon there.
 - Alerts: the severity and the subject of an incident, the description of a rule, the type of a channel and silenced deliveries are in the language of the dashboard. Before, some of their words were always in English.
+- The audit log of the instance administration shows who caused each entry, like that of an organization: the user with name and email address, a deleted user, the API key of the administration, or the system. Before, it had only the number of the user. The answer of the API has the new field `actor`.
 
 ## v0.2.0 (2026-12-25)
 
