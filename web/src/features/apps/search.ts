@@ -1,4 +1,4 @@
-import { resolveRange, type Period } from '@/lib/search'
+import { resolveRange, searchString, type Period } from '@/lib/search'
 import { dataApps } from '@/messages/dataApps'
 
 export const APP_PERIODS = ['today', '7d', '28d', '30d', '91d', '6mo', '12mo'] as const satisfies readonly Period[]
@@ -17,7 +17,7 @@ export type IssueSort = (typeof ISSUE_SORTS)[number]
 export type AppSearch = { period: Period; release?: string; environment?: string; platform?: string; process?: string }
 export type AppIssuesSearch = AppSearch & { status: IssueStatusTab; kind?: string; q?: string; query?: string; sort: IssueSort; offset?: number }
 
-const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 200) : undefined)
+export const text = (value: unknown): string | undefined => searchString(value).trim().slice(0, 200) || undefined
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined => list.find((item) => item === value)
 
 export function parseAppSearch(search: Record<string, unknown>): AppSearch {

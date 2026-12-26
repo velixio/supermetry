@@ -41,7 +41,7 @@ function errorMessage(error: unknown, fallback: string): string {
 export function ImportWizard({ siteId, orgId, timezone, search, onSearchChange, reviewTarget }: Props) {
   const { withReauth, reauthDialog } = useReauth()
   const [draft, setDraft] = useState<Draft>(() => {
-    const base = defaultDraft()
+    const base = defaultDraft(timezone)
     return search?.ga4 ? { ...base, ...loadDraft(siteId) } : base
   })
   const [step, setStep] = useState<WizardStep>(search?.import ? 'run' : 'source')
@@ -143,11 +143,11 @@ export function ImportWizard({ siteId, orgId, timezone, search, onSearchChange, 
     setUploadPercent(undefined)
     previewRun.reset()
     start.reset()
-    setDraft(defaultDraft())
+    setDraft(defaultDraft(timezone))
     onSearchChange?.({ import: undefined })
   }
 
-  const rangeInvalid = draft.mode === 'api' && rangeProblem(draft) !== null
+  const rangeInvalid = draft.mode === 'api' && rangeProblem(draft, timezone) !== null
 
   return (
     <section className="flex flex-col gap-5 rounded-lg bg-card p-4 text-card-foreground md:p-5" aria-labelledby="import-wizard-title">
@@ -162,7 +162,7 @@ export function ImportWizard({ siteId, orgId, timezone, search, onSearchChange, 
           onConnectGoogle={() => { setConnectError(undefined); connect.mutate() }}
           connecting={connect.isPending} connectError={connectError} ga4Outcome={ga4Outcome} />
       ) : null}
-      {step === 'range' ? <RangeStep draft={draft} onChange={patch} /> : null}
+      {step === 'range' ? <RangeStep timezone={timezone} draft={draft} onChange={patch} /> : null}
       {step === 'preview' ? (
         <PreviewStep
           timezone={timezone} preview={previewRun.data} loading={previewRun.isPending}

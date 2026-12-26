@@ -20,6 +20,12 @@ describe('replay URL search', () => {
     expect(parseReplaySearch(parseSearch(stringifySearch(parsed)))).toEqual(parsed)
   })
 
+  it.each(['true', 'false'])('searches for the word %s from the address', (word) => {
+    const address = stringifySearch(parseReplaySearch({ q: word }))
+    expect(parseReplaySearch(parseSearch(address)).q).toBe(word)
+    expect(parseReplaySearch(parseSearch(`?q=${word}`)).q).toBe(word)
+  })
+
   it('drops invalid and over-limit filter values', () => {
     const parsed = parseReplaySearch({
       q: 'x'.repeat(201), min_duration: -1, max_duration: 31_536_001,

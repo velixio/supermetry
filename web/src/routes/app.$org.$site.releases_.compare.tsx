@@ -1,14 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { ReleaseCompare } from '@/features/apps/ReleaseCompare'
-import { appSearchInput, parseAppSearch } from '@/features/apps/search'
+import { appSearchInput, parseAppSearch, text } from '@/features/apps/search'
 import { useSite } from '@/features/settings/routeContext'
 import { routePages } from '@/messages/routePages'
 
-const version = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 200) : undefined)
-
 export const Route = createFileRoute('/app/$org/$site/releases_/compare')({
-  validateSearch: (search: Record<string, unknown>) => ({ ...appSearchInput(search), a: version(search.a), b: version(search.b) }),
+  validateSearch: (search: Record<string, unknown>) => ({ ...appSearchInput(search), a: text(search.a), b: text(search.b) }),
   component: ReleaseCompareRoute,
 })
 
