@@ -196,6 +196,24 @@ func TestSiteExportLimitsEachWrite(t *testing.T) {
 	}
 }
 
+// endlessExporter is a real export between a first byte at once and a rest that
+// goes on far beyond the total time of the test. So that time always ends a
+// download that has begun and is not complete, however slow the machine or large
+// the buffers of the connection.
+type endlessExporter struct{ *siteexport.Exporter }
+
+func (e endlessExporter) Write(ctx context.Context, w io.Writer, site int32, from, to time.Time) error {
+	if _, err := w.Write([]byte{0}); err != nil {
+		return err
+	}
+	err := e.Exporter.Write(ctx, w, site, from, to)
+	rest := make([]byte, 64<<10)
+	for end := time.Now().Add(20 * time.Second); err == nil && time.Now().Before(end); {
+		_, err = w.Write(rest)
+	}
+	return err
+}
+
 // A client that reads slowly without stopping must not hold the place for hours.
 func TestSiteExportHasATotalTime(t *testing.T) {
 	pool := siteExportPool(t)
@@ -203,13 +221,16 @@ func TestSiteExportHasATotalTime(t *testing.T) {
 	log := captureLogs(t)
 	defer func(d time.Duration) { exportTotal = d }(exportTotal)
 	exportTotal = 2 * time.Second
-	server := httptest.NewServer(New(siteExportDeps(exporter)))
+	server := httptest.NewServer(New(siteExportDeps(endlessExporter{exporter})))
 	defer server.Close()
 	response, err := server.Client().Get(server.URL + siteExportURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", response.StatusCode)
+	}
 	start := time.Now()
 	for err == nil && time.Since(start) < 20*time.Second {
 		_, err = io.CopyN(io.Discard, response.Body, 4<<10)
