@@ -77,7 +77,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
             <div dir="ltr" className="h-64" role="img" aria-label={t.chartLabel}>
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart accessibilityLayer data={data.series}>
-                  <CartesianGrid yAxisId="count" vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid yAxisId="count" vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis yAxisId="count" allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                   <YAxis yAxisId="rate" orientation="right" domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />

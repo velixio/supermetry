@@ -60,7 +60,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
             <div dir="ltr" className="h-64" role="img" aria-label={t.activeUsers.chart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={chart}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                   <Tooltip {...tooltipStyles} />
