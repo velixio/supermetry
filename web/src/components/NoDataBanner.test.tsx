@@ -10,18 +10,22 @@ vi.mock('@/features/settings/privateApi', async (importOriginal) => ({
   privateRequest,
 }))
 
+import { EmptyState } from './EmptyState'
 import { DashboardNoDataBanner, NoDataBanner } from './NoDataBanner'
 import { renderWithRouter } from '@/test/renderWithRouter'
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   privateRequest.mockReset()
 })
 
-function renderBanner(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderBanner(canManage = true, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   renderWithRouter(
     <QueryClientProvider client={client}>
-      <DashboardNoDataBanner siteId={7} orgId={3} href="/app/acme/docs/settings/installation" />
+      <DashboardNoDataBanner canManage={canManage} siteId={7} orgId={3} href="/app/acme/docs/settings/installation">
+        <EmptyState />
+      </DashboardNoDataBanner>
     </QueryClientProvider>,
   )
   return client
@@ -40,16 +44,86 @@ describe('NoDataBanner', () => {
     renderBanner()
     await waitFor(() => expect(privateRequest).toHaveBeenCalled())
     expect(screen.queryByRole('link', { name: 'View installation steps' })).not.toBeInTheDocument()
+    expect(privateRequest).toHaveBeenCalledTimes(1)
   })
 
-  it('flips to a confirmation and refreshes the dashboard when the first event lands', async () => {
-    privateRequest.mockResolvedValueOnce({ install_status: 'waiting' })
+  it('keeps the installation notice and range advice for completed imports', async () => {
+    privateRequest.mockResolvedValueOnce({ install_status: 'waiting' }).mockResolvedValueOnce([{ status: 'completed' }])
     const client = renderBanner()
     expect(await screen.findByRole('link', { name: 'View installation steps' })).toBeVisible()
+    await waitFor(() => expect(client.getQueryState(['site-imports', 7])?.status).toBe('success'))
+    expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
+  })
+
+  it('does not request imports for a viewer', async () => {
+    privateRequest.mockResolvedValueOnce({ install_status: 'waiting' })
+    renderBanner(false)
+    expect(await screen.findByRole('link', { name: 'View installation steps' })).toBeVisible()
+    expect(privateRequest).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
+  })
+
+  it('keeps range advice on import failure without retrying or showing an error', async () => {
+    privateRequest.mockResolvedValueOnce({ install_status: 'waiting' }).mockRejectedValueOnce(new Error('Failed'))
+    const client = renderBanner(true, new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } }))
+    await waitFor(() => expect(client.getQueryState(['site-imports', 7])?.status).toBe('error'))
+    expect(privateRequest).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
+  })
+
+  async function firstEvent() {
+    let resolveImports!: () => void
+    const imports = new Promise<never[]>(resolve => { resolveImports = () => resolve([]) })
+    privateRequest.mockResolvedValueOnce({ install_status: 'waiting' }).mockReturnValueOnce(imports)
+    const client = renderBanner()
+    expect(await screen.findByRole('link', { name: 'View installation steps' })).toBeVisible()
+    expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
+    resolveImports()
+    expect(await screen.findByText('Waiting for the first event')).toBeVisible()
+    expect(screen.queryByText('Widen the range or remove a filter.')).toBeNull()
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     privateRequest.mockResolvedValue({ install_status: 'receiving' })
     await act(async () => { await client.refetchQueries({ queryKey: ['tracking-status', 7] }) })
     expect(await screen.findByText('Your first event arrived. The dashboard is live.')).toBeVisible()
+    expect(screen.getByText('Waiting for the first event')).toBeVisible()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stats', 7] })
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    return { client, invalidate }
+  }
+
+  it('refreshes every five seconds until this project has visitors', async () => {
+    const { client, invalidate } = await firstEvent()
+    const body = { metrics: ['visitors'] }
+    act(() => {
+      client.setQueryData(['stats', 8, body], { totals: { visitors: 1 } })
+      client.setQueryData(['stats', 7, body], { totals: { visitors: 0 } })
+      vi.advanceTimersByTime(9999)
+    })
+    expect(invalidate).toHaveBeenCalledTimes(2)
+    act(() => vi.advanceTimersByTime(1))
+    expect(invalidate).toHaveBeenCalledTimes(3)
+    act(() => { client.setQueryData(['stats', 7, body], { totals: { visitors: 1 } }) })
+    expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
+    act(() => vi.advanceTimersByTime(30_000))
+    expect(invalidate).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops refreshing after thirty seconds even without visitors', async () => {
+    const { invalidate } = await firstEvent()
+    act(() => vi.advanceTimersByTime(29_999))
+    expect(screen.getByText('Waiting for the first event')).toBeVisible()
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(invalidate).toHaveBeenCalledTimes(7)
+  })
+
+  it('cancels refreshes on unmount', async () => {
+    const { invalidate } = await firstEvent()
+    cleanup()
+    vi.advanceTimersByTime(30_000)
+    expect(invalidate).toHaveBeenCalledTimes(1)
   })
 })

@@ -13,6 +13,15 @@ vi.mock('@/lib/stats', () => ({ useStats }))
 import { JourneysPage } from './JourneysPage'
 
 describe('JourneysPage', () => {
+  it('loads the app report without requesting page suggestions', () => {
+    useStats.mockClear()
+    useJourneyReport.mockReturnValue({ isPending: true })
+    const view = render(<JourneysPage app siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} direction="start" path="" steps={3} onControlsChange={vi.fn()} />)
+    expect(useJourneyReport).toHaveBeenCalled()
+    expect(useStats).not.toHaveBeenCalled()
+    view.unmount()
+  })
+
   it('uses top pages for the picker and renders the report flow', () => {
     useStats.mockReturnValue({
       data: { rows: [{ page: '/pricing', visitors: 8 }] },

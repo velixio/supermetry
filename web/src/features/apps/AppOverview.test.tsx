@@ -50,7 +50,7 @@ describe('AppOverview', () => {
   it('lists the deploys shown as markers on the chart', async () => {
     mock(overview())
     renderWithQuery(<AppOverview {...props} />)
-    expect(await screen.findByRole('list', { name: 'Deploys' })).toHaveTextContent('1.2.0 2026-11-14 · production')
+    expect(await screen.findByRole('list', { name: 'Deploys' })).toHaveTextContent('1.2.0 Nov 14, 2026 · production')
   })
 
   it('keeps the filters and offers another try when the server refuses the overview', async () => {

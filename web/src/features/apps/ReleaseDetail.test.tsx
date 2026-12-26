@@ -38,7 +38,7 @@ describe('ReleaseDetail', () => {
     renderWithQuery(<ReleaseDetail {...props} release="1.1.0" />)
     expect(await screen.findByRole('img', { name: 'Adoption and crash-free sessions per day' })).toBeInTheDocument()
     const deploys = screen.getByRole('list', { name: 'Deploys' })
-    expect(deploys).toHaveTextContent('2026-11-13')
+    expect(deploys).toHaveTextContent('Nov 13, 2026')
     expect(deploys).toHaveTextContent('production')
     expect(screen.getByRole('link', { name: 'Null cart' })).toHaveAttribute('href', '/app/acme/desk/issues/5')
     expect(screen.getByText('No regressions.')).toBeInTheDocument()

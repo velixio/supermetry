@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { safeGitHubUrl } from './format'
+import { switchLocale } from '@/lib/i18n'
+import { formatDay, safeGitHubUrl, timeInZone } from './format'
+
+it('keeps calendar days fixed and converts instants to the project zone in the selected language', async () => {
+  await switchLocale('de')
+  try {
+    expect(formatDay('2026-12-26')).toBe('26. Dez. 2026')
+    expect(timeInZone('2026-12-26T22:00:00Z', 'Asia/Kathmandu')).toBe('27.12.2026, 03:45:00')
+  } finally {
+    await switchLocale('en')
+  }
+})
 
 describe('safeGitHubUrl', () => {
   it('accepts https github.com links only', () => {

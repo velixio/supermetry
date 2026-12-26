@@ -12,7 +12,7 @@ export const en = {
     appRetention: 'Keep data for',
     createApp: 'Create app',
     projectName: 'Project name',
-    createProject: 'Create project',
+    createProject: 'Add project',
     viewsNote: 'views, not unique visitors',
     noCountryNote: 'GitHub and other image proxies hide the country, so their views have none.',
   },

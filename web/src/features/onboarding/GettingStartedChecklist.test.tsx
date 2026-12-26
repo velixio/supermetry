@@ -27,6 +27,15 @@ function mockFacts({ install = 'waiting', goals = 0, members = 1, invites = 0, k
 const props = { orgId: 1, orgSlug: 'acme', siteId: 7, siteSlug: 'example', userId: 5, canManage: true }
 
 describe('GettingStartedChecklist', () => {
+  it('keeps only the setup link when waiting for the first event', async () => {
+    mockFacts({})
+    await renderWithRouter(<GettingStartedChecklist {...props} fallback={<a href="/install">Fallback</a>} />)
+    expect(await screen.findByRole('link', { name: 'Open install steps' })).toHaveAttribute('href', '/app/acme/example/settings/installation')
+    expect(screen.queryByText('Fallback')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss getting started checklist' }))
+    expect(screen.getByRole('link', { name: 'Fallback' })).toBeVisible()
+  })
+
   beforeEach(() => { window.localStorage.clear(); vi.clearAllMocks() })
   afterEach(cleanup)
 

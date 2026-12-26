@@ -41,7 +41,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
   if (active.isError) return <PageContainer>{header}<ErrorState level="page" detail={active.error.message} onRetry={() => void active.refetch()} /></PageContainer>
   const data = active.data
   const last = data.series.at(-1)
-  const chart = data.series.map((point) => ({ ...point, day: formatDay(point.day) }))
+  const chart = data.series
   const newInstalls = data.new_installs.reduce((sum, item) => sum + item.count, 0)
   return (
     <PageContainer>
@@ -61,9 +61,9 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={chart}>
                   <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                  <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
+                  <XAxis tickFormatter={formatDay} dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
-                  <Tooltip {...tooltipStyles} />
+                  <Tooltip labelFormatter={formatDay} {...tooltipStyles} />
                   <Line dataKey="dau" name={t.activeUsers.dau} stroke="var(--chart-1)" dot={false} />
                   <Line dataKey="wau" name={t.activeUsers.wau} stroke="var(--chart-2)" dot={false} />
                   <Line dataKey="mau" name={t.activeUsers.mau} stroke="var(--chart-3)" dot={false} />

@@ -117,11 +117,11 @@ export const ui = {
     account: 'Account',
     admin: 'Admin',
     segments: {
-      sites: 'Projects', health: 'Health', settings: 'Settings', dashboard: 'Dashboard',
+      sites: 'Projects', health: 'Data health', settings: 'Settings', dashboard: 'Dashboard',
       events: 'Events', sessions: 'Sessions', realtime: 'Realtime', replays: 'Replays',
       replay: 'Replay', journeys: 'Journeys', retention: 'Retention', profiles: 'Profiles',
       cohorts: 'Cohorts', heatmaps: 'Heatmaps', vitals: 'Web vitals', funnels: 'Funnels',
-      goals: 'Goals', revenue: 'Revenue', links: 'Links', pixel: 'Pixel', general: 'General',
+      goals: 'Goals', revenue: 'Revenue', links: 'Links and pixels', pixel: 'Pixel', general: 'General',
       alerts: 'Alerts', installation: 'Installation', integrations: 'Integrations',
       imports: 'Imports', reports: 'Reports', shares: 'Shares', tracking: 'Tracking',
       members: 'Members', invites: 'Invites', audit: 'Audit log', api: 'API',

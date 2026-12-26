@@ -84,7 +84,7 @@ export const pagesSiteSites = {
     noAccessTitle: 'No organization access',
     noAccessDescription: 'Ask an organization owner for an invitation. Your account settings are available from the Account menu.',
     measureDescription: 'Choose web analytics or count views where JavaScript cannot run.',
-    createProject: 'Create project',
+    createProject: 'Add project',
     skip: 'Skip for now',
   },
   appKey: {

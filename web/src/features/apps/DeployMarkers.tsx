@@ -1,5 +1,6 @@
 import { ReferenceLine } from 'recharts'
 
+import { fmt } from '@/lib/format'
 import { appsCore } from '@/messages/appsCore'
 
 import type { AppDeployRow } from './api'
@@ -53,7 +54,7 @@ export function DeployList({ deploys, timezone }: { deploys: readonly AppDeployR
       {deploys.map((deploy) => (
         <li key={deploy.id} className="wrap-anywhere">
           <span aria-hidden className="me-1 inline-block h-3 w-0.5 bg-chart-5 align-middle" />
-          <span className="font-medium text-foreground">{deploy.release}</span> {dayInZone(deploy.at, timezone)}
+          <span className="font-medium text-foreground">{deploy.release}</span> {fmt.date(deploy.at, timezone)}
           {deploy.environment ? ` · ${deploy.environment}` : ''}
           {deploy.name ? ` · ${deploy.name}` : ''}
         </li>

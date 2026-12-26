@@ -48,7 +48,7 @@ describe('deploy markers', () => {
 
   it('lists deploys as text and renders nothing for none', () => {
     const { container, rerender } = render(<DeployList deploys={[deploy(1, '2026-11-15T10:00:00Z')]} timezone="UTC" />)
-    expect(screen.getByRole('list', { name: 'Deploys' })).toHaveTextContent('1.1.0 2026-11-15 · production')
+    expect(screen.getByRole('list', { name: 'Deploys' })).toHaveTextContent('1.1.0 Nov 15, 2026 · production')
     rerender(<DeployList deploys={[]} timezone="UTC" />)
     expect(container).toBeEmptyDOMElement()
   })
