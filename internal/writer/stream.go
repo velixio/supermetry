@@ -103,10 +103,11 @@ type stream[T any] struct {
 	unplaced map[string]int // rows left out because of their partition
 
 	storing, making trouble
-	tries           *dbretry.Tries // set when the stop begins
-	unmade          error          // why the last round did not make all partitions
-	retry           time.Duration  // the pause after errDayClosing for the held rows
-	overflow        func() int     // limits what collects elsewhere while nothing can be stored
+	waiting         context.Context // of try while it runs
+	tries           *dbretry.Tries  // set when the stop begins
+	unmade          error           // why the last round did not make all partitions
+	retry           time.Duration   // the pause after errDayClosing for the held rows
+	overflow        func() int      // limits what collects elsewhere while nothing can be stored
 }
 
 // round is one attempt to make partitions.
@@ -448,6 +449,8 @@ func (s *stream[T]) attempt(ctx context.Context, operation func(context.Context)
 // day that is being closed is no trouble: that is left to the caller, which goes on
 // with other rows.
 func (s *stream[T]) try(waitCtx, attemptCtx context.Context, operation func(context.Context) error) error {
+	s.waiting = waitCtx
+	defer func() { s.waiting = nil }()
 	backoff := initialBackoff
 	for {
 		err := s.attempt(attemptCtx, operation)
@@ -481,6 +484,14 @@ func (s *stream[T]) fails(err error) {
 		s.storing.goesOn(health.WriterPermission, err)
 	} else if s.storing.lasts() >= problemPatience {
 		s.storing.goesOn(health.WriterDatabase, err)
+	}
+}
+
+// asks is fails for an attempt that goes on, because the outcome of its commit is not known
+// yet. See dbretry.Once.
+func (s *stream[T]) asks(err error) {
+	if s.waiting != nil && s.waiting.Err() == nil {
+		s.fails(err)
 	}
 }
 

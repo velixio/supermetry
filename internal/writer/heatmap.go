@@ -208,7 +208,7 @@ func (w *Writer) upsertHeatmaps(ctx context.Context, cells map[heatmapCell]int32
 	if pool == nil {
 		return errors.New("writer: database pool is nil")
 	}
-	return dbretry.Once{Pool: pool, What: "heatmap cells"}.Do(ctx, w.working(ctx), func(ctx context.Context, tx pgx.Tx) (*dbretry.Sample, error) {
+	return dbretry.Once{Pool: pool, What: "heatmap cells", Asking: w.heatmapRows.asks}.Do(ctx, w.working(ctx), func(ctx context.Context, tx pgx.Tx) (*dbretry.Sample, error) {
 		if _, err := tx.Exec(ctx, `create temporary table heatmap_cells_stage (like heatmap_cells including defaults) on commit drop`); err != nil {
 			return nil, err
 		}
