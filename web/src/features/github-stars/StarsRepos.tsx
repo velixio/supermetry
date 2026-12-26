@@ -11,7 +11,8 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { mainGithubStars } from '@/messages/mainGithubStars'
 import { uiFlows } from '@/messages/uiFlows'
-import { ErrorLine, formatDate } from '@/features/admin/AdminCommon'
+import { ErrorLine } from '@/features/admin/AdminCommon'
+import { fmt } from '@/lib/format'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { focusInstead, focusPageTitle } from '@/lib/returnFocus'
 import {
@@ -254,8 +255,8 @@ export function RepoPanel({ repo, onReveal, onRemoved }: { repo: StarsRepo; onRe
   return (
     <section aria-label={t.statusTitle(repo.repo)} className="flex min-w-0 flex-col gap-3 rounded-lg bg-card p-3">
       <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-        <div><dt className="inline text-muted-foreground">{t.lastWebhook}: </dt><dd className="inline">{repo.last_webhook_at ? formatDate(repo.last_webhook_at) : t.neverWebhook}</dd></div>
-        <div><dt className="inline text-muted-foreground">{t.lastSync}: </dt><dd className="inline">{repo.last_reconcile_at ? formatDate(repo.last_reconcile_at) : t.neverSynced}</dd></div>
+        <div><dt className="inline text-muted-foreground">{t.lastWebhook}: </dt><dd className="inline">{repo.last_webhook_at ? fmt.dateTime(repo.last_webhook_at, repo.time_zone) : t.neverWebhook}</dd></div>
+        <div><dt className="inline text-muted-foreground">{t.lastSync}: </dt><dd className="inline">{repo.last_reconcile_at ? fmt.dateTime(repo.last_reconcile_at, repo.time_zone) : t.neverSynced}</dd></div>
         <div><dt className="inline text-muted-foreground">{t.repoTimeZone}: </dt><dd className="inline">{repo.time_zone}</dd></div>
         {canManage ? <div><dt className="inline text-muted-foreground">{t.webhookUrl}: </dt><dd className="inline break-all">{repo.webhook_url}</dd></div> : null}
       </dl>

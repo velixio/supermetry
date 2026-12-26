@@ -38,6 +38,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Search text that looks like JSON, for example `[1]` or `{}`, stays in the address of the page. Before, it was lost.
 - API keys: the details show when a key ends, was made and was last used with the time, and say that it is UTC. Before, they had only the date, so east of UTC a key seemed to end later or earlier than it does. The list also gives the time of the last use.
 - Charts of GitHub stars, App Monitoring, web vitals and pixels: the grid lines are as quiet in dark mode as in the other charts.
+- GitHub stars: star events, GitHub Trending, the last webhook, the last sync and the last update are in the time zone of the repository, as in the chart and on the pages of projects. The pages name the zone when the browser has another one.
 
 ## v0.2.0 (2026-12-25)
 
