@@ -4304,6 +4304,7 @@
   "serverErrors.replay_old_storage_changed": "Questo archivio non è più in uso come vecchio archivio. Ricarica la pagina.",
   "serverErrors.replay_old_storage_used": "Ci sono ancora file dell’ultimo spostamento nel vecchio archivio. Scegli prima «Non usare più il vecchio archivio» oppure riporta lì i file.",
   "serverErrors.replay_move_running": "Le registrazioni sono ancora in fase di spostamento verso l’archiviazione salvata in precedenza. Attendi la fine oppure scegli «Lascia dove sono»: il resto rimane allora nella vecchia archiviazione.",
+  "serverErrors.replay_storage_unavailable": "Al momento non è possibile raggiungere lo spazio di archiviazione delle registrazioni. Riprova tra qualche minuto.",
   "serverErrors.replay_needs_account": "Serve un account per salvare le registrazioni.",
   "serverErrors.address_taken": "Questo nome breve è già in uso.",
   "serverErrors.project_not_web": "È disponibile solo per i siti web.",

@@ -182,6 +182,8 @@ type Deps struct {
 		Write(context.Context, io.Writer, int32, time.Time, time.Time) error
 	}
 	ReplayStore replay.BlobStore
+	// ReplayOpenWait is how long that store may take until the first bytes of a file; 0 is 30 seconds.
+	ReplayOpenWait time.Duration
 	// Mail serves the instance admin Email (SMTP) screen. Nil answers 404.
 	Mail EmailSettings
 	// AppReads bounds the App Monitoring reads. The MCP tools must share it. Nil

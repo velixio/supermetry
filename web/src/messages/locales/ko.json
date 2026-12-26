@@ -4304,6 +4304,7 @@
   "serverErrors.replay_old_storage_changed": "이 저장소는 더 이상 이전 저장소로 사용되지 않습니다. 페이지를 새로고침하세요.",
   "serverErrors.replay_old_storage_used": "마지막 이동의 파일이 아직 이전 저장소에 있습니다. 먼저 “이전 저장소 사용 중지”를 선택하거나 파일을 그곳으로 다시 옮기세요.",
   "serverErrors.replay_move_running": "녹화를 이전에 저장한 스토리지로 아직 옮기는 중입니다. 끝날 때까지 기다리거나 “그대로 두기”을(를) 선택하세요. 그러면 나머지는 기존 스토리지에 남습니다.",
+  "serverErrors.replay_storage_unavailable": "지금은 녹화 저장소에 연결할 수 없습니다. 몇 분 후 다시 시도하세요.",
   "serverErrors.replay_needs_account": "녹화를 저장하려면 계정이 필요합니다.",
   "serverErrors.address_taken": "이 짧은 이름은 이미 사용 중입니다.",
   "serverErrors.project_not_web": "웹사이트에서만 사용할 수 있습니다.",

@@ -13,11 +13,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/dbretry"
 )
 
 const (
 	defaultReportFlush = 30 * time.Second
 	maxReportKeys      = 20_000
+	reportStopLimit    = 10 * time.Second // for the last flush, when the stop does not name one
 )
 
 type reportKey struct {
@@ -127,9 +130,9 @@ func (c *ClientReports) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			final, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if err := c.Flush(final); err != nil {
+			work, end := dbretry.Outlast(ctx, reportStopLimit)
+			defer end()
+			if err := dbretry.LastWrite(work, "client reports", c.Flush); err != nil {
 				slog.Error("client report final flush failed", "error", err)
 			}
 			return nil

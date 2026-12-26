@@ -93,6 +93,7 @@ export const serverErrors = {
   replay_old_storage_changed: 'This storage is not in use as the old one any more. Load the page again.',
   replay_old_storage_used: 'Files of the last move are still in the old storage. Choose “Stop using the old storage” first, or move the files back there.',
   replay_move_running: 'The recordings are still being moved to the storage you saved before. Wait until that is finished, or choose “Leave in place”: then the rest stays in the old storage.',
+  replay_storage_unavailable: 'The storage for recordings cannot be reached at the moment. Try again in a few minutes.',
   replay_needs_account: 'You need an account to save recordings.',
   address_taken: 'This short name is already in use.',
   project_not_web: 'This is only available for websites.',

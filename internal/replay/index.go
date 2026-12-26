@@ -18,13 +18,14 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/dbretry"
 	"supermetry/internal/outage"
 )
 
 const (
 	indexBufferSize      = 4096
 	indexFlushTimeout    = 10 * time.Second
-	indexShutdownTimeout = 10 * time.Second
+	indexShutdownTimeout = 10 * time.Second // when the stop does not name one
 	// indexBatchSize keeps a statement below PostgreSQL's limit of 65,535 values.
 	indexBatchSize = 1000
 	// maxWaitingReplays is how many visits with a recording can wait for the
@@ -151,7 +152,7 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 			err := w.flush(flushCtx, pending)
 			cancel()
 			if ctx.Err() != nil {
-				return w.shutdown(pending, started)
+				return w.shutdown(ctx, pending, started)
 			}
 			if err != nil {
 				trouble.Failed(err, "waiting", len(pending))
@@ -172,7 +173,7 @@ func (w *IndexWriter) Run(ctx context.Context) error {
 				startsChecked = now
 			}
 		case <-ctx.Done():
-			return w.shutdown(pending, started)
+			return w.shutdown(ctx, pending, started)
 		}
 	}
 }
@@ -646,18 +647,22 @@ bytes = replay_sessions.bytes + EXCLUDED.bytes,
 pages = replay_sessions.pages + EXCLUDED.pages,
 trigger = COALESCE(EXCLUDED.trigger, replay_sessions.trigger),
 profile_id = COALESCE(EXCLUDED.profile_id, replay_sessions.profile_id)`)
-	if _, err := w.pool.Exec(ctx, query.String(), args...); err != nil {
+	if err := dbretry.Add(ctx, w.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, query.String(), args...)
+		return err
+	}); err != nil {
 		return fmt.Errorf("upsert replay index batch: %w", err)
 	}
 	return nil
 }
 
-func (w *IndexWriter) shutdown(pending map[indexKey]indexRow, started map[indexKey]sessionStart) error {
+func (w *IndexWriter) shutdown(ctx context.Context, pending map[indexKey]indexRow, started map[indexKey]sessionStart) error {
 	w.stopAccepting()
 	w.drain(pending, started)
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), indexShutdownTimeout)
-	defer cancel()
-	if err := w.flush(shutdownCtx, pending); err != nil {
+	work, end := dbretry.Outlast(ctx, indexShutdownTimeout)
+	defer end()
+	// flush takes out of pending what is stored.
+	if err := dbretry.LastWrite(work, "entries of recordings", func(ctx context.Context) error { return w.flush(ctx, pending) }); err != nil {
 		return fmt.Errorf("flush replay index at shutdown: %w", err)
 	}
 	if len(pending) > 0 {

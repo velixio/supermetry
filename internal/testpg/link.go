@@ -24,6 +24,7 @@ type Link struct {
 	cuts int
 	off  bool // the database stays away after the cut
 	mute []byte
+	late bool       // the message at mute still reaches the database
 	told func()     // called once when a connection falls silent at mute
 	soon bool       // the database notices the next silent connection as keepalives would
 	lost []net.Conn // silent ones that the client has closed; the database does not know it
@@ -106,6 +107,13 @@ func (l *Link) SilenceAt(message []byte) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.mute = message
+}
+
+// SilenceAfter is SilenceAt, but message still reaches the database: only the answer vanishes.
+func (l *Link) SilenceAfter(message []byte) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.mute, l.late = message, true
 }
 
 // WhenSilent calls told once, when the connection that SilenceAt waits for falls silent.
@@ -212,6 +220,10 @@ func (c *linkedConn) Write(p []byte) (int, error) {
 	}
 	if c.l.mute != nil && bytes.Contains(p, c.l.mute) {
 		c.l.mute = nil
+		if c.l.late {
+			c.l.late = false
+			_, _ = c.Conn.Write(p)
+		}
 		c.silence()
 		if c.l.told != nil {
 			c.l.told()

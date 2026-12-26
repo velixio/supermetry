@@ -1606,6 +1606,7 @@ paths:
               schema: { type: string, format: binary }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/private/sites/{site_id}/replays/css/{hash}:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
@@ -1623,6 +1624,7 @@ paths:
               schema: { type: string, format: binary }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/private/sites/{site_id}/replay-settings:
     parameters:
       - $ref: '#/components/parameters/SitePathID'

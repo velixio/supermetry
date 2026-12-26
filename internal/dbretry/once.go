@@ -149,5 +149,12 @@ func (e *commitError) Error() string {
 	return "commit: " + e.cause.Error()
 }
 
+// Unanswered reports whether err leaves open if a transaction was committed, so that
+// its rows may be stored.
+func Unanswered(err error) bool {
+	var commit *commitError
+	return errors.As(err, &commit) && commit.open
+}
+
 // Unwrap adds what Blame takes for the fault of the database, whatever the cause is.
 func (e *commitError) Unwrap() []error { return []error{e.cause, context.Canceled} }

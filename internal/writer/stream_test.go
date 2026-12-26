@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"math/rand/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dbretry"
 	"supermetry/internal/health"
 	"supermetry/internal/session"
 	"supermetry/internal/testpg"
@@ -345,6 +347,48 @@ func TestAStopDoesNotWaitForAPermission(t *testing.T) {
 				health.SetWriterProblem(rows, health.WriterFine)
 			}
 		})
+	}
+}
+
+// When the stop begins, the database is away, and a partition is missing too. The rows are
+// stored when it is back in time, although the first attempts to make the partition failed.
+func TestAStopWaitsForThePartitionWhileTheDatabaseIsAway(t *testing.T) {
+	recordLog(t)
+	synctest.Test(t, func(t *testing.T) {
+		w := New(nil, nil, 10, 20*time.Millisecond, time.Hour)
+		for id := range int64(3) {
+			w.Enqueue(Event{SessionID: id})
+		}
+		var began time.Time
+		away := func() bool { return began.IsZero() || time.Since(began) < 25*time.Second }
+		made := false
+		w.eventRows.create = func(context.Context, partition) error {
+			if away() {
+				return io.EOF
+			}
+			made = true
+			return nil
+		}
+		ctx, stop := context.WithCancelCause(t.Context())
+		w.running = ctx
+		time.AfterFunc(time.Minute, func() {
+			began = time.Now()
+			stop(dbretry.StopBy(began.Add(32 * time.Second)))
+		})
+		stored := 0
+		err := w.runEvents(ctx, func(_ context.Context, rows []Event) error {
+			if !made {
+				return errNoPartition
+			}
+			stored += len(rows)
+			return nil
+		})
+		if took := time.Since(began); err != nil || stored != 3 || took > 30*time.Second {
+			t.Errorf("stored %d of 3 after %s, %v", stored, took, err)
+		}
+	})
+	for _, rows := range []string{"event rows", "event rows without a partition"} {
+		health.SetWriterProblem(rows, health.WriterFine)
 	}
 }
 
