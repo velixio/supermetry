@@ -389,7 +389,7 @@ func (h *handler) getReplaySettings(w http.ResponseWriter, r *http.Request) {
 func (h *handler) putReplaySettings(w http.ResponseWriter, r *http.Request) {
 	// Changing replay settings can start recording visitors, so only site
 	// managers may do it; viewers and editors keep read access.
-	_, site, ok := h.sitePrincipal(w, r, authz.ActionSiteEdit, authz.RoleOwner, authz.RoleAdmin)
+	principal, site, ok := h.sitePrincipal(w, r, authz.ActionSiteEdit, authz.RoleOwner, authz.RoleAdmin)
 	if !ok {
 		return
 	}
@@ -413,7 +413,14 @@ func (h *handler) putReplaySettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	encoded, _ := json.Marshal(in)
-	if err := store.SetSiteReplaySettings(r.Context(), h.deps.Store, site.OrgID, site.ID, encoded); err != nil {
+	err = h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
+		stored, err := store.SetSiteReplaySettings(r.Context(), tx, site.OrgID, site.ID, encoded)
+		if err != nil {
+			return err
+		}
+		return replay.AuditSettings(r.Context(), tx, principal, site.ID, stored, in)
+	})
+	if err != nil {
 		serviceError(w, err)
 		return
 	}
