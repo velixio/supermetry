@@ -82,6 +82,7 @@
   ["replay_storage_locked", "a replay storage setting is locked by the environment"],
   ["replay_same_place", "the recordings cannot be moved: the new place is the same as the old one, or one is inside the other"],
   ["replay_place_unknown", "the recordings cannot be moved: the server cannot tell whether the new place is another one"],
+  ["replay_old_files_changed", "the number of files that are not in the new storage has changed: load the page again"],
   ["replay_old_storage_changed", "this storage is not in use as the old one any more: load the page again"],
   ["replay_move_running", "the recordings are still being moved to the storage saved before: wait until that is finished, or leave them in place"],
   ["replay_old_storage_used", "files of the last move are still in the old storage: choose \"Stop using the old storage\" first"],

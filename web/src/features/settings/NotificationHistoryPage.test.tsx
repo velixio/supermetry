@@ -62,7 +62,9 @@ describe('NotificationHistoryPage', () => {
   it('labels suppressed and PagerDuty rows, and shows the incidents of a filtered rule', () => {
     render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{ alertId: 8 }} onFilters={() => undefined} />)
     expect(screen.getByText('suppressed')).toBeVisible()
-    expect(screen.getByText('Silenced')).toBeVisible()
+    const silenced = screen.getByText('Silenced').closest('li')!
+    // Only the reason that a person wrote, without the word of the server.
+    expect(within(silenced).getByText('deploy')).toBeVisible()
     expect(screen.getAllByText('Suppressed').length).toBeGreaterThan(0)
     expect(screen.getAllByText('PagerDuty', { selector: 'span' })).toHaveLength(2)
     const incidents = screen.getByRole('list', { name: 'Incidents' })

@@ -18,7 +18,8 @@ const root = import.meta.dir + "/../../../tracker";
 const tracker = await Bun.file(root + "/tracker.full.min.js").text();
 
 function fixture(pathname: string): Response {
-  const replayConsent = pathname === "/consent-always" ? "always" : "never";
+  const consentRequired = pathname.startsWith("/consent-required");
+  const replayConsent = pathname.endsWith("always") ? "always" : consentRequired ? "auto" : "never";
   const hugeDOM = pathname === "/trigger/huge" ? `<div>${"large-dom-text".repeat(440_000)}</div>` : "";
   const largeCSS = pathname.startsWith("/full/css")
     ? `<style>${Array.from({ length: 8_000 }, (_, index) => `.fixture-${index}{color:#123456;background:#abcdef}`).join("")}</style>`
@@ -29,7 +30,7 @@ function fixture(pathname: string): Response {
       <input id="password" type="password">
       <input id="card" autocomplete="cc-number">
       <input id="ordinary" type="text">
-      <script data-site="abc123def456" data-allow-localhost data-replay="${replayConsent}" src="/tracker.js"></script>
+      <script data-site="abc123def456" data-allow-localhost data-replay="${replayConsent}"${consentRequired ? ` data-consent="required"` : ""} src="/tracker.js"></script>
       <p id="ready">${pathname}</p>
     </body></html>`, { headers: { "Content-Type": "text/html" } });
 }
@@ -116,6 +117,6 @@ async function answer(request: Request): Promise<Response> {
     settings = await request.json() as typeof settings;
     return new Response(null, { status: 204 });
   }
-  if (["/full", "/full/masked", "/full/css", "/full/css-fail", "/trigger", "/save-data", "/consent-always", "/trigger/manual-off", "/trigger/url-spa", "/trigger/huge"].includes(url.pathname)) return fixture(url.pathname);
+  if (["/full", "/full/masked", "/full/css", "/full/css-fail", "/trigger", "/save-data", "/consent-always", "/consent-required", "/consent-required/always", "/consent-required/trigger", "/trigger/manual-off", "/trigger/url-spa", "/trigger/huge"].includes(url.pathname)) return fixture(url.pathname);
   return new Response("not found", { status: 404 });
 }

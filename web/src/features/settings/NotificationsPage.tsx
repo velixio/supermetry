@@ -51,8 +51,8 @@ export function NotificationsPage({ orgId, canManage = true }: { orgId: number; 
           <li className="flex flex-wrap items-center justify-between gap-3 py-3" key={channel.id}>
             <div>
               <h2 className="text-sm font-medium">{channel.name}</h2>
-              <p className="text-sm capitalize text-muted-foreground">
-                {channel.kind}{channel.config.recipients?.length ? ` · ${channel.config.recipients.join(', ')}` : ''}
+              <p className="text-sm text-muted-foreground">
+                {t.common.channelKind[channel.kind]}{channel.config.recipients?.length ? ` · ${channel.config.recipients.join(', ')}` : ''}
                 {channel.config.chat_id ? ` · ${channel.config.chat_id}` : ''}
                 {channel.config.configured ? t.channels.configured : ''} · {channel.enabled ? t.common.enabled : t.common.disabled}
               </p>

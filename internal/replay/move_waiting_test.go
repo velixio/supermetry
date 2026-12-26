@@ -17,8 +17,6 @@ func TestMoveSeesThePartsOfTheOldServer(t *testing.T) {
 	for name, test := range map[string]struct {
 		before, during, after func(*testing.T, partsFixture)
 		moved                 string // in the new place
-		left                  int
-		old                   string // stays in the old place, counted
 	}{
 		"waits before the move": {
 			before: func(t *testing.T, f partsFixture) { f.add(t, f.S3Store, "two ") },
@@ -26,7 +24,7 @@ func TestMoveSeesThePartsOfTheOldServer(t *testing.T) {
 		},
 		"arrives during the copy": {
 			during: func(t *testing.T, f partsFixture) { f.add(t, f.S3Store, "two ") },
-			moved:  "one ", left: 1, old: "two ",
+			moved:  "two one ", // the player sorts by time
 		},
 		"arrives and is uploaded during the copy": {
 			during: func(t *testing.T, f partsFixture) {
@@ -40,7 +38,7 @@ func TestMoveSeesThePartsOfTheOldServer(t *testing.T) {
 				f.add(t, f.S3Store, "two ")
 				f.upload(t, f.S3Store)
 			},
-			moved: "one ", left: 1, old: "two ",
+			moved: "two one ",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -86,9 +84,9 @@ func TestMoveSeesThePartsOfTheOldServer(t *testing.T) {
 				t.Error("the move is not complete")
 			}
 			assertBlob(t, ctx, disk, f.key, test.moved)
-			assertLeft(t, pool, test.left)
-			if got := string(f.fake.object(f.key)); got != test.old {
-				t.Errorf("the old place has %q, want %q", got, test.old)
+			assertLeft(t, pool, 0)
+			if got := string(f.fake.object(f.key)); got != "" {
+				t.Errorf("the old place still has %q", got)
 			}
 			if files, err := os.ReadDir(f.dir); err != nil || len(files) != 0 {
 				t.Errorf("%d waiting parts are left, %v", len(files), err)

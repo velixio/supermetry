@@ -115,8 +115,9 @@ export async function putReplayStorage(settings: ReplayStorageSettings, migrate:
   })) as ReplayStorageSettings
 }
 
-export async function stopOldReplayStorage(place: string): Promise<ReplayStorageSettings> {
-  return requireData(await api.DELETE('/api/private/instance/replay-storage/old', { params: { query: { place } } })) as ReplayStorageSettings
+/** notCopied is the number of files that the person has seen; null means that it was not known. */
+export async function stopOldReplayStorage(place: string, notCopied: number | null): Promise<ReplayStorageSettings> {
+  return requireData(await api.DELETE('/api/private/instance/replay-storage/old', { params: { query: { place, not_copied: notCopied === null ? 'unknown' : String(notCopied) } } })) as ReplayStorageSettings
 }
 
 export type ReplayData = { events: unknown[]; truncated: boolean }

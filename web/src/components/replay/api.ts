@@ -66,7 +66,7 @@ export function useSaveReplayStorage(confirm: Confirm) {
 export function useStopOldReplayStorage(confirm: Confirm) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (place: string) => confirm(() => stopOldReplayStorage(place)),
+    mutationFn: ({ place, notCopied }: { place: string; notCopied: number | null }) => confirm(() => stopOldReplayStorage(place, notCopied)),
     onSuccess: (settings) => client.setQueryData(replayKeys.storage, settings),
   })
 }

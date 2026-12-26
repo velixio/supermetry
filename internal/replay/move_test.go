@@ -60,28 +60,33 @@ func TestTake(t *testing.T) {
 			return f.S3Store
 		},
 	}
+	part := func(n int) string { return string(gzipBody(t, []byte(strings.Repeat(strconv.Itoa(n), 100)+"\n"))) }
 	large := strings.Repeat("0123456789abcdef", 8<<10) // several reads
 	for store, open := range stores {
 		for name, test := range map[string]struct {
 			has, source string
 			mode        takeMode
 			want        string
-			taken       bool
 		}{
-			"nothing there":               {"-", "one ", takeLeave, "one ", true},
-			"empty":                       {"-", "", takeJoin, "", true},
-			"join":                        {"two ", "one ", takeJoin, "one two ", true},
-			"joined before a stop":        {"one two ", "one ", takeJoin, "one two ", true},
-			"joined before a stop, late":  {"one two ", "one ", takeLeave, "one two ", true},
-			"the same":                    {"one ", "one ", takeJoin, "one ", true},
-			"cut off":                     {"on", "one ", takeJoin, "one ", true},
-			"cut off, name of content":    {"on", "one ", takeKeep, "one ", true},
-			"not known which is later":    {"one ", "two ", takeLeave, "one ", false},
-			"name of the content":         {"two ", "one ", takeKeep, "two ", true},
-			"large, joined":               {"two ", large, takeJoin, large + "two ", true},
-			"large, joined before a stop": {large + "two ", large, takeJoin, large + "two ", true},
-			"large, cut off":              {large[:100000], large, takeJoin, large, true},
-			"large, differs at the end":   {large + "a", large + "b", takeLeave, large + "a", false},
+			"nothing there":               {"-", "one ", takeJoin, "one "},
+			"empty":                       {"-", "", takeJoin, ""},
+			"join":                        {"two ", "one ", takeJoin, "one two "},
+			"joined before a stop":        {"one two ", "one ", takeJoin, "one two "},
+			"the same":                    {"one ", "one ", takeJoin, "one "},
+			"cut off":                     {"on", "one ", takeJoin, "one "},
+			"cut off, name of content":    {"on", "one ", takeKeep, "one "},
+			"name of the content":         {"two ", "one ", takeKeep, "two "},
+			"large, joined":               {"two ", large, takeJoin, large + "two "},
+			"large, joined before a stop": {large + "two ", large, takeJoin, large + "two "},
+			"large, cut off":              {large[:100000], large, takeJoin, large},
+			"large, differs at the end":   {large + "a", large + "b", takeJoin, large + "b" + large + "a"},
+			// Until the end of the parts that both have. The others begin with the same bytes too.
+			"the same first part":     {part(1) + part(3), part(1) + part(2), takeJoin, part(1) + part(2) + part(3)},
+			"the same first parts":    {part(1) + part(2) + part(3), part(1) + part(2) + part(4), takeJoin, part(1) + part(2) + part(4) + part(3)},
+			"other parts":             {part(1) + part(2), part(3) + part(4), takeJoin, part(3) + part(4) + part(1) + part(2)},
+			"the same after one cut":  {part(1)[:20] + part(2) + part(3), part(1)[:20] + part(2) + part(4), takeJoin, part(1)[:20] + part(2) + part(4) + part(3)},
+			"the source ends in one":  {part(1) + part(2), part(1) + part(3)[:len(part(3))-2], takeJoin, part(1) + part(3)[:len(part(3))-2] + part(2)},
+			"the same part, compared": {part(1) + part(2), part(1), takeJoin, part(1) + part(2)},
 		} {
 			t.Run(store+"/"+name, func(t *testing.T) {
 				to := open(t)
@@ -99,9 +104,8 @@ func TestTake(t *testing.T) {
 				source := func() (io.ReadCloser, error) {
 					return io.NopCloser(strings.NewReader(test.source + "added meanwhile")), nil
 				}
-				taken, err := to.take(ctx, recording, source, int64(len(test.source)), test.mode)
-				if err != nil || taken != test.taken {
-					t.Fatalf("take = %v, %v; want %v", taken, err, test.taken)
+				if _, err := to.take(ctx, recording, source, int64(len(test.source)), test.mode); err != nil {
+					t.Fatal(err)
 				}
 				assertBlob(t, ctx, to, recording, test.want)
 			})
@@ -109,8 +113,8 @@ func TestTake(t *testing.T) {
 		t.Run(store+"/source cut off", func(t *testing.T) {
 			to := open(t)
 			source := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("one")), nil }
-			if taken, err := to.take(ctx, recording, source, 4, takeJoin); err == nil || taken {
-				t.Fatalf("take = %v, %v; want an error", taken, err)
+			if _, err := to.take(ctx, recording, source, 4, takeJoin); err == nil {
+				t.Fatal("no error")
 			}
 			assertBlobMissing(t, ctx, to, recording)
 		})
@@ -163,12 +167,12 @@ func TestPartsThatArriveDuringTheJoinAreKept(t *testing.T) {
 				for i := files; i > 0; i-- { // each one before the last
 					part := "f" + strconv.Itoa(i) + ","
 					source := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(part)), nil }
-					taken, err := to.take(ctx, recording, source, int64(len(part)), takeJoin)
+					_, err := to.take(ctx, recording, source, int64(len(part)), takeJoin)
 					for errors.Is(err, errObjectChanges) { // the next run of the job tries again
-						taken, err = to.take(ctx, recording, source, int64(len(part)), takeJoin)
+						_, err = to.take(ctx, recording, source, int64(len(part)), takeJoin)
 					}
-					if err != nil || !taken {
-						t.Errorf("take = %v, %v", taken, err)
+					if err != nil {
+						t.Errorf("take = %v", err)
 					}
 				}
 			})

@@ -90,6 +90,7 @@ export const serverErrors = {
   replay_storage_locked: 'A storage setting for recordings is set by an environment variable and cannot be changed here.',
   replay_same_place: 'The recordings cannot be moved: the new place is the same as the old one, or one is inside the other.',
   replay_place_unknown: 'The recordings cannot be moved: the server cannot tell whether the new place is a different one. Check the folder or the address.',
+  replay_old_files_changed: 'The number of files that are not in the new storage has changed. Load the page again.',
   replay_old_storage_changed: 'This storage is not in use as the old one any more. Load the page again.',
   replay_old_storage_used: 'Files of the last move are still in the old storage. Choose “Stop using the old storage” first, or move the files back there.',
   replay_move_running: 'The recordings are still being moved to the storage you saved before. Wait until that is finished, or choose “Leave in place”: then the rest stays in the old storage.',

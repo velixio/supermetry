@@ -14,6 +14,7 @@ const server = `http://127.0.0.1:${port}`
 const schema = `supermetry_e2e_settings_${port}`
 const dsn = process.env.SUPERMETRY_TEST_DSN!
 const site = 'settings0001'
+const asking = { auto: 'settings0002', always: 'settings0003' }
 
 let folder = ''
 let running: ChildProcess | undefined
@@ -50,9 +51,10 @@ async function stop(signal: 'SIGKILL') {
 
 type Recorded = { type: number }
 
-/** The parts of the only recording file, in the order in which they were stored. */
-function recording(): { text: string; events: Recorded[] } {
-  const files = readdirSync(path.join(folder, 'replay'), { recursive: true, encoding: 'utf8' }).filter((name) => /\/\d+\.gz$/.test(name))
+/** The parts of the only recording file of a project, in the order in which they were stored. */
+function recording(project = site): { text: string; events: Recorded[] } {
+  const own = `replay/${query(`select id from sites where public_id='${project}'`)}/`
+  const files = readdirSync(path.join(folder, 'replay'), { recursive: true, encoding: 'utf8' }).filter((name) => name.startsWith(own) && /\/\d+\.gz$/.test(name))
   expect(files.length, files.join()).toBeLessThanOrEqual(1)
   if (!files.length) return { text: '', events: [] }
   const text = gunzipSync(readFileSync(path.join(folder, 'replay', files[0]!))).toString()
@@ -71,9 +73,11 @@ test.beforeAll(() => {
   folder = mkdtempSync(path.join(tmpdir(), 'supermetry-settings-'))
   psql('-f', 'e2e/drop-schema.sql', '-c', `create schema ${schema}`)
   execFileSync('../bin/supermetry', ['migrate'], { env: environment(), stdio: 'ignore' })
-  query(`with org as (insert into orgs(name,slug) values ('Settings','settings') returning id)
+  query(`with org as (insert into orgs(name,slug) values ('Settings','settings') returning id),
+project(public_id,name) as (values ('${site}','Settings'),('${asking.auto}','Automatic'),('${asking.always}','Always'))
 insert into sites(org_id,public_id,name,timezone,retention_class,allowed_hosts,settings)
-select id,'${site}','Settings','UTC',30,array['127.0.0.1'],'{"replay":{"enabled":true,"mask":false,"sample_rate":100}}' from org`)
+select id,public_id,project.name,'UTC',30,array['127.0.0.1'],'{"replay":{"enabled":true,"mask":false,"sample_rate":100}}' from org, project`)
+  query(`update sites set settings=jsonb_set(settings,'{replay,consent}','"always"') where public_id='${asking.always}'`)
 })
 
 test.afterAll(async () => {
@@ -84,7 +88,7 @@ test.afterAll(async () => {
 
 test('a page that stays open is recorded with the new settings after masking was switched on, and quiet after it was switched off', async ({ page }) => {
   test.setTimeout(180_000)
-  await start()
+  if (!running) await start()
   const statuses: number[] = []
   let starts = 0
   page.on('request', (request) => { if (/\/(api\/replay\/start|s)$/.test(new URL(request.url()).pathname)) starts += 1 })
@@ -148,5 +152,43 @@ test('a page that stays open is recorded with the new settings after masking was
   await page.goto(`${server}/shop`)
   await live(page, () => recording().text.slice(masked.text.length).includes('first-text'))
   // One entry for the visit.
-  await expect.poll(() => query('select count(*) from replay_sessions'), { timeout: 15_000 }).toBe('1')
+  await expect.poll(() => query(`select count(*) from replay_sessions join sites on id=site_id where public_id='${site}'`), { timeout: 15_000 }).toBe('1')
 })
+
+for (const [mode, project] of Object.entries(asking)) {
+  test(`the first consent starts one recording, and a withdrawal ends it, ${mode}`, async ({ page }) => {
+    test.setTimeout(120_000)
+    if (!running) await start()
+    const asked: string[] = []
+    page.on('request', (request) => asked.push(new URL(request.url()).pathname))
+    await page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }))
+    await page.clock.install()
+    await page.route(`${server}/shop`, (route) => route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><link rel="icon" href="data:,"><title>Shop</title><p id="text">early-text</p><input aria-label="Name"><script src="/js/${project}.js" data-site="${project}" data-consent="required" data-allow-localhost></script>`,
+    }))
+    const show = (text: string) => page.locator('#text').evaluate((node, value) => { node.textContent = value }, text)
+    const consent = (granted: boolean) => page.evaluate((value) => (window as unknown as { supermetry: { consent(granted: boolean): void } }).supermetry.consent(value), granted)
+    await page.goto(`${server}/shop`)
+    await page.getByLabel('Name').press('a')
+    await page.clock.runFor(30_000)
+    await show('next-text')
+    expect(asked.filter((path) => path !== '/shop' && path !== `/js/${project}.js`)).toEqual([])
+
+    await consent(true)
+    await live(page, () => recording(project).text.includes('next-text'))
+    expect(recording(project).text).not.toContain('early-text')
+    expect(asked.filter((path) => /\/(api\/replay\/start|s)$/.test(path))).toHaveLength(1)
+
+    await consent(false)
+    const ended = recording(project).text
+    const known = asked.length
+    await show('late-text')
+    for (let i = 0; i < 12; i++) {
+      await page.getByLabel('Name').press('End')
+      await page.clock.runFor(10_000)
+    }
+    expect(asked.slice(known)).toEqual([])
+    expect(recording(project).text).toBe(ended)
+  })
+}

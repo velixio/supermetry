@@ -46,7 +46,7 @@ func TestFolderObjectsAreNotMoved(t *testing.T) {
 func TestAFileKeepsItsExactName(t *testing.T) {
 	ctx := context.Background()
 	for _, key := range []string{"difs/", "difs//abc", "difs/./abc"} {
-		if _, err := moveBlob(ctx, newPartsFixture(t).S3Store, newMigrationDiskStore(t), key, takeKeep, new(atomic.Bool)); err == nil || !strings.Contains(err.Error(), errUnstorable.Error()) {
+		if _, err := new(MovingStore).moveBlob(ctx, newPartsFixture(t).S3Store, newMigrationDiskStore(t), key, takeKeep, new(atomic.Bool)); err == nil || !strings.Contains(err.Error(), errUnstorable.Error()) {
 			t.Errorf("%s: error = %v, want %v", key, err, errUnstorable)
 		}
 	}
@@ -69,7 +69,13 @@ func TestAWholeStyleSheetIsNotReplacedByACutOne(t *testing.T) {
 					t.Fatal(err)
 				}
 				assertBlob(t, ctx, to, sheet, want)
+				if want != old { // one of the two can be damaged
+					assertBlob(t, ctx, from, sheet, old)
+					assertLeft(t, pool, 1)
+					return
+				}
 				assertBlobMissing(t, ctx, from, sheet)
+				assertLeft(t, pool, 0)
 			})
 		}
 	}
