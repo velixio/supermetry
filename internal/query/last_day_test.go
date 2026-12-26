@@ -87,3 +87,38 @@ func mustInstant(t *testing.T, value string) time.Time {
 	}
 	return parsed
 }
+
+func TestEarlierDayVisitors(t *testing.T) {
+	// 00:15 in Newfoundland. Before the clocks changed the window ended at 02:45 UTC.
+	now := mustInstant(t, "2026-11-04T03:45:00Z")
+	engine := setupRawSite(t, rawSite{zone: "America/St_Johns", first: "2026-10-05", last: "2026-11-04", now: now, current: -1, classes: "0"})
+	site, _ := engine.registry.Site(1)
+	ctx := t.Context()
+	if _, err := engine.pool.Exec(ctx, `insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,pageviews,events,engagement_ms,bounce)
+		values (1,0,900,900,'2026-10-07 02:45Z','2026-10-07 02:45Z','2026-10-07',1,0,0,true),
+		       (1,0,901,901,'2026-10-07 02:44Z','2026-10-07 02:44Z','2026-10-07',1,0,0,true)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.pool.Exec(ctx, `with i as (insert into imports(site_id,source,status,file_name) values (1,'plausible','completed','a.zip') returning id)
+		insert into imported_day(site_id,import_id,day,visitors,visits,pageviews,bounces,visit_duration_s) select 1,id,'2026-10-21',500,500,500,0,0 from i`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := engine.EarlierDayVisitors(ctx, site, now, 2)
+	var missing *api.RawRangeError
+	if !errors.As(err, &missing) {
+		t.Fatalf("imported day: got %v, want RawRangeError", err)
+	}
+	// Five regular visits and the one just before the end.
+	if got, err := engine.EarlierDayVisitors(ctx, site, now, 4); err != nil || got != 6 {
+		t.Fatalf("four weeks earlier = %v, %v, want 6, nil", got, err)
+	}
+}
+
+func TestWeeksEarlierKeepsLocalTime(t *testing.T) {
+	local := mustInstant(t, "2026-11-04T03:45:00Z").In(mustLocation(t, "America/St_Johns"))
+	for i, want := range []string{"2026-10-21T02:45:00Z", "2026-10-14T02:45:00Z", "2026-10-07T02:45:00Z"} {
+		if got := weeksEarlier(local, i+2); !got.Equal(mustInstant(t, want)) {
+			t.Errorf("%d weeks earlier = %v, want %s", i+2, got, want)
+		}
+	}
+}

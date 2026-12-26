@@ -19,6 +19,7 @@ import (
 
 // Queryer is implemented by query.Engine.
 type Queryer interface {
+	EarlierDayVisitors(context.Context, sites.Site, time.Time, int) (float64, error)
 	Query(context.Context, api.QueryRequest) (api.QueryResponse, error)
 	LastDayVisitors(context.Context, sites.Site, time.Time) (last, before float64, err error)
 }
@@ -41,9 +42,9 @@ func NewEngineSource(query Queryer, definitions GoalLookup) *EngineSource {
 	return &EngineSource{query: query, goals: definitions}
 }
 
-// VisitorDrop compares the last 24 hours with the same 24 hours a week earlier. Where
-// the visits of a week ago are only known by the day, it compares yesterday with the
-// same day a week earlier: a day that is not over never counts as a whole one.
+// VisitorDrop first compares the last 24 hours with the same hours last week.
+// If raw visits are unavailable, it compares yesterday with the same local
+// day last week. Earlier weeks use the same kind of window.
 func (s *EngineSource) VisitorDrop(ctx context.Context, site sites.Site, now time.Time) (VisitorDrop, error) {
 	ctx = querylimit.Background(ctx)
 	last, before, err := s.query.LastDayVisitors(ctx, site, now)
@@ -66,6 +67,25 @@ func (s *EngineSource) VisitorDrop(ctx context.Context, site sites.Site, now tim
 	}
 	drop.Baseline, err = s.visitorsOn(ctx, site, yesterday.AddDate(0, 0, -7))
 	return drop, err
+}
+
+// EarlierVisitors keeps the original window even if only daily totals remain
+// for an older week. Such totals cannot stand in for a rolling 24 hours.
+func (s *EngineSource) EarlierVisitors(ctx context.Context, site sites.Site, drop VisitorDrop, weeks int) (float64, error) {
+	ctx = querylimit.Background(ctx)
+	var count float64
+	var err error
+	if drop.WholeDay {
+		day := civilDateIn(drop.From, drop.From.Location()).AddDate(0, 0, -7*weeks)
+		count, err = s.visitorsOn(ctx, site, day)
+	} else {
+		count, err = s.query.EarlierDayVisitors(ctx, site, drop.To, weeks)
+	}
+	var refused *api.RawRangeError
+	if errors.As(err, &refused) {
+		return 0, nil
+	}
+	return count, err
 }
 
 func (s *EngineSource) visitorsOn(ctx context.Context, site sites.Site, day time.Time) (float64, error) {
