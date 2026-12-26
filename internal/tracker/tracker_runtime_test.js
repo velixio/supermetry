@@ -549,7 +549,7 @@ function testConsentQueuesManualPageview() {
 function testRecorderIsAskedOnceEventsMayBeSent() {
   const tracker = loadTracker({full: true, dataset: {consent: "required"}});
   const asked = [];
-  tracker.supermetry._privacy = (granted) => asked.push([granted, tracker.supermetry._allowed()]);
+  tracker.supermetry._privacy = () => asked.push([tracker.supermetry._privacyState, tracker.supermetry._allowed()]);
   tracker.supermetry.track("A");
   tracker.supermetry.track("B");
   tracker.supermetry.consent(true);
@@ -733,6 +733,24 @@ function testOptOutStopsSendsAndOptInResumes() {
   assert.deepEqual(tracker.payloads.map((payload) => payload.name), ["pageview", "Resumed"]);
 }
 
+function testOptInIsNoConsent() {
+  const tracker = loadTracker({full: true, withExtensions: true, dataset: {consent: "required", heatmap: "true"}});
+  const click = () => tracker.events.get("document:click")({button: 0, pageX: 12, pageY: 34, target: element()});
+  const act = () => {
+    tracker.supermetry.identify("visitor");
+    tracker.supermetry.track("custom");
+    click();
+    tracker.events.get("window:pagehide")();
+  };
+  for (const calls of [["optIn"], ["optOut", "optIn"]]) {
+    calls.forEach((call) => tracker.supermetry[call]());
+    act();
+    assert.deepEqual(tracker.payloads, [], "events, profiles and heatmaps wait for consent");
+  }
+  tracker.supermetry.consent(true);
+  assert.equal(tracker.payloads.some((payload) => payload.profile_id || payload.name == "heatmap"), false, "nothing from before the consent is kept");
+}
+
 function testStoredOptOutSuppressesInitialPageview() {
   const tracker = loadTracker({ignored: true});
   assert.deepEqual(tracker.payloads, []);
@@ -816,6 +834,7 @@ testDataAttributeTakesPrecedenceOverClassTag();
 testCoreBuildKeepsCompactRoutingAndExcludesAdvancedControls();
 testOptOutStopsSendsAndOptInResumes();
 testStoredOptOutSuppressesInitialPageview();
+testOptInIsNoConsent();
 testHeatmapIsOffByDefaultAndExplicitlyEnabled();
 testGeneratedPreludeAppliesDefaultsWithoutOverridingAttributes();
 

@@ -393,6 +393,63 @@ change. They also:
 
 ### Go back to the previous version
 
+**From 0.2.1 to 0.2.0 you need no backup,** because 0.2.1 does not change the structure of the
+database. Everything recorded since the update stays. What 0.2.1 has corrected is again as it
+was, so do this first:
+
+- **Projects with the consent setting Never record:** switch session replay off in the replay
+  settings of these projects. 0.2.0 records their visitors otherwise. Do the same for projects
+  whose pages use `data-replay="never"`, or call `supermetry.optIn()` where consent is required.
+- **If you are moving recordings to another storage, wait until the move has ended.** 0.2.0 deletes
+  each old file without reading the new one back. The page **Replay storage** in the
+  settings of the organization no longer shows **Old storage** then, or says there only that
+  files were left. If it says that the old storage refuses deletions or cannot be used, or names
+  files that could not be moved, waiting does not help: follow what the page says first.
+
+With Docker, open a root shell with `sudo -i` and go to the install directory, for example
+`cd /opt/supermetry`. Leave out the root shell if you installed without `sudo`. Put the previous
+`docker-compose.yml` back:
+
+- If you made a copy before the update, copy it over `docker-compose.yml`.
+- After an update from the dashboard, the updater has one. The newest file is that of the last
+  update; put its number in place of `NUMBER`. If you updated with the installer, do not use
+  these files: they are from earlier updates.
+
+  ```sh
+  ls -lt /var/lib/supermetry-updater/jobs/*.compose.previous
+  cp /var/lib/supermetry-updater/jobs/NUMBER.compose.previous docker-compose.yml
+  ```
+
+- Without a copy, change only the `image:` line of Supermetry in `docker-compose.yml` to
+  `image: ghcr.io/velixio/supermetry:0.2.0`. Before the next update from the dashboard, run
+  the installer once: the updater does not replace a version, only a digest.
+
+Check the version before you start it. This must print `supermetry 0.2.0`. If it does not, do not
+start it, and change the `image:` line as described above instead:
+
+```sh
+docker compose run --rm --no-deps supermetry version
+```
+
+Then start 0.2.0:
+
+```sh
+docker compose up -d supermetry
+```
+
+On a binary install, run this as root. It must print `supermetry 0.2.0` first. If it does not,
+nothing was changed:
+
+```sh
+OLD=$(ls -d /opt/supermetry/versions/0.2.0 /opt/supermetry/versions/v0.2.0 2>/dev/null | head -n 1)
+"$OLD/supermetry" version &&
+  systemctl stop supermetry &&
+  ln -sfn "$OLD" /opt/supermetry/current &&
+  systemctl start supermetry
+```
+
+For other versions:
+
 Restore the backup that you made before the update into a **new, empty database**.
 **Do not restore it over the database that the new version has used:** 0.1.39 and older
 versions delete events there and then stop with an error, and the new version does not start

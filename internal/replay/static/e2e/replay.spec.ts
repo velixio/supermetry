@@ -490,6 +490,58 @@ test("a new consent does not record without masking what was typed under masking
   expect(clear(uploads)).not.toContain("typed-under");
 });
 
+test("does not record without masking what was typed while the page was masked but not recorded", async ({ page }) => {
+  await changeSettings(page, [{ m: "off", v: "second", mask: true }, { v: "third", mask: false }]);
+  await until(page, ({ starts }) => starts === 2);
+  await page.locator("#ordinary").fill("typed-while-not-recorded");
+  await page.locator("body").click();
+  await consent(page, true);
+  await expect.poll(async () => (await state(page)).starts).toBe(3);
+  await wait(page, 100);
+  const { uploads, starts } = await state(page);
+  expect([uploads.length, starts]).toEqual([1, 3]);
+  expect(clear(uploads)).not.toContain("typed-while-not-recorded");
+});
+
+test("a page that stays quiet loads no other recorder", async ({ page }) => {
+  await changeSettings(page, [{ v: "new-policy", mask: false }], [403], "/full/masked");
+  await until(page, ({ starts }) => starts === 2);
+  await wait(page, 5);
+  const loaded: string[] = [];
+  page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
+  for (let i = 0; i < 3; i++) {
+    await consent(page, false);
+    await consent(page, true);
+    await page.evaluate(() => { const api = window.supermetry as unknown as { optOut(): void; optIn(): void }; api.optOut(); api.optIn(); });
+    await consent(page, true);
+    await wait(page, 10);
+  }
+  expect(loaded.filter((path) => !path.startsWith("/test/"))).toEqual([]);
+});
+
+test("waits at least 35 seconds before it asks for the new settings", async ({ page }) => {
+  // On the clock of the page: when the refused part left, and when the page asked again.
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+    const send = window.fetch;
+    const times = window as unknown as { asked: number[]; sent: number[] };
+    times.asked = [];
+    times.sent = [];
+    window.fetch = (input, init) => {
+      if (String(input).includes("/start")) times.asked.push(Date.now());
+      if (String(input).includes("/chunk")) times.sent.push(Date.now());
+      return send(input, init);
+    };
+  });
+  await changeSettings(page, [{ v: "new-policy" }]);
+  await expect.poll(async () => (await state(page)).refused.length).toBe(1);
+  const refusedAt = await page.evaluate(() => (window as unknown as { sent: number[] }).sent.at(-1)!);
+  await until(page, ({ starts }) => starts === 2);
+  const pause = await page.evaluate(() => (window as unknown as { asked: number[] }).asked[1]!) - refusedAt;
+  expect(pause).toBeGreaterThanOrEqual(35_000);
+  expect(pause).toBeLessThan(45_000);
+});
+
 test("stays quiet when the new settings do not record the visitor", async ({ page }) => {
   await changeSettings(page, [{ m: "off", v: "new-policy" }]);
   await until(page, ({ starts }) => starts === 2);
@@ -577,6 +629,37 @@ test("a consent that is withdrawn and given again while the page asks starts one
   await wait(page, 60);
   const { uploads } = await state(page);
   expect(uploads.filter((part) => part.page === "1")).toHaveLength(2);
+});
+
+test("a consent that is withdrawn before the recorder has loaded does not keep a later one from starting", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let loads = 0;
+  await page.route("**/replay.js*", async (route) => {
+    if (++loads === 1) await held;
+    await route.continue();
+  });
+  // The load event would wait for the recorder.
+  await page.goto("/consent-always", { waitUntil: "commit" });
+  await page.locator("#ready").waitFor();
+  const loaded = page.waitForEvent("requestfinished", (request) => request.url().includes("/replay.js"));
+  await consent(page, true);
+  await expect.poll(() => loads).toBe(1);
+  await consent(page, false);
+  release();
+  await loaded;
+  await expect.poll(() => page.evaluate(() => (window.supermetry as { _replay?: unknown })._replay ?? null)).toBeNull();
+  expect((await state(page)).starts).toBe(0);
+
+  await consent(page, true);
+  await expect.poll(async () => (await state(page)).starts).toBe(1);
+  await expect.poll(() => page.evaluate(() => typeof (window.supermetry as { _replayStop?: unknown })._replayStop)).toBe("function");
+  await page.locator("#ordinary").fill("typed-with-consent");
+  await page.locator("body").click();
+  await flush(page);
+  const { starts, uploads } = await state(page);
+  expect(starts).toBe(1);
+  expect(uploads.map(({ text }) => text).join()).toContain("typed-with-consent");
 });
 
 for (const signal of ["globalPrivacyControl", "doNotTrack"] as const) {

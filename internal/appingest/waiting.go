@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"supermetry/internal/dbretry"
 	"supermetry/internal/dropstats"
 	"supermetry/internal/lateerase"
 )
@@ -132,7 +133,7 @@ func (w *Writer) retryWaiting(ctx context.Context) {
 		return
 	}
 	w.waiting.next = time.Now().Add(w.waiting.pause)
-	w.waiting.pause = min(w.waiting.pause*2, longestPause)
+	w.waiting.pause = dbretry.LongerPause(w.waiting.pause, w.tries.Stopping)
 }
 
 // noteStored starts the clock of the waiting events for which a comparable one was

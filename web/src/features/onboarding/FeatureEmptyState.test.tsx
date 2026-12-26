@@ -42,6 +42,13 @@ describe('FeatureEmptyState', () => {
     expect(await screen.findByRole('link', { name: 'Turn on heatmaps' })).toHaveAttribute('href', '/app/acme/example/settings/tracking')
   })
 
+  it('says why a feature is off and leads to the setting', async () => {
+    await renderAt(<FeatureEmptyState kind="replays" off={{ reason: 'Nothing is recorded.', action: 'Replay settings' }} />)
+    expect(await screen.findByRole('link', { name: 'Replay settings' })).toHaveAttribute('href', '/app/acme/example/settings/replay')
+    expect(screen.getByText('Nothing is recorded.')).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Turn on replays' })).not.toBeInTheDocument()
+  })
+
   it('uses the page handler when the page can create the thing itself', async () => {
     const create = vi.fn()
     await renderAt(<FeatureEmptyState kind="funnels" onAction={create} />)

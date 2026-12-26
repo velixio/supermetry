@@ -1233,6 +1233,27 @@ paths:
   /api/private/orgs/{org}:
     parameters:
       - $ref: '#/components/parameters/OrgPathID'
+    get:
+      operationId: getOrganization
+      security: [{ cookieAuth: [] }]
+      summary: Get an organization
+      responses:
+        '200':
+          description: The organization.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, name, slug, replay_in_use]
+                properties:
+                  id: { type: integer, format: int64 }
+                  name: { type: string }
+                  slug: { type: string }
+                  replay_in_use: { type: boolean, description: Whether a project of the organization has session replay on or still has recordings. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       operationId: renameOrganization
       security: [{ cookieAuth: [] }]
@@ -1659,7 +1680,7 @@ paths:
       operationId: updateReplaySettings
       security: [{ cookieAuth: [] }]
       summary: Replace site replay settings
-      description: Audited as site.replay_settings_changed with the old and the new value of each changed setting. A request that changes nothing writes no entry.
+      description: "Replaces all settings, with one exception: the project keeps its stored value of mask, sample_rate, retention_days and quota_bytes when the request leaves it out. Leave out a value that a rule of the instance or the organization limits: the project then has it again when the rule is gone. Everything else that is left out goes back to its default: a missing enabled means off, and a missing consent means auto (Automatic), also when the project was set to always or never. Audited as site.replay_settings_changed with the old and the new value of each changed setting. A request that changes nothing writes no entry."
       requestBody:
         required: true
         content:
@@ -9757,13 +9778,13 @@ components:
         retention_days: { type: integer, minimum: 1, maximum: 365 }
         quota_bytes: { type: integer, format: int64, minimum: 1 }
         triggers: { $ref: '#/components/schemas/ReplayTriggers' }
-        consent: { type: string, enum: [auto, always, never] }
+        consent: { type: string, enum: [auto, always, never], description: "auto records unless the page waits for a consent that is missing. always records only visitors who gave their consent. never records nobody: the project then counts as switched off, also when enabled is true." }
     ReplaySiteSettings:
       type: object
       additionalProperties: false
       required: [enabled, mask, sample_rate, retention_days, quota_bytes, triggers, consent]
       properties:
-        enabled: { type: boolean }
+        enabled: { type: boolean, description: "Whether visitors are recorded: the instance permits it, the project has opted in, consent is not never and the sample rate is not 0." }
         configured_enabled: { type: boolean }
         instance_enabled: { type: boolean }
         restrictions: { type: array, items: { type: string } }

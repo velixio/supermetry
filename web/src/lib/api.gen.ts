@@ -1092,7 +1092,8 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /** Get an organization */
+        get: operations["getOrganization"];
         put?: never;
         post?: never;
         /** Schedule or immediately delete an organization */
@@ -1463,7 +1464,7 @@ export interface paths {
         get: operations["getReplaySettings"];
         /**
          * Replace site replay settings
-         * @description Audited as site.replay_settings_changed with the old and the new value of each changed setting. A request that changes nothing writes no entry.
+         * @description Replaces all settings, with one exception: the project keeps its stored value of mask, sample_rate, retention_days and quota_bytes when the request leaves it out. Leave out a value that a rule of the instance or the organization limits: the project then has it again when the rule is gone. Everything else that is left out goes back to its default: a missing enabled means off, and a missing consent means auto (Automatic), also when the project was set to always or never. Audited as site.replay_settings_changed with the old and the new value of each changed setting. A request that changes nothing writes no entry.
          */
         put: operations["updateReplaySettings"];
         post?: never;
@@ -8539,10 +8540,14 @@ export interface components {
             /** Format: int64 */
             quota_bytes?: number;
             triggers?: components["schemas"]["ReplayTriggers"];
-            /** @enum {string} */
+            /**
+             * @description auto records unless the page waits for a consent that is missing. always records only visitors who gave their consent. never records nobody: the project then counts as switched off, also when enabled is true.
+             * @enum {string}
+             */
             consent?: "auto" | "always" | "never";
         };
         ReplaySiteSettings: {
+            /** @description Whether visitors are recorded: the instance permits it, the project has opted in, consent is not never and the sample rate is not 0. */
             enabled: boolean;
             configured_enabled?: boolean;
             instance_enabled?: boolean;
@@ -11699,6 +11704,38 @@ export interface operations {
                     "application/json": components["schemas"]["DemoError"];
                 };
             };
+        };
+    };
+    getOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgPathID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        id: number;
+                        name: string;
+                        slug: string;
+                        /** @description Whether a project of the organization has session replay on or still has recordings. */
+                        replay_in_use: boolean;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     deleteOrganization: {

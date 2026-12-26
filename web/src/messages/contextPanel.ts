@@ -12,6 +12,7 @@ export const contextPanel = {
     install: 'Install the tracker',
     createGoal: 'Create a goal',
     recordingOff: 'Turn on recording',
+    replaySettings: 'Replay settings',
     rejected: 'Review rejected events',
   },
   labels: {

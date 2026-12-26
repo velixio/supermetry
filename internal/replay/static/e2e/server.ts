@@ -19,7 +19,7 @@ const tracker = await Bun.file(root + "/tracker.full.min.js").text();
 
 function fixture(pathname: string): Response {
   const consentRequired = pathname.startsWith("/consent-required");
-  const replayConsent = pathname.endsWith("always") ? "always" : consentRequired ? "auto" : "never";
+  const replayConsent = pathname.endsWith("always") ? "always" : "auto";
   const hugeDOM = pathname === "/trigger/huge" ? `<div>${"large-dom-text".repeat(440_000)}</div>` : "";
   const largeCSS = pathname.startsWith("/full/css")
     ? `<style>${Array.from({ length: 8_000 }, (_, index) => `.fixture-${index}{color:#123456;background:#abcdef}`).join("")}</style>`

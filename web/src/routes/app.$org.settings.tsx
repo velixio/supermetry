@@ -1,7 +1,7 @@
 import { Outlet, createFileRoute, useRouterState } from '@tanstack/react-router'
 
 import { SettingsNav } from '@/features/settings/SettingsNav'
-import { useReplayAvailability } from '@/components/replay/api'
+import { useReplayInUse } from '@/components/replay/api'
 
 import { useMe } from './app.$org'
 
@@ -10,7 +10,7 @@ export const Route = createFileRoute('/app/$org/settings')({ component: Organiza
 function OrganizationSettingsLayout() {
   const { org } = Route.useParams()
   const membership = useMe().data?.memberships.find((item) => item.org.slug === org)
-  const replay = useReplayAvailability(membership?.role === 'owner' ? membership.sites[0]?.id : undefined)
+  const replayInUse = useReplayInUse(membership?.role === 'owner' ? membership.org.id : undefined)
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const current = pathname.split('/').filter(Boolean).at(-1) ?? 'members'
   return (
@@ -20,7 +20,7 @@ function OrganizationSettingsLayout() {
           canManage={membership?.role === 'owner' || membership?.role === 'admin'}
           org={org}
           current={current}
-          showReplay={membership?.role === 'owner' && replay.enabled}
+          showReplay={membership?.role === 'owner' && replayInUse}
           importsSite={membership?.sites[0]?.slug}
         />
       </aside>

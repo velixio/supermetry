@@ -48,10 +48,27 @@ describe('replaySettingsBody', () => {
       triggers: { error: true, rage_click: true, url: true, manual: true, url_patterns: [] },
       consent: 'auto',
     })
-    expect(body).not.toHaveProperty('mask')
+    expect(JSON.parse(JSON.stringify(body))).not.toHaveProperty('mask')
     expect(body).toHaveProperty('retention_days', 30)
     expect(body).toHaveProperty('enabled', true)
     expect(body).toMatchObject({ sample_rate: 20, quota_bytes: 1024, consent: 'auto' })
+  })
+
+  it('leaves out a limited value unless somebody has changed it', () => {
+    const limited = {
+      enabled: true,
+      mask: { value: true, configured: true, locked: true },
+      sample_rate: { value: 10, configured: 40, maximum: 10, locked: true, restriction: 'instance_sample_rate_cap' },
+      retention_days: { value: 7, configured: 90, maximum: 7, locked: false, restriction: 'org_retention_capped' },
+      quota_bytes: { value: 512, configured: 1024, maximum: 512, locked: true, restriction: 'instance_quota_bytes_cap' },
+      triggers: { error: true, rage_click: true, url: true, manual: true, url_patterns: [] },
+      consent: 'auto' as const,
+    }
+    const sent = (settings: Parameters<typeof replaySettingsBody>[0]) => JSON.parse(JSON.stringify(replaySettingsBody(settings)))
+    expect(sent(limited)).toEqual({ triggers: limited.triggers, consent: 'auto' })
+    expect(sent({ ...limited, sample_rate: { ...limited.sample_rate, value: 5 } })).toMatchObject({ sample_rate: 5 })
+    // At the maximum by the project's own choice: nothing limits it.
+    expect(sent({ ...limited, sample_rate: { value: 10, configured: 10, maximum: 10, locked: true } })).toMatchObject({ sample_rate: 10 })
   })
 })
 
