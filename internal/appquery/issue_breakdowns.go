@@ -6,9 +6,13 @@ import (
 	"strings"
 )
 
-// tagSample is how many of the latest events of an issue are looked at to
-// choose how its tags are counted. Tests make it smaller.
-var tagSample = 10000
+// tagSample is the part of the groups with the same tags and install that is
+// counted to choose how the tags of an issue are counted: one of so many.
+const tagSample = 64
+
+// sharedBy is how many events such a group has on average, at least, if the
+// tags are counted by combination.
+const sharedBy = 4
 
 // breakdownBits is the length of the bit masks of breakdownsQuery: one bit for
 // every value that can be in the answer.
@@ -71,46 +75,78 @@ from top order by dim, key, events desc, value`
 // issueBreakdowns fills into with the most frequent values of every fixed
 // column and of up to maxTagKeys tags. args are evArgs and the issue.
 func (q *Querier) issueBreakdowns(ctx context.Context, args []any, into map[string][]Breakdown) error {
+	return q.breakdownsBy(ctx, args, into, q.sharedTags)
+}
+
+// breakdownsBy asks sharedTags which of the two ways to count tags is faster.
+// The numbers are the same.
+func (q *Querier) breakdownsBy(ctx context.Context, args []any, into map[string][]Breakdown, sharedTags func(context.Context, []any) (bool, error)) error {
 	for _, dim := range breakdownDims {
 		into[dim] = []Breakdown{}
 	}
-	// When nearly every event has tags of its own, for example the number of a
-	// request, there are no combinations to share, and counting the tags value
-	// by value is faster.
-	var sampled, distinct int64
-	if err := q.db.QueryRow(ctx, `
-select count(*), count(distinct tags) from (
-  select tags from app_events where `+eventWhere+` and issue_id = $7 order by ts desc limit `+fmt.Sprint(tagSample)+`) latest`, args...).
-		Scan(&sampled, &distinct); err != nil {
-		return fmt.Errorf("read tags of the latest events: %w", err)
+	restore, err := q.setForBreakdowns(ctx)
+	if err != nil {
+		return err
 	}
-	shared := distinct*2 <= sampled || sampled < int64(tagSample)
+	shared, err := sharedTags(ctx, args)
+	if err != nil {
+		return err
+	}
 	if err := q.readBreakdowns(ctx, append(args[:len(args):len(args)], shared), into); err != nil {
 		return err
 	}
-	if shared {
-		return nil
+	if err := restore(); err != nil || shared {
+		return err
 	}
 	return q.tagBreakdowns(ctx, args, into)
 }
 
-// readBreakdowns runs breakdownsQuery with settings of its own. The planner
-// cannot know how many combinations there are and would join them in nested
-// loops, and the groups of a big issue do not fit into the default memory. The
-// places for reports bound how many of these run at once.
+// sharedTags reports whether the events of an issue share their tags and
+// installs. When nearly every event has tags of its own, for example the number
+// of a request, or each install sends many different ones, there is little to
+// group, and counting the tags value by value is faster. All events of the
+// period are read, because a part of it can differ from the rest, but only the
+// groups with certain hashes are counted.
+func (q *Querier) sharedTags(ctx context.Context, args []any) (bool, error) {
+	var events, groups int64
+	if err := q.db.QueryRow(ctx, `
+select coalesce(sum(n), 0)::bigint, count(tags) from (
+  select case when sampled then tags end as tags, case when sampled then install_hash end as install_hash, count(*) as n
+  from (
+    select tags, install_hash, (jsonb_hash(tags) # case when install_hash <> '' then get_byte(install_hash, 0) else 0 end) % `+fmt.Sprint(tagSample)+` = 0 as sampled
+    from app_events where `+eventWhere+` and issue_id = $7) events group by 1, 2) counted`, args...).Scan(&events, &groups); err != nil {
+		return false, fmt.Errorf("count the tags of an issue: %w", err)
+	}
+	return groups*tagSample*sharedBy <= events, nil
+}
+
+// setForBreakdowns gives the next statements settings of their own and returns
+// the function that sets them back, because all statements of a request share a
+// transaction. The planner cannot know how many combinations there are and
+// would join them in nested loops. With the default of 4MB for work_mem the
+// groups of a big issue go to disk, which takes twice as long; more than 16MB
+// is not worth it, because every step of every worker may use that much.
+func (q *Querier) setForBreakdowns(ctx context.Context) (restore func() error, err error) {
+	set := func(jit, nestloop, mergejoin, tupleCost, memory string) error {
+		var ignored [5]string
+		if err := q.db.QueryRow(ctx, `select set_config('jit', $1, true), set_config('enable_nestloop', $2, true),
+  set_config('enable_mergejoin', $3, true), set_config('parallel_tuple_cost', $4, true), set_config('work_mem', $5, true)`, jit, nestloop, mergejoin, tupleCost, memory).
+			Scan(&ignored[0], &ignored[1], &ignored[2], &ignored[3], &ignored[4]); err != nil {
+			return fmt.Errorf("change settings: %w", err)
+		}
+		return nil
+	}
+	var jit, nestloop, mergejoin, tupleCost, memory, more string
+	if err := q.db.QueryRow(ctx, `select current_setting('jit'), current_setting('enable_nestloop'),
+  current_setting('enable_mergejoin'), current_setting('parallel_tuple_cost'), current_setting('work_mem'),
+  case when pg_size_bytes(current_setting('work_mem')) < pg_size_bytes('16MB') then '16MB' else current_setting('work_mem') end`).
+		Scan(&jit, &nestloop, &mergejoin, &tupleCost, &memory, &more); err != nil {
+		return nil, fmt.Errorf("read settings: %w", err)
+	}
+	return func() error { return set(jit, nestloop, mergejoin, tupleCost, memory) }, set("off", "off", "off", "0.01", more)
+}
+
 func (q *Querier) readBreakdowns(ctx context.Context, args []any, into map[string][]Breakdown) error {
-	const set = `select set_config('work_mem', $1, true), set_config('jit', $2, true), set_config('enable_nestloop', $3, true),
-  set_config('enable_mergejoin', $4, true), set_config('parallel_tuple_cost', $5, true)`
-	var before, ignored [5]string
-	if err := q.db.QueryRow(ctx, `select current_setting('work_mem'), current_setting('jit'), current_setting('enable_nestloop'),
-  current_setting('enable_mergejoin'), current_setting('parallel_tuple_cost')`).
-		Scan(&before[0], &before[1], &before[2], &before[3], &before[4]); err != nil {
-		return fmt.Errorf("read settings: %w", err)
-	}
-	if err := q.db.QueryRow(ctx, set, "64MB", "off", "off", "off", "0.01").
-		Scan(&ignored[0], &ignored[1], &ignored[2], &ignored[3], &ignored[4]); err != nil {
-		return fmt.Errorf("change settings: %w", err)
-	}
 	rows, err := q.db.Query(ctx, breakdownsQuery, args...)
 	if err != nil {
 		return fmt.Errorf("read breakdowns: %w", err)
@@ -129,14 +165,8 @@ func (q *Querier) readBreakdowns(ctx context.Context, args []any, into map[strin
 		}
 		into[name] = append(into[name], b)
 	}
-	rows.Close()
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("read breakdowns: %w", err)
-	}
-	// The statements after this one share the transaction.
-	if err := q.db.QueryRow(ctx, set, before[0], before[1], before[2], before[3], before[4]).
-		Scan(&ignored[0], &ignored[1], &ignored[2], &ignored[3], &ignored[4]); err != nil {
-		return fmt.Errorf("restore settings: %w", err)
 	}
 	return nil
 }

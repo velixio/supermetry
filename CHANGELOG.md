@@ -21,7 +21,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Shared dashboards: when the traffic chart has only the current, unfinished period, its dots are drawn whole. Before, they had gaps.
 - Forms of the settings: when the server or a proxy refuses a request because there were too many, the message says in the language of the dashboard how many minutes to wait, if it is a minute or more. Before, the time was missing, or only the number of the error was shown.
 - The audit logs show what an entry is about, where that is known: in an organization the name of the project, member, link, API key or repository, and the project that a goal, link or alert belongs to; in the instance administration for example the versions of an update. Before, there was only a number.
-- App projects: the page of an issue with very many events opens faster. With a million events in the range, the server needs about 1 second instead of 6. When nearly every event has tags of its own, for example the number of a request, it still takes several seconds. The numbers are the same.
+- App projects: the page of an issue with very many events opens faster. The numbers are the same.
 
 ## v0.2.1 (2026-12-26)
 
