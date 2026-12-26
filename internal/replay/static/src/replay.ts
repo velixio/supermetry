@@ -24,6 +24,8 @@ declare global {
       _replay?: ReplayConfig;
       _replayTrigger?: string;
       _replayDenied?: number | boolean;
+      // This page load has had a recording with masking.
+      _replayMasked?: boolean;
       _replayConsent?: boolean;
       _allowed?: () => boolean;
       _replayStop?: () => void;
@@ -38,9 +40,48 @@ const endpoint = (classic: string, neutral: string) => (config?.p ? config.p + n
 
 if (supermetry && config) void start(supermetry, config);
 
-async function start(supermetry: NonNullable<Window["supermetry"]>, config: ReplayConfig) {
+let attempts = 0;
+
+// The server refused a part because its settings have changed. The recording has ended and
+// left nothing behind; this asks for the new settings, a few times at most. The pause is at
+// random, because many pages learn of a change at once, and long enough for every server to
+// know the change.
+function startAgain(supermetry: NonNullable<Window["supermetry"]>, config: ReplayConfig, refused: string) {
+  if (++attempts > 3) return;
+  let due = false;
+  const go = () => {
+    if (!due || document.hidden) return;
+    document.removeEventListener("visibilitychange", go);
+    removeEventListener("pagehide", end);
+    // The tracker looks at the connection when a page loads.
+    const { saveData, effectiveType } = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection ?? {};
+    if (!allowed(supermetry) || saveData || /^(slow-)?2g$/.test(effectiveType!)) end();
+    else void start(supermetry, config, refused);
+  };
+  const timer = setTimeout(() => { due = true; go(); }, 35_000 + Math.random() * 60_000);
+  const end = () => {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", go);
+    removeEventListener("pagehide", end);
+    if (supermetry._replay === config) forget(supermetry);
+  };
+  document.addEventListener("visibilitychange", go);
+  addEventListener("pagehide", end);
+  supermetry._replayTrigger = undefined;
+  // As long as _replay is set, the tracker does not load a second recorder.
+  supermetry._replay = config;
+  supermetry._replayStop = end;
+}
+
+// Lets the tracker start a recorder again when the visitor allows it.
+function forget(supermetry: NonNullable<Window["supermetry"]>) {
+  supermetry._replay = supermetry._replayStop = undefined;
+}
+
+// refused is the version of the settings that the server no longer takes, if there was one.
+async function start(supermetry: NonNullable<Window["supermetry"]>, config: ReplayConfig, refused?: string) {
   if (!allowed(supermetry)) return;
-  let response: Response;
+  let response: Response | undefined;
   try {
     response = await fetch(endpoint("/api/replay/start", "/s") + "?r=2", {
       method: "POST",
@@ -48,18 +89,38 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
       body: JSON.stringify({ s: config.s, u: plainAddress(location.href), c: !!supermetry._replayConsent }),
     });
   } catch {
-    supermetry._replay = undefined;
-    return;
+    // no answer
   }
-  if (!response.ok) {
-    supermetry._replay = undefined;
+  if (supermetry._replay !== config) return; // the visitor changed the consent meanwhile
+  if (!response?.ok) {
+    forget(supermetry);
+    if (refused && (!response || response.status >= 500 || response.status === 429)) startAgain(supermetry, config, refused);
     return;
   }
 
   const startConfig = await response.json() as StartResponse;
-  if (startConfig.m === "off") return;
+  if (supermetry._replay !== config) return;
+  if (startConfig.m === "off") {
+    if (refused) forget(supermetry);
+    return;
+  }
+  // This server does not know the change yet.
+  if (startConfig.v === refused) {
+    startAgain(supermetry, config, refused);
+    return;
+  }
   if (!allowed(supermetry)) {
     supermetry._replay = undefined;
+    return;
+  }
+
+  // What the visitor has typed under masking can still be on the page. So the page is recorded
+  // without masking only after the next page load. The mark is on the page, because the tracker
+  // loads a new recorder when the visitor withdraws the consent and gives it again.
+  if (startConfig.mask) supermetry._replayMasked = true;
+  else if (supermetry._replayMasked) {
+    // Nothing ends this quiet: _replay stays set, so the tracker loads no other recorder.
+    supermetry._replayStop = undefined;
     return;
   }
 
@@ -207,9 +268,11 @@ async function start(supermetry: NonNullable<Window["supermetry"]>, config: Repl
         body: compressed,
         keepalive,
       }).catch(() => undefined);
-      // 403 means that the settings are others now: only a new page load asks for them.
+      // 403 means that the settings are others now. A recording that has ended stays so.
       if (response?.status === 403) {
+        const running = !stopped;
         halt(false, true);
+        if (running) startAgain(supermetry, config, startConfig.v);
         return;
       }
       if (response?.ok) {
