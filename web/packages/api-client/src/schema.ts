@@ -544,6 +544,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private/orgs/{org}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the audit log of the organization, newest first
+         * @description Owners and admins only. The actor has a name and an email address only while the user is a member of the organization.
+         */
+        get: operations["listAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/orgs/{org}/settings-export": {
         parameters: {
             query?: never;
@@ -6101,6 +6121,44 @@ export interface components {
             /** @description Cursor of the next page; null on the last page. */
             next_cursor: string | null;
         };
+        /** @description Who caused an entry. */
+        AuditActor: {
+            /**
+             * @description user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. system_or_deleted_api_key is an entry without an actor that is older than the deletion of an API key.
+             * @enum {string}
+             */
+            kind: "user" | "not_member" | "deleted_user" | "admin_api_key" | "api_key" | "system" | "system_or_deleted_api_key";
+            /** @description Of a member or an API key. */
+            name?: string;
+            /** @description Of a member. */
+            email?: string;
+            /** @description Of an API key. */
+            prefix?: string;
+        };
+        AuditEntry: {
+            /** Format: int64 */
+            id: number;
+            actor: components["schemas"]["AuditActor"];
+            /** Format: int64 */
+            actor_user_id?: number;
+            /** Format: int64 */
+            actor_key_id?: number;
+            action: string;
+            target_type: string;
+            /** Format: int64 */
+            target_id: number;
+            /** @description Details of the action. impersonated_by is the ID of an instance admin who was signed in as the user. */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        AuditResponse: {
+            data: components["schemas"]["AuditEntry"][];
+            /** @description Cursor of the next page; null on the last page. */
+            next_cursor: string | null;
+        };
         AdminUpdateStatus: {
             current_version: string;
             latest_version: string | null;
@@ -10597,6 +10655,36 @@ export interface operations {
                     };
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAudit: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description next_cursor of the page before. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                org: components["parameters"]["OrgPathID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audit entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

@@ -77,8 +77,31 @@ func (h *handler) listAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": entries, "next_cursor": nullableCursor(next)})
 }
 
+// auditActor says who caused an entry. Name and email are there only for a user whom the
+// members list shows, and name and prefix for a key that the list of API keys shows.
+type auditActor struct {
+	// user, not_member, deleted_user, admin_api_key, api_key, system, or system_or_deleted_api_key
+	Kind   string  `json:"kind"`
+	Name   *string `json:"name,omitempty"`
+	Email  *string `json:"email,omitempty"`
+	Prefix *string `json:"prefix,omitempty"`
+}
+
+// auditActorOf reads the actor of audit_log a. The entries of a deleted key have none any
+// more; only the time of the deletion tells them from those of the server.
+const auditActorOf = `
+	case when a.actor_user_id is not null then
+		case when u.is_system then 'admin_api_key' when u.deleted_at is not null then 'deleted_user' when m.user_id is null then 'not_member' else 'user' end
+	when a.actor_key_id is not null then 'api_key'
+	when a.action <> 'api_key.erased' and a.created_at < (select max(created_at) from audit_log where org_id=$1 and action='api_key.erased') then 'system_or_deleted_api_key'
+	else 'system' end,
+	case when m.user_id is not null and u.deleted_at is null and not u.is_system then u.name else k.name end,
+	case when m.user_id is not null and u.deleted_at is null and not u.is_system then u.email end,
+	k.prefix`
+
 type auditResponse struct {
 	ID          int64           `json:"id"`
+	Actor       auditActor      `json:"actor"`
 	ActorUserID *int64          `json:"actor_user_id,omitempty"`
 	ActorKeyID  *int64          `json:"actor_key_id,omitempty"`
 	Action      string          `json:"action"`
@@ -100,15 +123,21 @@ func (h *handler) auditEntries(r *http.Request, orgID int64, limit int) ([]audit
 	if err != nil {
 		return nil, "", err
 	}
-	query := `select id,actor_user_id,actor_key_id,action,target_type,target_id,metadata,created_at
-		from audit_log where org_id=$1 order by created_at desc,id desc limit $2`
+	page := "true"
 	args := []any{orgID, limit + 1}
 	if hasCursor {
-		query = `select id,actor_user_id,actor_key_id,action,target_type,target_id,metadata,created_at
-			from audit_log where org_id=$1 and (created_at,id)<($2,$3)
-			order by created_at desc,id desc limit $4`
-		args = []any{orgID, cursor.CreatedAt, cursor.ID, limit + 1}
+		page = "(created_at,id)<($3,$4)"
+		args = append(args, cursor.CreatedAt, cursor.ID)
 	}
+	query := `with page as (
+			select id,org_id,actor_user_id,actor_key_id,action,target_type,target_id,metadata,created_at
+			from audit_log where org_id=$1 and ` + page + ` order by created_at desc,id desc limit $2)
+		select a.id,a.actor_user_id,a.actor_key_id,a.action,a.target_type,a.target_id,a.metadata,a.created_at,` + auditActorOf + `
+		from page a
+		left join users u on u.id=a.actor_user_id
+		left join memberships m on m.org_id=a.org_id and m.user_id=a.actor_user_id
+		left join api_keys k on k.id=a.actor_key_id and k.org_id=a.org_id
+		order by a.created_at desc,a.id desc`
 	rows, err := h.deps.Store.Pool.Query(r.Context(), query, args...)
 	if err != nil {
 		return nil, "", err
@@ -117,7 +146,8 @@ func (h *handler) auditEntries(r *http.Request, orgID int64, limit int) ([]audit
 	entries := make([]auditResponse, 0, limit+1)
 	for rows.Next() {
 		var entry auditResponse
-		if err := rows.Scan(&entry.ID, &entry.ActorUserID, &entry.ActorKeyID, &entry.Action, &entry.TargetType, &entry.TargetID, &entry.Metadata, &entry.CreatedAt); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.ActorUserID, &entry.ActorKeyID, &entry.Action, &entry.TargetType, &entry.TargetID, &entry.Metadata, &entry.CreatedAt,
+			&entry.Actor.Kind, &entry.Actor.Name, &entry.Actor.Email, &entry.Actor.Prefix); err != nil {
 			return nil, "", err
 		}
 		entries = append(entries, entry)

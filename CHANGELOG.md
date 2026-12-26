@@ -10,6 +10,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 - The System page of the administration shows how full each kind of stored names is, for example page addresses, sources, cities and browsers, and says what happens when one is full: new names of that kind are counted as "Other".
 - The audit log says who changed which setting of session replay, with the old and the new value. This includes the settings that an import gives a new project, and the retention cap of an organization. A save that changes nothing has no entry.
+- The audit log of an organization shows who caused each entry: the user with name and email address, the API key, or the system. It says so when a user is deleted or is not a member of the organization, and when an administrator of the server was signed in as the user.
 
 ### Fixed
 

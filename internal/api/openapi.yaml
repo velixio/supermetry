@@ -678,6 +678,22 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/private/orgs/{org}/audit:
+    get:
+      operationId: listAudit
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/OrgPathID' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, description: next_cursor of the page before., schema: { type: string } }
+      summary: List the audit log of the organization, newest first
+      description: Owners and admins only. The actor has a name and an email address only while the user is a member of the organization.
+      responses:
+        '200': { description: Audit entries., content: { application/json: { schema: { $ref: '#/components/schemas/AuditResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/private/orgs/{org}/settings-export:
     get:
       operationId: orgExportSettings
@@ -6958,6 +6974,43 @@ components:
       required: [data, next_cursor]
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/AdminAuditEntry' } }
+        next_cursor: { type: [string, 'null'], description: Cursor of the next page; null on the last page. }
+    AuditActor:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      description: Who caused an entry.
+      properties:
+        kind:
+          type: string
+          enum: [user, not_member, deleted_user, admin_api_key, api_key, system, system_or_deleted_api_key]
+          description: >-
+            user is a member of the organization. not_member is a user who left it or never belonged to it, for example
+            an instance admin. admin_api_key is the API key of the instance administration. system_or_deleted_api_key
+            is an entry without an actor that is older than the deletion of an API key.
+        name: { type: string, description: Of a member or an API key. }
+        email: { type: string, description: Of a member. }
+        prefix: { type: string, description: Of an API key. }
+    AuditEntry:
+      type: object
+      additionalProperties: false
+      required: [id, actor, action, target_type, target_id, metadata, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        actor: { $ref: '#/components/schemas/AuditActor' }
+        actor_user_id: { type: integer, format: int64 }
+        actor_key_id: { type: integer, format: int64 }
+        action: { type: string }
+        target_type: { type: string }
+        target_id: { type: integer, format: int64 }
+        metadata: { type: object, additionalProperties: true, description: Details of the action. impersonated_by is the ID of an instance admin who was signed in as the user. }
+        created_at: { type: string, format: date-time }
+    AuditResponse:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
         next_cursor: { type: [string, 'null'], description: Cursor of the next page; null on the last page. }
     AdminUpdateStatus:
       type: object

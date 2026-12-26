@@ -1009,6 +1009,39 @@ func (e AppUserErasureStatus) Valid() bool {
 	}
 }
 
+// Defines values for AuditActorKind.
+const (
+	AuditActorKindAdminApiKey           AuditActorKind = "admin_api_key"
+	AuditActorKindApiKey                AuditActorKind = "api_key"
+	AuditActorKindDeletedUser           AuditActorKind = "deleted_user"
+	AuditActorKindNotMember             AuditActorKind = "not_member"
+	AuditActorKindSystem                AuditActorKind = "system"
+	AuditActorKindSystemOrDeletedApiKey AuditActorKind = "system_or_deleted_api_key"
+	AuditActorKindUser                  AuditActorKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the AuditActorKind enum.
+func (e AuditActorKind) Valid() bool {
+	switch e {
+	case AuditActorKindAdminApiKey:
+		return true
+	case AuditActorKindApiKey:
+		return true
+	case AuditActorKindDeletedUser:
+		return true
+	case AuditActorKindNotMember:
+		return true
+	case AuditActorKindSystem:
+		return true
+	case AuditActorKindSystemOrDeletedApiKey:
+		return true
+	case AuditActorKindUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateSiteRequestKind.
 const (
 	CreateSiteRequestKindApp   CreateSiteRequestKind = "app"
@@ -2454,19 +2487,19 @@ func (e ShareSection) Valid() bool {
 
 // Defines values for ShareTheme.
 const (
-	Dark   ShareTheme = "dark"
-	Light  ShareTheme = "light"
-	System ShareTheme = "system"
+	ShareThemeDark   ShareTheme = "dark"
+	ShareThemeLight  ShareTheme = "light"
+	ShareThemeSystem ShareTheme = "system"
 )
 
 // Valid indicates whether the value is a known member of the ShareTheme enum.
 func (e ShareTheme) Valid() bool {
 	switch e {
-	case Dark:
+	case ShareThemeDark:
 		return true
-	case Light:
+	case ShareThemeLight:
 		return true
-	case System:
+	case ShareThemeSystem:
 		return true
 	default:
 		return false
@@ -4857,6 +4890,49 @@ type AppUserErasure struct {
 
 // AppUserErasureStatus defines model for AppUserErasure.Status.
 type AppUserErasureStatus string
+
+// AuditActor Who caused an entry.
+type AuditActor struct {
+	// Email Of a member.
+	Email *string `json:"email,omitempty"`
+
+	// Kind user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. system_or_deleted_api_key is an entry without an actor that is older than the deletion of an API key.
+	Kind AuditActorKind `json:"kind"`
+
+	// Name Of a member or an API key.
+	Name *string `json:"name,omitempty"`
+
+	// Prefix Of an API key.
+	Prefix *string `json:"prefix,omitempty"`
+}
+
+// AuditActorKind user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. system_or_deleted_api_key is an entry without an actor that is older than the deletion of an API key.
+type AuditActorKind string
+
+// AuditEntry defines model for AuditEntry.
+type AuditEntry struct {
+	Action string `json:"action"`
+
+	// Actor Who caused an entry.
+	Actor       AuditActor `json:"actor"`
+	ActorKeyId  *int64     `json:"actor_key_id,omitempty"`
+	ActorUserId *int64     `json:"actor_user_id,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	Id          int64      `json:"id"`
+
+	// Metadata Details of the action. impersonated_by is the ID of an instance admin who was signed in as the user.
+	Metadata   map[string]interface{} `json:"metadata"`
+	TargetId   int64                  `json:"target_id"`
+	TargetType string                 `json:"target_type"`
+}
+
+// AuditResponse defines model for AuditResponse.
+type AuditResponse struct {
+	Data []AuditEntry `json:"data"`
+
+	// NextCursor Cursor of the next page; null on the last page.
+	NextCursor *string `json:"next_cursor"`
+}
 
 // ChangeShareExpiryRequest defines model for ChangeShareExpiryRequest.
 type ChangeShareExpiryRequest struct {
@@ -7765,6 +7841,14 @@ type RenameOrganizationJSONBody struct {
 	Name string `json:"name"`
 }
 
+// ListAuditParams defines parameters for ListAudit.
+type ListAuditParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor next_cursor of the page before.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // OrgListExportRunsParams defines parameters for OrgListExportRuns.
 type OrgListExportRunsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -9500,6 +9584,9 @@ type ServerInterface interface {
 	// RenameOrganization Rename an organization without changing its slug
 	// (PATCH /api/private/orgs/{org})
 	RenameOrganization(w http.ResponseWriter, r *http.Request, org OrgPathID)
+	// ListAudit List the audit log of the organization, newest first
+	// (GET /api/private/orgs/{org}/audit)
+	ListAudit(w http.ResponseWriter, r *http.Request, org OrgPathID, params ListAuditParams)
 	// CreateDemoProject Create and start seeding the organization's demo project
 	// (POST /api/private/orgs/{org}/demo)
 	CreateDemoProject(w http.ResponseWriter, r *http.Request, org int64)
@@ -11901,6 +11988,61 @@ func (siw *ServerInterfaceWrapper) RenameOrganization(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RenameOrganization(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAudit operation middleware
+func (siw *ServerInterfaceWrapper) ListAudit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgPathID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", r.PathValue("org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAudit(w, r, org, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22567,6 +22709,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/orgs/{org}/export-schedules/{schedule}/run", wrapper.OrgRunExportSchedule)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/orgs/{org}/export-schedules/{schedule}/test", wrapper.OrgTestExportSchedule)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/export-schedules/{schedule}/runs", wrapper.OrgListExportRuns)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/audit", wrapper.ListAudit)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/settings-export", wrapper.OrgExportSettings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/orgs/{org}/settings-import", wrapper.OrgImportSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/orgs/{org}/github-stars/repos", wrapper.OrgListGitHubStarsRepos)

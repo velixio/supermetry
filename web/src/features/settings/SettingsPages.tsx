@@ -110,8 +110,72 @@ type AuditEntry = {
   target_type: string;
   target_id: number;
   created_at: string;
-  metadata?: { changes?: { setting: string; old: unknown; new: unknown }[] } | null;
+  actor_user_id?: number;
+  actor?: { kind: string; name?: string; email?: string; prefix?: string };
+  metadata?: { changes?: unknown; impersonated_by?: number } | null;
 };
+
+type AuditChange = { setting: string; old: unknown; new: unknown };
+
+/** The changes of an entry. The metadata of an entry can have any form, so other values are left out. */
+function auditChanges(changes: unknown): AuditChange[] {
+  if (!Array.isArray(changes)) return [];
+  return changes.filter((change): change is AuditChange => typeof change?.setting === "string");
+}
+
+const shownItems = 3;
+const shownLength = 120;
+
+/** The value as JSON. The short form has the first items of a list, says how many are left out, and cuts long text. */
+function auditValue(value: unknown, short: boolean): string {
+  if (!short) return JSON.stringify(value) ?? "–";
+  if (Array.isArray(value) && value.length > shownItems) {
+    const first = value.slice(0, shownItems).map((item) => auditValue(item, true)).join(",");
+    return `[${first}, … ${pagesSettingsSite.audit.more(value.length - shownItems)}]`;
+  }
+  const text = JSON.stringify(value) ?? "–";
+  return text.length > shownLength ? `${text.slice(0, shownLength)}…` : text;
+}
+
+function AuditChangeLine({ change }: { change: AuditChange }) {
+  const [open, setOpen] = useState(false);
+  const t = pagesSettingsSite.audit;
+  const text = (short: boolean) => `${change.setting}: ${auditValue(change.old, short)} → ${auditValue(change.new, short)}`;
+  const long = text(true) !== text(false);
+  return (
+    <div className="text-muted-foreground">
+      <div dir="ltr" tabIndex={open ? 0 : undefined} className={`break-all rtl:text-end ${open ? "max-h-60 overflow-y-auto" : ""}`}>
+        {text(!open)}
+      </div>
+      {long ? (
+        <Button type="button" variant="link" size="sm" className="h-auto min-h-6 p-0 text-start whitespace-normal wrap-anywhere" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? t.showLess(change.setting) : t.showAll(change.setting)}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function AuditActor({ entry }: { entry: AuditEntry }) {
+  const t = pagesSettingsSite.audit.actor;
+  const id = String(entry.actor_user_id ?? "");
+  const { kind, name, email, prefix } = entry.actor ?? {};
+  let first: ReactNode = kind === "system" ? t.system : "–";
+  let second: ReactNode = null;
+  if (kind === "user") [first, second] = [<bdi>{name || email}</bdi>, name ? <bdi>{email}</bdi> : null];
+  else if (kind === "api_key") [first, second] = [<bdi>{name}</bdi>, <>{t.apiKey} <code>{prefix}</code></>];
+  else if (kind === "not_member") first = t.notMember(id);
+  else if (kind === "deleted_user") first = t.deleted(id);
+  else if (kind === "admin_api_key") first = t.adminApiKey;
+  else if (kind === "system_or_deleted_api_key") first = t.systemOrDeletedKey;
+  return (
+    <div className="sm:min-w-40 wrap-anywhere">
+      <p>{first}</p>
+      {second ? <p className="text-xs text-muted-foreground">{second}</p> : null}
+      {entry.metadata?.impersonated_by ? <p className="text-xs text-muted-foreground">{t.signedInAs}</p> : null}
+    </div>
+  );
+}
 
 function Page({
   title,
@@ -785,29 +849,28 @@ export function AuditPage({ orgId }: { orgId: number }) {
         />
         {entries.length > 0 ? <OtherZone timeZone="UTC" /> : null}
         <div className="overflow-x-auto" tabIndex={0}>
-          <table className="w-full text-start text-sm">
-            <thead>
-              <tr>
-                <th className="py-2">{pagesSettingsSite.audit.columns.when}</th>
-                <th>{pagesSettingsSite.audit.columns.action}</th>
-                <th>{pagesSettingsSite.audit.columns.target}</th>
+          {/* In a narrow window the cells of an entry are below each other. The roles keep it a table there. */}
+          <table role="table" className="w-full text-start text-sm max-sm:block">
+            <thead role="rowgroup" className="max-sm:sr-only">
+              <tr role="row">
+                <th role="columnheader" className="py-2">{pagesSettingsSite.audit.columns.when}</th>
+                <th role="columnheader">{pagesSettingsSite.audit.columns.user}</th>
+                <th role="columnheader">{pagesSettingsSite.audit.columns.action}</th>
+                <th role="columnheader">{pagesSettingsSite.audit.columns.target}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup" className="max-sm:block">
               {entries.map((entry) => (
-                <tr key={entry.id}>
-                  <td className="py-3 pe-4">
+                <tr key={entry.id} role="row" className="max-sm:block max-sm:py-3">
+                  <td role="cell" className="py-3 pe-4 max-sm:block max-sm:p-0 max-sm:text-xs max-sm:text-muted-foreground">
                     {fmt.dateTime(entry.created_at, "UTC")}
                   </td>
-                  <td className="py-3 pe-4">
+                  <td role="cell" className="py-3 pe-4 max-sm:block max-sm:p-0"><AuditActor entry={entry} /></td>
+                  <td role="cell" className="py-3 pe-4 max-sm:block max-sm:p-0 max-sm:wrap-anywhere">
                     {entry.action}
-                    {entry.metadata?.changes?.map((change) => (
-                      <div key={change.setting} dir="ltr" className="text-muted-foreground break-all rtl:text-end">
-                        {change.setting}: {JSON.stringify(change.old)} → {JSON.stringify(change.new)}
-                      </div>
-                    ))}
+                    {auditChanges(entry.metadata?.changes).map((change, i) => <AuditChangeLine key={i} change={change} />)}
                   </td>
-                  <td>
+                  <td role="cell" className="max-sm:block">
                     {entry.target_type} {entry.target_id}
                   </td>
                 </tr>
