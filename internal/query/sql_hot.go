@@ -16,7 +16,7 @@ func (e *Engine) queryHot(ctx context.Context, req Normalized, part Part) ([]res
 	if err != nil {
 		return nil, err
 	}
-	rows, err := e.executeAggregate(ctx, querySQL, args, req.Dimensions)
+	rows, err := e.executeAggregate(ctx, querySQL, args, req.Dimensions, dictionaryIDs)
 	if err != nil {
 		return nil, fmt.Errorf("query hot tier: %w", err)
 	}

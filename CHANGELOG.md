@@ -17,6 +17,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Breakdowns for past days and imported data no longer count numeric names like OS version 18 under another name.
 - Dashboards keep the date range tip for imported data and refresh visitor counts after the first event.
 - Dashboard cards now say when a project is waiting for its first event.
 - New dashboards show one link to the installation steps.
