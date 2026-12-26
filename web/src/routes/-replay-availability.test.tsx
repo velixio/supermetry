@@ -76,6 +76,10 @@ describe.each(routes)('replay %s route', (_name, Component, history) => {
     availability.mockReturnValue({ enabled: false, isPending: true, data: undefined })
     render(<Component />)
     expect(screen.getByText('Loading recording settings…')).toBeVisible()
+    if (_name === 'list') {
+      expect(replayList.mock.calls[0][0].offReason).toBeUndefined()
+      expect(replayList.mock.calls[0][0].settingsPending).toBe(true)
+    }
     expect(screen.getByText(history)).toBeVisible()
   })
   it('shows a meaningful settings error with recovery actions', () => {
@@ -83,6 +87,8 @@ describe.each(routes)('replay %s route', (_name, Component, history) => {
     render(<Component />)
     expect(screen.getByText('Recording settings could not be loaded.')).toBeVisible()
     expect(screen.getByText('Settings unavailable')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveClass('max-sm:flex-wrap')
+    if (_name === 'list') expect(replayList.mock.calls[0][0].offReason).toContain('SUPERMETRY_REPLAY_ENABLED=true')
     expect(screen.getByRole('button', { name: 'Retry recording settings' })).toBeVisible()
     expect(screen.getByRole('link', { name: 'Replay settings' })).toHaveAttribute('href', '/app/acme/example/settings/replay')
     expect(screen.getByText(history)).toBeVisible()

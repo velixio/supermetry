@@ -23,10 +23,10 @@ export function ReplayRecordingNotice({ settings, pending, error, onRetry, org, 
 
   if (pending) return <aside className={strip} aria-label={t.label}><p role="status" className="min-w-0 flex-1">{t.loading}</p>{settingsLink}</aside>
   if (error) return <aside className={strip} aria-label={t.label}>
-    <div role="alert" className="flex min-w-0 flex-1 items-center gap-2">
-      <p className="shrink-0 font-medium">{t.loadFailed}</p>
-      <p className="min-w-0 truncate text-muted-foreground" title={error.message}>{error.message}</p>
-      <Button className="ms-auto h-7" variant="secondary" size="sm" onClick={onRetry}>{t.retry}</Button>
+    <div role="alert" className="flex min-w-0 flex-1 items-center gap-2 max-sm:basis-full max-sm:flex-wrap">
+      <p className="font-medium wrap-anywhere sm:shrink-0">{t.loadFailed}</p>
+      <p className="min-w-0 text-muted-foreground max-sm:basis-full max-sm:wrap-anywhere sm:truncate" title={error.message}>{error.message}</p>
+      <Button className="ms-auto h-7 max-sm:h-auto max-sm:min-h-7 max-sm:max-w-full max-sm:whitespace-normal max-sm:wrap-anywhere" variant="secondary" size="sm" onClick={onRetry}>{t.retry}</Button>
     </div>
     {settingsLink}
   </aside>

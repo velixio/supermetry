@@ -38,13 +38,14 @@ function ReplaysRoute() {
     if (me?.user?.id) rememberReplayLayout(me.user.id, next)
     void navigate({ search: { ...search, layout: next }, replace: true })
   }
+  const serverOff = replay.data?.instance_enabled === false || replay.data?.restrictions?.includes('instance_replay_disabled')
+    || (replay.data?.enabled === false && replay.data.instance_enabled === undefined)
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ReplayRecordingNotice settings={replay.data} pending={replay.isPending} error={replay.isError ? replay.error : null} onRetry={() => void replay.refetch()} org={org} site={siteSlug} />
       <ReplaysPage
-        offReason={replay.data?.instance_enabled === true && !replay.data.restrictions?.includes('instance_replay_disabled')
-          ? replayOffReason(replay.data)
-          : pagesSiteReplay.notice.checkServer}
+        settingsPending={replay.isPending}
+        offReason={replay.isError || serverOff ? pagesSiteReplay.notice.checkServer : replayOffReason(replay.data)}
         toolbar={<DatePicker timezone={site.timezone || 'UTC'} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: firstPage({ ...search, ...next }) })} />}
         cursor={currentCursor(search)}
         filters={{

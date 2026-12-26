@@ -69,7 +69,7 @@ function cellValue(column: string, row: Record<string, unknown>): string {
   const value = row[column]
   if (column === 'goal' && typeof row.goal_name === 'string' && row.goal_name.trim()) return row.goal_name
   if (column === 'device' && typeof value === 'string' && value) return deviceName(value)
-  if (column === 'source' && value === '') return breakdownLabel(column, value)
+  if (column === 'source' && value === '') return breakdownLabel(column, value, false)
   if (column === 'weekday') return orderedWeekdays().find((day) => day.index === Number(value))?.name ?? displayValue(value)
   if (column === 'hour_of_day' && Number(value) >= 0 && Number(value) < 24) return hourLabel(Number(value))
   if (column === 'country' && typeof value === 'string' && value) return countryLabel(value)

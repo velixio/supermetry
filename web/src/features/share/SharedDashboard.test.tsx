@@ -48,11 +48,11 @@ function renderDashboard(
 afterEach(cleanup)
 
 describe('shared dashboard', () => {
-  it('labels devices and direct traffic without adding columns', async () => {
+  it('labels devices and unknown traffic sources without adding columns', async () => {
     const load = vi.fn().mockResolvedValue({ columns: ['device', 'source'], rows: [{ device: 'desktop', source: '' }] })
     renderDashboard(undefined, undefined, load)
     expect(await screen.findByRole('cell', { name: 'Desktop' })).toBeVisible()
-    expect(screen.getByRole('cell', { name: 'Direct / none' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'Direct or unknown' })).toBeVisible()
     expect(screen.getAllByRole('cell')).toHaveLength(2)
   })
 

@@ -12,12 +12,13 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Dashboards keep the date range tip for imported data and refresh visitor counts after the first event.
 - Dashboard cards now say when a project is waiting for its first event.
 - New dashboards show one link to the installation steps.
 - The Replays page shows which server setting an administrator needs to enable.
 - New dashboard share links open in a new tab and remind you to copy them while they are visible.
-- Shared dashboards use the same device and direct traffic labels as the dashboard.
-- App Monitoring and Retention now show dates in your language.
+- Shared dashboards show device names and label missing sources “Direct or unknown”.
+- App Monitoring and Retention now show dates in your language. Logs keep their exact timestamp format.
 - Page names match the menu, and the project button says “Add project”.
 - The sidebar shows your organization’s name when you belong to just one.
 - App journeys no longer request website page suggestions.

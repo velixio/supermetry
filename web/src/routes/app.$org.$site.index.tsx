@@ -203,6 +203,7 @@ function WebDashboardStateRoute() {
       <Button variant="outline" onClick={() => void me.refetch()}>{routePagesDashboard.policyUnknown.reload}</Button>
     </section></PageContainer>
   }
+  const canManage = membership?.role === 'owner' || membership?.role === 'admin'
   const anonymous = isAnonymousTracking(site)
   if (anonymous && filters.some((filter) => !isAnonymousFilterAllowed(filter))) {
     return <PageContainer><PageHeader title={en.navigation.dashboard} /><section className="rounded-lg bg-card p-5 space-y-3" role="status">
@@ -357,6 +358,7 @@ function WebDashboardStateRoute() {
         siteId={site.id}
         orgId={membership?.org.id}
         enabled={!site.is_demo}
+        canManage={canManage}
         href={`/app/${org}/${siteSlug}/settings/installation`}
         setup={(fallback) => membership && me.data ? (
           <GettingStartedChecklist
@@ -366,7 +368,7 @@ function WebDashboardStateRoute() {
             siteId={site.id}
             siteSlug={siteSlug}
             userId={me.data.user.id}
-            canManage={membership.role === 'owner' || membership.role === 'admin'}
+            canManage={canManage}
             isDemo={site.is_demo}
             anonymous={anonymous}
           />
