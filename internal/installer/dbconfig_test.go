@@ -2,7 +2,10 @@ package installer
 
 import (
 	"net/url"
+	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestBuildDatabaseURLEscapes(t *testing.T) {
@@ -59,5 +62,32 @@ func TestDBConfigConnString(t *testing.T) {
 				t.Fatalf("sslmode = %q, want %q", sslmode, tt.want)
 			}
 		})
+	}
+}
+
+func TestDatabasePartsKeepTheConnection(t *testing.T) {
+	for _, raw := range []string{
+		"postgres://app:p%40ss@db.internal:6432/stats?sslmode=verify-full&sslrootcert=%2Fetc%2Fca.pem",
+		"postgres://app:secret@/stats?host=%2Fvar%2Frun%2Fpostgresql&port=5432&sslmode=disable",
+		"postgresql://app:secret@[::1]:5432/stats?sslmode=disable",
+	} {
+		want, err := pgconn.ParseConfig(strings.Replace(raw, "&sslrootcert=%2Fetc%2Fca.pem", "", 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rebuilt := databaseParts(raw).ConnString()
+		if strings.Contains(raw, "sslrootcert") != strings.Contains(rebuilt, "sslrootcert=%2Fetc%2Fca.pem") {
+			t.Fatalf("lost an option: %s", rebuilt)
+		}
+		got, err := pgconn.ParseConfig(strings.Replace(rebuilt, "&sslrootcert=%2Fetc%2Fca.pem", "", 1))
+		if err != nil {
+			got, err = pgconn.ParseConfig(strings.Replace(rebuilt, "sslrootcert=%2Fetc%2Fca.pem&", "", 1))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Host != want.Host || got.Port != want.Port || got.User != want.User || got.Password != want.Password || got.Database != want.Database {
+			t.Errorf("%s became %s", raw, rebuilt)
+		}
 	}
 }

@@ -49,8 +49,8 @@ func TestRenderCompose(t *testing.T) {
 		image string
 		app   string
 	}{
-		{name: "download", image: "download", app: "    image: ghcr.io/velixio/supermetry:v1.2.3\n"},
-		{name: "build", image: "build", app: "    build:\n      context: ./src\n      dockerfile: deploy/Dockerfile\n      args:\n        VERSION: \"v1.2.3\"\n"},
+		{name: "download", image: "download", app: "    image: ghcr.io/velixio/supermetry:1.2.3\n"},
+		{name: "build", image: "build", app: "    build:\n      context: ./src\n      dockerfile: deploy/Dockerfile\n      args:\n        VERSION: \"1.2.3\"\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

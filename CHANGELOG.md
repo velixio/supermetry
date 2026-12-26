@@ -8,6 +8,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
+- Supermetry now compresses the dashboard and the tracking scripts itself, so they load faster also without a proxy that does it.
+- The installer accepts `--version` with or without a leading v. After a failed database connection it no longer offers the value that failed.
 - App Monitoring now shows the issue and its stack trace while tags and other breakdowns load. You can retry the breakdowns separately.
 - Data health now explains that refused attempts still count when a retried app report is saved later.
 - Traffic drop alerts now check up to four weeks of traffic to avoid false alarms after an unusually busy day.

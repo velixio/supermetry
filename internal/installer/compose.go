@@ -48,7 +48,10 @@ type ComposeValues struct {
 }
 
 // RenderCompose renders the bundled app and PostgreSQL services.
-func RenderCompose(c ComposeValues) []byte { return renderCompose(composeTemplate, c) }
+func RenderCompose(c ComposeValues) []byte {
+	c.Version = releaseNumber(c.Version)
+	return renderCompose(composeTemplate, c)
+}
 
 func renderCompose(source string, c ComposeValues) []byte {
 	if c.Version == "" {

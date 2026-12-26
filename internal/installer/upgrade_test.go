@@ -471,10 +471,12 @@ func TestDatabaseRetryHidesPasswordInURL(t *testing.T) {
 	}
 	opts := upgradeOptions()
 	opts.Yes, opts.Listen = false, "127.0.0.1:8787"
-	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader("\n"), &host.output), sys); err != nil {
+	host.files[settingsPath(opts, sys.GOOS)] = []byte(wantUpgradedEnv())
+	opts.DB = DBConfig{}
+	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader("\npostgres://supermetry@other.internal/supermetry\ny\n"), &host.output), sys); err != nil {
 		t.Fatal(err)
 	}
-	if got := host.output.String(); strings.Contains(got, "new-password") || !strings.Contains(got, "supermetry:xxxxx@db.internal") {
+	if got := host.output.String(); strings.Contains(got, "new-password") || strings.Count(got, "supermetry:xxxxx@db.internal") != 1 || checks != 2 {
 		t.Fatalf("retry prompt = %s", got)
 	}
 }
