@@ -3566,6 +3566,7 @@
   "pagesSettingsSite.audit.actor.deleted": "Usuário excluído {id}",
   "pagesSettingsSite.audit.actor.apiKey": "Chave de API",
   "pagesSettingsSite.audit.actor.adminApiKey": "Chave de API da administração do servidor",
+  "pagesSettingsSite.audit.actor.unknown": "Pessoa desconhecida",
   "pagesSettingsSite.audit.actor.system": "Sistema",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "Sistema ou uma chave de API excluída",
   "pagesSettingsSite.audit.actor.signedInAs": "Um administrador deste servidor estava conectado como este usuário",

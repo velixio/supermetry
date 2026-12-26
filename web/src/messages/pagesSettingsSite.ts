@@ -127,6 +127,7 @@ export const pagesSettingsSite = {
       deleted: fmt('Deleted user {id}', (id: string) => ({ id })),
       apiKey: 'API key',
       adminApiKey: 'API key of the server administration',
+      unknown: 'Unknown person',
       system: 'System',
       systemOrDeletedKey: 'System or a deleted API key',
       signedInAs: 'An administrator of this server was signed in as this user',

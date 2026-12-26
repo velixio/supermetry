@@ -510,7 +510,7 @@ test('the audit log fits a 320 px window with the user of each entry in every la
   test.setTimeout(180_000)
   const actors = [
     { kind: 'user', name: 'Maximiliane Oberschmidt-Hohenstein', email: 'maximiliane.oberschmidt-hohenstein@accounting.example.test' },
-    { kind: 'not_member' }, { kind: 'deleted_user' }, { kind: 'admin_api_key' }, { kind: 'system' }, { kind: 'system_or_deleted_api_key' },
+    { kind: 'not_member' }, { kind: 'deleted_user' }, { kind: 'admin_api_key' }, { kind: 'unknown' }, { kind: 'system' }, { kind: 'system_or_deleted_api_key' },
     { kind: 'api_key', name: 'Nightly_export_of_the_accounting_department', prefix: 'abcd1234' },
   ]
   const path = `/app/${owner.orgSlug}/settings/audit`

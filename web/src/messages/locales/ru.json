@@ -3566,6 +3566,7 @@
   "pagesSettingsSite.audit.actor.deleted": "Удалённый пользователь {id}",
   "pagesSettingsSite.audit.actor.apiKey": "Ключ API",
   "pagesSettingsSite.audit.actor.adminApiKey": "Ключ API администрирования сервера",
+  "pagesSettingsSite.audit.actor.unknown": "Неизвестный человек",
   "pagesSettingsSite.audit.actor.system": "Система",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "Система или удалённый ключ API",
   "pagesSettingsSite.audit.actor.signedInAs": "Администратор этого сервера вошёл от имени этого пользователя",

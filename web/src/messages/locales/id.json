@@ -3566,6 +3566,7 @@
   "pagesSettingsSite.audit.actor.deleted": "Pengguna yang dihapus {id}",
   "pagesSettingsSite.audit.actor.apiKey": "Kunci API",
   "pagesSettingsSite.audit.actor.adminApiKey": "Kunci API administrasi server",
+  "pagesSettingsSite.audit.actor.unknown": "Orang tidak dikenal",
   "pagesSettingsSite.audit.actor.system": "Sistem",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "Sistem atau kunci API yang dihapus",
   "pagesSettingsSite.audit.actor.signedInAs": "Seorang administrator server ini masuk sebagai pengguna ini",

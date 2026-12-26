@@ -30,6 +30,8 @@ func TestAuditLogSaysWhoCausedAnEntry(t *testing.T) {
 	// Newest last; each entry is a minute after the one before.
 	for i, actor := range []string{
 		`null, null`, // of a key that was deleted since, or of the server
+		`null, null`, // a failed sign-in before the deletion of the key
+		`null, null`, // a locked second factor before it
 		`(select id from users where name='Owner'), null`,
 		`(select id from users where name='Viewer'), null`,
 		`(select id from users where name='Owner2'), null`,
@@ -39,9 +41,16 @@ func TestAuditLogSaysWhoCausedAnEntry(t *testing.T) {
 		`null, (select id from api_keys)`,
 		`null, null`, // the deletion of the key
 		`null, null`,
+		`null, null`, // a failed sign-in after it
+		`null, null`, // a locked second factor after it
 	} {
 		action := "test.entry"
-		if i == 8 {
+		switch i {
+		case 1, 12:
+			action = "auth.login_failed"
+		case 2, 13:
+			action = "auth.totp_locked"
+		case 10:
 			action = "api_key.erased"
 		}
 		exec(`insert into audit_log(org_id,actor_user_id,actor_key_id,action,target_type,target_id,created_at) values ($1,`+actor+`,$2,'site',$3::int,now()-interval '1 hour'+$3::int*interval '1 minute')`, e.org, action, i)
@@ -68,6 +77,8 @@ func TestAuditLogSaysWhoCausedAnEntry(t *testing.T) {
 		return response.Code, actors, body.Next
 	}
 	want := []listedActor{
+		{Kind: "unknown"},
+		{Kind: "unknown"},
 		{Kind: "system"},
 		{Kind: "system"},
 		{Kind: "api_key", Name: "Reporting", Prefix: "abcd1234"},
@@ -77,6 +88,8 @@ func TestAuditLogSaysWhoCausedAnEntry(t *testing.T) {
 		{Kind: "not_member"},
 		{Kind: "user", Name: "Viewer", Email: "viewer@example.test"},
 		{Kind: "user", Name: "Owner", Email: "owner@example.test"},
+		{Kind: "unknown"},
+		{Kind: "unknown"},
 		{Kind: "system_or_deleted_api_key"},
 	}
 	if code, got, _ := list("owner", ""); code != http.StatusOK || !slices.Equal(got, want) {
@@ -120,7 +133,7 @@ func TestAuditLogSaysWhoCausedAnEntry(t *testing.T) {
 
 	// A member who leaves is not shown any more.
 	exec(`delete from memberships where org_id=$1 and user_id=(select id from users where name='Viewer')`, e.org)
-	if _, got, _ := list("owner", ""); got[7] != (listedActor{Kind: "not_member"}) {
-		t.Errorf("a former member is listed as %+v", got[7])
+	if _, got, _ := list("owner", ""); got[9] != (listedActor{Kind: "not_member"}) {
+		t.Errorf("a former member is listed as %+v", got[9])
 	}
 }

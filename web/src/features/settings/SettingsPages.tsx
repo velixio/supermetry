@@ -167,6 +167,7 @@ function AuditActor({ entry }: { entry: AuditEntry }) {
   else if (kind === "not_member") first = t.notMember(id);
   else if (kind === "deleted_user") first = t.deleted(id);
   else if (kind === "admin_api_key") first = t.adminApiKey;
+  else if (kind === "unknown") first = t.unknown;
   else if (kind === "system_or_deleted_api_key") first = t.systemOrDeletedKey;
   return (
     <div className="sm:min-w-40 wrap-anywhere">

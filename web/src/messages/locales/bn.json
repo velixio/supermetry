@@ -3566,6 +3566,7 @@
   "pagesSettingsSite.audit.actor.deleted": "মুছে ফেলা ব্যবহারকারী {id}",
   "pagesSettingsSite.audit.actor.apiKey": "API কী",
   "pagesSettingsSite.audit.actor.adminApiKey": "সার্ভার প্রশাসনের API কী",
+  "pagesSettingsSite.audit.actor.unknown": "অজানা ব্যক্তি",
   "pagesSettingsSite.audit.actor.system": "সিস্টেম",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "সিস্টেম অথবা মুছে ফেলা একটি API কী",
   "pagesSettingsSite.audit.actor.signedInAs": "এই সার্ভারের একজন অ্যাডমিন এই ব্যবহারকারী হিসেবে সাইন ইন ছিলেন",

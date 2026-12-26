@@ -45,6 +45,7 @@ it('shows who caused an entry', async () => {
     by(6, 'admin_api_key'),
     by(7, 'system'),
     by(8, 'system_or_deleted_api_key'),
+    by(9, 'unknown'),
   ]
   show()
   await screen.findByText('action.1')
@@ -59,6 +60,7 @@ it('shows who caused an entry', async () => {
     'API key of the server administration',
     'System',
     'System or a deleted API key',
+    'Unknown person',
   ])
 })
 

@@ -3566,6 +3566,7 @@
   "pagesSettingsSite.audit.actor.deleted": "Utilisateur supprimé {id}",
   "pagesSettingsSite.audit.actor.apiKey": "Clé API",
   "pagesSettingsSite.audit.actor.adminApiKey": "Clé API de l’administration du serveur",
+  "pagesSettingsSite.audit.actor.unknown": "Personne inconnue",
   "pagesSettingsSite.audit.actor.system": "Système",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "Système ou une clé API supprimée",
   "pagesSettingsSite.audit.actor.signedInAs": "Un administrateur de ce serveur était connecté en tant que cet utilisateur",

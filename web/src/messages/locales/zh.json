@@ -3566,6 +3566,7 @@
   "pagesSettingsSite.audit.actor.deleted": "已删除的用户 {id}",
   "pagesSettingsSite.audit.actor.apiKey": "API 密钥",
   "pagesSettingsSite.audit.actor.adminApiKey": "服务器管理的 API 密钥",
+  "pagesSettingsSite.audit.actor.unknown": "未知人员",
   "pagesSettingsSite.audit.actor.system": "系统",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "系统或已删除的 API 密钥",
   "pagesSettingsSite.audit.actor.signedInAs": "此服务器的一名管理员当时以该用户身份登录",

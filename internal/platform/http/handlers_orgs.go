@@ -80,7 +80,7 @@ func (h *handler) listAudit(w http.ResponseWriter, r *http.Request) {
 // auditActor says who caused an entry. Name and email are there only for a user whom the
 // members list shows, and name and prefix for a key that the list of API keys shows.
 type auditActor struct {
-	// user, not_member, deleted_user, admin_api_key, api_key, system, or system_or_deleted_api_key
+	// user, not_member, deleted_user, admin_api_key, api_key, unknown, system, or system_or_deleted_api_key
 	Kind   string  `json:"kind"`
 	Name   *string `json:"name,omitempty"`
 	Email  *string `json:"email,omitempty"`
@@ -88,11 +88,13 @@ type auditActor struct {
 }
 
 // auditActorOf reads the actor of audit_log a. The entries of a deleted key have none any
-// more; only the time of the deletion tells them from those of the server.
+// more; only the time of the deletion tells them from those of the server. A failed sign-in and
+// a locked second factor are written without one: nobody proved who it was.
 const auditActorOf = `
 	case when a.actor_user_id is not null then
 		case when u.is_system then 'admin_api_key' when u.deleted_at is not null then 'deleted_user' when m.user_id is null then 'not_member' else 'user' end
 	when a.actor_key_id is not null then 'api_key'
+	when a.action in ('auth.login_failed','auth.totp_locked') then 'unknown'
 	when a.action <> 'api_key.erased' and a.created_at < (select max(created_at) from audit_log where org_id=$1 and action='api_key.erased') then 'system_or_deleted_api_key'
 	else 'system' end,
 	case when m.user_id is not null and u.deleted_at is null and not u.is_system then u.name else k.name end,

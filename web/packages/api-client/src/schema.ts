@@ -6124,10 +6124,10 @@ export interface components {
         /** @description Who caused an entry. */
         AuditActor: {
             /**
-             * @description user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. system_or_deleted_api_key is an entry without an actor that is older than the deletion of an API key.
+             * @description user is a member of the organization. not_member is a user who left it or never belonged to it, for example an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry without an actor that is older than the deletion of an API key.
              * @enum {string}
              */
-            kind: "user" | "not_member" | "deleted_user" | "admin_api_key" | "api_key" | "system" | "system_or_deleted_api_key";
+            kind: "user" | "not_member" | "deleted_user" | "admin_api_key" | "api_key" | "unknown" | "system" | "system_or_deleted_api_key";
             /** @description Of a member or an API key. */
             name?: string;
             /** @description Of a member. */

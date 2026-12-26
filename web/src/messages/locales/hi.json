@@ -3566,6 +3566,7 @@
   "pagesSettingsSite.audit.actor.deleted": "हटाया गया यूज़र {id}",
   "pagesSettingsSite.audit.actor.apiKey": "API कुंजी",
   "pagesSettingsSite.audit.actor.adminApiKey": "सर्वर प्रशासन की API कुंजी",
+  "pagesSettingsSite.audit.actor.unknown": "अज्ञात व्यक्ति",
   "pagesSettingsSite.audit.actor.system": "सिस्टम",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "सिस्टम या हटाई गई API कुंजी",
   "pagesSettingsSite.audit.actor.signedInAs": "इस सर्वर का एक एडमिन इस यूज़र के रूप में साइन इन था",

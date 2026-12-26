@@ -6989,11 +6989,12 @@ components:
       properties:
         kind:
           type: string
-          enum: [user, not_member, deleted_user, admin_api_key, api_key, system, system_or_deleted_api_key]
+          enum: [user, not_member, deleted_user, admin_api_key, api_key, unknown, system, system_or_deleted_api_key]
           description: >-
             user is a member of the organization. not_member is a user who left it or never belonged to it, for example
-            an instance admin. admin_api_key is the API key of the instance administration. system_or_deleted_api_key
-            is an entry without an actor that is older than the deletion of an API key.
+            an instance admin. admin_api_key is the API key of the instance administration. unknown is a failed sign-in
+            or a locked second factor, where nobody proved who it was. system_or_deleted_api_key is another entry
+            without an actor that is older than the deletion of an API key.
         name: { type: string, description: Of a member or an API key. }
         email: { type: string, description: Of a member. }
         prefix: { type: string, description: Of an API key. }

@@ -3566,6 +3566,7 @@
   "pagesSettingsSite.audit.actor.deleted": "Verwijderde gebruiker {id}",
   "pagesSettingsSite.audit.actor.apiKey": "API-sleutel",
   "pagesSettingsSite.audit.actor.adminApiKey": "API-sleutel van het serverbeheer",
+  "pagesSettingsSite.audit.actor.unknown": "Onbekende persoon",
   "pagesSettingsSite.audit.actor.system": "Systeem",
   "pagesSettingsSite.audit.actor.systemOrDeletedKey": "Systeem of een verwijderde API-sleutel",
   "pagesSettingsSite.audit.actor.signedInAs": "Een beheerder van deze server was ingelogd als deze gebruiker",
