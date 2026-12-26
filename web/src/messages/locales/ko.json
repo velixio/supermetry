@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "리플레이를 사용할 수 없습니다",
   "pagesSiteReplay.player.truncatedTitle": "녹화가 잘렸습니다",
   "pagesSiteReplay.player.truncated": "리플레이는 마지막 완전한 이벤트에서 끝납니다.",
+  "pagesSiteReplay.player.unstyledTitle": "스타일 누락",
+  "pagesSiteReplay.player.unstyled": "이 녹화의 일부 스타일시트를 불러오지 못해 페이지가 방문자가 본 모습과 다르게 보일 수 있습니다.",
   "pagesSiteReplay.player.pause": "리플레이 일시정지",
   "pagesSiteReplay.player.play": "리플레이 재생",
   "pagesSiteReplay.overlay.noStartTime": "시작 시간을 알 수 없음",

@@ -101,7 +101,7 @@ export function ReplayPlayer({
   onReady?: (player: ReplayPlayerHandle | null) => void
 }) {
   const target = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<{ loading: boolean; error?: string; truncated: boolean }>({ loading: true, truncated: false })
+  const [state, setState] = useState<{ loading: boolean; error?: string; truncated: boolean; unstyled?: boolean }>({ loading: true, truncated: false })
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -111,7 +111,7 @@ export function ReplayPlayer({
     void load(controller.signal)
       .then(async (data) => {
         if (disposed || !target.current) return
-        const events = fetchCSS ? await rehydrateCSS(data.events, fetchCSS) : data.events
+        const { events, complete } = fetchCSS ? await rehydrateCSS(data.events, fetchCSS) : { events: data.events, complete: true }
         if (disposed || !target.current) return
         const mounted = await mountPlayer(target.current, events)
         const player = typeof mounted === 'function' || !mounted ? undefined : mounted
@@ -133,7 +133,7 @@ export function ReplayPlayer({
           }
           onReady?.(player)
         }
-        if (!disposed) setState({ loading: false, truncated: data.truncated })
+        if (!disposed) setState({ loading: false, truncated: data.truncated, unstyled: !complete })
       })
       .catch((error: unknown) => {
         if (!disposed && !(error instanceof DOMException && error.name === 'AbortError')) {
@@ -160,6 +160,7 @@ export function ReplayPlayer({
       {state.loading ? <Skeleton aria-label={pagesSiteReplay.player.loading} className="h-96 w-full" /> : null}
       {state.error ? <Card role="alert"><CardHeader><CardTitle>{pagesSiteReplay.player.unavailable}</CardTitle></CardHeader><CardContent className="flex flex-col items-start gap-3"><p>{state.error}</p><Button type="button" variant="outline" onClick={retry}>{uiFlows.common.retry}</Button></CardContent></Card> : null}
       {state.truncated ? <Card role="status"><CardHeader><CardTitle>{pagesSiteReplay.player.truncatedTitle}</CardTitle></CardHeader><CardContent>{pagesSiteReplay.player.truncated}</CardContent></Card> : null}
+      {state.unstyled ? <Card role="status"><CardHeader><CardTitle>{pagesSiteReplay.player.unstyledTitle}</CardTitle></CardHeader><CardContent className="flex flex-col items-start gap-3"><p>{pagesSiteReplay.player.unstyled}</p><Button type="button" variant="outline" onClick={retry}>{uiFlows.common.retry}</Button></CardContent></Card> : null}
       <div
         ref={target}
         data-testid="replay-stage"

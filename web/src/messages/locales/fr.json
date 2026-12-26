@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "Replay indisponible",
   "pagesSiteReplay.player.truncatedTitle": "Enregistrement tronqué",
   "pagesSiteReplay.player.truncated": "Le replay s’arrête au dernier événement complet.",
+  "pagesSiteReplay.player.unstyledTitle": "Styles manquants",
+  "pagesSiteReplay.player.unstyled": "Certaines feuilles de style de cet enregistrement n’ont pas pu être chargées. La page peut donc différer de ce que le visiteur a vu.",
   "pagesSiteReplay.player.pause": "Mettre le replay en pause",
   "pagesSiteReplay.player.play": "Lire le replay",
   "pagesSiteReplay.overlay.noStartTime": "Heure de début indisponible",

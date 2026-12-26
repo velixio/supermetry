@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "リプレイを利用できません",
   "pagesSiteReplay.player.truncatedTitle": "録画が途中で切れています",
   "pagesSiteReplay.player.truncated": "リプレイは、最後の完全なイベントで終了します。",
+  "pagesSiteReplay.player.unstyledTitle": "スタイルが不足しています",
+  "pagesSiteReplay.player.unstyled": "この録画のスタイルシートの一部を読み込めませんでした。そのため、ページの見た目が訪問者の見たものと異なる場合があります。",
   "pagesSiteReplay.player.pause": "リプレイを一時停止",
   "pagesSiteReplay.player.play": "リプレイを再生",
   "pagesSiteReplay.overlay.noStartTime": "開始時刻を利用できません",

@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "Oturum tekrarı kullanılamıyor",
   "pagesSiteReplay.player.truncatedTitle": "Kayıt kesildi",
   "pagesSiteReplay.player.truncated": "Oturum tekrarı son tamamlanmış olayda biter.",
+  "pagesSiteReplay.player.unstyledTitle": "Stiller eksik",
+  "pagesSiteReplay.player.unstyled": "Bu kaydın bazı stil sayfaları yüklenemedi. Bu yüzden sayfa, ziyaretçinin gördüğünden farklı görünebilir.",
   "pagesSiteReplay.player.pause": "Oturum tekrarını duraklat",
   "pagesSiteReplay.player.play": "Oturum tekrarını oynat",
   "pagesSiteReplay.overlay.noStartTime": "Başlangıç zamanı kullanılamıyor",

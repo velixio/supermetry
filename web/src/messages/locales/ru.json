@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "Запись недоступна",
   "pagesSiteReplay.player.truncatedTitle": "Запись обрезана",
   "pagesSiteReplay.player.truncated": "Запись заканчивается на последнем полном событии.",
+  "pagesSiteReplay.player.unstyledTitle": "Не хватает стилей",
+  "pagesSiteReplay.player.unstyled": "Не удалось загрузить некоторые таблицы стилей этой записи, поэтому страница может выглядеть не так, как её видел посетитель.",
   "pagesSiteReplay.player.pause": "Приостановить запись",
   "pagesSiteReplay.player.play": "Воспроизвести запись",
   "pagesSiteReplay.overlay.noStartTime": "Время начала недоступно",

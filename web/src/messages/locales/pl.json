@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "Nagranie niedostępne",
   "pagesSiteReplay.player.truncatedTitle": "Nagranie przycięte",
   "pagesSiteReplay.player.truncated": "Nagranie kończy się na ostatnim kompletnym zdarzeniu.",
+  "pagesSiteReplay.player.unstyledTitle": "Brak stylów",
+  "pagesSiteReplay.player.unstyled": "Nie udało się wczytać niektórych arkuszy stylów tego nagrania, więc strona może wyglądać inaczej, niż widział ją odwiedzający.",
   "pagesSiteReplay.player.pause": "Wstrzymaj nagranie",
   "pagesSiteReplay.player.play": "Odtwórz nagranie",
   "pagesSiteReplay.overlay.noStartTime": "Czas rozpoczęcia niedostępny",

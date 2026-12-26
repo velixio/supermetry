@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "Replay tidak tersedia",
   "pagesSiteReplay.player.truncatedTitle": "Rekaman terpotong",
   "pagesSiteReplay.player.truncated": "Replay berakhir pada peristiwa lengkap terakhir.",
+  "pagesSiteReplay.player.unstyledTitle": "Gaya tidak lengkap",
+  "pagesSiteReplay.player.unstyled": "Beberapa lembar gaya rekaman ini tidak dapat dimuat, sehingga halaman mungkin terlihat berbeda dari yang dilihat pengunjung.",
   "pagesSiteReplay.player.pause": "Jeda replay",
   "pagesSiteReplay.player.play": "Putar replay",
   "pagesSiteReplay.overlay.noStartTime": "Waktu mulai tidak tersedia",

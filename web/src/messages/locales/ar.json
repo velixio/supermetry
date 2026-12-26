@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "إعادة التشغيل غير متاحة",
   "pagesSiteReplay.player.truncatedTitle": "التسجيل مبتور",
   "pagesSiteReplay.player.truncated": "تنتهي إعادة التشغيل عند آخر حدث مكتمل.",
+  "pagesSiteReplay.player.unstyledTitle": "أنماط مفقودة",
+  "pagesSiteReplay.player.unstyled": "تعذّر تحميل بعض أوراق الأنماط لهذا التسجيل، لذا قد تبدو الصفحة مختلفة عمّا رآه الزائر.",
   "pagesSiteReplay.player.pause": "إيقاف إعادة التشغيل مؤقتًا",
   "pagesSiteReplay.player.play": "تشغيل إعادة التشغيل",
   "pagesSiteReplay.overlay.noStartTime": "وقت البدء غير متاح",

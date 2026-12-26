@@ -131,4 +131,21 @@ describe('ReplayPlayer', () => {
 			])
 		})
 	})
+
+  it('plays without the style sheets that cannot be loaded, says so and loads them again', async () => {
+    const mountPlayer = vi.fn(() => () => undefined)
+    const fetchCSS = vi.fn<(hash: string) => Promise<string>>().mockRejectedValueOnce(new Error('The storage is away.')).mockResolvedValue('a{}')
+    const load = () => Promise.resolve({ events: [{ type: 2, data: { node: { attributes: { _cssRef: 'abc123' } } } }], truncated: false })
+    render(<ReplayPlayer load={load} fetchCSS={fetchCSS} mountPlayer={mountPlayer} />)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('the page may look different')
+    expect(mountPlayer).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(mountPlayer).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByLabelText('Loading replay')).not.toBeInTheDocument())
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
 })

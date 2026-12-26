@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "रीप्ले उपलब्ध नहीं है",
   "pagesSiteReplay.player.truncatedTitle": "रिकॉर्डिंग अधूरी है",
   "pagesSiteReplay.player.truncated": "रीप्ले आख़िरी पूर्ण इवेंट पर समाप्त होता है।",
+  "pagesSiteReplay.player.unstyledTitle": "स्टाइल उपलब्ध नहीं",
+  "pagesSiteReplay.player.unstyled": "इस रिकॉर्डिंग की कुछ स्टाइल शीट लोड नहीं हो सकीं, इसलिए पेज विज़िटर को दिखे पेज से अलग दिख सकता है।",
   "pagesSiteReplay.player.pause": "रीप्ले रोकें",
   "pagesSiteReplay.player.play": "रीप्ले चलाएँ",
   "pagesSiteReplay.overlay.noStartTime": "शुरू होने का समय उपलब्ध नहीं",

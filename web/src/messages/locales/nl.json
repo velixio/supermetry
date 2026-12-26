@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "Opname niet beschikbaar",
   "pagesSiteReplay.player.truncatedTitle": "Opname ingekort",
   "pagesSiteReplay.player.truncated": "De opname eindigt bij de laatste volledige gebeurtenis.",
+  "pagesSiteReplay.player.unstyledTitle": "Stijlen ontbreken",
+  "pagesSiteReplay.player.unstyled": "Sommige stylesheets van deze opname konden niet worden geladen. De pagina kan er daarom anders uitzien dan de bezoeker haar zag.",
   "pagesSiteReplay.player.pause": "Opname pauzeren",
   "pagesSiteReplay.player.play": "Opname afspelen",
   "pagesSiteReplay.overlay.noStartTime": "Starttijd niet beschikbaar",

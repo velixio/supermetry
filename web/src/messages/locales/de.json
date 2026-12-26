@@ -3890,6 +3890,8 @@
   "pagesSiteReplay.player.unavailable": "Wiedergabe nicht verfügbar",
   "pagesSiteReplay.player.truncatedTitle": "Aufzeichnung gekürzt",
   "pagesSiteReplay.player.truncated": "Die Wiedergabe endet beim letzten vollständigen Ereignis.",
+  "pagesSiteReplay.player.unstyledTitle": "Stile fehlen",
+  "pagesSiteReplay.player.unstyled": "Einige Stylesheets dieser Aufzeichnung konnten nicht geladen werden. Die Seite kann deshalb anders aussehen, als der Besucher sie gesehen hat.",
   "pagesSiteReplay.player.pause": "Wiedergabe pausieren",
   "pagesSiteReplay.player.play": "Wiedergabe abspielen",
   "pagesSiteReplay.overlay.noStartTime": "Startzeit nicht verfügbar",
