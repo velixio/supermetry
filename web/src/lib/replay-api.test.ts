@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { del, get, put } = vi.hoisted(() => ({ del: vi.fn(), get: vi.fn(), put: vi.fn() }))
 vi.mock('./api', () => ({ api: { DELETE: del, GET: get, PUT: put } }))
 
-import { getReplayCSS, listReplays, normalizeReplaySettings, parseReplayNDJSON, replaySettingsBody, setReplaySaved } from './replay-api'
+import { getReplayCSS, getReplayStorage, listReplays, normalizeReplaySettings, parseReplayNDJSON, replaySettingsBody, setReplaySaved } from './replay-api'
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -17,6 +17,13 @@ describe('parseReplayNDJSON', () => {
 
   it('rejects malformed lines before the tail', () => {
     expect(() => parseReplayNDJSON('{bad}\n{"type":4,"timestamp":1}\n')).toThrow('Invalid replay event')
+  })
+})
+
+describe('a refused request', () => {
+  it('says how long to wait, also when a proxy refuses it', async () => {
+    get.mockResolvedValue({ error: '<h1>Too Many Requests</h1>', response: new Response(null, { status: 429, headers: { 'Retry-After': '120' } }) })
+    await expect(getReplayStorage()).rejects.toMatchObject({ status: 429, message: 'Too many attempts. Try again in 2 minutes.' })
   })
 })
 

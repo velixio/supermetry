@@ -90,6 +90,16 @@ it('unregisters failed uploads and prevents uploads after logout starts', async 
   expect(UploadRequest.latest.send).not.toHaveBeenCalled()
 })
 
+it('says how long to wait when an upload is refused, and does not send it again', async () => {
+  const { start } = setup()
+  const result = start()
+  const request = Object.assign(UploadRequest.latest, { status: 429, responseText: '{"code":"rate_limited","detail":"retry after the indicated delay"}', getResponseHeader: (name: string) => (name === 'Retry-After' ? '300' : null) })
+  request.dispatchEvent(new Event('load'))
+  await expect(result).rejects.toThrow('Too many attempts. Try again in 5 minutes.')
+  expect(request.send).toHaveBeenCalledTimes(1)
+  expect(UploadRequest.latest).toBe(request)
+})
+
 it('sends TOTP reauthentication only in request bodies', async () => {
   const post = vi.mocked(api.POST)
   const remove = vi.mocked(api.DELETE)

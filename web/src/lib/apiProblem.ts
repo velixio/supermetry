@@ -1,5 +1,6 @@
 import { fmt } from '@/lib/format'
 import { dataErrors } from '@/messages/dataErrors'
+import { serverErrors } from '@/messages/serverErrors'
 import { serverErrorText } from './serverError'
 
 export type ApiProblemBody = { code?: string; params?: Record<string, string>; type?: string; title?: string; status?: number; detail?: string; position?: number; available_from?: string }
@@ -10,9 +11,39 @@ export function rawRangeDetail(body: unknown): string | undefined {
   return from ? dataErrors.common.rawRange(fmt.date(from, 'UTC')) : undefined
 }
 
+/** What tells apart the answers of the server: also an XMLHttpRequest can give it. */
+export type AnswerHead = { status: number; headers: Pick<Headers, 'get'> }
+
+/** The server's text for a limit whose delay is only in the header Retry-After. */
+const delayInHeader = 'retry after the indicated delay'
+
+// The limits of the server that end by themselves. Its other codes for 429 and 503 name what has to end first.
+const limits = new Set(['rate_limited', 'integration_rate_limited', 'channel_test_rate_limited', 'repository_sync_too_soon'])
+
+/** The time in the header Retry-After, from a second to an hour: no limit of the server lasts longer. A proxy may drop the header or name a date; then undefined. */
+export function secondsToWait({ headers }: AnswerHead): number | undefined {
+  const seconds = Number(headers.get('Retry-After'))
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(Math.max(seconds, 1), 3600) : undefined
+}
+
+/** For a request that the server refuses only for now: how long to wait. */
+function waitDetail(value: ApiProblemBody, response: AnswerHead): string | undefined {
+  const locked = value.code === 'second_factor_locked'
+  // A proxy sends no code, and at most a title of its own.
+  const unnamed = !value.code && (!value.detail || value.detail === delayInHeader)
+  if (!locked && !(response.status === 429 && (unnamed || limits.has(value.code ?? '')))) return undefined
+  const seconds = secondsToWait(response) ?? 0
+  const minutes = Math.ceil(seconds / 60)
+  if (locked) return minutes ? dataErrors.common.secondFactorLocked(minutes) : undefined
+  // Many limits last only a second or two: then the text of the code has to do, as without a time.
+  if (seconds >= 60) return dataErrors.common.rateLimited(minutes)
+  return unnamed ? serverErrors.rate_limited : undefined
+}
+
 /** What went wrong in the user's language, or undefined if only the English detail of the server says it. */
-export function localDetail(body: unknown): string | undefined {
-  return rawRangeDetail(body) ?? serverErrorText(body)
+export function localDetail(body: unknown, response: AnswerHead): string | undefined {
+  const value = body && typeof body === 'object' ? body as ApiProblemBody : {}
+  return waitDetail(value, response) ?? rawRangeDetail(value) ?? serverErrorText(value)
 }
 
 export class ApiProblem extends Error {
@@ -40,9 +71,6 @@ export class ApiProblem extends Error {
   }
 }
 
-/** The server's text for a limit whose delay is only in the header Retry-After. */
-const delayInHeader = 'retry after the indicated delay'
-
 /** True for a query that reached the server's time limit, or that got no place because too many others were running. */
 export function isQueryTimeout(error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 503 && /\/query-timeout$/.test(error.type ?? '')
@@ -53,19 +81,12 @@ export function retryQuery(failures: number, error: unknown): boolean {
   return failures < 1 && !isQueryTimeout(error)
 }
 
-export function apiProblem(response: Response, body?: unknown, fallback?: string): ApiProblem {
+export function apiProblem(response: AnswerHead, body?: unknown, fallback?: string): ApiProblem {
   const value = body && typeof body === 'object' ? body as ApiProblemBody : {}
-  const locked = value.code === 'second_factor_locked'
-  if (locked || (response.status === 429 && value.detail === delayInHeader)) {
-    const seconds = Number(response.headers.get('Retry-After'))
-    const minutes = Number.isFinite(seconds) ? Math.ceil(seconds / 60) : 0
-    if (locked && minutes > 0) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.secondFactorLocked(minutes) }, fallback)
-    // Many limits last only a second or two, and a proxy may drop the header: then the text of the code has to do.
-    if (!locked && minutes > 0 && seconds >= 60) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.rateLimited(minutes) }, fallback)
-  }
-  const detail = localDetail(value)
+  const detail = localDetail(value, response)
   if (detail) return new ApiProblem(response.status, { ...value, detail }, fallback)
-  const problem = new ApiProblem(response.status, value, fallback)
+  // Without a word from the server: a proxy, or a server that is starting.
+  const problem = new ApiProblem(response.status, value, fallback ?? (response.status === 503 ? serverErrors.server_busy : undefined))
   if (isQueryTimeout(problem)) return new ApiProblem(response.status, { ...value, detail: dataErrors.common.queryTimeout }, fallback)
   return problem
 }

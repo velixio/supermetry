@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "Checked every few seconds. A brief outage is possible on restart.",
   "mainAdmin.updateComplete": "Update complete",
   "mainAdmin.updateCompleteDescription": "Post-update health check passed.",
+  "mainAdmin.updateReplaced": "Another version is installed now",
+  "mainAdmin.updateReplacedDescription": "The update to {target} was completed, but {installed} is installed now.",
   "mainAdmin.updateFailed": "The update did not complete",
   "mainAdmin.updateFailedDescription": "Previous version still active. Check the server logs.",
   "mainAdmin.updateFailedImage": "docker-compose.yml does not name the signed image that updates from here need. The installer writes it.",

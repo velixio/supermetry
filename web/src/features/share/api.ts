@@ -1,4 +1,5 @@
 import { createApi } from '@/lib/api'
+import { secondsToWait } from '@/lib/apiProblem'
 import { dataErrors } from '@/messages/dataErrors'
 
 export type Problem = {
@@ -85,9 +86,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function problemFrom(value: unknown, response: Response): ShareProblem {
   if (response.status === 429) {
-    const seconds = Number(response.headers.get('Retry-After'))
-    // A proxy may drop the header or name a date. A timer that is too long fires at once, as one that is too short does.
-    const wait = Number.isFinite(seconds) && seconds > 0 ? Math.min(Math.max(seconds, 1), 3600) : 60
+    const wait = secondsToWait(response) ?? 60
     return new ShareProblem('share-rate-limited', dataErrors.common.rateLimited(Math.ceil(wait / 60)), 429, wait)
   }
   const problem = isObject(value) ? value : {}

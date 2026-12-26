@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from './queryClient'
 
+import { apiProblem } from './apiProblem'
 import { createApi } from './api'
 
 afterEach(() => { queryClient.clear(); window.history.replaceState({}, '', '/') })
@@ -59,6 +60,14 @@ describe('api client', () => {
     expect(response.status).toBe(429)
     expect(response.headers.get('Retry-After')).toBe('7')
     expect(error).toMatchObject({ code: 'integration_rate_limited', detail: 'Too many requests for this integration. Try again in a few minutes.' })
+  })
+
+  it('keeps the time to wait of a refused form, and does not send it again', async () => {
+    const fetch = vi.fn().mockImplementation(async () => Response.json({ status: 429, code: 'rate_limited', detail: 'retry after the indicated delay' }, { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '1500' } }))
+    const { error, response } = await createApi({ fetch }).POST('/api/private/vitals/query', { body: {} as never })
+    expect(error).toMatchObject({ code: 'rate_limited', detail: 'Too many attempts. Try again in 25 minutes.' })
+    expect(apiProblem(response, error).message).toBe('Too many attempts. Try again in 25 minutes.')
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the detail of other bad requests', async () => {

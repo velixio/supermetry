@@ -1813,6 +1813,8 @@
   "mainAdmin.updateInProgressDescription": "يُتحقق كل بضع ثوانٍ. قد يحدث انقطاع قصير عند إعادة التشغيل.",
   "mainAdmin.updateComplete": "اكتمل التحديث",
   "mainAdmin.updateCompleteDescription": "نجح فحص السلامة بعد التحديث.",
+  "mainAdmin.updateReplaced": "الإصدار المثبّت الآن مختلف",
+  "mainAdmin.updateReplacedDescription": "اكتمل التحديث إلى {target}، لكن الإصدار المثبّت الآن هو {installed}.",
   "mainAdmin.updateFailed": "لم يكتمل التحديث",
   "mainAdmin.updateFailedDescription": "ما زال الإصدار السابق نشطًا. راجع سجلات الخادم.",
   "mainAdmin.updateFailedImage": "لا يذكر docker-compose.yml الصورة الموقَّعة التي تحتاجها التحديثات من هنا. يكتبها برنامج التثبيت.",
