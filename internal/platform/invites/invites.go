@@ -100,6 +100,7 @@ const (
 
 // Created is a new invitation. Its link works whatever happened to the email.
 type Created struct {
+	ID    int64
 	Link  string
 	Email EmailState
 	// SendError is why the email failed. It can name the recipient and the mail
@@ -196,7 +197,7 @@ func (i *Invites) CreateInvitation(ctx context.Context, principal authz.Principa
 	link := i.baseURL + "/invite?token=" + url.QueryEscape(plain)
 	if !i.mail.Enabled() {
 		i.replaceOlder(ctx, principal, invitationID, email)
-		return Created{Link: link, Email: EmailNotConfigured}, nil
+		return Created{ID: invitationID, Link: link, Email: EmailNotConfigured}, nil
 	}
 	info := mail.InvitationInfo{InviteeEmail: email, Role: string(role), Lifetime: invitationLifetime}
 	// Names are best effort: the invitation exists, so a failed lookup only
@@ -209,10 +210,10 @@ func (i *Invites) CreateInvitation(ctx context.Context, principal authz.Principa
 	sendCtx, cancel := context.WithTimeout(ctx, mail.RequestTimeout)
 	defer cancel()
 	if err := i.mail.Send(sendCtx, message); err != nil {
-		return Created{Link: link, Email: EmailFailed, SendError: err}, nil
+		return Created{ID: invitationID, Link: link, Email: EmailFailed, SendError: err}, nil
 	}
 	i.replaceOlder(ctx, principal, invitationID, email)
-	return Created{Link: link, Email: EmailSent}, nil
+	return Created{ID: invitationID, Link: link, Email: EmailSent}, nil
 }
 
 // replaceOlder revokes the open invitations to the same address in the

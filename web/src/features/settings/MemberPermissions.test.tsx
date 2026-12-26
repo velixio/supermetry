@@ -214,6 +214,93 @@ describe('member permission requests', () => {
     expect(screen.getByRole('button', { name: 'Copy invitation link' })).toBeVisible()
   })
 
+  describe('refreshing invitations', () => {
+    const email = 'late@example.test'
+    const link = '/invite/example'
+    const row = { id: 9, email, role: 'viewer', site_ids: null, capabilities: [], billing_admin: false, expires_at: '2026-10-20T00:00:00Z' }
+    const revoked_at = '2026-10-17T12:00:00Z'
+    const invite = () => {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: email } })
+      fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    }
+
+    it('lists the invitation even when the answer to Invite is lost', async () => {
+      request.mockResolvedValueOnce({ data: [] }).mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue({ data: [row] })
+      provider(<InvitationsPage orgId={1} actorRole="owner" now={Date.parse(revoked_at)} />)
+      await screen.findByText('No invitations yet.')
+      invite()
+      expect(await screen.findByText('Failed to fetch')).toBeVisible()
+      expect(await screen.findByText('Pending')).toBeVisible()
+      expect(screen.queryByRole('button', { name: 'Copy invitation link' })).not.toBeInTheDocument()
+    })
+
+    it('clears a failed Resend when Invite starts', async () => {
+      request.mockResolvedValueOnce({ data: [row] }).mockRejectedValueOnce(new Error('Failed to fetch'))
+        .mockResolvedValueOnce({ data: [row] }).mockResolvedValueOnce({ id: 10, link }).mockResolvedValue({ data: [row, { ...row, id: 10 }] })
+      provider(<InvitationsPage orgId={1} actorRole="owner" now={Date.parse(revoked_at)} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Resend invitation to late@example.test' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch')
+      invite()
+      expect(await screen.findByText(link)).toBeVisible()
+      expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument()
+    })
+
+    const createAndRefresh = async (outcome: string, id?: number) => {
+      const client = new QueryClient()
+      request.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ id, link, email: outcome })
+        .mockResolvedValueOnce({ data: [row] })
+      render(
+        <QueryClientProvider client={client}>
+          <InvitationsPage orgId={1} actorRole="owner" now={Date.parse(revoked_at)} />
+        </QueryClientProvider>,
+      )
+      await screen.findByText('No invitations yet.')
+      invite()
+      expect(await screen.findByText('Pending')).toBeVisible()
+      expect(screen.getByText(link)).toBeVisible()
+      const first = outcome === 'failed' ? row : { ...row, revoked_at }
+      request.mockResolvedValueOnce({ data: [first, { ...row, id: 10 }] })
+      await client.invalidateQueries({ queryKey: ['invitations', 1] })
+    }
+
+    it('drops the link after Resend in another tab revoked it without a mail server', async () => {
+      await createAndRefresh('not_configured', row.id)
+      expect(await screen.findByText('Revoked')).toBeVisible()
+      expect(screen.queryByText(link)).not.toBeInTheDocument()
+      expect(screen.queryByText(/pass it on/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Copy invitation link' })).not.toBeInTheDocument()
+    })
+
+    it('drops its own link when revoked even with a newer pending invitation after failed email', async () => {
+      await createAndRefresh('failed', row.id)
+      await waitFor(() => expect(screen.getAllByText('Pending')).toHaveLength(2))
+      expect(screen.getByText(link)).toBeVisible()
+      expect(screen.queryByText(/An older invitation/)).not.toBeInTheDocument()
+      request.mockResolvedValueOnce(undefined).mockResolvedValue({ data: [{ ...row, revoked_at }, { ...row, id: 10 }] })
+      fireEvent.click(screen.getAllByRole('button', { name: 'Revoke invitation for late@example.test' })[0]!)
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revoke invitation' }))
+      expect(await screen.findByText('Invitation for late@example.test revoked.')).toBeVisible()
+      expect(request).toHaveBeenCalledWith('DELETE', '/api/private/orgs/1/invitations/9', { orgId: 1 })
+      expect(screen.queryByText(link)).not.toBeInTheDocument()
+      expect(screen.queryByText(/pass it on/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Copy invitation link' })).not.toBeInTheDocument()
+    })
+
+    it('keeps the link when a row is revoked but the server returned no id', async () => {
+      await createAndRefresh('not_configured')
+      expect(await screen.findByText('Revoked')).toBeVisible()
+      expect(screen.getByText(link)).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Copy invitation link' })).toBeEnabled()
+    })
+
+    it('keeps the link without guessing which invitation it belongs to on older servers', async () => {
+      await createAndRefresh('failed')
+      await waitFor(() => expect(screen.getAllByText('Pending')).toHaveLength(2))
+      expect(screen.getByText(link)).toBeVisible()
+      expect(screen.queryByText(/An older invitation|old link/)).not.toBeInTheDocument()
+    })
+  })
+
   describe('sending an invitation again', () => {
     type Row = { id: number; email: string; role: string; revoked_at?: string }
     const link = 'https://supermetry.example/invite?token=new'
@@ -224,7 +311,7 @@ describe('member permission requests', () => {
         if (method === 'POST') {
           if (options.serverRevokes) rows[0]!.revoked_at = '2026-10-17T11:00:00Z'
           rows.push({ id: 10, email: 'late@example.test', role: 'admin' })
-          return { link, email }
+          return { id: email ? 10 : undefined, link, email }
         }
         if (options.refuse) throw options.refuse
         rows[0]!.revoked_at = '2026-10-17T12:00:00Z'
@@ -237,6 +324,7 @@ describe('member permission requests', () => {
 
     it('keeps the old one after a failed email, and says that it is still open', async () => {
       await open('failed')
+      expect(await screen.findByRole('group', { name: 'Invitation link' })).toHaveFocus()
       expect(await screen.findByText('Invitation for late@example.test created, but the email could not be sent. Copy the link and pass it on. An older invitation to this address is still open. You can revoke it in the list below.')).toBeVisible()
       expect(screen.getByText(link)).toBeVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Copy invitation link' }))

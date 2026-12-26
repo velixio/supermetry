@@ -38,16 +38,38 @@ func TestInvitationSaysWhatHappenedToTheEmail(t *testing.T) {
 			f := f
 			f.handler = platformhttp.New(platformhttp.Deps{Version: "1.4.2", Store: f.data, Orgs: orgs.New(f.data), Authenticator: f.authenticator,
 				Invites: invites.New(f.data, users.New(f.data), tt.sender, "https://supermetry.example")})
-			w := f.request(http.MethodPost, fmt.Sprintf("/api/private/orgs/%d/invitations", f.orgID), "owner",
-				fmt.Sprintf(`{"email":"person%d@example.test","role":"viewer","site_ids":[]}`, i))
-			var answer map[string]string
+			path := fmt.Sprintf("/api/private/orgs/%d/invitations", f.orgID)
+			email := fmt.Sprintf("person%d@example.test", i)
+			w := f.request(http.MethodPost, path, "owner",
+				fmt.Sprintf(`{"email":%q,"role":"viewer","site_ids":[]}`, email))
+			var answer map[string]any
 			if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || w.Code != http.StatusCreated {
-				t.Fatalf("status=%d body=%s, %v", w.Code, w.Body, err)
+				t.Fatalf("create status=%d, %v", w.Code, err)
 			}
-			if len(answer) != 2 || answer["email"] != tt.want || !strings.HasPrefix(answer["link"], "https://supermetry.example/invite?token=") {
-				t.Fatalf("answer = %v, want the link and email %s", answer, tt.want)
+			link, _ := answer["link"].(string)
+			if len(answer) != 3 || answer["email"] != tt.want || !strings.HasPrefix(link, "https://supermetry.example/invite?token=") {
+				t.Fatalf("want only the id, link and email %s", tt.want)
 			}
-			preview := f.request(http.MethodGet, "/api/private/invitations/"+queryToken(t, answer["link"]), "owner", "")
+			w = f.request(http.MethodGet, path, "owner", "")
+			var list struct {
+				Data []struct {
+					ID    int64  `json:"id"`
+					Email string `json:"email"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || w.Code != http.StatusOK {
+				t.Fatalf("list status=%d, %v", w.Code, err)
+			}
+			var id int64
+			for _, row := range list.Data {
+				if row.Email == email {
+					id = row.ID
+				}
+			}
+			if id <= 0 || answer["id"] != float64(id) {
+				t.Fatalf("created invitation id does not match list id %d", id)
+			}
+			preview := f.request(http.MethodGet, "/api/private/invitations/"+queryToken(t, link), "owner", "")
 			if preview.Code != http.StatusOK {
 				t.Errorf("the link does not work: status=%d body=%s", preview.Code, preview.Body)
 			}

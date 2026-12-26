@@ -231,9 +231,10 @@ func (h *handler) createInvitation(w http.ResponseWriter, r *http.Request) {
 		slog.ErrorContext(r.Context(), "invitation email not sent", "step", mail.ErrorStep(created.SendError)) // the whole error can name the recipient
 	}
 	writeJSON(w, http.StatusCreated, struct {
+		ID    int64              `json:"id"`
 		Link  string             `json:"link"`
 		Email invites.EmailState `json:"email"`
-	}{created.Link, created.Email})
+	}{created.ID, created.Link, created.Email})
 }
 
 func (h *handler) revokeInvitation(w http.ResponseWriter, r *http.Request) {
