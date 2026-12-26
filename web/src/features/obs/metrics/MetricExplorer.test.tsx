@@ -4,6 +4,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { useObsMetrics, useObsMetricQuery } = vi.hoisted(() => ({ useObsMetrics: vi.fn(), useObsMetricQuery: vi.fn() }))
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, params }: { children: React.ReactNode; to: string; params: Record<string, string> }) => <a href={Object.entries(params).reduce((href, [key, value]) => href.replace('$' + key, value), to)}>{children}</a>,
+}))
 vi.mock('./api', () => ({ useObsMetrics, useObsMetricQuery }))
 
 import { MetricExplorer } from './MetricExplorer'
@@ -33,7 +36,7 @@ describe('MetricExplorer', () => {
   })
 
   it('builds the expected MetricQuery from the chosen metric, aggregation, group-by and filter', async () => {
-    render(<MetricExplorer siteId={5} timezone="Asia/Kathmandu" />)
+    render(<MetricExplorer org="acme" site="desk" siteId={5} timezone="Asia/Kathmandu" />)
     expect(screen.getByText('Choose a metric to chart it.')).toBeVisible()
     expect(useObsMetricQuery).toHaveBeenLastCalledWith(5, null)
 
@@ -51,7 +54,7 @@ describe('MetricExplorer', () => {
   })
 
   it('asks for a usable aggregation as soon as a metric is chosen', async () => {
-    render(<MetricExplorer siteId={5} timezone="UTC" />)
+    render(<MetricExplorer org="acme" site="desk" siteId={5} timezone="UTC" />)
     await choose(screen.getByRole('combobox', { name: 'Metric' }), 'http.latency')
     expect(screen.getByRole('combobox', { name: 'Aggregation' })).toHaveTextContent('Average')
     const queries = useObsMetricQuery.mock.calls.map(([, query]) => query).filter(Boolean)
@@ -60,7 +63,7 @@ describe('MetricExplorer', () => {
   })
 
   it('offers percentiles only for histograms', async () => {
-    render(<MetricExplorer siteId={5} timezone="UTC" />)
+    render(<MetricExplorer org="acme" site="desk" siteId={5} timezone="UTC" />)
     await choose(screen.getByRole('combobox', { name: 'Metric' }), 'http.latency')
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Aggregation' }), { key: 'ArrowDown' })
     const options = (await screen.findAllByRole('option')).map((option) => option.textContent)
@@ -69,8 +72,9 @@ describe('MetricExplorer', () => {
 
   it('explains an empty project', () => {
     useObsMetrics.mockReturnValue({ data: [], isPending: false, isError: false })
-    render(<MetricExplorer siteId={5} timezone="UTC" />)
+    render(<MetricExplorer org="acme" site="desk" siteId={5} timezone="UTC" />)
     expect(screen.getByText(/No metrics yet/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open the setup steps' })).toHaveAttribute('href', '/app/acme/desk/settings/installation')
   })
 })
 

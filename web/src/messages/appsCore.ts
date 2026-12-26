@@ -10,6 +10,9 @@ export const appsCore = {
     title: 'No reports yet',
     description: 'Crashes, errors and compatibility reports from your app will appear here.',
     setUp: 'Set up this app',
+    // Below an empty list: "Is the app not sending yet? <link>Open the setup steps</link>"
+    notSending: 'Is the app not sending yet?',
+    setupSteps: 'Open the setup steps',
   },
   filters: {
     period: 'Period',

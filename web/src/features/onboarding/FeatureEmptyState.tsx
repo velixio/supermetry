@@ -6,6 +6,7 @@ import {
 import type { ComponentType, SVGProps } from 'react'
 
 import { EmptyState } from '@/components/EmptyState'
+import { useSite } from '@/features/settings/routeContext'
 import { uiOnboarding } from '@/messages/uiOnboarding'
 
 import { useSiteInstalled } from './useSiteInstalled'
@@ -24,6 +25,8 @@ const settingsPage: Record<EmptyKind, string> = {
   funnels: 'installation', goals: 'installation', journeys: 'installation', retention: 'installation',
   heatmaps: 'tracking', replays: 'replay', revenue: 'installation', vitals: 'tracking', links: 'installation',
 }
+
+const isAppKind = (kind: EmptyKind): kind is 'events' | 'journeys' | 'retention' => kind === 'events' || kind === 'journeys' || kind === 'retention'
 
 export const docsHref = 'https://supermetry.com/docs'
 
@@ -57,6 +60,16 @@ function RoutedEmptyState(props: EmptyProps) {
 
 function InstallAwareContent(props: EmptyProps & { base?: string; org?: string; site?: string }) {
   const { org, site, ...rest } = props
+  const { site: project } = useSite(org ?? '', site ?? '')
+  if (project?.kind === 'app' && isAppKind(props.kind)) {
+    const text = uiOnboarding.emptyApp
+    return (
+      <EmptyState
+        icon={icons[props.kind]} title={uiOnboarding.empty[props.kind].title} description={text[props.kind]} docsHref={docsHref}
+        action={props.base ? { label: text.action, href: `${props.base}/settings/installation` } : undefined}
+      />
+    )
+  }
   return <Content {...rest} installed={useSiteInstalled(org, site)} />
 }
 

@@ -10,6 +10,8 @@ import { uiOnboarding } from '@/messages/uiOnboarding'
 import { FeatureEmptyState, type EmptyKind } from './FeatureEmptyState'
 
 const installed = vi.hoisted(() => ({ value: false }))
+const project = vi.hoisted(() => ({ kind: 'web' }))
+vi.mock('@/features/settings/routeContext', () => ({ useSite: () => ({ site: project }) }))
 vi.mock('./useSiteInstalled', () => ({ useSiteInstalled: () => installed.value }))
 
 async function renderAt(ui: React.ReactNode) {
@@ -26,6 +28,7 @@ describe('FeatureEmptyState', () => {
   afterEach(() => {
     cleanup()
     installed.value = false
+    project.kind = 'web'
   })
 
   it.each(kinds)('renders %s with a purpose, one action and a docs link', async (kind) => {
@@ -65,6 +68,14 @@ describe('FeatureEmptyState', () => {
     expect(screen.getByText(copy.installed)).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Install the tracker' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Read the docs' })).toBeVisible()
+  })
+
+  it.each(['events', 'journeys', 'retention'] as const)('speaks of the app, not of a website, on an empty %s page of an app', async (kind) => {
+    project.kind = 'app'
+    await renderAt(<FeatureEmptyState kind={kind} />)
+    expect(await screen.findByText(uiOnboarding.emptyApp[kind])).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Set up this app' })).toHaveAttribute('href', '/app/acme/example/settings/installation')
+    expect(document.body).not.toHaveTextContent(/website|tracker/)
   })
 
   it('keeps the settings action for features that must be turned on, even when data arrives', async () => {
