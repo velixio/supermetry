@@ -57,14 +57,14 @@ test('copy buttons in a menu and a dialog work over plain http', async ({ page, 
   expect(await pasted()).toContain(`/js/${owner.sitePublicID}.js`)
 
   // The key is shown once, so the request that creates it is the only one mocked.
-  await page.route('**/api/private/sites', (route) => route.request().method() === 'POST'
-    ? route.fulfill({ status: 201, json: { id: owner.siteId, public_id: 'app_copy', slug: 'copy-app', name: 'Copy app', kind: 'app', timezone: 'UTC' } })
+  const response = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: 'Copy app', kind: 'app', timezone: 'UTC', retention_days: 30 } })
+  expect(response.status(), await response.text()).toBe(201)
+  const app = await response.json() as { slug: string }
+  await page.route('**/api/private/sites/*/ingest-keys', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ status: 201, json: { key: 'smk_copy_test' } })
     : route.fallback())
-  await page.route('**/api/private/sites/*/ingest-keys', (route) => route.fulfill({ status: 201, json: { key: 'smk_copy_test' } }))
-  await page.goto(`${plainHTTP}/app/${owner.orgSlug}/sites/new`)
-  await page.locator('#kind-app').click()
-  await page.getByLabel('App name').fill('Copy app')
-  await page.getByRole('button', { name: 'Create app' }).click()
+  await page.goto(`${plainHTTP}/app/${owner.orgSlug}/${app.slug}/settings/app`)
+  await page.getByRole('button', { name: 'Create key', exact: true }).click()
   const dialog = page.getByRole('dialog')
   const copySnippet = dialog.getByRole('button', { name: 'Copy snippet', exact: true })
   await copySnippet.click()

@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { SetupForm } from '@/features/auth/SetupForm'
@@ -63,5 +63,22 @@ describe('setup route', () => {
     const fetch = setupFetch({ status: 503 })
 
     await expect(setupRouteDestination('setup-token', fetch)).resolves.toBe('invalid')
+  })
+
+  it.each([
+    ['is signed in', { user_id: 1, org_id: 1, authenticated: true }, '/app'],
+    ['has to sign in', { user_id: 1, org_id: 1, authenticated: false }, '/login?notice=setup'],
+    ['has to sign in on an older server', { user_id: 1, org_id: 1 }, '/login?notice=setup'],
+  ])('goes on where the first person %s', async (_, body, target) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body, { status: 201 })))
+    const assign = vi.fn()
+    vi.stubGlobal('location', { origin: 'https://stats.example.com', assign })
+    try {
+      const { container } = render(<SetupForm token="setup-token" />)
+      fireEvent.submit(container.querySelector('form')!)
+      await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(target))
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

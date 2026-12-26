@@ -6854,6 +6854,7 @@ export interface components {
              * @description Set when this issue was merged into another; its events and counts now belong to that issue.
              */
             merged_into?: number | null;
+            /** @description Every day of the range, in the site's time zone, with the events counted so far. The release, environment and platform filters do not apply. */
             series: {
                 /** Format: date */
                 day: string;

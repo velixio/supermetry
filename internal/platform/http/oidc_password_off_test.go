@@ -386,6 +386,10 @@ func TestPasswordOffFirstSetup(t *testing.T) {
 	}
 	b := e.browser(t, "192.0.2.1")
 	b.want(b.send("POST", "/api/private/setup", `{"token":"`+queryToken(t, setup)+`","email":"`+limitsOwner+`","name":"A","password":"`+limitsPassword+`","org_name":"O"}`).Code, http.StatusCreated, "")
+	var bounded bool
+	if err := e.data.Pool.QueryRow(context.Background(), `select bool_and(hard_expires_at is not null) from user_sessions`).Scan(&bounded); err != nil || !bounded {
+		t.Errorf("session of the setup ends like one of the provider = %t, %v", bounded, err)
+	}
 	b.login(limitsOwner, http.StatusOK, "")
 	b.confirm("")
 	b.callback(b.link(), "/app?sso=connected&tab=security")

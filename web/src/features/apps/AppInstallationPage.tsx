@@ -226,9 +226,13 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
               </dd>
               {keys.data?.keys.some((key) => key.expires_at) ? <dd><OtherZone timeZone={timezone} /></dd> : null}
               <dd className="text-sm text-muted-foreground">
-                {t.legacy.lostKey.beforeLink}{' '}
-                <Link className="font-medium text-foreground underline" to="/app/$org/$site/settings/app" params={{ org, site }}>{t.legacy.lostKey.link}</Link>
-                {t.legacy.lostKey.afterLink}
+                {keys.data?.keys.length === 0 ? (
+                  <Link className="font-medium text-foreground underline" to="/app/$org/$site/settings/app" params={{ org, site }}>{t.legacy.createKey}</Link>
+                ) : <>
+                  {t.legacy.lostKey.beforeLink}{' '}
+                  <Link className="font-medium text-foreground underline" to="/app/$org/$site/settings/app" params={{ org, site }}>{t.legacy.lostKey.link}</Link>
+                  {t.legacy.lostKey.afterLink}
+                </>}
               </dd>
             </div>
           </dl>
