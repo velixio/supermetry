@@ -8,6 +8,7 @@ import { ReplaysPage } from '@/features/replays/ReplaysPage'
 import { parseReplaySearch, readReplayLayout, rememberReplayLayout, replayFilterSearch, type ReplayLayout } from '@/features/replays/search'
 import { useReplayAvailability } from '@/components/replay/api'
 import { currentCursor, firstPage, nextPage, previousPage, resolveRange } from '@/lib/search'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
@@ -41,7 +42,9 @@ function ReplaysRoute() {
     <div className="flex min-w-0 flex-col gap-3">
       <ReplayRecordingNotice settings={replay.data} pending={replay.isPending} error={replay.isError ? replay.error : null} onRetry={() => void replay.refetch()} org={org} site={siteSlug} />
       <ReplaysPage
-        offReason={replayOffReason(replay.data)}
+        offReason={replay.data?.instance_enabled === true && !replay.data.restrictions?.includes('instance_replay_disabled')
+          ? replayOffReason(replay.data)
+          : pagesSiteReplay.notice.checkServer}
         toolbar={<DatePicker timezone={site.timezone || 'UTC'} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: firstPage({ ...search, ...next }) })} />}
         cursor={currentCursor(search)}
         filters={{

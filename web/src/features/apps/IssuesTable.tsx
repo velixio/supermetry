@@ -19,7 +19,6 @@ import { AvailableFrom } from './AvailableFrom'
 import { IssueBulkBar } from './IssueBulkBar'
 import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
-import { dayInZone } from './format'
 import { issueKindLabel, issueStatusLabel } from './labels'
 import { hasAppFilters, appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
 import { PageButton } from './PageButton'
@@ -65,7 +64,7 @@ export function IssueRowsTable({ org, site, timezone, issues, search, selection,
               </div>
               <div className="text-xs text-muted-foreground"><span>{issue.error_type}</span> · {issueKindLabel(issue.kind)}</div>
             </TableCell>
-            <TableCell className="text-xs text-muted-foreground">{dayInZone(issue.first_seen, timezone)} / {dayInZone(issue.last_seen, timezone)}</TableCell>
+            <TableCell className="text-xs text-muted-foreground">{fmt.date(issue.first_seen, timezone)} / {fmt.date(issue.last_seen, timezone)}</TableCell>
             <TableCell className="text-xs">{issue.first_release === issue.last_release ? null : <><ReleaseName name={issue.first_release} /> → </>}<ReleaseName name={issue.last_release} /></TableCell>
             <TableCell className="text-end tabular-nums">{fmt.number(issue.events)}</TableCell>
             <TableCell className="text-end tabular-nums">{fmt.number(issue.users)}</TableCell>

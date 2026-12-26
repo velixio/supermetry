@@ -49,17 +49,18 @@ describe('buildCrumbs', () => {
   it('detail never shows the id', () => {
     expect(labels('/app/acme/docs/funnels/42')).toEqual(['Funnels', 'Detail'])
     expect(labels('/app/acme/docs/profiles/abc-9')).toEqual(['Profiles', 'Detail'])
-    expect(labels('/app/acme/docs/links/9')).toEqual(['Links', 'Detail'])
+    expect(labels('/app/acme/docs/links/9')).toEqual(['Links and pixels', 'Detail'])
   })
   it('known sub-pages under a section keep their label', () => {
-    expect(labels('/app/acme/docs/links/pixel')).toEqual(['Links', 'Pixel'])
+    expect(labels('/app/acme/docs/links/pixel')).toEqual(['Links and pixels', 'Pixel'])
   })
   it('site settings', () => {
     expect(labels('/app/acme/docs/settings')).toEqual(['Settings'])
     expect(labels('/app/acme/docs/settings/general')).toEqual(['Settings', 'General'])
   })
   it('org pages', () => {
-    expect(labels('/app/acme/health')).toEqual(['Health'])
+    expect(labels('/app/acme/health')).toEqual(['Data health'])
+    expect(labels('/app/acme/docs/users')).toEqual(['Sessions & users'])
     expect(labels('/app/acme/sites')).toEqual(['Projects'])
     expect(labels('/app/acme/settings/members')).toEqual(['Settings', 'Members'])
   })

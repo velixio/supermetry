@@ -16,7 +16,7 @@ import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
 import { useAppDeploys, useAppIssues, useAppOverview, useAppPlatforms } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
-import { formatRate, tooltipStyles } from './format'
+import { formatDay, formatRate, tooltipStyles } from './format'
 import { IssueRowsTable } from './IssuesTable'
 import { ReleaseHealth } from './ReleaseHealth'
 import { useActiveUsers } from './product/api'
@@ -79,10 +79,10 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart accessibilityLayer data={data.series}>
                   <CartesianGrid yAxisId="count" vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                  <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
+                  <XAxis tickFormatter={formatDay} dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis yAxisId="count" allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                   <YAxis yAxisId="rate" orientation="right" domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
-                  <Tooltip {...tooltipStyles} formatter={(value, _name, item) => item.dataKey === 'crash_free_users' ? formatRate(typeof value === 'number' ? value : null) : value} />
+                  <Tooltip labelFormatter={formatDay} {...tooltipStyles} formatter={(value, _name, item) => item.dataKey === 'crash_free_users' ? formatRate(typeof value === 'number' ? value : null) : value} />
                   <Bar yAxisId="count" dataKey="events" name={t.events} fill="var(--chart-2)" />
                   <Bar yAxisId="count" dataKey="crashes" name={t.crashes} fill="var(--chart-1)" />
                   <Line yAxisId="rate" dataKey="crash_free_users" name={t.crashFreeUsers} stroke="var(--chart-3)" dot={false} connectNulls />

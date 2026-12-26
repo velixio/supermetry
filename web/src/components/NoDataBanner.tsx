@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import type { InstallStatus } from '@/features/sites/InstallStatus'
 import { privateRequest } from '@/features/settings/privateApi'
 import { uiFlows } from '@/messages/uiFlows'
+
+import { WaitingForEvent } from './EmptyState'
 
 const waitingPollMs = 10_000
 
@@ -29,7 +31,14 @@ export function NoDataBanner({ href }: { href: string }) {
  * Shown while the site has never received an event (its install status, not the selected
  * period, decides). It polls, and when the first event lands it refreshes the dashboard data.
  */
-export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true }: { siteId: number; orgId?: number; href: string; enabled?: boolean }) {
+export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, children, setup }: {
+  siteId: number
+  orgId?: number
+  href: string
+  enabled?: boolean
+  children?: ReactNode
+  setup?: (fallback: ReactNode) => ReactNode
+}) {
   const queryClient = useQueryClient()
   const status = useQuery({
     queryKey: ['tracking-status', siteId],
@@ -48,9 +57,13 @@ export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true }: {
     previous.current = installStatus
   }, [installStatus, queryClient, siteId])
 
-  if (arrived) {
-    return <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-sm font-medium">{uiFlows.install.firstEvent}</p>
-  }
-  if (installStatus !== 'waiting') return null
-  return <NoDataBanner href={href} />
+  const waiting = enabled && installStatus === 'waiting'
+  const fallback = waiting ? <NoDataBanner href={href} /> : null
+  return (
+    <WaitingForEvent.Provider value={waiting}>
+      {setup ? setup(fallback) : fallback}
+      {arrived ? <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-sm font-medium">{uiFlows.install.firstEvent}</p> : null}
+      {children}
+    </WaitingForEvent.Provider>
+  )
 }

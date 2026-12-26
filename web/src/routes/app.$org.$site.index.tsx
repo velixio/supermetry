@@ -352,24 +352,26 @@ function WebDashboardStateRoute() {
           </div>}
         />
       )}
-      {membership && me.data ? (
-        <GettingStartedChecklist
-          orgId={membership.org.id}
-          orgSlug={org}
-          siteId={site.id}
-          siteSlug={siteSlug}
-          userId={me.data.user.id}
-          canManage={membership.role === 'owner' || membership.role === 'admin'}
-          isDemo={site.is_demo}
-          anonymous={anonymous}
-        />
-      ) : null}
       <DashboardNoDataBanner
+        key={site.id}
         siteId={site.id}
         orgId={membership?.org.id}
         enabled={!site.is_demo}
         href={`/app/${org}/${siteSlug}/settings/installation`}
-      />
+        setup={(fallback) => membership && me.data ? (
+          <GettingStartedChecklist
+            fallback={fallback}
+            orgId={membership.org.id}
+            orgSlug={org}
+            siteId={site.id}
+            siteSlug={siteSlug}
+            userId={me.data.user.id}
+            canManage={membership.role === 'owner' || membership.role === 'admin'}
+            isDemo={site.is_demo}
+            anonymous={anonymous}
+          />
+        ) : fallback}
+      >
       {/* Every chart below is of this project, those of saved dashboards too. */}
       <OtherZone timeZone={timezone} />
       {edit ? (
@@ -488,6 +490,7 @@ function WebDashboardStateRoute() {
           }
         />
       )}
+      </DashboardNoDataBanner>
       </div>
     </PageContainer>
   )

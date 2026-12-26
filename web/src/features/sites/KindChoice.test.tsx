@@ -26,7 +26,7 @@ describe('Onboarding kind choice', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Views anywhere/ }))
     expect(screen.queryByLabelText('Domain')).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'README views' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
     await waitFor(() => expect(createSite).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pixel', name: 'README views', retention_days: 365 })))
     expect(createSite.mock.calls[0][0]).not.toHaveProperty('hosts')
     expect(navigate).toHaveBeenCalledWith('/app/acme/readme')

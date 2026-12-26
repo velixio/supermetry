@@ -44,6 +44,11 @@ function openSwitcher(sidebar: HTMLElement) {
 }
 
 describe('AccountSidebar', () => {
+  it('names the sole organization on the projects page', async () => {
+    const sidebar = await show('/app', { ...me, memberships: [me.memberships[0]] })
+    expect(within(sidebar).getByRole('button', { name: 'Acme' })).toBeVisible()
+  })
+
   it('links account settings, marks it current, and keeps the brand link and account menu', async () => {
     const sidebar = await show('/app/account/security')
     const nav = within(sidebar).getByRole('navigation', { name: 'Account' })

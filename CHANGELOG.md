@@ -12,6 +12,18 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Dashboard cards now say when a project is waiting for its first event.
+- New dashboards show one link to the installation steps.
+- The Replays page shows which server setting an administrator needs to enable.
+- New dashboard share links open in a new tab and remind you to copy them while they are visible.
+- Shared dashboards use the same device and direct traffic labels as the dashboard.
+- App Monitoring and Retention now show dates in your language.
+- Page names match the menu, and the project button says “Add project”.
+- The sidebar shows your organization’s name when you belong to just one.
+- App journeys no longer request website page suggestions.
+- The Where card tells you when all visitor countries are unknown.
+- The German dashboard now consistently calls analytics events “Ereignisse”.
+
 - App Monitoring: the chart on the page of an issue shows new events at once. Before, a new error was missing there for up to 10 minutes, until the daily totals were made.
 - Creating the first account of a server also signs the person in, with the same rules as the sign-in page. The answer of the API has the new field `authenticated`. When it is `false`, the account exists and the person signs in as before.
 - Inviting a member: the API returns the invitation’s `id` and an `email` field that says if the email was `sent`, is `not_configured` on this server, or `failed`. When the email failed, the answer now has the link of the invitation, so that it can be passed on another way. Before, it was only an error, although the invitation existed.

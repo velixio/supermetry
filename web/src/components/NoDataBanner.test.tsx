@@ -10,6 +10,7 @@ vi.mock('@/features/settings/privateApi', async (importOriginal) => ({
   privateRequest,
 }))
 
+import { EmptyState } from './EmptyState'
 import { DashboardNoDataBanner, NoDataBanner } from './NoDataBanner'
 import { renderWithRouter } from '@/test/renderWithRouter'
 
@@ -21,7 +22,9 @@ afterEach(() => {
 function renderBanner(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   renderWithRouter(
     <QueryClientProvider client={client}>
-      <DashboardNoDataBanner siteId={7} orgId={3} href="/app/acme/docs/settings/installation" />
+      <DashboardNoDataBanner siteId={7} orgId={3} href="/app/acme/docs/settings/installation">
+        <EmptyState />
+      </DashboardNoDataBanner>
     </QueryClientProvider>,
   )
   return client
@@ -46,10 +49,13 @@ describe('NoDataBanner', () => {
     privateRequest.mockResolvedValueOnce({ install_status: 'waiting' })
     const client = renderBanner()
     expect(await screen.findByRole('link', { name: 'View installation steps' })).toBeVisible()
+    expect(screen.getByText('Waiting for the first event')).toBeVisible()
+    expect(screen.queryByText('Widen the range or remove a filter.')).toBeNull()
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     privateRequest.mockResolvedValue({ install_status: 'receiving' })
     await act(async () => { await client.refetchQueries({ queryKey: ['tracking-status', 7] }) })
     expect(await screen.findByText('Your first event arrived. The dashboard is live.')).toBeVisible()
+    expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stats', 7] })
   })
 })

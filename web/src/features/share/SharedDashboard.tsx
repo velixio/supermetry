@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 
+import { deviceName } from '@/components/visitor/DeviceLabel'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -12,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { hourLabel, orderedWeekdays } from '@/features/map/trafficGrid'
+import { breakdownLabel } from '@/lib/breakdown-labels'
 import { metricLabel } from '@/lib/breakdown-metrics'
 import { countryLabel } from '@/lib/country'
 import { fmt } from '@/lib/format'
@@ -66,6 +68,8 @@ function columnLabel(column: string): string {
 function cellValue(column: string, row: Record<string, unknown>): string {
   const value = row[column]
   if (column === 'goal' && typeof row.goal_name === 'string' && row.goal_name.trim()) return row.goal_name
+  if (column === 'device' && typeof value === 'string' && value) return deviceName(value)
+  if (column === 'source' && value === '') return breakdownLabel(column, value)
   if (column === 'weekday') return orderedWeekdays().find((day) => day.index === Number(value))?.name ?? displayValue(value)
   if (column === 'hour_of_day' && Number(value) >= 0 && Number(value) < 24) return hourLabel(Number(value))
   if (column === 'country' && typeof value === 'string' && value) return countryLabel(value)

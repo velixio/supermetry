@@ -61,6 +61,7 @@ describe('WhereCard', () => {
     unmount()
     useBreakdown.mockImplementation(() => result([{ country: '', visitors: 1, pageviews: 1 }]))
     render(<WhereCard metric="visitors" query={query} onFilter={vi.fn()} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Visitor countries are unknown.')
     expect(screen.queryByText(/ leads with /)).not.toBeInTheDocument()
   })
 

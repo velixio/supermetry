@@ -760,7 +760,8 @@ export function SharesPage({
         </form>
         {createdLink ? (
           <div className="flex flex-wrap items-center gap-2">
-            <code className="break-all text-xs">{createdLink}</code>
+            <p className="basis-full text-sm" role="status">{m.shownOnce}</p>
+            <a href={createdLink} target="_blank" rel="noopener noreferrer" className="min-w-0 break-all text-sm underline underline-offset-4">{createdLink}</a>
             <Button
               variant="secondary"
               onClick={() => void copyWithToast(createdLink, m.copyLink)}

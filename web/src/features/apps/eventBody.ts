@@ -1,4 +1,5 @@
-import { timeInZone } from './format'
+import { knownZone } from '@/lib/format'
+import { formatDateTime } from '@/lib/i18n/intl'
 
 /** Tolerant view of the scrubbed Sentry-shaped body: every field may be missing. */
 export type BodyFrame = { filename?: string; function?: string; module?: string; lineno?: number; colno?: number; in_app?: boolean; trust?: string; context_line?: string; pre_context?: string[]; post_context?: string[] }
@@ -69,7 +70,7 @@ export function crumbTime(value: string | number | undefined, timeZone: string):
   if (value === undefined || value === '') return ''
   const date = new Date(typeof value === 'number' ? value * 1000 : value)
   if (Number.isNaN(date.getTime())) return String(value)
-  return timeInZone(date.toISOString(), timeZone).slice(11)
+  return formatDateTime(date, { timeZone: knownZone(timeZone), timeStyle: 'medium', hourCycle: 'h23' })
 }
 
 export function show(value: unknown): string {
