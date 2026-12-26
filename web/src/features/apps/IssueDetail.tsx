@@ -129,7 +129,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
                 <div dir="ltr" className="h-56" role="img" aria-label={t.detail.chartLabel}>
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart accessibilityLayer data={data.series}>
-                      <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                      <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                       <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                       <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
                       <Tooltip {...tooltipStyles} />

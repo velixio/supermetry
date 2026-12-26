@@ -72,7 +72,7 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
             <div dir="ltr" className="h-64" role="img" aria-label={t.transaction.latencyChart}>
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={data.series}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis tickLine={false} axisLine={false} width={48} unit=" ms" />
                   <Tooltip {...tooltipStyles} />
