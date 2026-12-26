@@ -18,10 +18,13 @@ const fields = [
   ['org', 'number'],
 ] as const
 const times = ['from', 'to'] as const
-/** The number of the target, and its name if the entries tell it. The name can have another direction than the line. */
+/** Keeps a name or a date in one piece in a line that has another direction. */
+const isolated = (text: string) => `\u2068${text}\u2069`
+
+/** The number of the target, and its name if the entries tell it. */
 function target(entry: AdminAuditEntry, known: KnownNames) {
   const name = targetName(entry, known)
-  return name ? `${entry.target_id} (\u2068${name}\u2069)` : entry.target_id
+  return name ? `${entry.target_id} (${isolated(name)})` : entry.target_id
 }
 
 const noTimes = { from: '', to: '' }
@@ -82,8 +85,8 @@ export function AdminAuditPage() {
             </div>
             {/* The number of the user is what the filter takes. The name of a deleted user already has it. */}
             <span className="min-w-0 text-muted-foreground wrap-anywhere">{entry.actor_user_id && entry.actor?.kind !== 'deleted_user'
-              ? pagesAdmin.audit.entryWithActor(entry.actor_user_id, entry.target_type, target(entry, known), formatDate(entry.created_at))
-              : pagesAdmin.audit.entry(entry.target_type, target(entry, known), formatDate(entry.created_at))}</span>
+              ? pagesAdmin.audit.entryWithActor(entry.actor_user_id, entry.target_type, target(entry, known), isolated(formatDate(entry.created_at)))
+              : pagesAdmin.audit.entry(entry.target_type, target(entry, known), isolated(formatDate(entry.created_at)))}</span>
           </li>
         ))}
       </ul>
