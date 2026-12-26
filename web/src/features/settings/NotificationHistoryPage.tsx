@@ -70,7 +70,7 @@ export function NotificationHistoryPage({ siteId, orgId, timezone, filters, onFi
       <ol ref={list} aria-label={t.history.deliveries} className="flex flex-col gap-3">
         {items.map((item) => {
           const Icon = statusIcon[item.status]
-          // The server names the row of a silence in English and puts a word before its reason.
+          // The row of a silence has no channel: its status says all, and the server puts an English word before the reason.
           const silenced = item.channel_kind === 'none'
           const errorText = silenced ? item.error_text?.replace(/^silenced(: )?/, '') : item.error_text
           return (
@@ -78,8 +78,10 @@ export function NotificationHistoryPage({ siteId, orgId, timezone, filters, onFi
               <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={item.status === 'failed' ? 'destructive' : 'secondary'} className="gap-1 capitalize"><Icon aria-hidden className="size-3.5" />{t.history.statuses[item.status].toLocaleLowerCase()}</Badge>
-                  <span className="font-medium">{silenced ? t.history.silenced : item.channel_name}</span>
-                  <span className="text-sm text-muted-foreground">{channelKindLabels[item.channel_kind] ?? item.channel_kind}</span>
+                  {silenced ? null : <>
+                    <span className="font-medium">{item.channel_name}</span>
+                    <span className="text-sm text-muted-foreground">{channelKindLabels[item.channel_kind] ?? item.channel_kind}</span>
+                  </>}
                 </div>
                 {item.source === 'issue_webhook' ? (
                   <p className="text-sm text-muted-foreground">{t.history.issueWebhook} · {t.history.notDelivered(item.events ?? 1)} · {t.history.since(formatInZone(new Date(item.created_at), timezone))} · {t.history.lastFailure(formatInZone(new Date(item.last_attempt_at ?? item.fired_at), timezone))}</p>

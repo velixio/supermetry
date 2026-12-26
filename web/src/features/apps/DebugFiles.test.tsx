@@ -75,6 +75,11 @@ describe('missing symbols banner', () => {
     expect(screen.getByRole('link', { name: 'Symbols settings' })).toHaveAttribute('href', '/app/$org/$site/settings/symbols')
   })
 
+  it('asks for no source maps when there is no frame, as for a crash dump that could not be read', () => {
+    render(<EventBodyView body={{ platform: 'native', level: 'fatal', symbolication: 'missing' }} />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('says that the server could not look for all files instead of calling any missing', () => {
     // Events from before have no such field, and keep their banner: see the next test.
     for (const symbolication of ['', 'partial', 'missing']) {

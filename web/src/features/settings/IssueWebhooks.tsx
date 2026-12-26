@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { FieldDescription, FieldError } from '@/components/ui/field'
 import { privateRequest } from '@/features/settings/privateApi'
 import type { components } from '@/lib/api.gen'
+import { uiAlerts } from '@/messages/uiAlerts'
 
 import { availableChannelIds, MissingChannels, useFormChannels } from './MissingChannels'
 
@@ -52,7 +53,7 @@ export function IssueWebhooks({ orgId, siteId, canEdit }: { orgId: number; siteI
         {list.map((channel) => (
           <label key={channel.id} className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={chosen.includes(channel.id)} onChange={() => setChosen(toggle(chosen, channel.id))} />
-            {channel.name} <span className="text-muted-foreground">({channel.kind})</span>
+            {channel.name} <span className="text-muted-foreground">({uiAlerts.common.channelKind[channel.kind] ?? channel.kind})</span>
           </label>
         ))}
       </fieldset>

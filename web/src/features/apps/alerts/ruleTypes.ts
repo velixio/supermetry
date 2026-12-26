@@ -1,5 +1,6 @@
 // Types and helpers of the alert rule document (internal/alerts/rule.go).
 
+import { activeLocale } from '@/lib/i18n/intl'
 import { uiAlerts as t } from '@/messages/uiAlerts'
 
 export type TriggerType = 'issue' | 'event' | 'metric' | 'monitor'
@@ -95,14 +96,21 @@ export function errorAt(message: string | undefined, path: string): string | und
 /** The words for the values of a rule; a value that this page does not know stays as it is. */
 const words = (values: string[] | undefined, labels: Record<string, string>) => (values ?? []).map((value) => labels[value] ?? value).join(', ')
 
+/** A number as it was entered, never rounded: a limit of 99.995 is not 100. */
+const exact = (value: number) => new Intl.NumberFormat(activeLocale(), { maximumFractionDigits: 10 }).format(value)
+
 export function describeRule(rule: RuleDoc | undefined): string {
   if (!rule) return ''
   const tr = rule.trigger
   const d = t.rules.describe
   switch (tr.type) {
     case 'issue': return d.issue(words(tr.issue?.on, t.rules.trigger.issueOn))
-    case 'event': return tr.event?.spike ? d.spike : (tr.event?.measure === 'users' ? d.users : d.events)(tr.event?.above ?? '', tr.event?.window_minutes ?? '')
-    case 'metric': return (tr.metric!.op === 'below' ? d.below : d.above)(metricLabels[tr.metric!.name], tr.metric!.critical)
+    case 'event': {
+      if (tr.event?.spike) return d.spike
+      const above = tr.event?.above ?? 0
+      return (tr.event?.measure === 'users' ? d.users : d.events)(above, exact(above), exact(tr.event?.window_minutes ?? 0))
+    }
+    case 'metric': return (tr.metric!.op === 'below' ? d.below : d.above)(metricLabels[tr.metric!.name], exact(tr.metric!.critical))
     case 'monitor': return d.monitor(tr.monitor?.slugs?.length ? tr.monitor.slugs.join(', ') : d.anyMonitor, words(tr.monitor?.on, t.rules.trigger.checkinOn))
   }
 }

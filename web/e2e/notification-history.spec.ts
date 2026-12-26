@@ -45,3 +45,15 @@ test('notification templates and history are responsive and accessible', async (
   await expect(page.getByText('No deliveries match.')).toBeVisible()
   await expectNoHorizontalOverflow(page)
 })
+
+test('an incident of a release with a long name fits a 320 px window', async ({ page, owner }) => {
+  const release = `shop@${'0123456789abcdef'.repeat(6)}`
+  await page.route('**/api/private/sites/*/alerts/8/incidents?**', (route) => route.fulfill({ json: { data: [{
+    id: 1, alert_id: 8, site_id: owner.siteId, group_key: `release:${release}`, severity: 'critical',
+    opened_at: '2026-10-12T12:00:00Z', last_value: 17, peak_value: 17, threshold: 5,
+  }] } }))
+  await page.setViewportSize({ width: 320, height: 640 })
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/settings/notification-history?alertId=8`)
+  await expect(page.getByRole('list', { name: 'Incidents' })).toContainText(release)
+  await expectNoHorizontalOverflow(page)
+})

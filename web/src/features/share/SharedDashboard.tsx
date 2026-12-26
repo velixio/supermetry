@@ -11,12 +11,17 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { hourLabel, orderedWeekdays } from '@/features/map/trafficGrid'
+import { metricLabel } from '@/lib/breakdown-metrics'
+import { countryLabel } from '@/lib/country'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
+import { pagesReportMap } from '@/messages/pagesReportMap'
 import { pagesSitePixels } from '@/messages/pagesSitePixels'
 import { PoweredBySupermetry } from '@/components/PoweredBySupermetry'
 import { BrandLogo } from '@/components/BrandLogo'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
+import { OtherZone } from '@/components/TimesIn'
 
 import {
   loadShareSummary,
@@ -41,6 +46,27 @@ type SharedDashboardProps = {
 function sectionLabel(section: Exclude<ShareSection, 'kpis'>): string {
   const labels: Record<Exclude<ShareSection, 'kpis'>, string> = pagesSitePixels.share.sections
   return labels[section]
+}
+
+/** The range of the dashboard in the language of the page; the server's own words are English. */
+function rangeLabel({ date, date_label: english }: ShareSummary): string {
+  if (date?.mode === 'rolling' && date.days) return pagesSitePixels.share.lastDays(date.days)
+  if (date?.mode === 'fixed' && date.from && date.to) return `${fmt.date(date.from, 'UTC')} – ${fmt.date(date.to, 'UTC')}`
+  return english
+}
+
+function columnLabel(column: string): string {
+  if (column === 'weekday') return pagesReportMap.weekly.weekday
+  if (column === 'hour_of_day') return pagesReportMap.weekly.hour
+  return metricLabel(column)
+}
+
+/** A cell of a section. Weekdays, hours and countries come as numbers and codes. */
+function cellValue(column: string, value: unknown): string {
+  if (column === 'weekday') return orderedWeekdays().find((day) => day.index === Number(value))?.name ?? displayValue(value)
+  if (column === 'hour_of_day' && Number(value) >= 0 && Number(value) < 24) return hourLabel(Number(value))
+  if (column === 'country' && typeof value === 'string' && value) return countryLabel(value)
+  return displayValue(value)
 }
 
 function displayValue(value: unknown): string {
@@ -95,8 +121,8 @@ function SectionPanel({ section, result, pending }: { section: Exclude<ShareSect
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-start text-sm">
             <caption className="sr-only">{t.sectionData(sectionLabel(section))}</caption>
-            <thead><tr>{columns.map((column) => <th className="pb-2 pe-4 font-medium text-muted-foreground" key={column}>{column.replaceAll('_', ' ')}</th>)}</tr></thead>
-            <tbody>{result.rows.slice(0, 8).map((row, index) => <tr key={index}>{columns.map((column) => <td className="py-2 pe-4 tabular-nums" key={column}>{displayValue(row[column])}</td>)}</tr>)}</tbody>
+            <thead><tr>{columns.map((column) => <th className="pb-2 pe-4 font-medium text-muted-foreground" key={column}>{columnLabel(column)}</th>)}</tr></thead>
+            <tbody>{result.rows.slice(0, 8).map((row, index) => <tr key={index}>{columns.map((column) => <td className="py-2 pe-4 tabular-nums" key={column}>{cellValue(column, row[column])}</td>)}</tr>)}</tbody>
           </table>
         </div>
       ) : <p className="mt-3 text-sm text-muted-foreground">{t.noData}</p>}
@@ -243,7 +269,10 @@ export function SharedDashboard({
           <BrandLogo className="h-6 w-auto" />
           <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
         </div>
-        <p className="text-sm text-muted-foreground">{summary.data?.date_label ?? t.loadingRange}</p>
+        <div className="flex min-w-0 flex-col gap-1 text-end wrap-anywhere">
+          <p className="text-sm text-muted-foreground">{summary.data ? rangeLabel(summary.data) : t.loadingRange}</p>
+          {summary.data?.timezone ? <OtherZone timeZone={summary.data.timezone} /> : null}
+        </div>
       </header>
       {summary.data?.sections.includes('kpis') || summary.isPending ? <section
         aria-busy={summary.isPending}

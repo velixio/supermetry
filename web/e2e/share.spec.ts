@@ -31,3 +31,21 @@ test('a shared dashboard renders read-only', async ({ page, owner }) => {
     await page.screenshot({ path: `e2e/screenshots/shares/${name}-dark-${width}.png`, fullPage: true })
   }
 })
+
+test('a shared dashboard with a long time zone fits a 320 px window', async ({ page, owner }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.route('**/api/private/share/*/stats/summary', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json() as object, timezone: 'America/Argentina/Buenos_Aires', date: { mode: 'fixed', from: '2026-09-28', to: '2026-10-30' } } })
+  })
+  await page.goto(`/share/${owner.shareSlug}`)
+  for (const locale of ['en', 'ar', 'de', 'fr', 'ru']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('lang', locale)
+    await expect(page.getByText('America/Argentina/Buenos_Aires')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), locale).toBeLessThanOrEqual(320)
+    const header = await page.locator('header').evaluate((element) => element.scrollWidth - element.clientWidth)
+    expect(header, `header, ${locale}`).toBeLessThanOrEqual(0)
+  }
+})

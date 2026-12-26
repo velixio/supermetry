@@ -120,6 +120,8 @@ function MissingSymbolsBanner({ missing, status, settings }: { missing: { kind?:
 export function UnresolvedFramesBanner({ view, settings }: { view: ReturnType<typeof readBody>; settings?: { org: string; site: string } }) {
   if (view.unfinished) return <p role="status" className="rounded-md bg-muted/50 px-3 py-2 text-sm">{appsCore.event.lookupUnfinished}</p>
   if ((view.symbolication === 'missing' || view.symbolication === 'partial') && view.missingDebug.length > 0) return <MissingSymbolsBanner missing={view.missingDebug} status={view.symbolication} settings={settings} />
+  // Without any frame, as for a crash dump that could not be read, there is nothing that a source map could resolve.
+  if (!view.exceptions.some((exception) => exception.frames.length > 0)) return null
   return hasReadableSource(view.exceptions) ? null : <SourceMapsBanner status={view.symbolication} release={view.release} />
 }
 
