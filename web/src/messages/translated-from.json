@@ -5046,7 +5046,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "Traffic drop",
   "uiAlerts.alerts.kinds.goal_reached": "Goal reached",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "Active visitors, last 60 minutes.",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% of visitors vs the same 24 h a week earlier. Drops that could be chance are not reported, so a site with only a few visitors a day may get no alert.",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "% of visitors vs the same 24 h last week and the median of up to four weeks. Drops that could be due to chance are ignored, so a site with only a few visitors a day may get no alert.",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "Conversions today.",
   "uiAlerts.alerts.threshold": "Threshold {value}",
   "uiAlerts.alerts.kindOf": "{kind}: {goal}",
