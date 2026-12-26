@@ -83,22 +83,46 @@ afterEach(() => {
 
 describe('markerBucket', () => {
   it('maps an instant to the bucket that contains it', () => {
-    expect(markerBucket(days, 'day', '2026-10-02T04:00:00Z')).toBe(days[1].bucket)
-    expect(markerBucket(days, 'day', '2026-10-03T10:00:00Z')).toBe(days[2].bucket)
+    expect(markerBucket(days, 'day', '2026-10-02T04:00:00Z', 'Asia/Kathmandu')).toBe(days[1].bucket)
+    expect(markerBucket(days, 'day', '2026-10-03T10:00:00Z', 'Asia/Kathmandu')).toBe(days[2].bucket)
   })
   it('ignores instants outside the range', () => {
-    expect(markerBucket(days, 'day', '2026-09-01T00:00:00Z')).toBeUndefined()
-    expect(markerBucket(days, 'day', '2026-10-05T00:00:00Z')).toBeUndefined()
-    expect(markerBucket([], 'day', '2026-10-02T00:00:00Z')).toBeUndefined()
+    expect(markerBucket(days, 'day', '2026-09-01T00:00:00Z', 'Asia/Kathmandu')).toBeUndefined()
+    expect(markerBucket(days, 'day', '2026-10-05T00:00:00Z', 'Asia/Kathmandu')).toBeUndefined()
+    expect(markerBucket([], 'day', '2026-10-02T00:00:00Z', 'Asia/Kathmandu')).toBeUndefined()
+  })
+})
+
+describe('markerBucket when the clock changes', () => {
+  const zone = 'America/New_York'
+  // 1 November 2026 has 25 hours in New York, 8 March 2026 has 23.
+  const autumn = [point('2026-10-31T00:00:00-04:00', 1, 0, 1), point('2026-11-01T00:00:00-04:00', 1, 0, 2), point('2026-11-02T00:00:00-05:00', 1, 0, 3)]
+  it('keeps the last hour of a day of 25 hours', () => {
+    expect(markerBucket(autumn, 'day', '2026-11-01T23:30:00-05:00', zone)).toBe(autumn[1].bucket)
+    expect(markerBucket(autumn, 'day', '2026-11-02T00:00:00-05:00', zone)).toBe(autumn[2].bucket)
+  })
+  it('keeps it when that day is the last one of the chart', () => {
+    expect(markerBucket(autumn.slice(0, 2), 'day', '2026-11-01T23:30:00-05:00', zone)).toBe(autumn[1].bucket)
+    expect(markerBucket(autumn.slice(0, 2), 'day', '2026-11-02T00:00:00-05:00', zone)).toBeUndefined()
+  })
+  it('ends a last day of 23 hours at midnight', () => {
+    const spring = [point('2026-03-08T00:00:00-05:00', 1, 0, 1)]
+    expect(markerBucket(spring, 'day', '2026-03-08T23:30:00-04:00', zone)).toBe(spring[0].bucket)
+    expect(markerBucket(spring, 'day', '2026-03-09T00:30:00-04:00', zone)).toBeUndefined()
+  })
+  it('puts both passes of a repeated hour in its one bucket', () => {
+    const hours = [point('2026-11-01T01:00:00-04:00', 1, 0, 1), point('2026-11-01T02:00:00-05:00', 1, 0, 2)]
+    expect(markerBucket(hours, 'hour', '2026-11-01T01:30:00-05:00', zone)).toBe(hours[0].bucket)
+    expect(markerBucket(hours.slice(0, 1), 'hour', '2026-11-01T01:30:00-05:00', zone)).toBe(hours[0].bucket)
   })
 })
 
 describe('markerBucket in months', () => {
   it('ends a month bucket where the next one starts', () => {
     const months = [point('2026-08-01T00:00:00+05:30', 1, 0, 1), point('2026-09-01T00:00:00+05:30', 1, 0, 2)]
-    expect(markerBucket(months, 'month', '2026-08-31T12:00:00+05:30')).toBe(months[0].bucket)
-    expect(markerBucket(months, 'month', '2026-09-15T00:00:00+05:30')).toBe(months[1].bucket)
-    expect(markerBucket(months, 'month', '2026-11-15T00:00:00+05:30')).toBeUndefined()
+    expect(markerBucket(months, 'month', '2026-08-31T12:00:00+05:30', 'Asia/Kolkata')).toBe(months[0].bucket)
+    expect(markerBucket(months, 'month', '2026-09-15T00:00:00+05:30', 'Asia/Kolkata')).toBe(months[1].bucket)
+    expect(markerBucket(months, 'month', '2026-11-15T00:00:00+05:30', 'Asia/Kolkata')).toBeUndefined()
   })
 })
 

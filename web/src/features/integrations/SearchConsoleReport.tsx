@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { currentBucketKey } from '@/lib/chart'
 import { fmt } from '@/lib/format'
 import { mainIntegrations } from '@/messages/mainIntegrations'
 
@@ -19,8 +20,9 @@ export type SortState = { key: SortKey; direction: 'asc' | 'desc' }
 
 const RANGE_DAYS = [7, 28, 90] as const
 
+/** Google counts the days of Search Console in Pacific time, whatever the zone of the project. */
 export function rangeDates(days: number, now = new Date()): { from: string; to: string } {
-  const to = now.toISOString().slice(0, 10)
+  const to = currentBucketKey('day', now, 'America/Los_Angeles')
   const start = new Date(`${to}T00:00:00Z`)
   start.setUTCDate(start.getUTCDate() - (days - 1))
   return { from: start.toISOString().slice(0, 10), to }

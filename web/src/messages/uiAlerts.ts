@@ -113,7 +113,7 @@ export const uiAlerts = {
     kinds: { traffic_spike: 'Traffic spike', traffic_drop: 'Traffic drop', goal_reached: 'Goal reached' },
     thresholdNotes: {
       traffic_spike: 'Active visitors, last 60 minutes.',
-      traffic_drop: '% of visitors vs the same 24 h a week earlier.',
+      traffic_drop: '% of visitors vs the same 24 h a week earlier. Drops that could be chance are not reported, so a site with only a few visitors a day may get no alert.',
       goal_reached: 'Conversions today.',
     },
     threshold: fmt('Threshold {value}', (value: number | string) => ({ value })),

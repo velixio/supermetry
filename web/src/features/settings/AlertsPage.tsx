@@ -139,8 +139,8 @@ function AlertDialog({ alert, orgSlug, channels, channelsKnown, goals, error, pe
             ) : null}
             <Field>
               <FieldLabel htmlFor="alert-threshold">{t.alerts.thresholdLabel}</FieldLabel>
-              <Input id="alert-threshold" min="1" required type="number" value={input.threshold ?? ''} onChange={(event) => setInput((value) => ({ ...value, threshold: Number(event.target.value) }))} />
-              <FieldDescription>{thresholdDescriptions[input.kind as WebAlertKind]}</FieldDescription>
+              <Input id="alert-threshold" aria-describedby="alert-threshold-note" min="1" required type="number" value={input.threshold ?? ''} onChange={(event) => setInput((value) => ({ ...value, threshold: Number(event.target.value) }))} />
+              <FieldDescription id="alert-threshold-note">{thresholdDescriptions[input.kind as WebAlertKind]}</FieldDescription>
             </Field>
             <FieldSet>
               <FieldLegend>{t.alerts.channels}</FieldLegend>

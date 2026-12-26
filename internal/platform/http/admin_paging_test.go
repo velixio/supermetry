@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/dict"
+	"supermetry/internal/health"
 	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authz"
@@ -420,10 +422,16 @@ func TestAdminSystemStatusAndAuth(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"jobs"`
 		Ingest *struct{} `json:"ingest"`
+		Names  []struct {
+			Kind string  `json:"kind"`
+			Fill float64 `json:"fill"`
+		} `json:"stored_names"`
 		Update *struct {
 			Current string `json:"current_version"`
 		} `json:"update"`
 	}
+	health.SetDimensionDictionaryFill(int(dict.City), 0.996)
+	t.Cleanup(func() { health.SetDimensionDictionaryFill(int(dict.City), 0) })
 	if code := e.get(t, "/api/private/admin/system", &sys); code != http.StatusOK {
 		t.Fatalf("status=%d", code)
 	}
@@ -432,6 +440,13 @@ func TestAdminSystemStatusAndAuth(t *testing.T) {
 	}
 	if sys.DataDir == nil || sys.DataDir.Free == nil || *sys.DataDir.Free == 0 || sys.ReplayDir != nil || len(sys.Jobs) == 0 || sys.Ingest == nil || sys.Update == nil {
 		t.Fatalf("system = %+v", sys)
+	}
+	fills := map[string]float64{}
+	for _, names := range sys.Names {
+		fills[names.Kind] = names.Fill
+	}
+	if _, unused := fills["prop_key"]; len(fills) != 16 || unused || fills["city"] != 0.996 {
+		t.Fatalf("stored names = %+v", sys.Names)
 	}
 	// The response is cached for 15 s: a second call reports the same snapshot.
 	var again struct {

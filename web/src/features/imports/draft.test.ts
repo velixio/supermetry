@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { addDays, clearDraft, dayCount, defaultDraft, loadDraft, previewRange, pullBody, rangeProblem, saveDraft, sourceReady } from './draft'
+import { addDays, clearDraft, dayCount, defaultDraft, loadDraft, previewRange, projectToday, pullBody, rangeProblem, saveDraft, sourceReady } from './draft'
 
 describe('draft', () => {
   it('counts days inclusively and rejects reversed ranges', () => {
@@ -12,14 +12,25 @@ describe('draft', () => {
 
   it('validates the range', () => {
     const now = new Date('2026-06-10T12:00:00Z')
-    expect(rangeProblem({ from: 'x', to: '2026-01-01' }, now)).toBe('invalid')
-    expect(rangeProblem({ from: '2000-01-01', to: '2026-01-01' }, now)).toBe('tooLong')
-    expect(rangeProblem({ from: '2026-06-01', to: '2026-06-11' }, now)).toBe('future')
-    expect(rangeProblem({ from: '2026-06-01', to: '2026-06-10' }, now)).toBeNull()
+    expect(rangeProblem({ from: 'x', to: '2026-01-01' }, 'UTC', now)).toBe('invalid')
+    expect(rangeProblem({ from: '2000-01-01', to: '2026-01-01' }, 'UTC', now)).toBe('tooLong')
+    expect(rangeProblem({ from: '2026-06-01', to: '2026-06-11' }, 'UTC', now)).toBe('future')
+    expect(rangeProblem({ from: '2026-06-01', to: '2026-06-10' }, 'UTC', now)).toBeNull()
+  })
+
+  it.each([
+    ['Pacific/Auckland', '2026-06-10T13:00:00Z', '2026-06-11'],
+    ['America/Los_Angeles', '2026-06-10T03:00:00Z', '2026-06-09'],
+  ])('counts days in the zone of the project, %s', (zone, at, today) => {
+    const now = new Date(at)
+    expect(projectToday(zone, now)).toBe(today)
+    expect(defaultDraft(zone, now).to).toBe(addDays(today, -1))
+    expect(rangeProblem({ from: today, to: today }, zone, now)).toBeNull()
+    expect(rangeProblem({ from: today, to: addDays(today, 1) }, zone, now)).toBe('future')
   })
 
   it('requires the fields each source needs', () => {
-    const base = defaultDraft(new Date('2026-06-10T00:00:00Z'))
+    const base = defaultDraft('UTC', new Date('2026-06-10T00:00:00Z'))
     expect(base.to).toBe('2026-06-09')
     expect(sourceReady(base)).toBe(false)
     expect(sourceReady({ ...base, remoteSiteId: 'example.com', apiKey: 'k' })).toBe(true)
@@ -30,7 +41,7 @@ describe('draft', () => {
   })
 
   it('builds the request body per method', () => {
-    const base = defaultDraft(new Date('2026-06-10T00:00:00Z'))
+    const base = defaultDraft('UTC', new Date('2026-06-10T00:00:00Z'))
     expect(pullBody({ ...base, remoteSiteId: ' a.com ', apiKey: ' k ' })).toMatchObject({ method: 'plausible_api', remote_site_id: 'a.com', api_key: 'k' })
     expect(pullBody({ ...base, apiMethod: 'ga4_api', connectionId: 3, property: 'properties/9' })).toEqual({
       method: 'ga4_api', from: base.from, to: base.to, property: 'properties/9', connection_id: 3,
@@ -45,7 +56,7 @@ describe('draft', () => {
   })
 
   it('persists non-secret choices only', () => {
-    saveDraft(5, { ...defaultDraft(), apiKey: 'secret', tokenAuth: 'secret2', remoteSiteId: 'a.com' })
+    saveDraft(5, { ...defaultDraft('UTC'), apiKey: 'secret', tokenAuth: 'secret2', remoteSiteId: 'a.com' })
     const raw = window.sessionStorage.getItem('supermetry:import-draft:5') ?? ''
     expect(raw).not.toContain('secret')
     expect(loadDraft(5)?.remoteSiteId).toBe('a.com')

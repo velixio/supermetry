@@ -1,4 +1,5 @@
 import type { ImportSource } from '@/features/settings/privateApi'
+import { currentBucketKey } from '@/lib/chart'
 
 import type { PullBody, PullMethod } from './api'
 
@@ -24,8 +25,13 @@ export type Draft = {
   to: string
 }
 
-export function isoDay(date: Date): string {
+function isoDay(date: Date): string {
   return date.toISOString().slice(0, 10)
+}
+
+/** Today in the project's zone. Imports, exports and the comparison all count days there. */
+export function projectToday(timezone: string, now: Date = new Date()): string {
+  return currentBucketKey('day', now, timezone)
 }
 
 export function addDays(day: string, delta: number): string {
@@ -42,8 +48,8 @@ export function dayCount(from: string, to: string): number {
   return Math.round((b - a) / 86_400_000) + 1
 }
 
-export function defaultDraft(now: Date = new Date()): Draft {
-  const to = addDays(isoDay(now), -1)
+export function defaultDraft(timezone: string, now: Date = new Date()): Draft {
+  const to = addDays(projectToday(timezone, now), -1)
   return {
     mode: 'api', fileSource: 'plausible', apiMethod: 'plausible_api',
     baseUrl: 'https://plausible.io', remoteSiteId: '', apiKey: '', tokenAuth: '',
@@ -53,11 +59,11 @@ export function defaultDraft(now: Date = new Date()): Draft {
 
 export type RangeProblem = 'invalid' | 'tooLong' | 'future' | null
 
-export function rangeProblem(draft: Pick<Draft, 'from' | 'to'>, now: Date = new Date()): RangeProblem {
+export function rangeProblem(draft: Pick<Draft, 'from' | 'to'>, timezone: string, now: Date = new Date()): RangeProblem {
   const days = dayCount(draft.from, draft.to)
   if (days === 0) return 'invalid'
   if (days > MAX_PULL_DAYS) return 'tooLong'
-  if (draft.to > isoDay(now)) return 'future'
+  if (draft.to > projectToday(timezone, now)) return 'future'
   return null
 }
 

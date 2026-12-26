@@ -4,12 +4,13 @@ import { PageHeader } from '@/components/PageHeader'
 import { otlpEndpoint } from '@/features/apps/sdkSnippets'
 import { LogSearch } from '@/features/obs/logs/LogSearch'
 import { useSite } from '@/features/settings/routeContext'
+import { searchString } from '@/lib/search'
 import { obsLogs as t } from '@/messages/obsLogs'
 import { routePages } from '@/messages/routePages'
 import { routePagesSite } from '@/messages/routePagesSite'
 
 export const Route = createFileRoute('/app/$org/$site/obs/logs')({
-  validateSearch: (search: Record<string, unknown>): { q?: string } => (typeof search.q === 'string' && search.q ? { q: search.q.slice(0, 300) } : {}),
+  validateSearch: (search: Record<string, unknown>): { q?: string } => ({ q: searchString(search.q).slice(0, 300) || undefined }),
   component: LogsRoute,
 })
 
