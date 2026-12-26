@@ -273,7 +273,7 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 		if opts.DB.URL == "" && opts.DB.Host == "" {
 			current := opts.DB
 			current.URL = installed.value(keyDatabaseURL)
-			if opts.DB, err = askDB(p, current, ""); err != nil {
+			if opts.DB, err = askDB(p, current); err != nil {
 				return err
 			}
 		}
@@ -322,33 +322,20 @@ func checkDatabase(ctx context.Context, opts Options, p *Prompter, sys System) (
 		if opts.Yes {
 			return opts.DB, false, err
 		}
-		failed := "url"
 		var checkErr *CheckError
 		if errors.As(err, &checkErr) {
 			fmt.Fprintln(p.out, checkErr.Reason)
-			if checkErr.Field != "" {
-				failed = checkErr.Field
-			}
 		} else {
 			fmt.Fprintln(p.out, err)
 		}
-		opts.DB, err = askDB(p, opts.DB, failed)
+		opts.DB, err = askDB(p, opts.DB)
 		if err != nil {
 			return opts.DB, false, err
 		}
 	}
 }
 
-func askDB(p *Prompter, current DBConfig, failed string) (DBConfig, error) {
-	if failed != "" && current.URL != "" {
-		current = databaseParts(current.URL)
-	}
-	fallback := func(field, value, def string) string {
-		if failed == field {
-			return ""
-		}
-		return defaultString(value, def)
-	}
+func askDB(p *Prompter, current DBConfig) (DBConfig, error) {
 	var err error
 	label := "Database URL (leave blank for separate settings, which hide the password)"
 	if current.URL != "" {
@@ -364,23 +351,23 @@ func askDB(p *Prompter, current DBConfig, failed string) (DBConfig, error) {
 	if current.URL != "" {
 		return current, nil
 	}
-	current.Host, err = p.Ask("Database host", fallback("host", current.Host, "localhost"), required("database host"))
+	current.Host, err = p.Ask("Database host", defaultString(current.Host, "localhost"), required("database host"))
 	if err != nil {
 		return current, err
 	}
-	current.Port, err = p.Ask("Database port", fallback("port", current.Port, "5432"), required("database port"))
+	current.Port, err = p.Ask("Database port", defaultString(current.Port, "5432"), required("database port"))
 	if err != nil {
 		return current, err
 	}
-	current.User, err = p.Ask("Database user", fallback("user", current.User, "supermetry"), required("database user"))
+	current.User, err = p.Ask("Database user", defaultString(current.User, "supermetry"), required("database user"))
 	if err != nil {
 		return current, err
 	}
-	current.Password, err = p.AskSecret("Database password", fallback("password", current.Password, ""))
+	current.Password, err = p.AskSecret("Database password", current.Password)
 	if err != nil {
 		return current, err
 	}
-	current.Name, err = p.Ask("Database name", fallback("name", current.Name, "supermetry"), required("database name"))
+	current.Name, err = p.Ask("Database name", defaultString(current.Name, "supermetry"), required("database name"))
 	if err != nil {
 		return current, err
 	}
@@ -391,7 +378,7 @@ func askDB(p *Prompter, current DBConfig, failed string) (DBConfig, error) {
 			sslDefault = "disable"
 		}
 	}
-	current.SSLMode, err = p.Choose("Database SSL mode", []string{"disable", "require", "verify-ca", "verify-full"}, fallback("sslmode", sslDefault, ""))
+	current.SSLMode, err = p.Choose("Database SSL mode", []string{"disable", "require", "verify-ca", "verify-full"}, sslDefault)
 	return current, err
 }
 

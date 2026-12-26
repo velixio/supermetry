@@ -16,6 +16,7 @@ import (
 type File struct {
 	read       func() ([]byte, error)
 	plainTag   string
+	plainOnce  sync.Once
 	once       sync.Once
 	compressed []byte
 	gzipTag    string
@@ -38,10 +39,18 @@ func tag(body []byte) string {
 	return `"` + hex.EncodeToString(sum[:8]) + `"`
 }
 
-var writers = sync.Pool{New: func() any {
-	w, _ := gzip.NewWriterLevel(nil, gzip.BestCompression)
-	return w
-}}
+// One file at a time: a writer takes about 1 MB, and many first requests can arrive at once.
+var compressing sync.Mutex
+
+func compress(raw []byte) []byte {
+	compressing.Lock()
+	defer compressing.Unlock()
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	_, _ = zw.Write(raw)
+	_ = zw.Close()
+	return bytes.Clone(buf.Bytes())
+}
 
 // ServeContent calculates the length only when Content-Encoding is absent.
 // Add it when committing a successful response, after preconditions are checked.
@@ -58,23 +67,16 @@ func (f *File) Serve(w http.ResponseWriter, r *http.Request, name string, font b
 	h := w.Header()
 	h.Add("Vary", "Accept-Encoding")
 	var body []byte
-	etag := f.plainTag
+	var etag string
 	if r.Header.Get("Range") == "" && h.Get("Content-Encoding") == "" && acceptsGzip(r.Header.Values("Accept-Encoding")) {
 		f.once.Do(func() {
 			raw, err := f.read()
 			if err != nil {
 				return
 			}
-			var buf bytes.Buffer
-			zw := writers.Get().(*gzip.Writer)
-			zw.Reset(&buf)
-			_, _ = zw.Write(raw)
-			_ = zw.Close()
-			zw.Reset(nil)
-			writers.Put(zw)
-			if !font || buf.Len() < len(raw) {
-				f.compressed = bytes.Clone(buf.Bytes())
-				f.gzipTag = tag(f.compressed)
+			if packed := compress(raw); !font || len(packed) < len(raw) {
+				f.compressed = packed
+				f.gzipTag = tag(packed)
 			}
 		})
 		if f.compressed != nil {
@@ -89,9 +91,12 @@ func (f *File) Serve(w http.ResponseWriter, r *http.Request, name string, font b
 			http.NotFound(w, r)
 			return
 		}
-		if etag == "" {
-			etag = tag(body)
-		}
+		f.plainOnce.Do(func() {
+			if f.plainTag == "" {
+				f.plainTag = tag(body)
+			}
+		})
+		etag = f.plainTag
 	}
 	h.Set("ETag", etag)
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))

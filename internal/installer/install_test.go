@@ -461,15 +461,15 @@ func TestRunRetriesDBWithDefaults(t *testing.T) {
 		"",           // default port
 		"alice",      // user
 		"p@ss:w/rd#% x",
-		"analytics",     // name
-		"",              // default remote sslmode
-		"",              // URL remains empty on retry
-		"",              // keep host
-		"",              // keep port
-		"",              // keep user
-		"p@ss:w/rd#% x", // explicitly re-enter the password
-		"",              // keep name
-		"",              // keep sslmode
+		"analytics", // name
+		"",          // default remote sslmode
+		"",          // URL remains empty on retry
+		"",          // keep host
+		"",          // keep port
+		"",          // keep user
+		"",          // keep password
+		"",          // keep name
+		"",          // keep sslmode
 	}, "\n") + "\n"
 	p := NewPrompter(strings.NewReader(input), &output)
 
@@ -636,47 +636,5 @@ func TestReleaseVersionForms(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestRetryDropsOnlyFailedDatabaseField(t *testing.T) {
-	for _, tc := range []struct {
-		field, label, answer string
-		index                int
-	}{
-		{"host", "Database host", "new.example", 1},
-		{"port", "Database port", "5433", 2},
-		{"user", "Database user", "other", 3},
-		{"password", "Database password", "replacement", 4},
-		{"name", "Database name", "otherdb", 5},
-		{"sslmode", "Database SSL mode (disable/require/verify-ca/verify-full)", "verify-full", 6},
-	} {
-		t.Run(tc.field, func(t *testing.T) {
-			previous := DBConfig{Host: "localhost", Port: "5432", User: "supermetry", Password: "previous", Name: "supermetry", SSLMode: "disable", Parameters: "pool_max_conns=5"}
-			answers := make([]string, 7)
-			answers[tc.index] = tc.answer
-			var out bytes.Buffer
-			prompts := NewPrompter(strings.NewReader(strings.Join(answers, "\n")+"\n"), &out)
-			checks := 0
-			sys := System{Check: func(context.Context, string) (int, error) {
-				checks++
-				if checks == 1 {
-					return 0, &CheckError{Field: tc.field, Reason: "connection failed"}
-				}
-				return 180000, nil
-			}}
-			got, _, err := checkDatabase(t.Context(), Options{DB: DBConfig{URL: previous.ConnString()}}, prompts, sys)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fields := []*string{nil, &previous.Host, &previous.Port, &previous.User, &previous.Password, &previous.Name, &previous.SSLMode}
-			*fields[tc.index] = tc.answer
-			if got != previous || checks != 2 {
-				t.Fatal("retry did not retain the other connection settings")
-			}
-			if !strings.Contains(out.String(), tc.label+": ") || strings.Contains(out.String(), "postgres://") || strings.Contains(out.String(), "previous") {
-				t.Fatal("retry offered the rejected value or disclosed credentials")
-			}
-		})
 	}
 }
