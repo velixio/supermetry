@@ -83,8 +83,10 @@ function ReplayCard({ replay, timeZone, org, site, saving, onReplayChange, onSav
   )
 }
 
-function ReplaysPageContent({ siteId, timeZone, org, site, from, to, cursor, page, replayId, filters, layout, onFirst, onPrevious, onNext, onFiltersChange, onLayoutChange, onReplayChange, toolbar }: {
+function ReplaysPageContent({ siteId, timeZone, org, site, from, to, cursor, page, replayId, filters, layout, onFirst, onPrevious, onNext, onFiltersChange, onLayoutChange, onReplayChange, toolbar, offReason }: {
   toolbar?: ReactNode
+  /** Why nobody is recorded, when that is a setting of the project or the instance. */
+  offReason?: string
   /** Zone of the project. */
   timeZone: string
   siteId: number; org: string; site: string; from: string; to: string; cursor?: string; page: number; replayId?: string
@@ -136,7 +138,7 @@ function ReplaysPageContent({ siteId, timeZone, org, site, from, to, cursor, pag
       </section>
       {saved.isError ? <p role="alert" className="text-sm text-destructive">{saved.error.message} {en.replays.saveRetry}</p> : null}
       {replays.isPending ? <Skeleton aria-label={en.replays.loading} className="h-64 w-full" /> : replays.isError ? <ErrorState level="page" detail={replays.error.message} onRetry={() => void replays.refetch()} /> : replays.data.items.length === 0 && !hasFilters ? (
-        <FeatureEmptyState kind="replays" />
+        <FeatureEmptyState kind="replays" off={offReason ? { reason: offReason, action: pagesSiteReplay.notice.settingsLink } : undefined} />
       ) : replays.data.items.length === 0 ? (
         <Empty><EmptyHeader><EmptyTitle>{filters.saved ? en.replays.noSaved : en.replays.noResults}</EmptyTitle><EmptyDescription>{filters.saved ? en.replays.noSavedDescription : hasFilters ? en.replays.noResultsFiltered : en.replays.noResultsDescription}</EmptyDescription></EmptyHeader>{hasFilters ? <Button type="button" variant="outline" onClick={() => onFiltersChange(filters.saved ? { saved: undefined } : { q: undefined, min_duration: undefined, max_duration: undefined, has_events: undefined, saved: undefined })}>{filters.saved ? en.replays.showAll : en.replays.clearFilters}</Button> : null}</Empty>
       ) : (

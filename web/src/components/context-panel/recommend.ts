@@ -5,10 +5,12 @@ export type PanelFacts = {
   installStatus?: string
   goalCount?: number
   replayOff?: boolean
+  /** It is off because of the consent choice or the sample rate: there is nothing to turn on. */
+  replayOffByChoice?: boolean
   rejectedEvents?: number
 }
 
-export type Recommendation = { id: 'install' | 'createGoal' | 'recordingOff' | 'rejected'; href: string }
+export type Recommendation = { id: 'install' | 'createGoal' | 'recordingOff' | 'replaySettings' | 'rejected'; href: string }
 export const MAX_RECOMMENDATIONS = 3
 
 /** At most three actions, most urgent first, skipping the page the user is already on. */
@@ -20,7 +22,7 @@ export function recommend(facts: PanelFacts, where: { org?: string; site?: strin
   }
   if (facts.installStatus === 'waiting') add('install', 'settings/installation')
   if ((facts.rejectedEvents ?? 0) > 0) add('rejected', 'health')
-  if (facts.replayOff) add('recordingOff', 'settings/replay')
+  if (facts.replayOff) add(facts.replayOffByChoice ? 'replaySettings' : 'recordingOff', 'settings/replay')
   if (facts.goalCount === 0 && facts.installStatus !== undefined && facts.installStatus !== 'waiting') add('createGoal', 'goals')
   return items.slice(0, MAX_RECOMMENDATIONS)
 }

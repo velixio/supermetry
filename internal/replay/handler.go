@@ -730,31 +730,48 @@ func uploadAllowed(r *http.Request, settings SiteSettings) bool {
 
 // CollectionGuard applies the same current cached project policy to auxiliary
 // uploads (CSS). Resolve must not perform database work on the request path.
+// The CSS handler asks again through cssStillAllowed before it stores something.
 func CollectionGuard(registry sites.Registry, env config.ReplayEnv, next http.Handler) http.Handler {
+	allowed := func(r *http.Request) (ok, strict bool) {
+		site, known := registry.ByPublicID(r.URL.Query().Get("s"))
+		if known && site.StrictOrigin && !site.Allows(requestOriginHost(r)) {
+			return false, true
+		}
+		settings := ResolveSite(env, site.Replay)
+		return known && !site.Demo && settings.Enabled && originAllowed(site, r.Header.Get("Origin")) && uploadAllowed(r, settings), false
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
 			return
 		}
-		site, ok := registry.ByPublicID(r.URL.Query().Get("s"))
-		settings := ResolveSite(env, site.Replay)
-		if ok && site.StrictOrigin && !site.Allows(requestOriginHost(r)) {
-			health.IngestOriginRejected.Add(1)
+		if ok, strict := allowed(r); !ok {
+			if strict {
+				health.IngestOriginRejected.Add(1)
+			}
 			setCSSCORS(w, r)
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		if !ok || site.Demo || !settings.Enabled || !originAllowed(site, r.Header.Get("Origin")) || !uploadAllowed(r, settings) {
-			setCSSCORS(w, r)
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
+		again := func() bool { ok, _ := allowed(r); return ok }
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), cssAllowedKey{}, again)))
 	})
 }
 
-// recorderVersion is what static/src/replay.ts sends when it starts. Raise both, and the
-// number in internal/tracker/tracker.replay.js, when a recorder must not run any more.
+type cssAllowedKey struct{}
+
+// cssStillAllowed asks CollectionGuard again: the settings can change while a style sheet is on its way.
+func cssStillAllowed(ctx context.Context) bool {
+	again, guarded := ctx.Value(cssAllowedKey{}).(func() bool)
+	return !guarded || again()
+}
+
+// recorderVersion is what static/src/replay.ts sends when it starts. Raise both only when the
+// server must refuse older recorders: recordings that run during the update then end.
+//
+// The number in the address of the recorder, in internal/tracker/tracker.replay.js, is another
+// one, and the server never looks at it. Raise it whenever the bytes of the recorder change, so
+// that browsers load the new one: see TestAChangedRecorderHasANewNumber.
 const recorderVersion = "2"
 
 // This public fingerprint detects stale recorder settings; it is not a proof

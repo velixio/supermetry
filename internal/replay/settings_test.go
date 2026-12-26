@@ -145,3 +145,24 @@ func TestResolveSiteReportsConfiguredValuesAndRestrictions(t *testing.T) {
 		t.Fatalf("sample metadata=%+v", got.SampleRate)
 	}
 }
+
+func TestAProjectThatRecordsNobodyIsSwitchedOff(t *testing.T) {
+	got := ResolveSite(config.ReplayEnv{Enabled: true}, sites.ReplaySiteInput{Enabled: true, SampleRate: ptr(100), Consent: ptr("never")})
+	if got.Enabled || !got.ConfiguredEnabled || !got.InstanceEnabled || got.Consent != "never" || !reflect.DeepEqual(got.Restrictions, []string{"project_consent_never"}) {
+		t.Fatalf("settings = %+v", got)
+	}
+}
+
+func TestASampleRateOfZeroSwitchesRecordingOff(t *testing.T) {
+	for name, got := range map[string]SiteSettings{
+		"project":  ResolveSite(config.ReplayEnv{Enabled: true}, sites.ReplaySiteInput{Enabled: true, SampleRate: ptr(0)}),
+		"instance": ResolveSite(config.ReplayEnv{Enabled: true, SampleRate: ptr(0)}, sites.ReplaySiteInput{Enabled: true, SampleRate: ptr(50)}),
+	} {
+		if got.Enabled || !got.ConfiguredEnabled || !got.InstanceEnabled || !reflect.DeepEqual(got.Restrictions, []string{"sample_rate_zero"}) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	if got := ResolveSite(config.ReplayEnv{Enabled: true}, sites.ReplaySiteInput{Enabled: true, SampleRate: ptr(1)}); !got.Enabled || len(got.Restrictions) != 0 {
+		t.Errorf("1 percent: %+v", got)
+	}
+}

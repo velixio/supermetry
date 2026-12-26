@@ -48,6 +48,10 @@ export function normalizeReplaySettings(settings: SiteSettings): SiteSettings {
   return { ...settings, triggers: { ...settings.triggers, url_patterns: settings.triggers.url_patterns ?? [] } }
 }
 
+export async function getReplayInUse(orgId: number, signal?: AbortSignal): Promise<boolean> {
+  return requireData(await api.GET('/api/private/orgs/{org}', { params: { path: { org: orgId } }, signal })).replay_in_use
+}
+
 export async function getReplaySettings(siteId: number, signal?: AbortSignal): Promise<SiteSettings> {
   return normalizeReplaySettings(requireData(await api.GET('/api/private/sites/{site_id}/replay-settings', {
     params: { path: { site_id: siteId } }, signal,
@@ -62,14 +66,17 @@ export async function putReplaySettings(siteId: number, settings: SiteSettings):
 }
 
 // Submit the project opt-in and privacy constraints; the server rejects any
-// attempted escalation beyond the instance policy.
+// attempted escalation beyond the instance policy. A value that a rule limits is
+// left out, and the server keeps the one that the project has chosen itself.
 export function replaySettingsBody(settings: SiteSettings) {
+  const own = (setting: SiteSettings['sample_rate']) =>
+    setting.restriction && setting.value === setting.maximum ? undefined : setting.value
   return {
     ...(settings.configured_enabled === undefined ? {} : { enabled: settings.configured_enabled }),
-    ...(settings.mask.locked ? {} : { mask: settings.mask.value }),
-    sample_rate: settings.sample_rate.value,
-    retention_days: settings.retention_days.value,
-    quota_bytes: settings.quota_bytes.value,
+    mask: settings.mask.locked ? undefined : settings.mask.value,
+    sample_rate: own(settings.sample_rate),
+    retention_days: own(settings.retention_days),
+    quota_bytes: own(settings.quota_bytes),
     triggers: settings.triggers,
     consent: settings.consent,
   }

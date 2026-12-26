@@ -58,6 +58,14 @@ describe('ReplaysPage', () => {
     expect(mutate).toHaveBeenCalledWith({ sessionId: '401', saved: true })
   })
 
+  it('says why the list is empty when a setting switches recording off', () => {
+    useReplays.mockReturnValue({ data: { items: [], total: 0, total_capped: false }, isPending: false, isError: false, isFetching: false })
+    useSetReplaySaved.mockReturnValue({ mutate, isPending: false, isError: false })
+    render(<ReplaysPage timeZone="UTC" {...props({ offReason: 'Nothing is recorded.' })} />)
+    expect(screen.getByText('Nothing is recorded.')).toBeVisible()
+    expect(screen.queryByText('Turn on replays')).not.toBeInTheDocument()
+  })
+
   it('debounces search into URL filter state and exposes keyboard-native duration controls', () => {
     vi.useFakeTimers()
     useReplays.mockReturnValue({ data: { items: [replay], total: 1, total_capped: false }, isPending: false, isError: false, isFetching: false })

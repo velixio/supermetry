@@ -12,9 +12,12 @@ import { Textarea } from '@/components/ui/textarea'
 import type { SiteSettings } from '@/lib/replay-api'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
+import { replayOffReason } from './off-reason'
+
 function ReplayStatus({ settings }: { settings: SiteSettings }) {
   const t = pagesSiteReplay.settings
   const states = pagesSiteReplay.state
+  const offReason = replayOffReason(settings)
   return (
     <Field>
       <FieldLabel>{t.effectiveRecording}</FieldLabel>
@@ -22,6 +25,7 @@ function ReplayStatus({ settings }: { settings: SiteSettings }) {
       <FieldDescription>{t.permission(settings.configured_enabled ? states.on : states.off, settings.instance_enabled ? states.on : states.off)}</FieldDescription>
       {settings.instance_enabled === false ? <FieldDescription>{t.instanceOff}</FieldDescription> : null}
       {settings.restrictions?.includes('project_replay_disabled') ? <FieldDescription>{t.projectNotOptedIn}</FieldDescription> : null}
+      {offReason ? <FieldDescription>{offReason}</FieldDescription> : null}
       {settings.instance_enabled === undefined ? <FieldDescription>{t.policyUnavailable}</FieldDescription> : null}
       <FieldDescription>{t.requirements}</FieldDescription>
     </Field>

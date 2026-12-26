@@ -335,6 +335,7 @@ func TestSiteHandlerCachesBySiteAndSettings(t *testing.T) {
 
 func TestScriptHasNoReplayWhenDisabled(t *testing.T) {
 	t.Parallel()
+	never, zero := replay.ConsentNever, 0
 
 	tests := []struct {
 		name string
@@ -345,6 +346,9 @@ func TestScriptHasNoReplayWhenDisabled(t *testing.T) {
 		{name: "instance off", site: sites.ReplaySiteInput{Enabled: true}},
 		{name: "instance off, site never set"},
 		{name: "project off", env: config.ReplayEnv{Enabled: true}},
+		{name: "nobody is to be recorded", env: config.ReplayEnv{Enabled: true}, site: sites.ReplaySiteInput{Enabled: true, Consent: &never}},
+		{name: "sample rate 0", env: config.ReplayEnv{Enabled: true}, site: sites.ReplaySiteInput{Enabled: true, SampleRate: &zero}},
+		{name: "sample rate 0 on the instance", env: config.ReplayEnv{Enabled: true, SampleRate: &zero}, site: sites.ReplaySiteInput{Enabled: true}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -357,6 +361,9 @@ func TestScriptHasNoReplayWhenDisabled(t *testing.T) {
 			}
 			if !bytes.Contains(prelude, []byte(`d.replay="";`)) {
 				t.Fatalf("disabled script prelude must override supplied replay config: %q", prelude)
+			}
+			if _, valid := buildModuleScript("r", sites.TrackerSettings{}, settings); valid {
+				t.Fatal("the script that loads the recorder is given out")
 			}
 		})
 	}
@@ -375,7 +382,7 @@ func TestScriptHasReplayConfigWhenEnabled(t *testing.T) {
 	if !ok {
 		t.Fatal("script has no prelude separator")
 	}
-	if !bytes.Contains(prelude, []byte(`d.replay="always";`)) {
+	if !bytes.Contains(prelude, []byte(`d.replay={auto:"always",always:"always"}`)) {
 		t.Fatalf("enabled script prelude = %q, want replay consent config", prelude)
 	}
 	if !bytes.Contains(source, []byte("/replay.js")) {
@@ -563,6 +570,33 @@ func TestSiteHandlerServesModulesByShortCode(t *testing.T) {
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
 		if response.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", target, response.Code)
+		}
+	}
+}
+
+// The attribute of the page and the setting of the project meet at the start of the script, also
+// when a script from before an update already wrote its value there.
+func TestThePageCanOnlyBeStricterAboutReplay(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node is not installed")
+	}
+	for _, test := range []struct{ project, page, want string }{
+		{"auto", "", "auto"}, {"auto", `"auto"`, "auto"}, {"auto", `"always"`, "always"},
+		{"auto", `"never"`, ""}, {"auto", `""`, ""}, {"auto", `"false"`, ""},
+		{"always", "", "always"}, {"always", `"auto"`, "always"}, {"always", `"always"`, "always"},
+		{"always", `"never"`, ""}, {"always", `""`, ""},
+		{"never", "", ""}, {"never", `"auto"`, ""}, {"never", `"always"`, ""},
+	} {
+		settings := replay.ResolveSite(config.ReplayEnv{Enabled: true}, sites.ReplaySiteInput{Enabled: true, Consent: &test.project})
+		prelude, _, _ := bytes.Cut(BuildScript("abc123def456", sites.TrackerSettings{}, settings).Body, []byte("\n"))
+		dataset := "{}"
+		if test.page != "" {
+			dataset = "{replay:" + test.page + "}"
+		}
+		out, err := exec.Command("node", "-e", `const document={currentScript:{src:"https://stats.example/js/abc123def456.js",dataset:`+dataset+`}};`+string(prelude)+`process.stdout.write(document.currentScript.dataset.replay)`).CombinedOutput()
+		if err != nil || string(out) != test.want {
+			t.Errorf("project %s, page %s: %q, %v; want %q", test.project, test.page, out, err, test.want)
 		}
 	}
 }

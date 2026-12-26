@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
   getReplayData,
+  getReplayInUse,
   getReplaySettings,
   getReplayStorage,
   putReplaySettings,
@@ -16,6 +17,7 @@ export const replayKeys = {
   settings: (siteId: number) => ['replay', siteId, 'settings'] as const,
   data: (siteId: number, sessionId: string) => ['replay', siteId, 'data', sessionId] as const,
   storage: ['replay', 'storage'] as const,
+  inUse: (orgId: number) => ['replay', 'in-use', orgId] as const,
 }
 
 export function useReplayAvailability(siteId?: number) {
@@ -27,6 +29,11 @@ export function useReplayAvailability(siteId?: number) {
   })
   // On only when SUPERMETRY_REPLAY_ENABLED is set; the settings tab still loads to show "Off".
   return { ...query, enabled: query.isSuccess && query.data.enabled }
+}
+
+/** Whether a project of the organization has replay on or still has recordings. */
+export function useReplayInUse(orgId?: number): boolean {
+  return useQuery({ queryKey: replayKeys.inUse(orgId ?? 0), queryFn: ({ signal }) => getReplayInUse(orgId!, signal), enabled: Boolean(orgId) }).data ?? false
 }
 
 export function useReplaySettings(siteId: number) {

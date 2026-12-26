@@ -115,6 +115,72 @@ func TestStartHonorsStoredSiteSwitch(t *testing.T) {
 	assertCORS(t, response)
 }
 
+// Also a visitor who gave consent is not recorded, by any version of the recorder.
+func TestNobodyIsRecordedWhenConsentIsNever(t *testing.T) {
+	input := replayInput(100)
+	h, sessions, blob, _, visitorID := newReplayTestHandler(t, input)
+	touchReplaySession(t, sessions, visitorID)
+	recording := policyVersion(ResolveSite(h.deps.Replay, input))
+	input.Consent = ptr("never")
+	registry := h.deps.Sites.(replayTestRegistry)
+	registry.site.Replay = input
+	h.deps.Sites = registry
+
+	request := func(method, target, body string, handler http.Handler) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, target, strings.NewReader(body))
+		r.RemoteAddr = "192.0.2.1:1234"
+		r.Header.Set("User-Agent", "test-agent")
+		r.Header.Set("Origin", "https://supermetry.com")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, r)
+		return response
+	}
+	for _, recorder := range []string{"", "?r=1", "?r=" + recorderVersion} {
+		for _, consent := range []string{"false", "true"} {
+			response := request(http.MethodPost, "/api/replay/start"+recorder, `{"s":"site-public","u":"https://supermetry.com/page","c":`+consent+`}`, http.HandlerFunc(h.Start))
+			if response.Code != http.StatusOK || decodeStart(t, response).Mode != "off" {
+				t.Errorf("start%s, consent %s: %d %s, want off", recorder, consent, response.Code, response.Body.String())
+			}
+		}
+	}
+	css := CollectionGuard(registry, h.deps.Replay, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("a style sheet is stored") }))
+	for name, version := range map[string]string{"from before": recording, "of now": policyVersion(ResolveSite(h.deps.Replay, input)), "none": ""} {
+		for _, page := range []string{"0", "1"} {
+			query := "?s=site-public&q=1&p=" + page + "&c=1&v=" + version
+			if response := request(http.MethodPost, "/api/replay/chunk"+query, string(gzipBody(t, []byte("{}\n"))), http.HandlerFunc(h.Chunk)); response.Code < 400 {
+				t.Errorf("a part with the version %s, page %s: status = %d", name, page, response.Code)
+			}
+			request(http.MethodPut, "/api/replay/css/hash"+query, "", css)
+		}
+	}
+	if len(blob.bodies) != 0 {
+		t.Fatalf("%d parts stored, want 0", len(blob.bodies))
+	}
+}
+
+// A part that is on its way when consent becomes never is refused because its version of the
+// settings is not the current one, as after every other change of them. What never itself does
+// is in TestNobodyIsRecordedWhenConsentIsNever.
+func TestAPartFromBeforeConsentBecameNever(t *testing.T) {
+	h, sessions, blob, _, visitorID := newReplayTestHandler(t, replayInput(100))
+	touchReplaySession(t, sessions, visitorID)
+	version := policyVersion(ResolveSite(h.deps.Replay, replayInput(100)))
+	body := gzipBody(t, []byte("{}\n"))
+	request := httptest.NewRequest(http.MethodPost, "/api/replay/chunk?s=site-public&q=0&p=1&v="+version, &replayReadHook{Reader: bytes.NewReader(body), before: func() {
+		registry := h.deps.Sites.(replayTestRegistry)
+		registry.site.Replay.Consent = ptr("never")
+		h.deps.Sites = registry
+	}})
+	request.ContentLength = int64(len(body))
+	request.RemoteAddr = "192.0.2.1:1234"
+	request.Header.Set("User-Agent", "test-agent")
+	response := httptest.NewRecorder()
+	h.Chunk(response, request)
+	if response.Code != http.StatusForbidden || len(blob.bodies) != 0 {
+		t.Fatalf("status = %d, %d parts stored; want 403, 0", response.Code, len(blob.bodies))
+	}
+}
+
 func TestStartOffWhenDiskGuardTripped(t *testing.T) {
 	h, _, _, _, _ := newReplayTestHandler(t, replayInput(100), WithDiskGuard(func() bool { return true }))
 	response := requestStart(t, h, "https://supermetry.com/page", "192.0.2.1:1234", "test-agent")
@@ -310,7 +376,8 @@ func TestCSSStrictOriginUsesOriginThenReferer(t *testing.T) {
 }
 
 func TestChunkRejectsUnsampledWithoutTrigger(t *testing.T) {
-	h, sessions, blob, _, visitorID := newReplayTestHandler(t, replayInput(0))
+	_, _, _, _, visitorID := newReplayTestHandler(t, replayInput(100))
+	h, sessions, blob, _, _ := newReplayTestHandler(t, replayInput(lowestRate(t, visitorID)-1))
 	touchReplaySession(t, sessions, visitorID)
 	response := requestChunk(h, 0, true, "", gzipBody(t, []byte("chunk")), "192.0.2.1:1234", "test-agent")
 	if response.Code != http.StatusForbidden {
@@ -1016,7 +1083,7 @@ func TestTriggerCannotBypassZeroSampleCap(t *testing.T) {
 		t.Fatalf("mode=%s", got)
 	}
 	response := requestChunk(h, 0, true, "error", gzipBody(t, []byte("{}\n")), "192.0.2.1:1234", "test-agent")
-	if response.Code != http.StatusForbidden || len(blob.bodies) != 0 {
+	if response.Code != http.StatusBadRequest || len(blob.bodies) != 0 {
 		t.Fatalf("status=%d writes=%d", response.Code, len(blob.bodies))
 	}
 }

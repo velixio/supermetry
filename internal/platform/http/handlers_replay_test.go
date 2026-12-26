@@ -739,6 +739,64 @@ func TestReplaySettingsAllowStricterProjectCaps(t *testing.T) {
 	}
 }
 
+// The values that a project has chosen are still there when the rule that limits them is gone,
+// also when its settings were saved in between. The dashboard leaves out what a rule limits.
+func TestReplaySettingsKeepWhatARuleLimits(t *testing.T) {
+	const chosen = `{"enabled":true,"mask":true,"sample_rate":80,"retention_days":90,"quota_bytes":5000}`
+	mask, rate, retention, quota, organization := true, 20, 30, int64(1000), 7
+	for name, rule := range map[string]struct {
+		env          config.ReplayEnv
+		organization *int
+	}{
+		"instance":     {env: config.ReplayEnv{Enabled: true, Mask: &mask, SampleRate: &rate, Retention: &retention, QuotaBytes: &quota}},
+		"organization": {env: config.ReplayEnv{Enabled: true}, organization: &organization},
+		"none":         {env: config.ReplayEnv{Enabled: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+			path := fmt.Sprintf("/api/private/sites/%d/replay-settings", f.siteID)
+			under := func(env config.ReplayEnv, organization *int) {
+				t.Helper()
+				if _, err := f.pool.Pool.Exec(context.Background(), `update orgs set replay_retention_cap_days=$2 where id=(select org_id from sites where id=$1)`, f.siteID, organization); err != nil {
+					t.Fatal(err)
+				}
+				f.deps.ReplayEnv = env
+				f.handler = platformhttp.New(f.deps)
+			}
+			ask := func(method, body string) (got replay.SiteSettings) {
+				t.Helper()
+				response := f.request(t, "owner", method, path, body)
+				if response.Code != http.StatusOK {
+					t.Fatalf("%s %s: status=%d body=%s", method, body, response.Code, response.Body.String())
+				}
+				if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			ask(http.MethodPut, chosen)
+
+			under(rule.env, rule.organization)
+			limited := ask(http.MethodGet, "")
+			if saved := ask(http.MethodPut, `{"enabled":true,"consent":"always"}`); saved.Consent != "always" ||
+				!reflect.DeepEqual(saved.Mask, limited.Mask) || !reflect.DeepEqual(saved.SampleRate, limited.SampleRate) ||
+				!reflect.DeepEqual(saved.RetentionDays, limited.RetentionDays) || !reflect.DeepEqual(saved.QuotaBytes, limited.QuotaBytes) {
+				t.Errorf("saved %+v, before %+v", saved, limited)
+			}
+
+			under(config.ReplayEnv{Enabled: true}, nil)
+			got := ask(http.MethodGet, "")
+			if !got.Mask.V || got.SampleRate.V != 80 || got.RetentionDays.V != 90 || got.QuotaBytes.V != 5000 || got.Consent != "always" {
+				t.Errorf("without the rule: masking %t, rate %d, retention %d, quota %d, consent %s", got.Mask.V, got.SampleRate.V, got.RetentionDays.V, got.QuotaBytes.V, got.Consent)
+			}
+			// What is sent counts, also when it is the lower value.
+			if got := ask(http.MethodPut, `{"enabled":true,"mask":false,"sample_rate":0}`); got.Mask.V || got.SampleRate.V != 0 || got.RetentionDays.V != 90 || got.Consent != "auto" {
+				t.Errorf("after a change: %+v", got)
+			}
+		})
+	}
+}
+
 // While the recordings move to another storage, one that is still in the old one plays.
 func TestReplayDataFromTheOldStorage(t *testing.T) {
 	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
@@ -1309,4 +1367,40 @@ func TestTheStopIsRefusedWhileFilesAreNotCopied(t *testing.T) {
 	if got, err := store.InstanceReplayMove(ctx, f.pool); err != nil || got != nil {
 		t.Errorf("the request is still there: %s, %v", got, err)
 	}
+}
+
+// The organization says whether the storage of recordings is worth showing: for the settings of
+// every project, not only the first, and as long as there are recordings.
+func TestOrganizationSaysWhetherReplayIsInUse(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var orgID int64
+	if err := f.pool.Pool.QueryRow(ctx, `select org_id from sites where id=$1`, f.siteID).Scan(&orgID); err != nil {
+		t.Fatal(err)
+	}
+	want := func(when string, inUse bool) {
+		t.Helper()
+		response := f.request(t, "owner", http.MethodGet, fmt.Sprintf("/api/private/orgs/%d", orgID), "")
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), fmt.Sprintf(`"replay_in_use":%t`, inUse)) {
+			t.Errorf("%s: status=%d body=%s, want %t", when, response.Code, response.Body.String(), inUse)
+		}
+	}
+	want("nothing is on", false)
+	exec(`update sites set settings='{"replay":{"enabled":true}}' where org_id<>$1`, orgID)
+	want("another organization has it on", false)
+	exec(`insert into sites(org_id,public_id,name,timezone,retention_class,settings) values ($1,'replaytest03','Later','UTC',30,'{"replay":{"enabled":true,"consent":"never"}}')`, orgID)
+	want("a later project has it on", true)
+	f.deps.ReplayEnv = config.ReplayEnv{}
+	f.handler = platformhttp.New(f.deps)
+	want("the instance does not permit it", false)
+	exec(`insert into replay_sessions(site_id,session_id,started_at,last_seen_at,day,bytes,pages,blob_key) values ($1,1,'2026-10-08 10:00Z','2026-10-08 10:01Z','2026-10-08',9,1,'x')`, f.siteID)
+	want("there are recordings", true)
+	exec(`update sites set deleted_at=now() where org_id=$1`, orgID)
+	want("the projects are deleted", false)
 }

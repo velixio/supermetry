@@ -30,3 +30,10 @@ func (w *FeedbackWriter) Places() int64 { return w.places.Load() }
 
 // SetFirstAttempt replaces how long the first attempt to write a batch may take.
 func (w *FeedbackWriter) SetFirstAttempt(d time.Duration) { w.first = d }
+
+const (
+	ClearedEventsSQL = clearedEventsSQL
+	LateEventsSQL    = lateEventsSQL
+)
+
+var EventsOf = eventsOf

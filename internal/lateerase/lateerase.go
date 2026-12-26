@@ -255,12 +255,20 @@ func Find(ctx context.Context, tx pgx.Tx, rows []Row) ([]Erased, error) {
 // Asked returns which kinds of erasure, of any user or install of the project, cover what
 // arrived at the time: User and Install. It is for rows that do not say whom they are about.
 func Asked(ctx context.Context, tx pgx.Tx, projects []int32, received []time.Time) ([]Erased, error) {
+	return askedUntil(ctx, tx, `coalesce(r.completed_at,case when r.status='failed' then r.created_at+$3::bigint*interval '1 second' else 'infinity' end)`, projects, received)
+}
+
+// AskedAfter is Asked for what arrived before the request, also for the erasure of an install.
+func AskedAfter(ctx context.Context, tx pgx.Tx, projects []int32, received []time.Time) ([]Erased, error) {
+	return askedUntil(ctx, tx, `r.created_at+$3::bigint*interval '1 second'`, projects, received)
+}
+
+func askedUntil(ctx context.Context, tx pgx.Tx, installsUntil string, projects []int32, received []time.Time) ([]Erased, error) {
 	asked := make([]Erased, len(projects))
 	found, err := tx.Query(ctx, `
 select late.n,
   exists(select from app_erasure_requests r where r.site_id=late.site_id and late.received<=r.created_at+$3::bigint*interval '1 second'),
-  exists(select from profile_erasure_requests r where r.site_id=late.site_id
-    and late.received<=coalesce(r.completed_at,case when r.status='failed' then r.created_at+$3::bigint*interval '1 second' else 'infinity' end))
+  exists(select from profile_erasure_requests r where r.site_id=late.site_id and late.received<=`+installsUntil+`)
 from unnest($1::int[],$2::timestamptz[]) with ordinality as late(site_id,received,n)`,
 		projects, received, int64(ClockSkew/time.Second))
 	if err != nil {
