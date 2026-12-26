@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -343,36 +344,76 @@ type cachedQueryResult struct {
 	cached      bool
 }
 
-func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata, parts []Part) (api.QueryResponse, bool, error) {
-	var err error
-	if normalized.classes, err = e.rawClasses(ctx, site); err != nil {
-		return api.QueryResponse{}, false, err
+// An explicit currency scopes every metric to matching events. Only the
+// project's implicit currency needs a separate event query.
+func splitRevenue(req Normalized) (traffic, revenue Normalized, split bool) {
+	if !hasRevenueMetric(req.Metrics) || onlyRevenueMetrics(req.Metrics) || filterHasDimension(req.Filters, "revenue_currency") {
+		return req, Normalized{}, false
 	}
-	if e.trackingMode != privacy.Identified && api.IsVerifiedPathQuery(req) {
-		response, err := e.queryVerifiedPaths(ctx, req, site, normalized, now, metadata)
-		return response, false, err
+	traffic, revenue = req, req
+	traffic.Metrics, revenue.Metrics = nil, nil
+	for _, metric := range req.Metrics {
+		if isRevenueMetric(metric) {
+			revenue.Metrics = append(revenue.Metrics, metric)
+		} else {
+			traffic.Metrics = append(traffic.Metrics, metric)
+		}
 	}
+	traffic.RevenueCurrency = ""
+	traffic.EventAttribution = needsEventAttribution(traffic.Dimensions, traffic.Filters, traffic.Metrics)
+	revenue.Filters = append(slices.Clip(req.Filters), currencyFilter(req.RevenueCurrency))
+	return traffic, revenue, true
+}
+
+type aggregates struct {
+	rows             []resultRow
+	total, imported  Sums
+	sources          []string
+	importedIncluded bool
+}
+
+func (a *aggregates) includeRevenue(amounts aggregates) {
+	// Custom event queries populate both sets of counters, even when only
+	// one was requested. Keep each set from its own query before mergeRows.
+	for i := range a.rows {
+		a.rows[i].sums.RevenueMicros = 0
+		a.rows[i].sums.RevenueEvents = 0
+	}
+	for i, row := range amounts.rows {
+		amounts.rows[i].sums = Sums{RevenueMicros: row.sums.RevenueMicros, RevenueEvents: row.sums.RevenueEvents}
+	}
+	a.rows = append(a.rows, amounts.rows...)
+	a.total.RevenueMicros = amounts.total.RevenueMicros
+	a.total.RevenueEvents = amounts.total.RevenueEvents
+	for _, source := range amounts.sources {
+		if !containsStringValue(a.sources, source) {
+			a.sources = append(a.sources, source)
+		}
+	}
+}
+
+func (e *Engine) queryAggregates(ctx context.Context, normalized Normalized, parts []Part) (aggregates, error) {
 	rows, sources, err := e.queryParts(ctx, normalized, parts)
 	if err != nil {
-		return api.QueryResponse{}, false, err
+		return aggregates{}, err
 	}
 	importsAvailable := false
 	var firstNative *time.Time
 	if importedQueryEligible(normalized) {
 		importsAvailable, err = e.importedDaysExist(ctx, normalized)
 		if err != nil {
-			return api.QueryResponse{}, false, err
+			return aggregates{}, err
 		}
 		if importsAvailable {
 			firstNative, err = e.firstNativeDay(ctx, normalized.SiteID, normalized.classes)
 			if err != nil {
-				return api.QueryResponse{}, false, err
+				return aggregates{}, err
 			}
 		}
 	}
 	importedRows, importedIncluded, err := e.queryImported(ctx, normalized, firstNative, importsAvailable)
 	if err != nil {
-		return api.QueryResponse{}, false, err
+		return aggregates{}, err
 	}
 	rows = append(rows, importedRows...)
 	if importedIncluded {
@@ -406,14 +447,14 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		}
 		totalRows, _, queryErr := e.queryParts(ctx, totalReq, parts)
 		if queryErr != nil {
-			return api.QueryResponse{}, false, queryErr
+			return aggregates{}, queryErr
 		}
 		for _, row := range totalRows {
 			totalSums.add(row.sums)
 		}
 		importedTotals, totalsIncluded, queryErr := e.queryImported(ctx, totalReq, firstNative, importsAvailable)
 		if queryErr != nil {
-			return api.QueryResponse{}, false, queryErr
+			return aggregates{}, queryErr
 		}
 		for _, row := range importedTotals {
 			totalImported.add(row.imported)
@@ -430,6 +471,39 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		sources = append(sources, "imported")
 	}
 
+	return aggregates{rows: rows, total: totalSums, imported: totalImported, sources: sources, importedIncluded: importedIncluded}, nil
+}
+
+func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata, parts []Part) (api.QueryResponse, bool, error) {
+	var err error
+	if normalized.classes, err = e.rawClasses(ctx, site); err != nil {
+		return api.QueryResponse{}, false, err
+	}
+	if e.trackingMode != privacy.Identified && api.IsVerifiedPathQuery(req) {
+		response, err := e.queryVerifiedPaths(ctx, req, site, normalized, now, metadata)
+		return response, false, err
+	}
+	traffic, revenue, split := splitRevenue(normalized)
+	trafficParts := parts
+	if split && e.forcedRoute == nil {
+		trafficParts = metadata.plan(traffic)
+	}
+	result, err := e.queryAggregates(ctx, traffic, trafficParts)
+	if err != nil {
+		return api.QueryResponse{}, false, err
+	}
+	attribution := traffic
+	if split {
+		amounts, err := e.queryAggregates(ctx, revenue, parts)
+		if err != nil {
+			return api.QueryResponse{}, false, err
+		}
+		result.includeRevenue(amounts)
+		if !traffic.EventAttribution {
+			attribution = revenue
+		}
+	}
+	rows := result.rows
 	if e.trackingMode != privacy.Identified {
 		for i := range rows {
 			for j, dimension := range normalized.Dimensions {
@@ -456,8 +530,8 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 	response := api.QueryResponse{
 		Columns:    append(append([]string(nil), normalized.Dimensions...), metricNames(normalized.Metrics)...),
 		Rows:       make([]map[string]interface{}, 0, len(rows)),
-		Totals:     finalMetrics(normalized.Metrics, totalSums, totalImported, nil),
-		Meta:       api.QueryMeta{SourcesUsed: sources, Cached: false, ImportedIncluded: importedIncluded},
+		Totals:     finalMetrics(normalized.Metrics, result.total, result.imported, nil),
+		Meta:       api.QueryMeta{SourcesUsed: result.sources, Cached: false, ImportedIncluded: result.importedIncluded},
 		NextCursor: nextCursor,
 	}
 	for _, row := range rows {
@@ -479,7 +553,7 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 	// The check for the notice comes last: the report can do without it, but not
 	// without the reads above.
 	var provisional bool
-	response.Meta.EventAttribution, provisional, err = e.eventAttributionMeta(ctx, normalized, parts)
+	response.Meta.EventAttribution, provisional, err = e.eventAttributionMeta(ctx, attribution, parts)
 	if err != nil {
 		return api.QueryResponse{}, false, err
 	}

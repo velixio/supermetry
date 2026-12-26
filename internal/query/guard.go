@@ -178,8 +178,8 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 				return Normalized{}, badQuery(fmt.Sprintf("revenue currency %s does not match the project's permanent currency %s", filter.Values[0], revenueCurrency))
 			}
 		}
-		if !foundCurrency {
-			filters = append(filters, api.Filter{Dimension: "revenue_currency", Operator: api.Is, Values: []string{revenueCurrency}})
+		if !foundCurrency && onlyRevenueMetrics(req.Metrics) {
+			filters = append(filters, currencyFilter(revenueCurrency))
 		}
 		if containsDimension(dimensions, "goal") && !onlyRevenueMetrics(req.Metrics) {
 			return Normalized{}, badQuery("total_revenue and average_revenue by goal cannot be combined with other metrics; request them alone")
@@ -416,10 +416,12 @@ func validCurrency(value string) bool {
 	return true
 }
 
+func currencyFilter(currency string) api.Filter {
+	return api.Filter{Dimension: "revenue_currency", Operator: api.Is, Values: []string{currency}}
+}
+
 // revenueOnlyDimension returns the first dimension for which revenue metrics have
-// to be requested alone. A query with a revenue metric reads only events with an
-// amount, so its visitors or pageviews are not those of the whole project. With
-// an event or goal scope that is what the caller asked for.
+// to be requested alone, unless the query has an event or goal scope.
 func revenueOnlyDimension(dimensions []string, filters []api.Filter) string {
 	if containsDimension(dimensions, "event") || filterHasDimension(filters, "event") || filterHasDimension(filters, "goal") || filterHasDimension(filters, "goal_id") {
 		return ""

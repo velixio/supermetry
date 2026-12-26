@@ -86,9 +86,8 @@ as a mismatch. Each is covered by a unit test in `test_compare3.py`.
   Without that, the source, campaign and property breakdowns are empty by design. The
   harness turns it on for its benchmark project so the comparison is fair; it does not
   change what a default install records.
-- Asking Supermetry's query API for `total_revenue` in the same query as a breakdown by
-  `event` restricts the rows to events that carry revenue, so the other event names
-  disappear. The harness queries revenue on its own.
+- The harness queries revenue on its own. Up to version 0.2.2, `total_revenue` in the same query
+  restricted the other metrics to events that carry revenue.
 - The public API is rate limited. While waiting for ingestion to settle, the run polls one
   pageviews query per product, and runs the full set of queries once.
 
