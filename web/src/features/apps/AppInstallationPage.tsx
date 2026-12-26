@@ -132,7 +132,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
           {t.sdk.appOpens.beforeRelease} <code>release</code> {t.sdk.appOpens.beforeTrack} <code>track()</code> {t.sdk.appOpens.betweenTrackAndScreen} <code>screen()</code> {t.sdk.appOpens.afterScreen}
         </p>
         <Tabs defaultValue="browser" className="min-w-0">
-          <TabsList className="h-auto flex-wrap justify-start">
+          <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto flex-wrap justify-start">
             {sdks.map((sdk) => <TabsTrigger key={sdk.value} value={sdk.value}>{sdk.label}</TabsTrigger>)}
           </TabsList>
           {sdks.map((sdk) => (
@@ -165,7 +165,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
           </ul>
         </div>
         <Tabs defaultValue="env" className="min-w-0">
-          <TabsList className="h-auto flex-wrap justify-start">
+          <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto flex-wrap justify-start">
             <TabsTrigger value="env">OpenTelemetry</TabsTrigger>
             {tracing.map((item) => <TabsTrigger key={item.value} value={`sentry-${item.value}`}>{item.label}</TabsTrigger>)}
           </TabsList>
