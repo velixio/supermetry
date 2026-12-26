@@ -394,6 +394,8 @@ jobs:
         timeout-minutes: 8
         run: scripts/ci-browser-packages.sh ${{ matrix.group == 'b' && 'all' || 'chromium' }} ~/.cache/browser-packages
 
+      # Left out: density-screenshots and readme-screenshots only take pictures, and perf/dashboard-performance
+      # measures times, which vary too much here. scripts/ci-e2e-specs.sh fails if another one of web/e2e is missing.
       - name: End-to-end authentication and authorization
         if: matrix.group == 'a'
         working-directory: web
@@ -468,19 +470,21 @@ jobs:
         working-directory: web
         run: bunx playwright test -c e2e/tracker.playwright.config.ts
 
-      # Traces, screenshots and videos of failed tests, also when the job hits its time limit. They hold only what the tests made up on this machine.
-      - name: Keep the traces of failed browser tests
-        if: ${{ !success() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-failures-${{ matrix.group }}
-          path: web/test-results
-          if-no-files-found: ignore
-          retention-days: 5
+      # These tests have packages of their own, with another Playwright version. They use the browser that is already here.
+      - name: Session recorder in the browser
+        if: matrix.group == 'c'
+        working-directory: internal/replay/static
+        shell: bash
+        run: |
+          bun install --frozen-lockfile
+          CHROME="$(cd ../../../web && bun -e 'console.log(require("@playwright/test").chromium.executablePath())')"
+          test -x "$CHROME"
+          export CHROME
+          bunx playwright test --reporter=list
 
       # The server gets its sign-in provider from the settings, so these need servers of their own.
       - name: End-to-end single sign-on
-        if: matrix.group == 'a'
+        if: matrix.group == 'c'
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
@@ -488,6 +492,19 @@ jobs:
         run: |
           bunx playwright test e2e/sso.spec.ts --reporter=list --workers=1
           SUPERMETRY_PASSWORD_SIGNIN=false bunx playwright test e2e/sso-only.spec.ts --reporter=list --workers=1
+
+      # Traces, screenshots and videos of failed tests, also when the job hits its time limit. They hold only what the tests made up on this machine.
+      # Stays the last step, or those of the steps after it are lost.
+      - name: Keep the traces of failed browser tests
+        if: ${{ !success() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failures-${{ matrix.group }}
+          path: |
+            web/test-results
+            internal/replay/static/test-results
+          if-no-files-found: ignore
+          retention-days: 5
 
   ci-ok:
     name: CI OK

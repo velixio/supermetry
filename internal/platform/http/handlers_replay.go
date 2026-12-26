@@ -2,6 +2,7 @@ package platformhttp
 
 import (
 	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -258,23 +259,16 @@ func (h *handler) replayData(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "Not found", "replay not found")
 		return
 	}
-	body, err := h.deps.ReplayStore.Open(r.Context(), key)
+	var parts *replay.ConcatReader
+	recording, closeRecording, err := h.openReplayFile(r.Context(), key, func(body io.Reader) io.Reader {
+		parts = replay.NewConcatReader(body)
+		return parts
+	})
 	if err != nil {
-		writeProblem(w, http.StatusNotFound, "Not found", "replay data not found")
+		replayFileError(w, r, err)
 		return
 	}
-	defer body.Close()
-	// The first bytes are read before the answer begins, so that an error before them gets an
-	// error status.
-	parts := replay.NewConcatReader(body)
-	recording := bufio.NewReaderSize(parts, 32<<10)
-	if _, err := recording.Peek(1); err != nil && !errors.Is(err, io.EOF) {
-		if r.Context().Err() != nil { // the viewer has left
-			return
-		}
-		internalError(w, replay.KindError(err))
-		return
-	}
+	defer closeRecording()
 	// Large replay downloads can legitimately outlive the server-wide write timeout.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "application/x-ndjson")
@@ -295,6 +289,48 @@ func (h *handler) replayData(w http.ResponseWriter, r *http.Request) {
 			"site_id", site.ID, "incomplete_parts", skipped.Places, "their_bytes", skipped.Bytes, "their_events_shown", skipped.Events, "ended_early", skipped.Limit)...)
 	}
 	_ = zw.Close() // fails only when the viewer has left
+}
+
+// replayOpenWait is how long the storage may take until the first bytes of a file. A storage
+// that does not answer at all would otherwise use up the time of the whole answer.
+const replayOpenWait = 30 * time.Second
+
+// openReplayFile opens a file and reads its first bytes before the answer begins, so that an
+// error until then gets an error status.
+func (h *handler) openReplayFile(ctx context.Context, key string, unpack func(io.Reader) io.Reader) (*bufio.Reader, func(), error) {
+	ctx, cancel := context.WithCancel(ctx) // not a timeout: the rest of the file may take longer
+	slow := time.AfterFunc(cmp.Or(h.deps.ReplayOpenWait, replayOpenWait), cancel)
+	body, err := h.deps.ReplayStore.Open(ctx, key)
+	done := cancel
+	var file *bufio.Reader
+	if err == nil {
+		done = func() { _ = body.Close(); cancel() }
+		file = bufio.NewReaderSize(unpack(body), 32<<10)
+		if _, err = file.Peek(1); errors.Is(err, io.EOF) {
+			err = nil
+		}
+	}
+	if !slow.Stop() {
+		err = context.DeadlineExceeded
+	}
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	return file, done, nil
+}
+
+// replayFileError answers for a file that could not be opened: only the storage itself can
+// say that it is gone.
+func replayFileError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case r.Context().Err() != nil: // the viewer has left
+	case replay.Missing(err):
+		writeProblem(w, http.StatusNotFound, "Not found", "replay data not found")
+	default:
+		reqlog.Failure(w, r, "the storage for recordings could not be read", replay.KindError(err))
+		writeProblem(w, http.StatusServiceUnavailable, "Service unavailable", "the storage for recordings is unavailable; try again later")
+	}
 }
 
 // replayWriter notes whether the viewer still takes the recording.
@@ -327,12 +363,12 @@ func (h *handler) replayCSS(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	body, err := h.deps.ReplayStore.Open(r.Context(), replay.CSSKey(site.ID, hash))
+	body, closeBody, err := h.openReplayFile(r.Context(), replay.CSSKey(site.ID, hash), func(r io.Reader) io.Reader { return r })
 	if err != nil {
-		http.NotFound(w, r)
+		replayFileError(w, r, err)
 		return
 	}
-	defer body.Close()
+	defer closeBody()
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Content-Encoding", "gzip")
 	w.Header().Set("Cache-Control", "private, no-store")

@@ -16,6 +16,7 @@ import {
   removeFilter,
   replaceFilters,
   resolveRange,
+  searchString,
 } from '@/lib/search'
 import { en } from '@/messages/en'
 
@@ -26,8 +27,8 @@ function parseEventsSearch(value: unknown) {
   return {
     ...parseDashboardSearch(raw),
     ...parsePaginationSearch(raw),
-    name: typeof raw.name === 'string' ? raw.name : '',
-    property: typeof raw.property === 'string' ? raw.property : '',
+    name: searchString(raw.name),
+    property: searchString(raw.property),
     ...(positiveSearchID(raw.replay) ? { replay: positiveSearchID(raw.replay) } : {}),
   }
 }

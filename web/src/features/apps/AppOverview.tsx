@@ -5,6 +5,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { fmt } from '@/lib/format'
@@ -41,7 +42,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
   const active = useActiveUsers(siteId, search, timezone)
   const deploys = useAppDeploys(siteId, search, timezone)
   const top = useAppIssues(siteId, search, timezone, { status: 'open', limit: 10 })
-  const header = <><PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={overview.data?.data_available_from} /></>
+  const header = <><PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><OtherZone timeZone={timezone} /><AvailableFrom day={overview.data?.data_available_from} /></>
   if (overview.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.loading}</p></PageContainer>
   if (overview.isError) return <PageContainer>{header}<ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} /></PageContainer>
   const data = overview.data
@@ -77,7 +78,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
             <div dir="ltr" className="h-64" role="img" aria-label={t.chartLabel}>
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart accessibilityLayer data={data.series}>
-                  <CartesianGrid yAxisId="count" vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid yAxisId="count" vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis yAxisId="count" allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                   <YAxis yAxisId="rate" orientation="right" domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />

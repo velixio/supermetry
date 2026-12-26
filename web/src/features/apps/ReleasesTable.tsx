@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { OtherZone } from '@/components/TimesIn'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -40,6 +41,7 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
       {releases.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {releases.isError ? <ErrorState level="page" detail={releases.error.message} onRetry={() => void releases.refetch()} /> : null}
       {releases.data && releases.data.releases.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.table.empty}</p> : null}
+      {releases.data?.releases.length ? <OtherZone timeZone={timezone} /> : null}
       {releases.data && releases.data.releases.length > 0 ? (
         <Table>
           <TableHeader>

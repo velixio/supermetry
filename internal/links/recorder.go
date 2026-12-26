@@ -12,12 +12,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/dbretry"
 )
 
 const (
 	defaultFlushEvery = 5 * time.Second
 	defaultMaxKeys    = 20_000
 	flushThreshold    = 5_000
+	stopLimit         = 10 * time.Second // for the last flush, when the stop does not name one
 )
 
 type clickKey struct {
@@ -187,9 +190,9 @@ func (r *Recorder) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			flushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			return r.Flush(flushCtx)
+			work, end := dbretry.Outlast(ctx, stopLimit)
+			defer end()
+			return dbretry.LastWrite(work, "link statistics", r.Flush)
 		case <-ticker.C:
 		case <-r.wake:
 		}

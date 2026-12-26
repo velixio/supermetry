@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -980,11 +981,15 @@ func TestReplayStorageNeedsAConfirmation(t *testing.T) {
 // failingReplayStore gives the first bytes of a recording, and then the result of rest.
 type failingReplayStore struct {
 	replay.BlobStore
+	open  func(context.Context) error // if set, the file cannot be opened
 	first []byte
 	rest  func(context.Context) error
 }
 
 func (s failingReplayStore) Open(ctx context.Context, _ string) (io.ReadCloser, error) {
+	if s.open != nil {
+		return nil, s.open(ctx)
+	}
 	return io.NopCloser(io.MultiReader(bytes.NewReader(s.first), readerFunc(func([]byte) (int, error) { return 0, s.rest(ctx) }))), nil
 }
 
@@ -1053,7 +1058,7 @@ func TestReplayDataWhenTheStorageFails(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	t.Cleanup(func() { slog.SetDefault(before) })
 
-	leaveNow := func() {}
+	leaveNow, path := func() {}, "123/data"
 	// get returns the answer and its body; leave ends the request after the first bytes.
 	get := func(t *testing.T, store failingReplayStore, leave bool) (*http.Response, []byte, error) {
 		t.Helper()
@@ -1066,7 +1071,7 @@ func TestReplayDataWhenTheStorageFails(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		leaveNow = cancel
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/private/sites/%d/replays/123/data", server.URL, f.siteID), nil)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/private/sites/%d/replays/%s", server.URL, f.siteID, path), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1099,13 +1104,47 @@ func TestReplayDataWhenTheStorageFails(t *testing.T) {
 			}
 		})
 	}
-	for name, first := range map[string][]byte{"nothing read": nil, "a piece of the first part read": small[:50]} {
+	silent := func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	gone := func(context.Context) error { return fmt.Errorf("open: %w", fs.ErrNotExist) }
+	for name, test := range map[string]struct {
+		store failingReplayStore
+		wait  time.Duration
+		code  string
+		cause string // in the log
+	}{
+		"away":                           {store: failingReplayStore{open: away}, code: "replay_storage_unavailable", cause: "unknown error"},
+		"silent":                         {store: failingReplayStore{open: silent}, wait: 50 * time.Millisecond, code: "replay_storage_unavailable", cause: "did not answer in time"},
+		"silent after the opening":       {store: failingReplayStore{rest: silent}, wait: 50 * time.Millisecond, code: "replay_storage_unavailable", cause: "did not answer in time"},
+		"nothing read":                   {store: failingReplayStore{rest: away}, code: "replay_storage_unavailable", cause: "unknown error"},
+		"a piece of the first part read": {store: failingReplayStore{first: small[:50], rest: away}, code: "replay_storage_unavailable", cause: "unknown error"},
+		"the recording is gone":          {store: failingReplayStore{open: gone}, code: "recording_not_found"},
+	} {
 		t.Run(name, func(t *testing.T) {
-			response, body, err := get(t, failingReplayStore{first: first, rest: away}, false)
-			if err != nil || response.StatusCode != http.StatusInternalServerError || response.Header.Get("Content-Encoding") != "" ||
-				response.Header.Get("Content-Type") != "application/problem+json" || strings.Contains(string(body)+logged.String(), "storage.example") {
-				t.Errorf("answer %+v %q, %v; want a problem with status 500; log %q", response, body, err, logged.String())
+			f.deps.ReplayOpenWait = test.wait
+			defer func() { f.deps.ReplayOpenWait = 0 }()
+			for _, file := range []string{"123/data", "css/" + strings.Repeat("a", 64)} {
+				path = file
+				status := http.StatusServiceUnavailable
+				if test.cause == "" {
+					status = http.StatusNotFound
+				}
+				response, body, err := get(t, test.store, false)
+				if strings.HasPrefix(file, "css/") && test.store.first != nil {
+					continue // a stylesheet is sent as it is stored
+				}
+				if err != nil || response.StatusCode != status || response.Header.Get("Content-Encoding") != "" ||
+					response.Header.Get("Content-Type") != "application/problem+json" || !strings.Contains(string(body), `"code":"`+test.code+`"`) {
+					t.Errorf("%s: answer %+v %q, %v; want a problem with status %d and code %s", file, response, body, err, status, test.code)
+				}
+				got := logged.String()
+				if strings.Contains(string(body)+got, "storage.example") || !strings.Contains(got, test.cause) || (test.cause == "") != (got == "") {
+					t.Errorf("%s: log = %q, want the cause %q without the text of the storage", file, got, test.cause)
+				}
 			}
+			path = "123/data"
 		})
 	}
 	t.Run("an empty recording", func(t *testing.T) {

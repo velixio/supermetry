@@ -121,7 +121,8 @@ describe('AlertsPage', () => {
 
     expect(screen.getByText('Active visitors, last 60 minutes.')).toBeVisible()
     fireEvent.change(screen.getByLabelText('Alert type'), { target: { value: 'traffic_drop' } })
-    expect(screen.getByText('% of visitors vs the same 24 h a week earlier.')).toBeVisible()
+    expect(screen.getByText('% of visitors vs the same 24 h a week earlier. Drops that could be chance are not reported, so a site with only a few visitors a day may get no alert.')).toBeVisible()
+    expect(screen.getByLabelText('Threshold')).toHaveAccessibleDescription(/a site with only a few visitors a day may get no alert/)
     fireEvent.change(screen.getByLabelText('Alert type'), { target: { value: 'goal_reached' } })
     expect(screen.getByText('Conversions today.')).toBeVisible()
   })

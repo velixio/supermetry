@@ -6,26 +6,50 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- The System page of the administration shows how full each kind of stored names is, for example page addresses, sources, cities and browsers, and says what happens when one is full: new names of that kind are counted as "Other".
+
 ### Fixed
 
 - Days on which the clock skips midnight begin at the right moment, for example in Chile, Cuba, Egypt, Lebanon and the Azores. On such a day and the day before, reports, the project overview, exports, alerts and the daily counts of apps could put an hour on the wrong day or leave it out, a visit that went on over midnight could count as two, and recordings could be kept a day less than set. Daily counts of apps that are already stored stay as they are. Exports of projects with the time zone names CET, EET, MET, WET or Canada/Central now use the same day as the other reports.
 - When two servers with one database store errors of the same issues at the same time, also of merged ones, they take the issues in one order. Before, this could end in a deadlock: PostgreSQL ended one of the writes, and its errors were stored about a second later. Sessions, visits, profiles, heatmaps, metric series, span groups and the counters of links, pixels and quotas are written in one order now, too.
 - Changing or merging several issues at the moment when new errors of the same issues are stored no longer ends with "Internal server error" and without the change. Both take the issues in the same order now. If they still meet in a deadlock, for example because an issue was merged at the same moment, the server makes the change again, which can take a second or two.
+- An error that arrives at the moment when its issue is taken out of a merged issue counts once. Before, both issues could count it.
 - When the server stops while the database is away, the log no longer says that the events of lost error details are stored. It says that they may be lost too.
 - The traffic drop alert compares the last 24 hours with the same 24 hours a week earlier, as its description says. Before, it compared yesterday and the current day so far with two complete days, so it could fire although traffic was the same, most of all in the first hours of the day, and could notice late that visitors had stopped coming. Where the single visits of that time are no longer kept, or imported numbers fall into it, the alert compares yesterday with the same day a week earlier.
+- The traffic drop alert no longer reports drops that could be chance, for example from 4 visitors to 1. Small sites get fewer alerts, and a site with only a few visitors a day may get none.
 - The overview of all projects compares 7 and 30 days with the whole period before. For projects in time zones west of UTC, the first day of that period was missing, so the change was shown too high. Stored data was right.
 - The pages of the instance administration no longer jump while they load, for example in German. Their tabs stay in one line, which scrolls sideways where there is not enough room.
 - Cohorts: the name that screen readers and voice control get for "Use as filter" now contains this text, in every language.
 - The server creates a daily table again when PostgreSQL ended the connection because it had been silent for too long. The start also goes on after such a timeout, if the tables of today and tomorrow exist; the hourly job creates the others. Before, both were so only after waiting for a lock.
 - When a server loses its network during the database migrations of an update, other servers that wait for their start go on about 20 seconds after its last statement. Before, they could wait for hours. A migration that takes long is not ended.
+- The server always stops within 75 seconds, also when the database or the storage for recordings gives no answer. The Compose files and the Helm chart give it 90, and now `supermetry.service` does too; an older installation keeps its limit until this file is updated. Before, a stop could take two and a half minutes, so that it was ended by force. For up to 50 seconds it tries again to store visits, events and all else that waits in memory. The erase of deleted projects and the uploads of recordings come last, because the next start goes on with them. The server log names what was left out.
+- A new connection of the server to PostgreSQL that gets no answer is given up after 10 seconds. Before, it kept its place in the pool for two minutes. `connect_timeout` in the database URL sets another limit.
+- When PostgreSQL has stored visits or clicks for heatmaps, but its answer was lost, they are not stored a second time.
+- When the storage for recordings cannot be reached, playing a recording says so and asks to try again in a few minutes. Before, it said that the recording was not found, or nothing helpful after a long wait. The API answers with status 503 and the code `replay_storage_unavailable`, also when the storage gives no data within 30 seconds. A recording that the storage does not have is still a 404. If its bucket does not exist, it counts as not reachable. The error in the player has a "Try again" button.
 - Values in the address of a page that do not exist, for example `?granularity=junk`, are ignored. Before, the dashboard then had no chart, and the lists of replays and of the instance administration could fail.
-- The lists of the administration can be searched for the words true and false.
+- Search fields accept the words true and false: in the lists of the administration, the overview of all projects, replays, profiles, events, issues and logs. Before, the word was lost, and the logs page could fail.
+- The metric `supermetry_dimension_dictionary_fill_ratio` and the warnings in the log at 80% and 95% also count the names that the daily cleanup has marked, until it deletes them. They take up room until then, so for a day or two the level was shown too low.
 - GitHub stars: the names and descriptions of the alerts are in your language. Before, they were always in English.
 - Two installations that share a database, each with a schema of its own, run their scheduled jobs independently of each other. The same holds for the move of recordings to another storage. Before, while one ran a job, the other one left the same job out or waited for it. This works when both have this version.
 - Session replay: when the server was killed while it stored a part of a recording, the replay now also shows the complete events of that part. Before, it left out the whole part. The log says when a recording is played of which something is missing.
 - Moving recordings and release files to another storage: each file is read back from the new storage before the old copy is deleted. A folder or a waiting part of a recording that cannot be read no longer keeps the other files back, and the log names the files that were not moved; for recordings it names only the project and the day.
 - Moving recordings to another storage: a recording that goes on while it is moved is joined completely. Before, a part of it could stay in the old storage and was not shown.
 - Moving recordings to another storage: if the old storage refuses deletions, the settings page now says so. Once every file was copied and read back, it offers **Stop using the old storage**; until then it says how many files are not copied yet, and which could not be moved. Before, the move went on without an end and the page did not say why. The dialog of **Stop using the old storage** says how many files are not in the new storage. An error of the new storage, or of the folder on the server for waiting parts of recordings, is no longer shown as one of the old storage.
+- GitHub stars: the marker line of an annotation is clear on the bars of the chart, in light and in dark mode.
+- GitHub stars: the times of the annotations are in the time zone of the repository, as in the chart. Before, they were in that of the browser.
+- API keys: the field for the expiry date says that the key stops working at the start of that date in UTC.
+- Exports, imports and the calendar of the reports take today from the time zone of the project, and the Search Console report takes it from Pacific time, in which Google counts. Before, they used the UTC date, so for part of the day the suggested dates were a day off, and east of UTC an import up to today was refused as being in the future.
+- GitHub stars: a marker in the last hour of a day of 25 hours is shown in the chart.
+- Scheduled exports: the next run and the past runs have a time, in the time zone of the project. Exports of all projects show them in UTC, in which the server plans every run. Before, there was only the date in UTC.
+- Pages of projects name the time zone of their dates when the browser has another one: apps, their releases, issues and keys, integrations, share links, imports and customers. The end of keys and share links and the last sync have a time too.
+- The audit log of an organization shows the time of each entry and says that it is in UTC. Before, it had only the date.
+- GitHub stars: when the clocks are set back, a marker in the repeated hour is on the bar that counts its stars, also in Europe and New Zealand. Before, it was one bar too far left. The hour that is skipped in spring has no bar any more.
+- Search text that looks like JSON, for example `[1]` or `{}`, stays in the address of the page. Before, it was lost.
+- API keys: the details show when a key ends, was made and was last used with the time, and say that it is UTC. Before, they had only the date. The list also gives the time of the last use.
+- Charts of GitHub stars, App Monitoring, web vitals and pixels: the grid lines are as quiet in dark mode as in the other charts.
+- GitHub stars: star events, GitHub Trending, the last webhook, the last sync and the last update are in the time zone of the repository, as in the chart and on the pages of projects. The pages name the zone when the browser has another one.
 
 ## v0.2.0 (2026-12-25)
 

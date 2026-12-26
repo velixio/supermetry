@@ -69,6 +69,8 @@ describe('integrations pure helpers', () => {
 
   it('computes inclusive ranges, sorts and filters', () => {
     expect(rangeDates(7, new Date('2026-10-12T10:00:00Z'))).toEqual({ from: '2026-10-06', to: '2026-10-12' })
+    // Still 11 October in Pacific time, in which Google counts the days.
+    expect(rangeDates(7, new Date('2026-10-12T06:00:00Z'))).toEqual({ from: '2026-10-05', to: '2026-10-11' })
     expect(sortRows(top.rows, { key: 'position', direction: 'asc' }).map((row) => row.key)).toEqual(['analytics tool', 'privacy analytics'])
     expect(sortRows(top.rows, { key: 'clicks', direction: 'desc' })[0].key).toBe('privacy analytics')
     expect(filterRows(top.rows, ' PRIVACY ').map((row) => row.key)).toEqual(['privacy analytics'])
@@ -108,7 +110,7 @@ describe('integrations page', () => {
   it('shows status and the report, and confirms disconnect with the data-deletion warning', async () => {
     serve([{ provider: 'search-console', name: 'Google Search Console', available: true, connection }])
     renderPage()
-    expect(await screen.findByText('Oct 12, 2026')).toBeVisible()
+    expect(await screen.findByText(/^Oct 12, 2026, 1:30\sAM$/)).toBeVisible()
     expect(await screen.findByText('sc-domain:example.test')).toBeVisible()
     expect(screen.getByText('Connected')).toBeVisible()
     expect(await screen.findByText('privacy analytics')).toBeVisible()
@@ -146,7 +148,7 @@ describe('integrations page', () => {
   it('sorts and filters the report with accessible sort state', async () => {
     serve([{ provider: 'search-console', name: 'Google Search Console', available: true, connection }])
     renderPage()
-    expect(await screen.findByText('Oct 12, 2026')).toBeVisible()
+    expect(await screen.findByText(/^Oct 12, 2026, 1:30\sAM$/)).toBeVisible()
     await screen.findByText('privacy analytics')
     const body = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent)
     expect(body()).toEqual(['privacy analytics', 'analytics tool'])

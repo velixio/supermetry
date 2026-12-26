@@ -304,6 +304,66 @@ func (e AdminSiteRetentionDays) Valid() bool {
 	}
 }
 
+// Defines values for AdminSystemStoredNamesKind.
+const (
+	AdminSystemStoredNamesKindBrowser        AdminSystemStoredNamesKind = "browser"
+	AdminSystemStoredNamesKindBrowserVersion AdminSystemStoredNamesKind = "browser_version"
+	AdminSystemStoredNamesKindCampaign       AdminSystemStoredNamesKind = "campaign"
+	AdminSystemStoredNamesKindCity           AdminSystemStoredNamesKind = "city"
+	AdminSystemStoredNamesKindEventName      AdminSystemStoredNamesKind = "event_name"
+	AdminSystemStoredNamesKindHostname       AdminSystemStoredNamesKind = "hostname"
+	AdminSystemStoredNamesKindLanguage       AdminSystemStoredNamesKind = "language"
+	AdminSystemStoredNamesKindMedium         AdminSystemStoredNamesKind = "medium"
+	AdminSystemStoredNamesKindOs             AdminSystemStoredNamesKind = "os"
+	AdminSystemStoredNamesKindOsVersion      AdminSystemStoredNamesKind = "os_version"
+	AdminSystemStoredNamesKindPath           AdminSystemStoredNamesKind = "path"
+	AdminSystemStoredNamesKindReferrer       AdminSystemStoredNamesKind = "referrer"
+	AdminSystemStoredNamesKindRegion         AdminSystemStoredNamesKind = "region"
+	AdminSystemStoredNamesKindSource         AdminSystemStoredNamesKind = "source"
+	AdminSystemStoredNamesKindUtmContent     AdminSystemStoredNamesKind = "utm_content"
+	AdminSystemStoredNamesKindUtmTerm        AdminSystemStoredNamesKind = "utm_term"
+)
+
+// Valid indicates whether the value is a known member of the AdminSystemStoredNamesKind enum.
+func (e AdminSystemStoredNamesKind) Valid() bool {
+	switch e {
+	case AdminSystemStoredNamesKindBrowser:
+		return true
+	case AdminSystemStoredNamesKindBrowserVersion:
+		return true
+	case AdminSystemStoredNamesKindCampaign:
+		return true
+	case AdminSystemStoredNamesKindCity:
+		return true
+	case AdminSystemStoredNamesKindEventName:
+		return true
+	case AdminSystemStoredNamesKindHostname:
+		return true
+	case AdminSystemStoredNamesKindLanguage:
+		return true
+	case AdminSystemStoredNamesKindMedium:
+		return true
+	case AdminSystemStoredNamesKindOs:
+		return true
+	case AdminSystemStoredNamesKindOsVersion:
+		return true
+	case AdminSystemStoredNamesKindPath:
+		return true
+	case AdminSystemStoredNamesKindReferrer:
+		return true
+	case AdminSystemStoredNamesKindRegion:
+		return true
+	case AdminSystemStoredNamesKindSource:
+		return true
+	case AdminSystemStoredNamesKindUtmContent:
+		return true
+	case AdminSystemStoredNamesKindUtmTerm:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminTwoFactorPolicyScope.
 const (
 	Everyone       AdminTwoFactorPolicyScope = "everyone"
@@ -3462,7 +3522,13 @@ type AdminSystem struct {
 	SchemaVersion       int64            `json:"schema_version"`
 	SmtpConfigured      bool             `json:"smtp_configured"`
 	StartedAt           time.Time        `json:"started_at"`
-	Update              struct {
+
+	// StoredNames How full each kind of stored names is on the server that answers. New names of a full kind are counted as "Other".
+	StoredNames []struct {
+		Fill float32                    `json:"fill"`
+		Kind AdminSystemStoredNamesKind `json:"kind"`
+	} `json:"stored_names"`
+	Update struct {
 		CheckError      *string    `json:"check_error"`
 		CheckedAt       *time.Time `json:"checked_at"`
 		CurrentVersion  string     `json:"current_version"`
@@ -3472,6 +3538,9 @@ type AdminSystem struct {
 	UptimeSeconds int64  `json:"uptime_seconds"`
 	Version       string `json:"version"`
 }
+
+// AdminSystemStoredNamesKind defines model for AdminSystem.StoredNames.Kind.
+type AdminSystemStoredNamesKind string
 
 // AdminSystemDisk defines model for AdminSystemDisk.
 type AdminSystemDisk struct {

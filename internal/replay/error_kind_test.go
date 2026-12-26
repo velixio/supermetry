@@ -151,3 +151,34 @@ func TestS3ErrorsOfAPrefixDoNotNameTheVisit(t *testing.T) {
 	_, err = ioFileWithSize(filepath.Join(store.spills.dir, "123456789"))
 	errorIn(t, "open, spill", err, "open replay spill: "+waitingPlace+": permission denied")
 }
+
+// Only the storage can say that it does not have a file. One that is away does not.
+func TestMissing(t *testing.T) {
+	const key = "replay/7/2026-10-08/123456789.gz"
+	status := http.StatusNotFound
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	defer server.Close()
+	s3, err := NewS3Store(S3Settings{Endpoint: server.URL, Bucket: "replays", Region: "us-east-1", AccessKey: "a", SecretKey: "b"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "recordings")
+	disk, err := NewDiskStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, store BlobStore, want bool) {
+		t.Helper()
+		if _, err := store.Open(t.Context(), key); err == nil || Missing(err) != want {
+			t.Errorf("%s: missing = %t for %v, want %t", name, !want, err, want)
+		}
+	}
+	check("S3 without the file", s3, true)
+	status = http.StatusForbidden
+	check("S3 that refuses", s3, false)
+	check("folder without the file", disk, true)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	check("no folder", disk, false)
+}

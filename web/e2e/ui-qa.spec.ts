@@ -65,6 +65,13 @@ test('new pages pass axe and fit the viewport in light and dark themes', async (
   })
   expect(created.ok()).toBe(true)
   const dashId = ((await created.json()) as { id: number }).id
+  // A cohort of its own, so that the audit sees the buttons of a row whichever specs ran before.
+  const cohort = await request.post(`/api/private/sites/${owner.siteId}/cohorts`, {
+    headers: owner.apiHeaders,
+    data: { name: 'QA cohort', definition: { match: 'all', window_days: 90, conditions: [{ type: 'activity', metric: 'sessions', min_count: 1 }] } },
+  })
+  expect(cohort.status(), await cohort.text()).toBe(201)
+  const cohortId = ((await cohort.json()) as { id: number }).id
 
   const site = `/app/${owner.orgSlug}/${owner.siteSlug}`
   const steps: Step[] = [
@@ -76,7 +83,7 @@ test('new pages pass axe and fit the viewport in light and dark themes', async (
     ['integrations', `${site}/settings/integrations`],
     ['links', `${site}/links`],
     ['pixel', `${site}/links/pixel`],
-    ['cohorts', `${site}/cohorts`],
+    ['cohorts', `${site}/cohorts`, async (p) => { await expect(p.getByRole('row', { name: /QA cohort/ })).toBeVisible() }],
     ['revenue', `${site}/revenue?${range}`],
     ['dashboard-viewer', `${site}?dash=${dashId}&${range}`],
     ['dashboard-editor', `${site}?dash=${dashId}&${range}`, async (p) => { await p.getByRole('button', { name: 'Edit dashboard' }).click() }],
@@ -113,4 +120,5 @@ test('new pages pass axe and fit the viewport in light and dark themes', async (
     }
   }
   await removeSavedDashboards(request, owner)
+  await request.delete(`/api/private/cohorts/${cohortId}`, { headers: owner.apiHeaders })
 })

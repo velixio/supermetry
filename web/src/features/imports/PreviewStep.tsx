@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { OtherZone } from '@/components/TimesIn'
 import { fmt } from '@/lib/format'
 import { importWizard } from '@/messages/importWizard'
 
@@ -88,7 +89,7 @@ export function PreviewStep({ timezone, preview, loading, error, partial, starti
       <section aria-labelledby="preview-overlap" className="flex flex-col gap-2 rounded-lg bg-muted/40 p-4 text-sm">
         <h4 id="preview-overlap" className="font-medium">{t.overlapHeading}</h4>
         {overlap.imported_days === 0 && overlap.live_days === 0 && !overlap.same_file ? <p>{t.overlapNone}</p> : null}
-        {overlap.same_file ? <p>{t.sameFile(fmt.date(overlap.same_file.imported_at, timezone))}</p> : null}
+        {overlap.same_file ? <><p>{t.sameFile(fmt.dateTime(overlap.same_file.imported_at, timezone))}</p><OtherZone timeZone={timezone} /></> : null}
         {overlap.imported_days > 0 ? <p>{t.overlapImported(overlap.imported_days)}</p> : null}
         {overlap.live_days > 0 ? <p>{t.overlapLive(overlap.live_days)}</p> : null}
       </section>

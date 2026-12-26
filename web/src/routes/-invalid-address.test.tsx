@@ -52,6 +52,35 @@ describe('a value in the address that is not one of the choices', () => {
   })
 })
 
-it.each(['true', 'false', '12', '1e3', 'null', 'anna'])('the administration lists search for %s as text', (word) => {
-  for (const list of ['users', 'organizations', 'sites']) expect(pageSearch(`/app/admin/${list}?q=${word}`).q).toBe(word)
+describe('text in the address', () => {
+  const fields = [
+    ['/app/admin/users', 'q'],
+    ['/app/admin/organizations', 'q'],
+    ['/app/admin/sites', 'q'],
+    ['/app', 'q'],
+    ['/app/acme/sites', 'q'],
+    ['/app/acme/sites', 'org'],
+    [`${site}/replays`, 'q'],
+    [`${site}/obs/logs`, 'q'],
+    [`${site}/profiles`, 'search'],
+    [`${site}/events`, 'name'],
+    [`${site}/events`, 'property'],
+    [`${site}/issues`, 'q'],
+    [`${site}/issues`, 'query'],
+    [`${site}/issues`, 'release'],
+    [`${site}/issues`, 'environment'],
+    [`${site}/releases/compare`, 'a'],
+    [`${site}/releases/compare`, 'b'],
+    [`${site}/journeys`, 'path'],
+    [`${site}/heatmaps`, 'path'],
+    [`${site}/settings/integrations`, 'integration'],
+    ['/login', 'next'],
+    ['/setup', 'token'],
+  ]
+  it.each(fields)('%s gets the words of %s as text', (path, key) => {
+    for (const word of ['true', 'false', '12', '1e3', 'null', 'anna']) expect(pageSearch(`${path}?${key}=${word}`)[key]).toBe(word)
+  })
+  it.each(fields)('%s gets %s as text when it is valid JSON', (path, key) => {
+    for (const text of ['[1]', '{}', '{"a":1}']) expect(pageSearch(`${path}?${key}=${encodeURIComponent(text)}`)[key]).toBe(text)
+  })
 })

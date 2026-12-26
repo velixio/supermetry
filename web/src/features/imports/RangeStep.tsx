@@ -9,7 +9,12 @@ import { dayCount, MAX_PULL_DAYS, rangeProblem, type Draft } from './draft'
 
 const t = importWizard.range
 
-export function RangeStep({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
+export function RangeStep({ timezone, draft, onChange }: {
+  /** Zone of the project. */
+  timezone: string
+  draft: Draft
+  onChange: (patch: Partial<Draft>) => void
+}) {
   const id = useId()
   if (draft.mode === 'file') {
     return (
@@ -23,7 +28,7 @@ export function RangeStep({ draft, onChange }: { draft: Draft; onChange: (patch:
       </div>
     )
   }
-  const problem = rangeProblem(draft)
+  const problem = rangeProblem(draft, timezone)
   const message = problem === 'invalid' ? t.invalid : problem === 'tooLong' ? t.tooLong(MAX_PULL_DAYS) : problem === 'future' ? t.future : ''
   return (
     <div className="flex flex-col gap-4">

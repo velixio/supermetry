@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/bits"
 	"time"
 
 	"supermetry/internal/localday"
@@ -60,6 +61,18 @@ type VisitorDrop struct {
 	Value, Baseline float64
 	From, To        time.Time
 	WholeDay        bool // a complete local day, which stays the same until the next
+}
+
+// beyondChance reports whether a fall from before to now visitors is too large to be
+// chance: (before-now)² > 12.25 × (before+now).
+func beyondChance(before, now uint64) bool {
+	if now >= before {
+		return false
+	}
+	// 12.25 is 3.5²: with unchanged traffic, a fall of 3.5 standard deviations happens by chance about once in 4,000 comparisons.
+	twice := 2 * (before - now)
+	high, low := bits.Mul64(twice, twice)
+	return high > 0 || low > 49*(before+now)
 }
 
 type MetricSource interface {
@@ -241,7 +254,7 @@ func (e *Evaluator) evaluate(ctx context.Context, alert Alert, now time.Time) er
 			return err
 		}
 		from, to, value = drop.From, drop.To, drop.Value
-		fire = drop.Baseline > 0 && value < drop.Baseline*alert.Threshold/100
+		fire = value < drop.Baseline*alert.Threshold/100 && beyondChance(uint64(drop.Baseline), uint64(value))
 	case AlertGoalReached:
 		if alert.GoalID == nil {
 			return errors.New("goal alert has no goal")

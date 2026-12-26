@@ -51,6 +51,7 @@ import { InstallGuide, SiteIconSettings, installationStatusInterval } from "./Si
 import { ProfilesSettings } from "./ProfilesSettings";
 import { LabelTip } from "./LabelTip";
 import type { Role } from "@/components/Sidebar";
+import { OtherZone } from '@/components/TimesIn'
 import { lowersRetention, retentionOptions, retentionPolicy, useInstanceConfig } from '@/lib/instanceConfig'
 import { retentionLabel } from '@/features/sites/SiteForm'
 import { TimezoneSelect } from '@/features/sites/TimezoneSelect'
@@ -683,6 +684,7 @@ export function SharesPage({
             ) : null}
           </div>
         ) : null}
+        {shares.data?.data.length ? <OtherZone timeZone={timezone} /> : null}
         <ul className="flex flex-col">
           {shares.data?.data.map((share) => (
             <li
@@ -701,12 +703,12 @@ export function SharesPage({
                   new Date(share.expires_at).getTime() <= Date.now() ? (
                     <Badge variant="destructive">{m.expired}</Badge>
                   ) : (
-                    <Badge variant="secondary">{m.expires(fmt.date(share.expires_at, timezone))}</Badge>
+                    <Badge variant="secondary">{m.expires(fmt.dateTime(share.expires_at, timezone))}</Badge>
                   )
                 ) : (
                   <Badge variant="outline">{m.neverExpires}</Badge>
                 )}
-                {share.created_at ? <span className="text-xs text-muted-foreground">{m.created(fmt.date(share.created_at, timezone))}</span> : null}
+                {share.created_at ? <span className="text-xs text-muted-foreground">{m.created(fmt.dateTime(share.created_at, timezone))}</span> : null}
               </div>
               <div className="flex gap-2">
                 {share.expires_at && !share.revoked_at ? (
@@ -779,6 +781,7 @@ export function AuditPage({ orgId }: { orgId: number }) {
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
+        {entries.length > 0 ? <OtherZone timeZone="UTC" /> : null}
         <div className="overflow-x-auto" tabIndex={0}>
           <table className="w-full text-start text-sm">
             <thead>
@@ -792,7 +795,7 @@ export function AuditPage({ orgId }: { orgId: number }) {
               {entries.map((entry) => (
                 <tr key={entry.id}>
                   <td className="py-3 pe-4">
-                    {fmt.date(entry.created_at, "UTC")}
+                    {fmt.dateTime(entry.created_at, "UTC")}
                   </td>
                   <td className="pe-4">{entry.action}</td>
                   <td>

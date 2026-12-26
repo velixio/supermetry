@@ -8,7 +8,7 @@ import { fmt } from '@/lib/format'
 import { importWizard } from '@/messages/importWizard'
 
 import { importKeys, importsApi } from './api'
-import { addDays, dayCount, isoDay } from './draft'
+import { addDays, dayCount, projectToday } from './draft'
 import { signedPercent, toleranceOf, type Tolerance } from './reconcile'
 import { toleranceVariant } from './ReviewStep'
 
@@ -16,10 +16,16 @@ const t = importWizard.switchOver
 const MAX_DAYS = 400
 
 /** Imported (old tool) against natively collected numbers per day, to build trust before removing the old script. */
-export function SwitchOverPanel({ siteId, orgId, today = new Date() }: { siteId: number; orgId: number; today?: Date }) {
+export function SwitchOverPanel({ siteId, orgId, timezone, now = new Date() }: {
+  siteId: number
+  orgId: number
+  /** Zone of the project. */
+  timezone: string
+  now?: Date
+}) {
   const id = useId()
-  const [to, setTo] = useState(isoDay(today))
-  const [from, setFrom] = useState(addDays(isoDay(today), -29))
+  const [to, setTo] = useState(() => projectToday(timezone, now))
+  const [from, setFrom] = useState(() => addDays(projectToday(timezone, now), -29))
   const valid = dayCount(from, to) > 0 && dayCount(from, to) <= MAX_DAYS
   const compare = useQuery({
     queryKey: importKeys.compare(siteId, from, to),

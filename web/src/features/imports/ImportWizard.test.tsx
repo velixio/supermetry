@@ -366,12 +366,32 @@ describe('Google connection', () => {
   })
 })
 
+describe('import range', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-10T20:00:00Z') }))
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks() })
+
+  it('takes today from the zone of the project, not from UTC', async () => {
+    mockApi()
+    renderWizard() // Asia/Kolkata, where it is 11 June already
+    await screen.findByLabelText('Site in Plausible')
+    fillPlausible()
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    const to = screen.getByLabelText('To')
+    expect(to).toHaveValue('2026-06-10')
+    fireEvent.change(to, { target: { value: '2026-06-11' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+    fireEvent.change(to, { target: { value: '2026-06-12' } })
+    expect(screen.getByRole('alert')).toBeVisible()
+  })
+})
+
 describe('switch-over panel', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks() })
 
   function renderPanel() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    return render(<QueryClientProvider client={client}><SwitchOverPanel siteId={7} orgId={3} today={new Date('2026-06-10T00:00:00Z')} /></QueryClientProvider>)
+    return render(<QueryClientProvider client={client}><SwitchOverPanel siteId={7} orgId={3} timezone="UTC" now={new Date('2026-06-10T00:00:00Z')} /></QueryClientProvider>)
   }
 
   it('shows imported and collected numbers side by side with the difference', async () => {
@@ -388,6 +408,17 @@ describe('switch-over panel', () => {
     expect(within(table).getByText('−3.0%')).toBeVisible()
     expect(within(table).getByText('+3.3%')).toBeVisible()
     expect(screen.getByText('Looks consistent')).toBeVisible()
+  })
+
+  it('ends today in the zone of the project', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-10T13:00:00Z') })
+    try {
+      request.mockResolvedValue({ from: '', to: '', days: [] } as never)
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(<QueryClientProvider client={client}><SwitchOverPanel siteId={7} orgId={3} timezone="Pacific/Auckland" /></QueryClientProvider>)
+      expect(screen.getByLabelText('To')).toHaveValue('2026-06-11')
+      expect(screen.getByLabelText('From')).toHaveValue('2026-05-13')
+    } finally { vi.useRealTimers() }
   })
 
   it('explains an empty comparison', async () => {

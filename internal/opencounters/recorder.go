@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"supermetry/internal/dbretry"
 	"supermetry/internal/ingest"
 )
 
@@ -15,6 +16,7 @@ const (
 	coldBatchSize    = 1_000
 	passiveColdLimit = 128
 	negativeCacheTTL = 5 * time.Minute
+	stopLimit        = 10 * time.Second // for the last flush, when the stop does not name one
 )
 
 type ViewKey struct {
@@ -197,10 +199,9 @@ func (r *Recorder) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			flushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			err := r.Flush(flushCtx)
-			cancel()
-			return err
+			work, end := dbretry.Outlast(ctx, stopLimit)
+			defer end()
+			return dbretry.LastWrite(work, "views of open counters", r.Flush)
 		case <-ticker.C:
 			if err := r.Flush(ctx); err != nil {
 				slog.Warn("open counter flush failed", "err", err)

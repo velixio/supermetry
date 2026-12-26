@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -151,6 +152,120 @@ func TestTrafficDropFiresAfterVisitorsStop(t *testing.T) {
 		t.Logf("visitors stop at %02d:00: fires after %d hours", hour, fired)
 		if fired != 12 {
 			t.Errorf("visitors stop at %02d:00: fires after %d hours, want 12", hour, fired)
+		}
+	}
+}
+
+func TestBeyondChance(t *testing.T) {
+	for _, test := range []struct {
+		before, now uint64
+		want        bool
+	}{
+		{0, 0, false}, {0, 5, false}, {5, 5, false}, {4, 9, false},
+		{4, 1, false}, {12, 0, false}, {13, 0, true},
+		{20, 4, false}, {25, 4, true},
+		{15, 1, false}, // exactly at the border: 14² = 12.25 × 16
+		{100, 25, true}, {100, 79, false}, {1000, 790, true},
+		{math.MaxInt32, math.MaxInt32 - 1000, false}, {math.MaxInt32, 0, true},
+		{1 << 53, 0, true}, {1 << 53, 1 << 52, true}, {1 << 53, 1<<53 - 1, false}, {0, 1 << 53, false},
+	} {
+		if got := beyondChance(test.before, test.now); got != test.want {
+			t.Errorf("from %d to %d visitors: %t, want %t", test.before, test.now, got, test.want)
+		}
+	}
+}
+
+// The percentage and the size of the drop must both be met, in both comparisons.
+func TestTrafficDropNeedsPercentAndSize(t *testing.T) {
+	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		threshold, before, now float64
+		want                   bool
+	}{
+		{25, 13, 0, true}, {25, 12, 0, false},
+		{25, 20, 4, false}, {25, 25, 4, true},
+		{25, 10000, 2499, true}, {25, 10000, 2500, false},
+		{80, 200, 150, false}, {80, 200, 135, true}, {80, 200, 165, false},
+		{80, 10000, 7999, true}, {80, 10000, 8000, false},
+		{100, 0, 0, false}, {200, 50, 60, false},
+	} {
+		for _, wholeDay := range []bool{false, true} {
+			repo := &fakeRepository{alerts: []Alert{{ID: 1, SiteID: 1, Kind: AlertTrafficDrop, Threshold: test.threshold, ChannelIDs: []int64{1}, Enabled: true}}}
+			source := &fakeMetricSource{drop: VisitorDrop{Value: test.now, Baseline: test.before, WholeDay: wholeDay}}
+			registry := staticRegistry{site: sites.Site{ID: 1, TZ: time.UTC}}
+			if err := NewEvaluator(repo, source, registry, &fakeActiveVisitors{}, &fakeDeliverer{}, func() time.Time { return now }).Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(repo.marked) > 0; got != test.want {
+				t.Errorf("%v %% of %v, now %v, whole day %t: fires %t, want %t", test.threshold, test.before, test.now, wholeDay, got, test.want)
+			}
+		}
+	}
+}
+
+// hourlyUntil has a visitor at the start of each of the first hours of a day, and none
+// from stop on.
+func hourlyUntil(stop time.Time, hours int) func(time.Time) time.Duration {
+	return func(at time.Time) time.Duration {
+		if at.Before(stop) && at.Hour() < hours && at.Minute() == 0 {
+			return time.Hour
+		}
+		return 0
+	}
+}
+
+func TestTrafficDropToZeroOnASmallSite(t *testing.T) {
+	stop := time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)
+	for _, wholeDay := range []bool{false, true} {
+		for visitors, want := range map[int]bool{12: false, 13: true} {
+			site := newDropSite(t, "UTC", stop.AddDate(0, 0, -10), hourlyUntil(stop, visitors))
+			if wholeDay {
+				// Imported numbers in between: only complete days can be compared.
+				if _, err := site.pool.Exec(context.Background(), `with i as (insert into imports(site_id,source,status,file_name) values (1,'plausible','completed','a.zip') returning id)
+					insert into imported_day(site_id,import_id,day,visitors,visits,pageviews,bounces,visit_duration_s) select 1,id,'2026-10-10',500,500,500,0,0 from i`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			now := stop.Add(24*time.Hour + 5*time.Minute)
+			site.advance(t, now)
+			drop, err := NewEngineSource(query.NewEngine(site.pool, site.dict, staticRegistry{site: site.site}), staticGoals{}).VisitorDrop(context.Background(), site.site, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if drop.Value != 0 || drop.Baseline != float64(visitors) || drop.WholeDay != wholeDay {
+				t.Fatalf("VisitorDrop() = %+v, want 0 after %d visitors, whole day %t", drop, visitors, wholeDay)
+			}
+			if got := site.fires(t, now, 25); got != want {
+				t.Errorf("from %d visitors to 0, whole day %t: fires %t, want %t", visitors, wholeDay, got, want)
+			}
+		}
+	}
+}
+
+// At 90 % the last 24 hours are low enough after 3 hours without visitors, but only
+// after 19 hours is the drop from 24 visitors to 5 more than chance. The hours between
+// must not start the pause of the alert.
+func TestTrafficDropHeldBackDoesNotStartThePause(t *testing.T) {
+	stop := time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)
+	site := newDropSite(t, "UTC", stop.AddDate(0, 0, -10), hourlyUntil(stop, 24))
+	registry := staticRegistry{site: site.site}
+	source := NewEngineSource(query.NewEngine(site.pool, site.dict, registry), staticGoals{})
+	repo := &fakeRepository{alerts: []Alert{{ID: 1, SiteID: 1, Kind: AlertTrafficDrop, Threshold: 90, ChannelIDs: []int64{1}, Enabled: true}}}
+	deliverer := &fakeDeliverer{}
+	now := stop
+	evaluator := NewEvaluator(repo, source, registry, &fakeActiveVisitors{}, deliverer, func() time.Time { return now })
+	for hour := 1; hour <= 19; hour++ {
+		// The visitor of 00:00 leaves the last 24 hours at 00:05 of the next day.
+		now = stop.Add(time.Duration(hour-1)*time.Hour + 5*time.Minute)
+		site.advance(t, now)
+		if err := evaluator.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if fired := len(deliverer.notifications) > 0; fired != (hour == 19) {
+			t.Fatalf("hour %d without visitors: fired %t; last fired at %v", hour, fired, repo.alerts[0].LastFiredAt)
+		}
+		if hour < 19 && (repo.alerts[0].LastFiredAt != nil || repo.alerts[0].DeliveryState != nil) {
+			t.Fatalf("hour %d: a drop that was held back is stored as fired", hour)
 		}
 	}
 }

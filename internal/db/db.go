@@ -15,6 +15,11 @@ import (
 
 const pingTimeout = 3 * time.Second
 
+// connectTimeout is for a new connection of the server, unless the database URL sets
+// connect_timeout. A connection that gets no answer keeps its place in the pool, also when
+// nobody waits for it any more, and the default of the pool is two minutes.
+const connectTimeout = 10 * time.Second
+
 // Open creates and verifies a PostgreSQL connection pool. When nobody chose its
 // size, it has one connection for each CPU, but at least 4.
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
@@ -35,6 +40,9 @@ func openForServer(ctx context.Context, dsn string, cpus int) (*pgxpool.Pool, er
 	config, err := poolConfig(dsn, cpus)
 	if err != nil {
 		return nil, err
+	}
+	if config.ConnConfig.ConnectTimeout == 0 {
+		config.ConnConfig.ConnectTimeout = connectTimeout
 	}
 	if wanted := defaultMaxConns(cpus); !chosenMaxConns(dsn) && wanted > config.MaxConns {
 		conn, err := pgx.ConnectConfig(ctx, config.ConnConfig.Copy())

@@ -98,7 +98,7 @@ export function PixelDashboard({ site, homepage }: { site: Site; homepage: strin
             <div className="h-64" role="img" aria-label={t.chartLabel}>
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart accessibilityLayer data={daily} margin={{ left: 0, right: 8 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
                   <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
                   <Tooltip />

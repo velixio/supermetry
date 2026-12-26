@@ -1,4 +1,5 @@
 import { InfoTip } from '@/components/InfoTip'
+import { OtherZone } from '@/components/TimesIn'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,6 +36,7 @@ export function DebugFiles({ siteId, timezone, role }: { siteId: number; timezon
           <CardTitle>{t.missingTitle} <InfoTip label={t.aboutMissing}>{t.missingTip}</InfoTip></CardTitle>
         </CardHeader>
         <CardContent>
+          {missing.length > 0 ? <OtherZone timeZone={timezone} /> : null}
           {missing.length === 0 ? <p className="text-sm text-muted-foreground">{t.nothingMissing}</p> : (
             <Table aria-label={t.missingTitle}>
               <TableHeader><TableRow><TableHead>{t.kind}</TableHead><TableHead>{t.file}</TableHead><TableHead>{t.debugId}</TableHead><TableHead>{t.arch}</TableHead><TableHead className="text-end">{t.events}</TableHead><TableHead>{t.lastSeen}</TableHead></TableRow></TableHeader>

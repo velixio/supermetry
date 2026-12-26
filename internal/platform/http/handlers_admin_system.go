@@ -26,6 +26,11 @@ type adminSystemIngest struct {
 	Accepted   int64 `json:"accepted_total"`
 }
 
+type adminSystemNames struct {
+	Kind string  `json:"kind"`
+	Fill float64 `json:"fill"`
+}
+
 type adminSystemUpdate struct {
 	CurrentVersion  string     `json:"current_version"`
 	LatestVersion   *string    `json:"latest_version"`
@@ -44,6 +49,7 @@ type adminSystemResponse struct {
 	DataDir             *adminSystemDisk   `json:"data_dir"`
 	ReplayDir           *adminSystemDisk   `json:"replay_dir"`
 	Ingest              adminSystemIngest  `json:"ingest"`
+	StoredNames         []adminSystemNames `json:"stored_names"`
 	Jobs                []admin.JobRun     `json:"jobs"`
 	SMTPConfigured      bool               `json:"smtp_configured"`
 	Update              adminSystemUpdate  `json:"update"`
@@ -108,6 +114,9 @@ func (h *handler) buildAdminSystem(ctx context.Context, now time.Time) (adminSys
 		QueueDepth: int64(snapshot["writer_queue_depth"]),
 		Drops503:   int64(snapshot["ingest_dropped_total"]),
 		Accepted:   int64(snapshot["ingest_accepted_total"]),
+	}
+	for _, names := range health.DimensionDictionaryFill() {
+		response.StoredNames = append(response.StoredNames, adminSystemNames{Kind: names.Kind, Fill: names.Fill})
 	}
 	if h.deps.Mail != nil {
 		if status, err := h.deps.Mail.Status(ctx); err == nil {

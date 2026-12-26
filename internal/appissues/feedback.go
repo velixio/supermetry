@@ -102,12 +102,9 @@ func (w *FeedbackWriter) close() {
 // Run flushes until ctx ends, then drains and flushes what is left. It returns within
 // the stop limit; reports it could not store by then are lost and counted.
 func (w *FeedbackWriter) Run(ctx context.Context) error {
-	work, stop := context.WithCancel(context.WithoutCancel(ctx))
-	defer stop()
-	defer context.AfterFunc(ctx, func() {
-		w.close()
-		time.AfterFunc(w.stopLimit, stop)
-	})()
+	work, end := dbretry.Outlast(ctx, w.stopLimit)
+	defer end()
+	defer context.AfterFunc(ctx, w.close)()
 	keep := &dbretry.Keeper{Stopping: ctx.Done(), First: w.first, Growing: true, Log: outage.Log{
 		Start: "app feedback cannot be stored; it waits and is tried again", Still: "app feedback still cannot be stored",
 		End: "app feedback can be stored again"}}

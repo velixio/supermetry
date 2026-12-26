@@ -15,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"supermetry/internal/dbretry"
 )
 
 // Classes of intake.
@@ -28,6 +30,9 @@ const FlushInterval = 60 * time.Second
 
 // historyDays is how long obs_ingest_daily rows are kept.
 const historyDays = 90
+
+// closeLimit is how long Close may take when the stop does not name a time.
+const closeLimit = 10 * time.Second
 
 type key struct {
 	site  int32
@@ -50,8 +55,12 @@ type Tracker struct {
 	mu sync.Mutex
 	m  map[key]*counts
 
-	stop chan struct{}
-	done chan struct{}
+	flushEvery time.Duration
+	closeLimit time.Duration
+
+	stop     chan struct{}
+	done     chan struct{}
+	stopWork context.CancelFunc // ends a flush under way
 }
 
 // New builds a tracker. pool may be nil (memory only); now may be nil.
@@ -59,7 +68,7 @@ func New(pool *pgxpool.Pool, now func() time.Time) *Tracker {
 	if now == nil {
 		now = time.Now
 	}
-	return &Tracker{pool: pool, now: now, m: map[key]*counts{}}
+	return &Tracker{pool: pool, now: now, m: map[key]*counts{}, flushEvery: FlushInterval, closeLimit: closeLimit}
 }
 
 func (t *Tracker) day() string { return t.now().UTC().Format(time.DateOnly) }
@@ -221,16 +230,7 @@ func (t *Tracker) Flush(ctx context.Context) error {
 				bytes = obs_ingest_daily.bytes + $6`,
 			it.k.site, it.k.day, it.k.class, it.d.accepted, it.d.rejected, it.d.bytes)
 	}
-	res := t.pool.SendBatch(ctx, b)
-	var failed error
-	for range batch {
-		if _, err := res.Exec(); err != nil && failed == nil {
-			failed = err
-		}
-	}
-	if err := res.Close(); err != nil && failed == nil {
-		failed = err
-	}
+	failed := dbretry.Add(ctx, t.pool, func(tx pgx.Tx) error { return tx.SendBatch(ctx, b).Close() })
 	if failed == nil {
 		return nil
 	}
@@ -262,9 +262,11 @@ func (t *Tracker) prune(ctx context.Context) {
 func (t *Tracker) Start() {
 	t.stop = make(chan struct{})
 	t.done = make(chan struct{})
+	work, stopWork := context.WithCancel(context.Background())
+	t.stopWork = stopWork
 	go func() {
 		defer close(t.done)
-		tick := time.NewTicker(FlushInterval)
+		tick := time.NewTicker(t.flushEvery)
 		defer tick.Stop()
 		var lastPrune time.Time
 		for {
@@ -272,7 +274,7 @@ func (t *Tracker) Start() {
 			case <-t.stop:
 				return
 			case <-tick.C:
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				ctx, cancel := context.WithTimeout(work, 30*time.Second)
 				if err := t.Flush(ctx); err != nil {
 					slog.Warn("obsquota: flush", "err", err)
 				}
@@ -286,17 +288,25 @@ func (t *Tracker) Start() {
 	}()
 }
 
-// Close stops the flush goroutine and writes what is left. Call it before the
-// pool closes.
-func (t *Tracker) Close() {
+// Close is CloseBy with the usual limit.
+func (t *Tracker) Close() { t.CloseBy(time.Now().Add(t.closeLimit)) }
+
+// CloseBy stops the flush goroutine and writes what is left. Call it before the pool
+// closes. Counts it could not write in time are lost.
+func (t *Tracker) CloseBy(until time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), until)
+	defer cancel()
 	if t.stop != nil {
 		close(t.stop)
+		// A flush under way gets the time of one attempt, and at most half of all. If that
+		// is not enough, it puts its counts back, and the flush below writes them.
+		cut := time.AfterFunc(min(dbretry.StopAttempt, time.Until(until)/2), t.stopWork)
 		<-t.done
+		cut.Stop()
+		t.stopWork()
 		t.stop = nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := t.Flush(ctx); err != nil {
+	if err := dbretry.LastWrite(ctx, "counts for the daily quota", t.Flush); err != nil {
 		slog.Warn("obsquota: final flush", "err", err)
 	}
 }
