@@ -32,8 +32,9 @@ func systemImage(codeFile string) bool {
 // mappings of events with obfuscated frames. Only called for events that came
 // out missing or partial, so the lookups (served by the lookup TTL cache) cost
 // nothing on the healthy path. Names and ids only, never paths: the code file
-// is reduced to its scrubbed base name.
-func (s *Symbolicator) missingDebug(ctx context.Context, b appingest.Body) []appingest.MissingDebug {
+// is reduced to its scrubbed base name. When ctx ends before the last lookup, cut is true
+// and the list is empty: the files may be there.
+func (s *Symbolicator) missingDebug(ctx context.Context, b appingest.Body) (list []appingest.MissingDebug, cut bool) {
 	var out []appingest.MissingDebug
 	seen := map[string]bool{}
 	add := func(kind, id, file, arch string) {
@@ -82,7 +83,10 @@ func (s *Symbolicator) missingDebug(ctx context.Context, b appingest.Body) []app
 		}
 		add(kind, id, baseFile(im.CodeFile), im.Arch)
 	}
-	return out
+	if ctx.Err() != nil && len(out) > 0 {
+		return nil, true
+	}
+	return out, false
 }
 
 // referenced reports whether any frame of the event lies in the image.

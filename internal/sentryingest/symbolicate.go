@@ -375,6 +375,9 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 		attempted += a
 		resolved += rs
 	}
+	// A lookup that was cut off, by the stop or by its limit, has not found out whether there
+	// is a file. So the event does not say that one is missing.
+	cut := ctx.Err() != nil && resolved < attempted
 	if dump {
 		// The minidump resolver built the exception, images and contexts; they
 		// are kept whether or not any frame resolved.
@@ -391,8 +394,14 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 	case attempted == 0 && !dump:
 		return ev, body
 	case resolved == 0 && !dump:
+		if !cut {
+			body.MissingDebug, cut = s.missingDebug(ctx, work)
+		}
+		if cut {
+			body.Unfinished = true
+			return ev, body
+		}
 		ev.Symbolication, body.Symbolication = "missing", "missing"
-		body.MissingDebug = s.missingDebug(ctx, work)
 		s.cfg.Stats.Add("symbolication_missing", 1)
 		return ev, body
 	}
@@ -406,9 +415,10 @@ func (s *Symbolicator) symbolicate(ctx context.Context, ev appingest.Event, body
 	}
 	s.cfg.Stats.Add("symbolication_"+status, 1)
 	ev.Symbolication, body.Symbolication = status, status
-	if status != "ok" {
-		body.MissingDebug = s.missingDebug(ctx, work)
+	if status != "ok" && !cut {
+		body.MissingDebug, cut = s.missingDebug(ctx, work)
 	}
+	body.Unfinished = cut
 	if dump {
 		ev.ErrorType, ev.Signal = errorTypeAndSignal(exceptions)
 		body.Row.Title = titleOf(body)

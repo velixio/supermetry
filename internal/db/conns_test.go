@@ -79,6 +79,31 @@ func TestConnectionsOfTheServerHaveToBeMadeInTime(t *testing.T) {
 	}
 }
 
+// 0 means no limit, as in libpq. The pool would take it as its default of two minutes.
+func TestAConnectTimeoutOfZeroIsNoLimit(t *testing.T) {
+	for dsn, want := range map[string]time.Duration{
+		"postgres://u:p@h/db":                                   connectTimeout,
+		"host=h user=u dbname=db":                               connectTimeout,
+		"postgres://u:p@h/db?connect_timeout=3":                 3 * time.Second,
+		"postgres://u:p@h/db?connect_timeout=0":                 noConnectTimeout,
+		"postgres://u:p@h/db?sslmode=disable&connect_timeout=0": noConnectTimeout,
+		"host=h user=u dbname=db connect_timeout = 0":           noConnectTimeout,
+		"connect_timeout=0 host=h user=u":                       noConnectTimeout,
+	} {
+		config, err := serverConfig(dsn, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := config.ConnConfig.ConnectTimeout; got != want {
+			t.Errorf("%s: %s, want %s", dsn, got, want)
+		}
+	}
+	t.Setenv("PGCONNECT_TIMEOUT", "0")
+	if config, err := serverConfig("postgres://u:p@h/db", 4); err != nil || config.ConnConfig.ConnectTimeout != noConnectTimeout {
+		t.Errorf("PGCONNECT_TIMEOUT=0: %v, %v", config.ConnConfig.ConnectTimeout, err)
+	}
+}
+
 // Without a limit, a connection that has gone silent holds up whoever asks the pool for one.
 func TestIdleConnectionsHaveToAnswer(t *testing.T) {
 	config, err := poolConfig("postgres://u:p@127.0.0.1/db", 4)
