@@ -372,7 +372,8 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
   const create = useMutation({
     mutationFn: (email: string) => createInvitation(email, access),
     onSuccess: (answer, address) => setLatest({ answer, address }),
-    onSettled: refresh,
+    // Not returned: the form is free again without waiting for the list.
+    onSettled: () => { void refresh() },
   })
   const revokeInvitation = (invitation: Invitation) => privateRequest<void>('DELETE', `/api/private/orgs/${orgId}/invitations/${invitation.id}`, { orgId })
   const revoke = useMutation({
@@ -452,7 +453,7 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
           {created ? <Notice>{[createdNotice(created.answer, created.address), oldLinkDead ? uiFlows.invitations.oldLink : '', olderOpen ? uiFlows.invitations.olderOpen : ''].filter(Boolean).join(' ')}</Notice> : null}
           {created ? (
             <div ref={linkBox} tabIndex={-1} role="group" aria-label={uiFlows.invitations.link} className="flex min-w-0 flex-wrap items-center gap-3">
-              {passOn ? <code dir="ltr" className="min-w-0 basis-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs select-all" aria-label={uiFlows.invitations.link}>{created.answer.link}</code> : null}
+              {passOn ? <code dir="ltr" className="min-w-0 basis-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs select-all">{created.answer.link}</code> : null}
               <Button className="self-start max-sm:min-h-11" variant="outline" onClick={async () => {
                 resetFeedback()
                 if (await copy(created.answer.link) && created.answer.email === 'not_configured') handOver.mutate(created.replaces)

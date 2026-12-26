@@ -244,6 +244,16 @@ describe('member permission requests', () => {
       expect(screen.queryByRole('button', { name: 'Copy invitation link' })).not.toBeInTheDocument()
     })
 
+    it('frees the form after Invite without waiting for the list', async () => {
+      request.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ id: 10, link, email: 'sent' }).mockReturnValue(new Promise(() => {}))
+      provider(<InvitationsPage orgId={1} actorRole="owner" now={Date.parse(revoked_at)} />)
+      await screen.findByText('No invitations yet.')
+      invite()
+      const email = screen.getByRole<HTMLInputElement>('textbox', { name: 'Email' })
+      await waitFor(() => expect(email).toHaveValue(''))
+      expect(screen.getByRole('button', { name: 'Invite' })).toBeEnabled()
+    })
+
     it('clears a failed Resend when Invite starts', async () => {
       request.mockResolvedValueOnce({ data: [row] }).mockRejectedValueOnce(new Error('Failed to fetch'))
         .mockResolvedValueOnce({ data: [row] }).mockResolvedValueOnce({ id: 10, link }).mockResolvedValue({ data: [row, { ...row, id: 10 }] })

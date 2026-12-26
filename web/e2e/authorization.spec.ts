@@ -306,7 +306,7 @@ test('an invitation whose email fails shows its link, and sending it again leave
     await page.getByRole('button', { name: 'Invite', exact: true }).click()
     const failed = `Invitation for ${email} created, but the email could not be sent. Copy the link and pass it on.`
     await expect(page.getByRole('status').filter({ hasText: failed })).toHaveText(failed)
-    const link = page.getByLabel('Invitation link', { exact: true })
+    const link = page.getByRole('group', { name: 'Invitation link', exact: true }).locator('code')
     await expect(link).toBeInViewport()
     const first = await link.textContent()
 
