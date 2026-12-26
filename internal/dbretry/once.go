@@ -45,7 +45,8 @@ type Sample struct {
 
 // Do runs write and commits. When the answer to the commit is missing, it asks the database
 // what became of it, for as long as it takes until work ends. So an error means that nothing
-// is stored, except when work has ended. write returns nil if it has written nothing.
+// is stored, except when work has ended. write returns nil if it has written nothing. A stop
+// that ctx knows from Tries or Outlast makes it ask at once, and then with short pauses.
 func (o Once) Do(ctx, work context.Context, write func(context.Context, pgx.Tx) (*Sample, error)) error {
 	tx, err := o.Pool.BeginTx(ctx, o.Options)
 	if err != nil {
@@ -70,7 +71,9 @@ func (o Once) Do(ctx, work context.Context, write func(context.Context, pgx.Tx) 
 	}
 	asking(err)
 	var logged time.Time
-	for pause := FirstPause; ; pause = min(pause*2, LongestPause) {
+	stopping, pause := stoppingOf(ctx), FirstPause
+	begun := stopping // nil once the stop is seen
+	for {
 		stored, known, askErr := o.ask(work, began, sample)
 		var refused *pgconn.PgError
 		switch {
@@ -94,6 +97,9 @@ func (o Once) Do(ctx, work context.Context, write func(context.Context, pgx.Tx) 
 		}
 		select {
 		case <-time.After(pause):
+			pause = LongerPause(pause, stopping)
+		case <-begun:
+			begun, pause = nil, FirstPause
 		case <-work.Done():
 			return &commitError{cause: err, open: true}
 		}

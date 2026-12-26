@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,8 +17,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/dbretry"
 	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
+	"supermetry/internal/testpg"
 )
 
 type lockedBuffer struct {
@@ -705,4 +708,58 @@ func TestDescribeQuotesNoData(t *testing.T) {
 			t.Errorf("describe = %q", s)
 		}
 	}
+}
+
+// The database is back 1.6 seconds after the stop began. The writer finds that out soon, so
+// that there is time left to write. Pauses that go on growing would end after 1.5 s and 3.1 s.
+func TestAStopTriesEventsSoonAfterTheDatabaseIsBack(t *testing.T) {
+	const away = 1600 * time.Millisecond
+	for name, cause := range map[string]error{"away": io.EOF, "with an unclear error": &pgconn.PgError{Code: "XX000"}} {
+		t.Run(name, func(t *testing.T) {
+			pool, in, _ := writerFixture(t)
+			w := NewWriter(pool, in, WriterConfig{FlushEvery: 10 * time.Millisecond})
+			var back atomic.Pointer[time.Time]
+			tried := make(chan struct{}, 1)
+			w.runTx = func(ctx context.Context, fn func(pgx.Tx) error) error {
+				if at := back.Load(); at == nil || time.Now().Before(*at) {
+					select {
+					case tried <- struct{}{}:
+					default:
+					}
+					return cause
+				}
+				return pgx.BeginFunc(ctx, pool, fn)
+			}
+			stop := runWriter(t, w)
+			in.Accept(appSite(nil), "k", testNow, ev("a"))
+			<-tried
+			at := time.Now().Add(away)
+			back.Store(&at)
+			stop()
+			if late, n := time.Since(at), countEvents(t, pool); n != 1 || late > time.Second {
+				t.Errorf("%d of 1 stored, %s after the database was back", n, late)
+			}
+		})
+	}
+	t.Run("a commit without an answer", func(t *testing.T) {
+		pool, in, _ := writerFixture(t)
+		var xid string
+		if err := pool.QueryRow(t.Context(), `select pg_current_xact_id()::text`).Scan(&xid); err != nil {
+			t.Fatal(err)
+		}
+		linked, link := testpg.Linked(t, pool)
+		for _, tt := range []struct{ stop, back time.Duration }{{0, away}, {3400 * time.Millisecond, 3300 * time.Millisecond}} {
+			w := NewWriter(linked, in, WriterConfig{})
+			stopping := make(chan struct{})
+			w.tries = dbretry.Tries{Stopping: stopping}
+			link.Set(true)
+			at := time.Now().Add(max(tt.stop, tt.back))
+			time.AfterFunc(tt.stop, func() { close(stopping) })
+			time.AfterFunc(tt.back, func() { link.Set(false) })
+			_, err := w.committed(t.Context(), &unclearCommit{xid: xid, sample: batchOf("a")[0], cause: io.EOF})
+			if late := time.Since(at); err != nil || late > time.Second {
+				t.Errorf("stop after %s, back after %s: %v, known %s later", tt.stop, tt.back, err, late)
+			}
+		}
+	})
 }

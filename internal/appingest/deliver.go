@@ -19,7 +19,6 @@ import (
 // doors refuse new events instead of accepting ones that would be lost.
 const (
 	firstPause    = dbretry.FirstPause
-	longestPause  = dbretry.LongestPause
 	firstAttempt  = dbretry.FirstAttempt
 	longestTry    = dbretry.LongestTry
 	retryLogEvery = time.Minute
@@ -153,7 +152,7 @@ func (w *Writer) deliver(ctx, work context.Context, batch []Queued) []Queued {
 		timer := time.NewTimer(pause)
 		select {
 		case <-timer.C:
-			pause = min(pause*2, longestPause)
+			pause = dbretry.LongerPause(pause, ctx.Done())
 		case <-stopping: // try at once, there is little time left
 			stopping, pause, limit = nil, firstPause, w.attemptLimit
 		case <-work.Done():
@@ -495,7 +494,7 @@ var errUnclear = errors.New("commit outcome unknown")
 // writing the batch again without knowing could store every event twice. When
 // the commit never reached the database, limitSilence ends the transaction there.
 func (w *Writer) committed(ctx context.Context, c *unclearCommit) (bool, error) {
-	pause := firstPause
+	pause, stopping := firstPause, w.tries.Stopping
 	var logged time.Time
 	for {
 		stored, known, err := w.askCommit(ctx, c)
@@ -513,11 +512,14 @@ func (w *Writer) committed(ctx context.Context, c *unclearCommit) (bool, error) 
 		timer := time.NewTimer(pause)
 		select {
 		case <-timer.C:
+			pause = dbretry.LongerPause(pause, w.tries.Stopping)
+		case <-stopping: // ask at once, there is little time left
+			timer.Stop()
+			stopping, pause = nil, firstPause
 		case <-ctx.Done():
 			timer.Stop()
 			return false, errUnclear
 		}
-		pause = min(pause*2, longestPause)
 	}
 }
 

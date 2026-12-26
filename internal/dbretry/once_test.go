@@ -121,3 +121,37 @@ func TestTransactionsEndWhenTheirClientIsSilent(t *testing.T) {
 		t.Errorf("afterwards: idle %s, want %s, %v", idle, before, err)
 	}
 }
+
+// A stop asks at once what became of a commit, and then again within half a second, so that
+// it hears the answer when the database is back.
+func TestOnceAsksSoonAfterTheDatabaseIsBack(t *testing.T) {
+	for name, tt := range map[string]struct{ stop, back time.Duration }{
+		"back during the stop":      {0, 1700 * time.Millisecond},                       // growing pauses would ask after 1.5 s and 3.1 s
+		"back when the stop begins": {3400 * time.Millisecond, 3300 * time.Millisecond}, // after 3.1 s and 6.3 s
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			direct, linked, link := onceFixture(t)
+			running, stop := context.WithCancel(t.Context())
+			defer stop()
+			work, end := dbretry.Outlast(running, 20*time.Second)
+			defer end()
+			tries := dbretry.Tries{Stopping: running.Done()}
+			attempt, done := tries.Begin(work, 15*time.Second)
+			defer done()
+			var back time.Time
+			link.CutOff(testpg.Commit)
+			err := dbretry.Once{Pool: linked}.Do(attempt, work, func(ctx context.Context, tx pgx.Tx) (*dbretry.Sample, error) {
+				sample, err := insertOne(ctx, tx)
+				back = time.Now().Add(max(tt.back, tt.stop))
+				time.AfterFunc(tt.stop, stop)
+				time.AfterFunc(tt.back, func() { link.Set(false) })
+				return sample, err
+			})
+			late := time.Since(back)
+			if n := rowsStored(t, direct); err != nil || n != 1 || late > time.Second {
+				t.Errorf("%v, %d rows, %s after it was back", err, n, late)
+			}
+		})
+	}
+}

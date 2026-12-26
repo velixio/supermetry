@@ -288,7 +288,7 @@ func (w *Writer) retryAside() {
 		if time.Since(q.since) < w.limit || !w.stored.After(q.since) {
 			w.tryLater(key)
 			w.next = time.Now().Add(w.pause)
-			w.pause = min(w.pause*2, dbretry.LongestPause)
+			w.pause = dbretry.LongerPause(w.pause, w.stop)
 			return
 		}
 		w.notStored(q)

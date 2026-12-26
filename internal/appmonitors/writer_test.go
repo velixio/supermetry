@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -143,5 +144,35 @@ func TestWriterReportsEachRefusedCheckInOnce(t *testing.T) {
 		if fmt.Sprint(got) != want {
 			t.Errorf("%v: reported %v, want %s", err, got, want)
 		}
+	}
+}
+
+// lockedUntil is a recorder whose monitors are locked for a while.
+type lockedUntil struct {
+	at     time.Time
+	stored time.Time
+}
+
+func (r *lockedUntil) Record(context.Context, CheckIn) error {
+	if time.Now().Before(r.at) {
+		return &pgconn.PgError{Code: "55P03"}
+	}
+	r.stored = time.Now()
+	return nil
+}
+
+// A check-in that is set aside when the stop begins is stored soon after that is possible, so
+// not only when a long pause ends.
+func TestAStopTriesWhatIsAsideWithShortPauses(t *testing.T) {
+	for away := 100 * time.Millisecond; away < 12*time.Second; away += 700 * time.Millisecond {
+		synctest.Test(t, func(t *testing.T) {
+			rec := &lockedUntil{at: time.Now().Add(away)}
+			w := NewWriter(rec, 4, nil, nil)
+			w.Enqueue(CheckIn{SiteID: 7, Slug: "nightly"})
+			w.Close()
+			if late := rec.stored.Sub(rec.at); rec.stored.IsZero() || late > 500*time.Millisecond {
+				t.Errorf("locked for %s: stored %s later", away, late)
+			}
+		})
 	}
 }

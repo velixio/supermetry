@@ -14,6 +14,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Shared dashboards: the days of the traffic chart are written like those of the dashboard, in the language of the page.
 - The audit log of the instance administration says when a password reset was started on the command line of the server. Before, it said only "System".
 - Shared dashboards: the traffic chart shows the whole range in order, by hour, day, week or month like the chart of the dashboard. Before, it showed only the 8 days with the most visitors. A share of 1 or 2 days now shows its numbers by hour; this also applies to links that exist already. The current, unfinished period is dashed. Tables that show only their first rows say how many there are.
+- When the server stops while the database is away, it tries again to store what waits in memory with pauses of half a second at most. Before, the pauses could grow so long that a database that came back late in the stop no longer got the data.
 
 ## v0.2.1 (2026-12-26)
 
