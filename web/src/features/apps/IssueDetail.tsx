@@ -12,7 +12,9 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { fmt } from '@/lib/format'
+import { appsCore } from '@/messages/appsCore'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
+import { ui } from '@/messages/ui'
 
 import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
@@ -64,11 +66,27 @@ function BreakdownCards({ breakdowns: rows }: AppIssueBreakdowns) {
   return dimensions.map(([key, title]) => rows[key]?.length ? <BarList key={key} title={title} rows={rows[key]} /> : null)
 }
 
+function Breakdowns({ rows, loading, error, onRetry }: { rows?: AppIssueBreakdowns['breakdowns']; loading: boolean; error: Error | null; onRetry: () => void }) {
+  const shown = error ? undefined : rows
+  if (shown && !Object.values(shown).some((list) => list.length > 0)) return null
+  return (
+    // One heading in every state: after a retry the focus is there.
+    <section aria-labelledby="issue-tags" aria-busy={loading} className="space-y-3">
+      <h2 id="issue-tags" className="text-sm font-medium">{appsCore.event.tags}</h2>
+      {shown ? <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"><BreakdownCards breakdowns={shown} /></div>
+        : error && !loading ? <ErrorState detail={error.message} onRetry={onRetry} />
+          : <><p role="status" className="sr-only">{ui.segments.loading}</p><Skeleton className="h-36 motion-reduce:animate-none" /></>}
+    </section>
+  )
+}
+
 export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSearch, canEdit }: {
   org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const issue = useAppIssue(siteId, issueId, search, timezone)
-  const cards = useIssueBreakdowns(siteId, issueId, search, timezone)
+  // An older server ignores the parameter and sends them with the issue. A complete answer always has some keys.
+  const inline = issue.data && Object.keys(issue.data.breakdowns).length > 0 ? issue.data.breakdowns : undefined
+  const cards = useIssueBreakdowns(siteId, issueId, search, timezone, issue.isSuccess && !inline)
   // While other filters load, or when the server refuses them, the issue stays on the page as it was last loaded:
   // taking it away would also throw away a comment that is being written.
   const [loadedSearch, setLoadedSearch] = useState(search)
@@ -95,9 +113,6 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
       </PageContainer>
     )
   }
-  // An older server ignores the parameter and sends them with the issue. A complete answer always has some keys.
-  const inline = Object.keys(data.breakdowns).length > 0
-  const rows = inline ? data.breakdowns : cards.isError ? undefined : cards.data?.breakdowns
   const facts = (
     <span className="flex flex-wrap items-center gap-2">
       <Badge variant="outline">{issueKindLabel(data.kind)}</Badge>
@@ -174,24 +189,12 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
         </Card>
       ) : null}
       <IssueEvents key={JSON.stringify(search)} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} search={search} />
-      {/* How many cards come is not known before: below the stack trace they do not move it. */}
-      {issue.data && !issue.isError ? (
-        <div className="grid min-h-56 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy={!rows && cards.isFetching}>
-          {rows ? <BreakdownCards breakdowns={rows} /> : cards.isError ? (
-            <div className="col-span-full"><ErrorState detail={cards.error.message} onRetry={() => void cards.refetch()} /></div>
-          ) : (
-            <>
-              <Skeleton className="motion-reduce:animate-none" />
-              <Skeleton className="hidden motion-reduce:animate-none md:block" />
-              <Skeleton className="hidden motion-reduce:animate-none xl:block" />
-            </>
-          )}
-        </div>
-      ) : null}
       <IssueFeedback siteId={siteId} timezone={timezone} issueId={issueId} />
       <IssueMerge siteId={siteId} issueId={issueId} canEdit={canEdit} />
       <IssueComments siteId={siteId} timezone={timezone} issueId={issueId} canEdit={canEdit} />
       <IssueActivity siteId={siteId} timezone={timezone} issueId={issueId} />
+      {/* How many cards come is not known before. As the last part they move nothing that is read, clicked or written in. */}
+      {issue.data && !issue.isError ? <Breakdowns rows={inline ?? cards.data?.breakdowns} loading={cards.isFetching} error={cards.isError ? cards.error : null} onRetry={() => void cards.refetch()} /> : null}
     </PageContainer>
   )
 }

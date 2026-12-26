@@ -76,7 +76,7 @@ describe('IssueDetail', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
-  it('starts both reads together and shows the issue while tags are pending', async () => {
+  it('shows the issue while tags are pending, and counts them only after it', async () => {
     let showIssue!: (value: unknown) => void
     let showCards!: (value: unknown) => void
     splitIssue(() => new Promise((resolve) => { showCards = resolve }), () => new Promise((resolve) => { showIssue = resolve }))
@@ -84,13 +84,16 @@ describe('IssueDetail', () => {
     const paths = privateRequest.mock.calls.map(([, path]) => path as string)
     const path = paths.find((path) => path.includes('/issues/11?'))!
     expect(path).toContain('&breakdowns=false')
-    expect(paths).toContain(path.replace('/11?', '/11/breakdowns?').replace('&breakdowns=false', ''))
+    expect(paths.some((path) => path.includes('/breakdowns?'))).toBe(false)
     showIssue({ ...detail(), breakdowns: {} })
     expect(await screen.findByRole('heading', { name: 'Segfault in renderer' })).toBeVisible()
     expect(screen.getByText('Events per day')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Resolve' })).toBeEnabled()
     expect(await screen.findByText(/render::paint/)).toBeVisible()
     expect(container.querySelector('[aria-busy="true"] [data-slot="skeleton"]')).toBeInTheDocument()
+    expect(privateRequest.mock.calls.map(([, path]) => path)).toContain(path.replace('/11?', '/11/breakdowns?').replace('&breakdowns=false', ''))
+    // Nothing of the page comes after them, so nothing moves when they arrive.
+    expect(screen.getByRole('region', { name: 'Tags' }).nextElementSibling).toBeNull()
     showCards({ breakdowns: detail().breakdowns })
     expect(await screen.findByText('beta')).toBeVisible()
     expect(screen.getByText('beta').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false')
@@ -102,9 +105,11 @@ describe('IssueDetail', () => {
     renderWithQuery(<IssueDetail {...props} canEdit />)
     expect(await screen.findByText('Tags timed out')).toBeVisible()
     expect(screen.getByText('Events per day')).toBeVisible()
+    screen.getByRole('button', { name: 'Retry' }).focus()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('beta')).toBeVisible()
     expect(cards).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('heading', { name: 'Tags' })).toHaveFocus()
     expect(privateRequest.mock.calls.filter(([, path]) => path.includes('/issues/11?'))).toHaveLength(1)
   })
 
@@ -113,7 +118,7 @@ describe('IssueDetail', () => {
     splitIssue(cards, async () => detail())
     renderWithQuery(<IssueDetail {...props} canEdit />)
     expect(await screen.findByText('beta')).toBeVisible()
-    expect(cards).toHaveBeenCalledOnce()
+    expect(cards).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
@@ -141,6 +146,25 @@ describe('IssueDetail', () => {
     expect(await screen.findByText('beta')).toBeVisible()
     expect(first[2].signal.aborted).toBe(true)
     expect(cards).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows no part for tags when the period has no events', async () => {
+    splitIssue(async () => ({ breakdowns: { release: [], platform: [] } }))
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    expect(await screen.findByRole('region', { name: 'Tags' })).toHaveAttribute('aria-busy', 'true')
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Tags' })).not.toBeInTheDocument())
+  })
+
+  it('keeps the old cards on the page while a merge counts them again', async () => {
+    const cards = vi.fn().mockResolvedValueOnce({ breakdowns: detail().breakdowns }).mockImplementation(() => new Promise(() => undefined))
+    splitIssue(cards)
+    renderWithQuery(<IssueDetail {...props} canEdit />)
+    await screen.findByText('beta')
+    fireEvent.change(screen.getByLabelText('Numbers of the issues to merge in'), { target: { value: '12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }))
+    await waitFor(() => expect(cards).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('beta')).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Tags' })).toHaveAttribute('aria-busy', 'true')
   })
 
   it('keeps the filters and offers another try when the server refuses the issue', async () => {

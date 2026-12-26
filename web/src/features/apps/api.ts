@@ -46,11 +46,13 @@ export function useAppIssue(siteId: number, issueId: number, search: AppSearch, 
   return useQuery({ queryKey: ['app-issue', siteId, issueId, query], queryFn: ({ signal }) => privateRequest<AppIssueDetailData>('GET', `${base(siteId)}/issues/${issueId}?${query}&breakdowns=false`, { signal }), enabled })
 }
 
-export function useIssueBreakdowns(siteId: number, issueId: number, search: AppSearch, timezone: string) {
+/** Counting them can take seconds. It starts after the issue, so that it does not hold up the rest of the page where few database connections are allowed. */
+export function useIssueBreakdowns(siteId: number, issueId: number, search: AppSearch, timezone: string, enabled: boolean) {
   const query = appQuery(search, timezone).toString()
   return useQuery({
     queryKey: ['app-issue-breakdowns', siteId, issueId, query],
     queryFn: ({ signal }) => privateRequest<AppIssueBreakdowns>('GET', `${base(siteId)}/issues/${issueId}/breakdowns?${query}`, { signal }),
+    enabled,
     retry: false,
   })
 }
@@ -301,11 +303,14 @@ export function useMergedIssues(siteId: number, issueId: number) {
 /** Merge other issues into this one, or split merged ones back out by fingerprint hash. */
 export function useMergeMutations(siteId: number, issueId: number) {
   const client = useQueryClient()
+  const recount = async (id: number) => {
+    const queryKey = ['app-issue-breakdowns', siteId, id]
+    // A first count from before the merge can still be running, and invalidating alone would keep it.
+    await client.cancelQueries({ queryKey })
+    await client.invalidateQueries({ queryKey })
+  }
   const refresh = (otherIds: number[]) => {
-    // A count started before the merge can still be running. Discard it even on the first load.
-    for (const id of [issueId, ...otherIds]) {
-      void client.resetQueries({ queryKey: ['app-issue-breakdowns', siteId, id] })
-    }
+    for (const id of [issueId, ...otherIds]) void recount(id)
     return Promise.all([
       client.invalidateQueries({ queryKey: ['app-issue', siteId] }),
       client.invalidateQueries({ queryKey: ['app-issue-events', siteId] }),
