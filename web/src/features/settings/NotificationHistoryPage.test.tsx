@@ -9,9 +9,10 @@ vi.mock('@/features/apps/alerts/IncidentList', async (original) => ({
   ...await original<typeof import('@/features/apps/alerts/IncidentList')>(),
   useIncidents: (_site: number, _org: number, alertId?: number) => ({ data: alertId === 8 ? { data: [incident] } : undefined }),
 }))
+const shown = vi.hoisted(() => ({ deliveries: true }))
 vi.mock('./notificationHistoryApi', async (original) => ({
   ...await original<typeof import('./notificationHistoryApi')>(),
-  useNotificationHistory: () => ({ data: { data: [
+  useNotificationHistory: () => ({ data: { data: !shown.deliveries ? [] : [
     { id: 1, alert_id: 8, site_id: 4, channel_id: 2, channel_kind: 'email', channel_name: 'Owners', status: 'failed', attempts: 3, error_text: 'set SMTP recipient: 550 unknown', recipients_failed: 2, recipients_total: 5, fired_at: '2026-10-12T10:00:00Z', created_at: '2026-10-12T10:00:00Z', updated_at: '2026-10-12T10:00:00Z' },
     { id: 3, alert_id: 8, site_id: 4, channel_id: 0, channel_kind: 'none', channel_name: 'Silenced', status: 'suppressed', attempts: 0, error_text: 'silenced: deploy', fired_at: '2026-10-12T12:00:00Z', created_at: '2026-10-12T12:00:00Z', updated_at: '2026-10-12T12:00:00Z' },
     { id: 4, alert_id: 8, site_id: 4, channel_id: 5, channel_kind: 'pagerduty', channel_name: 'On call', status: 'succeeded', attempts: 1, fired_at: '2026-10-12T12:30:00Z', created_at: '2026-10-12T12:30:00Z', updated_at: '2026-10-12T12:30:00Z' },
@@ -24,7 +25,7 @@ vi.mock('./notificationHistoryApi', async (original) => ({
 import { NotificationHistoryPage } from './NotificationHistoryPage'
 
 describe('NotificationHistoryPage', () => {
-  beforeEach(() => mutate.mockClear())
+  beforeEach(() => { mutate.mockClear(); shown.deliveries = true })
   afterEach(cleanup)
 
   it('shows text statuses and retries only failed deliveries', () => {
@@ -67,6 +68,19 @@ describe('NotificationHistoryPage', () => {
     const incidents = screen.getByRole('list', { name: 'Incidents' })
     expect(incidents).toHaveTextContent('Resolved')
     expect(incidents).toHaveTextContent('Peak 17')
+  })
+
+  it('names the zone of the project once, for deliveries or incidents', () => {
+    const lines = (alertId?: number) => {
+      cleanup()
+      render(<NotificationHistoryPage timezone="Asia/Kathmandu" siteId={4} orgId={3} filters={{ alertId }} onFilters={() => undefined} />)
+      return screen.queryAllByText('Times in Asia/Kathmandu').length
+    }
+    expect(lines()).toBe(1)
+    expect(lines(8)).toBe(1)
+    shown.deliveries = false
+    expect(lines(8)).toBe(1)
+    expect(lines()).toBe(0)
   })
 
   it('filters the list to one rule from its alert link', () => {

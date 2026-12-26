@@ -44,6 +44,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - GitHub stars: star events, GitHub Trending, the last webhook, the last sync and the last update are in the time zone of the repository, as in the chart and on the pages of projects. The pages name the zone when the browser has another one.
 - The line that names the time zone of a page no longer appears when the browser only has another name for the same time, for example Asia/Calcutta and Asia/Kolkata.
 - App Monitoring: the pages of an event, a transaction and a trace, the feedback, the logs and the metrics name the time zone of the project when the browser has another one. The feedback named it in every row.
+- Dashboards, silences, monitors, the notification history and open profile deletions also name the time zone of the project when the browser has another one.
 - Share links: on a narrow phone long words in the list of sections, for example in German, no longer stick out of the card.
 
 ## v0.2.0 (2026-12-25)
