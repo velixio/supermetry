@@ -78,7 +78,7 @@ export const pagesReportHealth = {
     too_old: "the event's timestamp was more than 24 hours old (queued offline too long).",
     app_invalid: 'an app report failed validation (a wrong type, an over-long value or an unknown enum value), or a crash dump came without an event.',
     app_duplicate: 'an app report repeated an event id already received.',
-    app_rate_limited: 'an app sent more in one minute than this server accepts from it, the queue for errors or for check-ins was full, or the server stopped before it could store an error. Check the database first: while it is away, the queues fill up. If the app sends too much, send fewer reports or raise SUPERMETRY_APP_SPIKE_PER_MIN on the server.',
+    app_rate_limited: 'an app sent more in one minute than this server accepts from it, the queue for errors or for check-ins was full, or the server stopped before it could store an error. Check the database first: while it is away, the queues fill up. If the app sends too much, send fewer reports or raise SUPERMETRY_APP_SPIKE_PER_MIN on the server. Each refused attempt counts even if the SDK retries and the server stores the report later.',
     app_filtered: 'an inbound filter of the project dropped the event (browser extension, crawler or localhost).',
     app_key_refused: 'a request had no key, or its key is wrong, expired or revoked. Requests are counted, not events.',
     app_origin_refused: "a request came from a page that is not in the key's allowed origins. Requests are counted, not events.",

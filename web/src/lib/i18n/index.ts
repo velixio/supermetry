@@ -66,17 +66,16 @@ export function storeLocalePreference(code: LocaleCode | ''): void {
   }
 }
 
-const previousKey = 'supermetry.locale.previous'
+let previous: string | undefined
 const reloadKey = 'supermetry.locale.reload'
 let accountId = 0
 let accountLocale: LocaleCode | '' = ''
 
 /** Remembers the choice and reloads, because a few labels are captured when modules load. */
 export function applyLocalePreference(code: LocaleCode | ''): void {
+  // Only this page can still receive an answer from before the save.
+  previous = accountLocale && accountLocale !== code ? `${accountId}:${accountLocale}` : undefined
   try {
-    // A profile request from before the save can finish after the reload.
-    if (accountLocale && accountLocale !== code) window.sessionStorage.setItem(previousKey, `${accountId}:${accountLocale}`)
-    else window.sessionStorage.removeItem(previousKey)
     window.sessionStorage.setItem(reloadKey, `${accountId}:${code}`)
   } catch {
     // A manual choice still works without session storage.
@@ -90,12 +89,10 @@ export function syncAccountLocale(preference: string | undefined, userId = 0): v
   accountId = userId
   accountLocale = isLocaleCode(preference) ? preference : ''
   const answer = `${userId}:${accountLocale}`
+  if (previous === answer) return
+  previous = undefined
   try {
     const session = window.sessionStorage
-    const previous = session.getItem(previousKey)
-    if (previous === answer) return
-    if (previous) session.removeItem(previousKey)
-
     const attempted = session.getItem(reloadKey)
     if (attempted && (attempted !== answer || activeLocaleCode() === accountLocale)) session.removeItem(reloadKey)
     if (!accountLocale) return

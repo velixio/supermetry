@@ -135,7 +135,7 @@ export function createBridge(client: QueryClient, siteId: number) {
       if (site !== siteId || !state) return data
       // performance.now() can stand still during sleep. Resume merging deltas from the fresh answer.
       if (Date.now() - lastUpdate >= livePageStaleMs) {
-        if (kind === 'page' && wholePage(state)) state = { ...state, ...data }
+        if (kind === 'summary' || wholePage(state)) state = { ...state, ...data }
         return data
       }
       return receivedAt(state.at) >= requestedAt ? { ...data, ...covered(kind, state) } : data

@@ -8,6 +8,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
+- Data health now explains that refused attempts still count when a retried app report is saved later.
 - Realtime: while the live connection is up, the page takes everything from it: also sources, entry pages, regions, cities, devices, browsers, operating systems, events and the details of the activity list. Before, it asked the server for them every 5 seconds. Without the live connection, or with an older server, it asks as before. The frames of `/api/private/realtime/stream` have new optional fields for this. When more than 20 events come within a second, the activity list can miss some of them for up to 30 seconds.
 
 ### Added
@@ -16,6 +17,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Voice controls can now find invitation and other dashboard buttons by their visible labels in every language.
+- After a language change and reload, the dashboard follows a switch back to the previous language in another tab.
+- The live visitor count in the header stays up to date after the computer wakes from sleep.
 - Dashboards keep the date range tip for imported data and refresh visitor counts after the first event.
 - Dashboard cards now say when a project is waiting for its first event.
 - New dashboards show one link to the installation steps.

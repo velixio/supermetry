@@ -1,19 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { applyLocalePreference, syncAccountLocale } from './index'
-import { activeLocaleCode, setActiveLocaleCode, storageKey } from './intl'
+import { storageKey } from './intl'
 
 describe('syncAccountLocale', () => {
-  const original = activeLocaleCode()
+  let applyLocalePreference: typeof import('./index').applyLocalePreference
+  let syncAccountLocale: typeof import('./index').syncAccountLocale
+  let setActiveLocaleCode: typeof import('./intl').setActiveLocaleCode
   const reload = vi.fn()
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules()
+    const i18n = await import('./index')
+    applyLocalePreference = i18n.applyLocalePreference
+    syncAccountLocale = i18n.syncAccountLocale
+    setActiveLocaleCode = (await import('./intl')).setActiveLocaleCode
     setActiveLocaleCode('en')
     vi.stubGlobal('window', { localStorage, sessionStorage, location: { reload } })
   })
 
   afterEach(() => {
-    setActiveLocaleCode(original)
     vi.unstubAllGlobals()
     localStorage.clear()
     sessionStorage.clear()
@@ -31,6 +36,20 @@ describe('syncAccountLocale', () => {
     syncAccountLocale('fr')
     expect(localStorage.getItem(storageKey)).toBe('fr')
     expect(reload).toHaveBeenCalledTimes(3)
+  })
+
+  it('follows another tab back to the previous language after a manual choice and reload', async () => {
+    setActiveLocaleCode('fr')
+    syncAccountLocale('fr')
+    applyLocalePreference('de')
+    expect(reload).toHaveBeenCalledTimes(1)
+
+    vi.resetModules()
+    const page = await import('./index')
+    expect((await import('./intl')).activeLocaleCode()).toBe('de')
+    localStorage.setItem(storageKey, 'fr')
+    page.syncAccountLocale('fr')
+    expect(reload).toHaveBeenCalledTimes(2)
   })
 
   it('keeps a manual choice while the server still returns the old language', () => {
