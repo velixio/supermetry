@@ -54,6 +54,16 @@ describe('WhereCard', () => {
     expect(screen.getByRole('table', { name: 'Country visitors' })).toBeInTheDocument()
   })
 
+  it('counts one visitor as one, and names no leader when the country is not known', () => {
+    useBreakdown.mockImplementation(() => result([{ country: 'IN', visitors: 1, pageviews: 1 }]))
+    const { unmount } = render(<WhereCard metric="visitors" query={query} onFilter={vi.fn()} />)
+    expect(screen.getByText('India leads with 1 visitor.')).toBeVisible()
+    unmount()
+    useBreakdown.mockImplementation(() => result([{ country: '', visitors: 1, pageviews: 1 }]))
+    render(<WhereCard metric="visitors" query={query} onFilter={vi.fn()} />)
+    expect(screen.queryByText(/ leads with /)).not.toBeInTheDocument()
+  })
+
   it('summarizes the selected range and keeps the desktop map prominent', async () => {
     const { container } = render(<WhereCard metric="visitors" query={query} onFilter={vi.fn()} />)
 

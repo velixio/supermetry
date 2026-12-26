@@ -3,6 +3,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 
 import {
   AlertDialog,
@@ -25,7 +26,7 @@ import { activeLocale } from '@/lib/i18n/intl'
 import { uiFlows } from '@/messages/uiFlows'
 
 import { type MemberRole } from './MemberRoleSelect'
-import { MemberAccessControls, siteAccessLabel, type MemberAccess } from './MemberAccessControls'
+import { grantLabel, MemberAccessControls, siteAccessLabel, type MemberAccess } from './MemberAccessControls'
 import { useCopyStatus } from './InstallRecipes'
 import { privateRequest, type ListResponse } from './privateApi'
 
@@ -254,8 +255,10 @@ export function LeaveOrganization({ orgId, orgName, onLeft = () => window.locati
   )
 }
 
-export function MembersPage({ orgId, orgName = '', actorRole, sites, currentUserId }: {
+export function MembersPage({ orgId, orgSlug, orgName = '', actorRole, sites, currentUserId }: {
   orgId: number
+  /** For the link to the invitations; without it the sentence stands alone. */
+  orgSlug?: string
   orgName?: string
   actorRole: MemberRole
   sites: { id: number; name: string }[]
@@ -298,7 +301,12 @@ export function MembersPage({ orgId, orgName = '', actorRole, sites, currentUser
               />
             ))}
           </ul>
-          {members.isSuccess && others.length === 0 ? <p className="text-sm text-muted-foreground">{uiFlows.members.empty}</p> : null}
+          {members.isSuccess && others.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {uiFlows.members.empty}
+              {orgSlug ? <> <Link className="font-medium text-foreground underline underline-offset-4" to="/app/$org/settings/invites" params={{ org: orgSlug }}>{uiFlows.members.emptyInvite}</Link></> : null}
+            </p>
+          ) : null}
         </Surface>
         <LeaveOrganization orgId={orgId} orgName={orgName} />
       </div>
@@ -464,12 +472,12 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
                 <li className="flex flex-wrap items-center justify-between gap-3" key={invitation.id}>
                   <div className="min-w-0 text-sm">
                     <p className="flex flex-wrap items-center gap-2">
-                      <span className="break-all">{invitation.email} · {invitation.role}</span>
+                      <span className="break-all">{invitation.email} · {pagesSettingsMembers.roles[invitation.role]}</span>
                       <Badge variant={state === 'pending' ? 'secondary' : 'outline'}>{uiFlows.invitations[state]}</Badge>
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {siteAccessLabel(invitation.site_ids)}
-                      {invitation.capabilities?.length ? ` · ${invitation.capabilities.join(', ')}` : ''}
+                      {invitation.capabilities?.length ? ` · ${invitation.capabilities.map(grantLabel).join(', ')}` : ''}
                       {state === 'pending' ? ` · ${uiFlows.invitations.expires(formatDate(invitation.expires_at))}` : ''}
                     </p>
                   </div>

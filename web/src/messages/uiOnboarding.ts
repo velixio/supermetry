@@ -65,6 +65,13 @@ export const uiOnboarding = {
     vitals: { title: 'No Web Vitals yet', purpose: 'See how fast your pages feel to real visitors.', action: 'Turn on Web Vitals' },
     links: { title: 'No links yet', purpose: 'Create short links and tracking pixels, and count every view.', action: 'Create link' },
   },
+  /** The same pages for an app: nothing about a website or its tracker. */
+  emptyApp: {
+    action: 'Set up this app',
+    events: 'Custom events and screens appear here once your app sends them with track() and screen().',
+    journeys: 'See the paths people take through your app. Journeys appear once they finish visits of two or more screens.',
+    retention: 'See how many people come back to your app, week after week.',
+  },
 }
 
 registerCatalogue('uiOnboarding', uiOnboarding)

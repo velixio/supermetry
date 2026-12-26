@@ -107,9 +107,9 @@ export const pagesSiteProfiles = {
     namePlaceholder: 'All events',
     applyName: 'Apply event name',
     properties: 'Properties',
-    propertyLabel: fmt('Property {key}, {events} events', (key: string, events: number) => ({ key, events })),
+    propertyLabel: fmt('Property {key}, {count, plural, one {# event} other {# events}}', (key: string, count: number) => ({ key, count })),
     topValuesFor: fmt('Top values for {key}', (key: string) => ({ key })),
-    valueEvents: fmt('{events} events', (events: number) => ({ events })),
+    valueEvents: fmt('{count, plural, one {# event} other {# events}}', (count: number) => ({ count })),
     loading: 'Loading events',
     // The nameless signal of the tracker, sent when a page is left.
     timeOnPage: 'Time on page',

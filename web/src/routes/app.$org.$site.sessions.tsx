@@ -12,6 +12,9 @@ import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
 import { routePagesSite } from '@/messages/routePagesSite'
+import { GoalFilterPage } from '@/features/goals/GoalFilterNotice'
+import { isGoalFilter } from '@/features/goals/goalNames'
+import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 // metric, include_imported, and live are deliberate compatibility no-ops here.
 // Shared navigation and old bookmarks may still send them; parsing them keeps
@@ -52,6 +55,7 @@ function SessionsRoute() {
           <ResponsiveFilters>
           <FilterBar
             dropped={dropped}
+            goals={false}
             filters={filters}
             invalidNotice={en.dashboard.invalidFilter}
             onRemove={(index) => void navigate({ search: firstPage({ ...search, ...removeFilter(search, index) }) })}
@@ -71,6 +75,9 @@ function SessionsRoute() {
         </Field> : null}
           </ResponsiveFilters>
   )
+  // The server answers this report only without a filter by a goal.
+  if (filters.some(isGoalFilter)) return <GoalFilterPage title={pagesSiteProfiles.sessions.title} toolbar={toolbar} problem="unsupported" />
+
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-3 overflow-hidden [contain:inline-size]">
       <SessionsPage

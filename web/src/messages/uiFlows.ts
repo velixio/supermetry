@@ -81,7 +81,7 @@ export const uiFlows = {
   },
   site: {
     domain: 'Domain',
-    domainHint: 'Hostname without https:// or a path, e.g. supermetry.com.',
+    domainHint: 'Hostname without https:// or a path, e.g. example.com.',
     domainHintManaged: 'Use a full domain such as example.com.',
     notDomain: fmt('host "{host}" is not a domain: use something like example.com', (host: string) => ({ host })),
     acceptedFrom: 'Events are accepted from',
@@ -141,6 +141,16 @@ export const uiFlows = {
     viewSteps: 'View installation steps',
     firstEvent: 'Your first event arrived. The dashboard is live.',
   },
+  /** Beside a snippet whose address is localhost, for a website with a real domain. */
+  localServer: {
+    title: 'This snippet works only on this computer',
+    body: fmt('It loads the script from {host}, which other visitors cannot reach. Give this server a public address with SUPERMETRY_BASE_URL first, then copy the new snippet.', (host: string) => ({ host })),
+    link: 'How to go live',
+  },
+  networkServer: {
+    title: 'This snippet works only in your own network',
+    body: fmt('It loads the script from {host}, which visitors from the internet cannot reach. Give this server a public address with SUPERMETRY_BASE_URL first, then copy the new snippet.', (host: string) => ({ host })),
+  },
   refusedHosts: {
     title: 'Refused events',
     body: 'In the last 24 hours, this server refused events from these hosts because they are not in the allowed domains.',
@@ -166,7 +176,8 @@ export const uiFlows = {
     removeBody: 'They lose access to all projects now. You can invite them again.',
     removeConfirm: 'Remove member',
     removed: fmt('{name} was removed.', (name: string) => ({ name })),
-    empty: 'Only you so far. Invite teammates from Invitations.',
+    empty: 'Only you so far.',
+    emptyInvite: 'Invite teammate',
     leaveTitle: 'Leave organization',
     leaveDescription: 'You lose access to its projects right away.',
     leave: 'Leave organization',

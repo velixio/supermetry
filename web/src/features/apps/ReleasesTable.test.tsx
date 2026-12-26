@@ -52,6 +52,16 @@ describe('ReleasesTable', () => {
     expect(href).toBe('/app/acme/desk/releases/1.1.0?period=30d')
   })
 
+  it('leads to the setup when there is no release, unless a filter is set', async () => {
+    privateRequest.mockResolvedValue({ releases: [] })
+    renderWithQuery(<ReleasesTable org="acme" site="desk" siteId={7} timezone="UTC" search={{ period: '30d' }} onSearch={vi.fn()} />)
+    expect(await screen.findByRole('link', { name: 'Open the setup steps' })).toHaveAttribute('href', '/app/acme/desk/settings/installation')
+    cleanup()
+    renderWithQuery(<ReleasesTable org="acme" site="desk" siteId={7} timezone="UTC" search={{ period: '30d', platform: 'linux' }} onSearch={vi.fn()} />)
+    expect(await screen.findByText('No releases reported in this period.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Open the setup steps' })).not.toBeInTheDocument()
+  })
+
   it('compares two ticked releases', async () => {
     renderWithQuery(<ReleasesTable org="acme" site="desk" siteId={7} timezone="UTC" search={{ period: '30d' }} onSearch={vi.fn()} />)
     await screen.findByText('1.2.0')

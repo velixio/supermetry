@@ -11,12 +11,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { fmt } from '@/lib/format'
 import { appsMoreReleases as t } from '@/messages/appsMoreReleases'
 
+import { AppListEmpty } from './AppEmptyState'
 import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
 import { useAppReleases } from './api'
 import { dayInZone, formatRate } from './format'
 import { CutName } from './ReleaseName'
-import type { AppSearch } from './search'
+import { hasAppFilters, type AppSearch } from './search'
 
 export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }: {
   org: string; site: string; siteId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void
@@ -40,7 +41,7 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
       {(releases.data?.releases.length ?? 0) > 1 ? <p className="text-sm text-muted-foreground">{t.table.compareHint}</p> : null}
       {releases.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {releases.isError ? <ErrorState level="page" detail={releases.error.message} onRetry={() => void releases.refetch()} /> : null}
-      {releases.data && releases.data.releases.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.table.empty}</p> : null}
+      {releases.data && releases.data.releases.length === 0 ? <AppListEmpty text={t.table.empty} org={org} site={site} filtered={hasAppFilters(search)} /> : null}
       {releases.data?.releases.length ? <OtherZone timeZone={timezone} /> : null}
       {releases.data && releases.data.releases.length > 0 ? (
         <Table>

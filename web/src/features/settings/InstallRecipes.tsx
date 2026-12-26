@@ -170,7 +170,7 @@ export function InstallRecipes({ publicId, snippet, allowedHosts, verify, troubl
       <h2 id="install-recipes-title" className="text-lg font-semibold">{pagesSettingsInstall.recipes.title}</h2>
       <p className="text-sm text-muted-foreground">{pagesSettingsInstall.recipes.description}</p>
       <Tabs defaultValue="html" className="min-w-0">
-        <TabsList aria-label={pagesSettingsInstall.recipes.methodLabel} className="h-auto max-w-full flex-wrap justify-start">
+        <TabsList aria-label={pagesSettingsInstall.recipes.methodLabel} className="group-data-[orientation=horizontal]/tabs:h-auto max-w-full flex-wrap justify-start">
           {groups.flatMap((group) => group.items).map((recipe) => (
             <TabsTrigger key={recipe.id} value={recipe.id} className="max-sm:h-11 px-3">{recipe.label}</TabsTrigger>
           ))}
@@ -219,7 +219,7 @@ export function AdBlockerSetup({ publicId, snippet, managed }: { publicId: strin
         <li className="flex min-w-0 flex-col gap-2 text-sm">
           <p className="font-medium">{m.stepAddProxy(++step)}</p>
           <Tabs defaultValue={recipes[0]?.id} className="min-w-0">
-            <TabsList aria-label={m.proxyServerLabel} className="h-auto max-w-full flex-wrap justify-start">
+            <TabsList aria-label={m.proxyServerLabel} className="group-data-[orientation=horizontal]/tabs:h-auto max-w-full flex-wrap justify-start">
               {recipes.map((recipe) => <TabsTrigger key={recipe.id} value={recipe.id} className="max-sm:h-11 px-3">{recipe.label}</TabsTrigger>)}
             </TabsList>
             {recipes.map((recipe) => (
