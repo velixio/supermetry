@@ -2,11 +2,11 @@ package api
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 
 	"supermetry/internal/ingest"
 	"supermetry/internal/replay"
+	"supermetry/internal/staticfile"
 )
 
 // Neutral intake paths give every site its own URLs under /e/{site}, so ad
@@ -134,22 +134,13 @@ func neutralRequest(r *http.Request, site, legacyPath string) *http.Request {
 // recorderHandler serves the replay recorder script (/replay.js and its
 // neutral alias).
 func recorderHandler(enabled bool) http.Handler {
+	if !enabled {
+		return http.NotFoundHandler()
+	}
+	asset := staticfile.New(replay.ReplayJS())
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-		if !enabled {
-			http.NotFound(w, request)
-			return
-		}
-		body, etag := replay.ReplayJS()
 		w.Header().Set("Content-Type", "application/javascript")
 		w.Header().Set("Cache-Control", "public, max-age=86400")
-		w.Header().Set("ETag", etag)
-		if request.Header.Get("If-None-Match") == etag {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		if request.Method != http.MethodHead {
-			_, _ = w.Write(body)
-		}
+		asset.Serve(w, request, "replay.js", false)
 	})
 }

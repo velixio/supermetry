@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -15,9 +16,11 @@ import (
 	"supermetry/internal/privacy"
 	"supermetry/internal/replay"
 	"supermetry/internal/sites"
+	"supermetry/internal/staticfile"
 )
 
-const maxSiteScriptCacheEntries = 10_000
+// Each entry holds the script twice, plain and compressed, together about 12 KB.
+const maxSiteScriptCacheEntries = 1024
 
 // Script is a generated tracker asset and its strong validator.
 type Script struct {
@@ -113,48 +116,49 @@ func moduleNames(codes string) (string, bool) {
 	return strings.Join(names, ","), true
 }
 
-func buildModuleScript(names string, settings sites.TrackerSettings, replaySettings replay.SiteSettings) (Script, bool) {
+// Only the 15 ordered combinations of distinct modules can enter this cache.
+// Check the site's permissions before looking up a shared file.
+var moduleFiles sync.Map
+
+func buildModuleScript(names string, settings sites.TrackerSettings, replaySettings replay.SiteSettings) (*staticfile.File, bool) {
 	var parts [][]byte
 	seen := make(map[string]bool, 3)
 	for _, name := range strings.Split(names, ",") {
 		if seen[name] {
-			return Script{}, false
+			return nil, false
 		}
 		seen[name] = true
 		var source []byte
 		switch name {
 		case "vitals":
 			if !settings.Vitals {
-				return Script{}, false
+				return nil, false
 			}
 			source = vitalsScript
 		case "heatmap":
 			if !settings.Clicks {
-				return Script{}, false
+				return nil, false
 			}
 			source = heatmapScript
 		case "replay":
 			if !replaySettings.Enabled {
-				return Script{}, false
+				return nil, false
 			}
 			source = replayScript
 		default:
-			return Script{}, false
+			return nil, false
 		}
 		parts = append(parts, source)
 	}
 	if len(parts) == 0 {
-		return Script{}, false
+		return nil, false
 	}
-	body := make([]byte, 0)
-	for index, part := range parts {
-		if index != 0 {
-			body = append(body, ';')
-		}
-		body = append(body, part...)
+	if cached, ok := moduleFiles.Load(names); ok {
+		return cached.(*staticfile.File), true
 	}
-	digest := sha256.Sum256(body)
-	return Script{Body: body, ETag: `"` + hex.EncodeToString(digest[:])[:16] + `"`}, true
+	body := bytes.Join(parts, []byte(";"))
+	asset, _ := moduleFiles.LoadOrStore(strings.Clone(names), staticfile.New(body, ""))
+	return asset.(*staticfile.File), true
 }
 
 const defaultEventPath = "/api/public/v1/events"
@@ -305,19 +309,18 @@ func SiteHandler(registry sites.Registry, replayEnvs ...config.ReplayEnv) http.H
 // SiteHandlerWithPolicy exposes the effective instance/project identity gate.
 // Server admission remains authoritative when an older script is cached.
 func SiteHandlerWithPolicy(registry sites.Registry, replayEnv config.ReplayEnv, mode privacy.Mode) http.Handler {
-	var cache sync.Map
-	var cacheEntries atomic.Int64
+	cache := make(map[siteScriptCacheKey]*staticfile.File)
+	var order [maxSiteScriptCacheEntries]siteScriptCacheKey
+	var next int
 	var buildMu sync.Mutex
 
-	load := func(key siteScriptCacheKey, replaySettings replay.SiteSettings) Script {
-		if cached, ok := cache.Load(key); ok {
-			return cached.(Script)
-		}
+	load := func(key siteScriptCacheKey, replaySettings replay.SiteSettings) *staticfile.File {
 		buildMu.Lock()
 		defer buildMu.Unlock()
-		if cached, ok := cache.Load(key); ok {
-			return cached.(Script)
+		if cached := cache[key]; cached != nil {
+			return cached
 		}
+		key.publicID = strings.Clone(key.publicID)
 		built := siteScriptBuilder(key.publicID, key.settings, replaySettings, key.full)
 		identityPrelude := `(d=>{d.tracking=` + strconv.Quote(key.mode.String()) + `;`
 		if !key.profilesEnabled {
@@ -325,15 +328,12 @@ func SiteHandlerWithPolicy(registry sites.Registry, replayEnv config.ReplayEnv, 
 		}
 		identityPrelude += `})(document.currentScript.dataset);` + "\n"
 		built.Body = append([]byte(identityPrelude), built.Body...)
-		digest := sha256.Sum256(built.Body)
-		built.ETag = `"` + hex.EncodeToString(digest[:])[:16] + `"`
-		if cacheEntries.Load() >= maxSiteScriptCacheEntries {
-			cache.Clear()
-			cacheEntries.Store(0)
-		}
-		cache.Store(key, built)
-		cacheEntries.Add(1)
-		return built
+		asset := staticfile.New(built.Body, "")
+		delete(cache, order[next])
+		order[next] = key
+		next = (next + 1) % len(order)
+		cache[key] = asset
+		return asset
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -390,18 +390,10 @@ func SiteHandlerWithPolicy(registry sites.Registry, replayEnv config.ReplayEnv, 
 	})
 }
 
-func serveScript(w http.ResponseWriter, request *http.Request, generated Script) {
+func serveScript(w http.ResponseWriter, request *http.Request, generated *staticfile.File) {
 	w.Header().Set("Content-Type", "application/javascript")
 	w.Header().Set("Cache-Control", "public, max-age=60")
-	w.Header().Set("ETag", generated.ETag)
-	if request.Header.Get("If-None-Match") == generated.ETag {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	w.Header().Set("Content-Length", strconv.Itoa(len(generated.Body)))
-	if request.Method != http.MethodHead {
-		_, _ = w.Write(generated.Body)
-	}
+	generated.Serve(w, request, "script.js", false)
 }
 
 func validPublicID(publicID string) bool {

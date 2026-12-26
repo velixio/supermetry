@@ -286,7 +286,7 @@ func NewRouter(deps Deps) http.Handler {
 			mux.Handle("GET "+path.Dir(deps.Config.TrackerPath)+"/", tracker.SiteHandlerWithPolicy(deps.Sites, deps.Config.Replay, deps.Config.Tracking.Mode))
 		}
 	}
-	mux.Handle("GET /replay.js", recorderHandler(deps.Config.Replay.Enabled))
+	mux.Handle("GET /replay.js", neutral.recorder)
 	mux.HandleFunc("GET /api/public/openapi.json", serveOpenAPI)
 	if deps.UI != nil {
 		// Least specific pattern: API, intake, tracker and ops routes above take precedence.

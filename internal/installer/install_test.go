@@ -181,7 +181,7 @@ func TestRunDockerUsesRequestedImageSource(t *testing.T) {
 			volumeUsers,
 			"docker ps --all --filter label=com.docker.compose.project=supermetry --format {{.Names}}",
 			"docker volume ls --filter label=com.docker.compose.project=supermetry --format {{.Name}}",
-			"docker pull ghcr.io/velixio/supermetry:v1.2.3",
+			"docker pull ghcr.io/velixio/supermetry:1.2.3",
 			volumeUsers,
 			"docker compose --project-directory /srv/supermetry pull",
 			"docker compose --project-directory /srv/supermetry up -d",
@@ -614,5 +614,27 @@ func TestRunExistingEnvDeclinedStopsInstallation(t *testing.T) {
 	}
 	if strings.Contains(output.String(), "Open https://analytics.supermetry.com/app") {
 		t.Fatalf("installer reported completion after replacement was declined:\n%s", output.String())
+	}
+}
+
+func TestReleaseVersionForms(t *testing.T) {
+	for _, tc := range []struct{ mode, image, want string }{
+		{"binary", "", "/opt/supermetry/versions/0.2.1/supermetry"},
+		{"docker", "download", "docker pull ghcr.io/velixio/supermetry:0.2.1"},
+		{"docker", "build", "/archive/refs/tags/v0.2.1.tar.gz"},
+	} {
+		for _, version := range []string{"0.2.1", "v0.2.1"} {
+			t.Run(tc.mode+tc.image+version, func(t *testing.T) {
+				opts := upgradeOptions()
+				opts.DryRun, opts.Mode, opts.Image, opts.Version, opts.Dir = true, tc.mode, tc.image, version, "/srv/supermetry"
+				host := newFakeHost()
+				if err := Run(t.Context(), opts, NewPrompter(strings.NewReader(""), &host.output), host.system(true)); err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(host.output.String(), tc.want) {
+					t.Errorf("missing %q in plan", tc.want)
+				}
+			})
+		}
 	}
 }

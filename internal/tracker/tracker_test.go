@@ -213,3 +213,41 @@ func TestMinifiedFullTrackerGzipSize(t *testing.T) {
 		t.Fatalf("gzipped full tracker = %d bytes, want at most %d bytes", got, budget)
 	}
 }
+
+func TestServedScriptGzipSizes(t *testing.T) {
+	off := false
+	generated := SiteHandler(scriptRegistry{
+		"abc123def456": {PublicID: "abc123def456"},
+		"abc123def457": {PublicID: "abc123def457", Tracker: sites.TrackerSettingsInput{
+			Outbound: &off, Downloads: &off, Forms: &off, Vitals: &off, NotFound: &off,
+		}},
+	})
+	for _, tc := range []struct {
+		handler http.Handler
+		path    string
+	}{
+		{Handler(), "/js/script.js"},
+		{FullHandler(), "/js/script.full.js"},
+		{generated, "/js/abc123def456.js"},
+		{generated, "/js/abc123def457.js"},
+		{generated, "/js/abc123def456.js?full=1"},
+		{generated, "/js/abc123def456.js?m=v"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			raw := httptest.NewRecorder()
+			tc.handler.ServeHTTP(raw, httptest.NewRequest("GET", tc.path, nil))
+			req := httptest.NewRequest("GET", tc.path, nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			rr := httptest.NewRecorder()
+			tc.handler.ServeHTTP(rr, req)
+			var want bytes.Buffer
+			z, _ := gzip.NewWriterLevel(&want, gzip.BestCompression)
+			z.Write(raw.Body.Bytes())
+			z.Close()
+			if rr.Code != 200 || rr.Header().Get("Content-Encoding") != "gzip" || !bytes.Equal(rr.Body.Bytes(), want.Bytes()) {
+				t.Fatal("response differs from best gzip of original script")
+			}
+			t.Logf("%d bytes gzip", rr.Body.Len())
+		})
+	}
+}

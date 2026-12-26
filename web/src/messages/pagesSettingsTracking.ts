@@ -62,12 +62,12 @@ export const pagesSettingsTracking = {
     options: {
       full: {
         title: 'Full script (recommended)',
-        size: '~2.3 KB',
+        size: '~3.6 KB (gzip)',
         collects: 'Everything in core, plus outbound links, file downloads, 404 pages, data-supermetry-event clicks, Web Vitals and heatmap clicks.',
       },
       core: {
         title: 'Core script',
-        size: 'under 1 KB',
+        size: '~1.25 KB (gzip)',
         collects: 'Pageviews (including single-page apps), scroll depth, engagement time, supermetry.track() events, revenue and supermetry.identify().',
       },
     },
@@ -103,7 +103,7 @@ export const pagesSettingsTracking = {
     scriptUrl: 'Script URL',
     copyScriptUrl: 'Copy script URL',
     copyManual: 'Select the URL and press Ctrl+C to copy',
-    coreNote: 'Turning every extension off serves the 1 KB core script, without custom-event tags',
+    coreNote: 'Turning every extension off serves the 1.4 KB core script, without custom-event tags',
     cacheNote: 'Changes can take up to 60 seconds to reach cached scripts.',
     save: 'Save tracking settings',
     loadFailed: 'Tracking settings could not be loaded',

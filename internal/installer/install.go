@@ -108,6 +108,14 @@ func DefaultSystem() System {
 	return sys
 }
 
+// Release artifacts and image tags omit v. dockerSource adds it for Git tags.
+func releaseNumber(version string) string {
+	if len(version) > 1 && version[0] == 'v' && version[1] >= '0' && version[1] <= '9' {
+		return version[1:]
+	}
+	return version
+}
+
 // Run performs an interactive or unattended installation.
 func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 	sys = withSystemDefaults(sys)
@@ -134,6 +142,7 @@ func Run(ctx context.Context, opts Options, p *Prompter, sys System) error {
 			}
 		}
 	}
+	opts.Version = releaseNumber(opts.Version)
 	if opts.Mode != "binary" && opts.Mode != "docker" {
 		return fmt.Errorf("--mode must be binary or docker")
 	}
