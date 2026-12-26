@@ -1,20 +1,41 @@
-package ingest
+package dict
 
 import (
 	"strings"
 	"sync"
 	"time"
-
-	"supermetry/internal/dict"
 )
 
-// OtherValue replaces values past the per-site, per-day distinct limit.
-const OtherValue = "Other"
+const (
+	dailyValues        = 10_000
+	dailyCompactValues = 200 // versions, languages and hostnames
+)
+
+// DailyLimit bounds the different values that one site can add per local day and kind,
+// for web and app projects alike.
+type DailyLimit struct{ values, compact *valueCap }
+
+// NewDailyLimit builds a DailyLimit. A limit above zero replaces the one of every kind.
+func NewDailyLimit(limit int) *DailyLimit {
+	if limit > 0 {
+		return &DailyLimit{newValueCap(limit), newValueCap(limit)}
+	}
+	return &DailyLimit{newValueCap(dailyValues), newValueCap(dailyCompactValues)}
+}
+
+// Admit returns value, or OtherValue once the site has used up its limit for the day.
+func (l *DailyLimit) Admit(site int32, localDay time.Time, kind Kind, value string) string {
+	switch kind {
+	case BrowserVersion, OSVersion, Language, Hostname:
+		return l.compact.Admit(site, localDay, kind, value)
+	}
+	return l.values.Admit(site, localDay, kind, value)
+}
 
 type capKey struct {
 	site int32
 	day  int32
-	kind dict.Kind
+	kind Kind
 }
 
 // valueCap bounds distinct dimension values per site, local day and kind in
@@ -31,7 +52,7 @@ func newValueCap(limit int) *valueCap {
 }
 
 // Admit returns value, or OtherValue once limit other values were admitted.
-func (c *valueCap) Admit(site int32, localDay time.Time, kind dict.Kind, value string) string {
+func (c *valueCap) Admit(site int32, localDay time.Time, kind Kind, value string) string {
 	if value == "" {
 		return ""
 	}

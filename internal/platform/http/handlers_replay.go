@@ -420,16 +420,20 @@ func (h *handler) putReplaySettings(w http.ResponseWriter, r *http.Request) {
 	}
 	encoded, _ := json.Marshal(in)
 	err = h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
-		stored, err := store.SetSiteReplaySettings(r.Context(), tx, site.OrgID, site.ID, encoded)
+		before, after, err := store.SetSiteReplaySettings(r.Context(), tx, site.OrgID, site.ID, encoded)
 		if err != nil {
 			return err
 		}
-		return replay.AuditSettings(r.Context(), tx, principal, site.ID, stored, in)
+		if in, err = coresites.ParseReplaySiteInput(after); err != nil {
+			return err
+		}
+		return replay.AuditSettings(r.Context(), tx, principal, site.ID, before, in)
 	})
 	if err != nil {
 		serviceError(w, err)
 		return
 	}
+	in.OrgRetentionCapDays = orgCap
 	if h.deps.ReplayRefresh != nil {
 		if err := h.deps.ReplayRefresh(); err != nil {
 			serviceError(w, err)

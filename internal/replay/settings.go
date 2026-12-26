@@ -21,6 +21,10 @@ const (
 	replayS3SecretInfo   = "supermetry/replay-s3/v1"
 )
 
+// ConsentNever is the consent setting of a project that is not recorded, whatever the
+// visitor allows. ResolveSite reports such a project as switched off.
+const ConsentNever = "never"
+
 type Value[T any] struct {
 	V           T      `json:"value"`
 	Locked      bool   `json:"locked"`
@@ -115,6 +119,15 @@ func ResolveSite(env config.ReplayEnv, in sites.ReplaySiteInput) SiteSettings {
 	settings.Triggers.Manual = pick(in.Triggers.Manual, settings.Triggers.Manual)
 	if in.Consent != nil {
 		settings.Consent = *in.Consent
+	}
+	if settings.Consent == ConsentNever {
+		settings.Enabled = false
+		settings.Restrictions = append(settings.Restrictions, "project_consent_never")
+	}
+	// Triggers do not go beyond the sample rate, so nobody is recorded at 0.
+	if settings.SampleRate.V <= 0 {
+		settings.Enabled = false
+		settings.Restrictions = append(settings.Restrictions, "sample_rate_zero")
 	}
 	return settings
 }

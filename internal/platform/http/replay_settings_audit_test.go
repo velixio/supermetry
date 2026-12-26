@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"supermetry/internal/config"
+	platformhttp "supermetry/internal/platform/http"
 )
 
 func TestReplaySettingsChangesAreAudited(t *testing.T) {
@@ -69,7 +70,7 @@ func TestReplaySettingsChangesAreAudited(t *testing.T) {
 	put("viewer", `{"enabled":false}`, http.StatusForbidden)
 	entries(first)
 
-	put("owner", `{"enabled":true,"sample_rate":25,"retention_days":7,"consent":"always","quota_bytes":1048576,"triggers":{"manual":false,"url_patterns":["/shop/*"]}}`, http.StatusOK)
+	put("owner", `{"enabled":true,"mask":false,"sample_rate":25,"retention_days":7,"consent":"always","quota_bytes":1048576,"triggers":{"manual":false,"url_patterns":["/shop/*"]}}`, http.StatusOK)
 	second := `{"new": false, "old": true, "setting": "mask"}, {"new": 7, "old": 30, "setting": "retention_days"}`
 	entries(first, second)
 
@@ -90,6 +91,46 @@ func TestReplaySettingsChangesAreAudited(t *testing.T) {
 		t.Fatalf("settings changed without an entry: %s, before %s", after, before)
 	}
 	entries(first, second)
+}
+
+// The dashboard leaves out what a rule limits. The project keeps these values, so the entry does
+// not name them.
+func TestAuditedReplaySettingsUnderARule(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	put := func(body string) {
+		t.Helper()
+		if response := f.request(t, "owner", http.MethodPut, fmt.Sprintf("/api/private/sites/%d/replay-settings", f.siteID), body); response.Code != http.StatusOK {
+			t.Fatalf("PUT %s = %d %s", body, response.Code, response.Body.String())
+		}
+	}
+	last := func() (entries int, changes string) {
+		t.Helper()
+		if err := f.pool.Pool.QueryRow(ctx, `
+			select count(*), coalesce((array_agg(metadata->>'changes' order by id desc))[1], '')
+			from audit_log where action='site.replay_settings_changed'`).Scan(&entries, &changes); err != nil {
+			t.Fatal(err)
+		}
+		return entries, changes
+	}
+	put(`{"enabled":true,"mask":true,"sample_rate":80,"retention_days":90,"quota_bytes":5000}`)
+
+	mask, rate, retention, quota := true, 20, 30, int64(1000)
+	f.deps.ReplayEnv = config.ReplayEnv{Enabled: true, Mask: &mask, SampleRate: &rate, Retention: &retention, QuotaBytes: &quota}
+	f.handler = platformhttp.New(f.deps)
+	put(`{"enabled":true,"consent":"always"}`)
+	if entries, changes := last(); entries != 2 || changes != `[{"new": "always", "old": "auto", "setting": "consent"}]` {
+		t.Fatalf("%d entries, the last one: %s", entries, changes)
+	}
+	put(`{"enabled":true,"consent":"always"}`)
+	if entries, changes := last(); entries != 2 {
+		t.Fatalf("a save without a change wrote %s", changes)
+	}
+	// A value below the limit is a change of the project.
+	put(`{"enabled":true,"consent":"always","sample_rate":10}`)
+	if entries, changes := last(); entries != 3 || changes != `[{"new": 10, "old": 80, "setting": "sample_rate"}]` {
+		t.Fatalf("%d entries, the last one: %s", entries, changes)
+	}
 }
 
 func TestUnreadableReplaySettingsCanBeReplaced(t *testing.T) {

@@ -174,6 +174,10 @@ func (h *cssHandler) ServeHTTP(response http.ResponseWriter, request *http.Reque
 		h.drop(response, http.StatusServiceUnavailable)
 		return
 	}
+	if !cssStillAllowed(request.Context()) {
+		response.WriteHeader(http.StatusForbidden)
+		return
+	}
 	stored, err := h.store.PutIfAbsent(request.Context(), key, bytes.NewReader(compressed))
 	if err != nil {
 		if request.Context().Err() == nil { // else the client went away

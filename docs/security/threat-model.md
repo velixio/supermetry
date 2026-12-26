@@ -60,7 +60,7 @@ How to read the tables:
 | Events more than 24 h late are dropped; events more than 5 min in the future are clamped | `internal/ingest/handler.go:163-174` |
 | Bot filter: headless and crawler user agents, empty UA, and a referrer-spam domain list matched on the host and every parent domain (static, embedded at build time) | `internal/enrich/bot.go:31-32,47-75`, `internal/enrich/lists/` |
 | Per-site exclusions by IP/CIDR, path and country, applied before storage | `internal/ingest/handler.go:194-229`, `internal/sites/exclusions.go` |
-| Per-site, per-day cardinality cap: 10,000 distinct values per dimension (200 for versions, language, hostname); the rest become `Other` | `internal/ingest/handler.go:511-529`, `internal/ingest/valuecap.go` |
+| Per-project, per-day cardinality cap, for web and app projects: 10,000 distinct values per dimension (200 for versions, language, hostname); the rest become `Other` | `internal/dict/daily.go` |
 | Privacy signals (GPC/DNT) honoured when the site enables it | `internal/ingest/handler.go:123-127` |
 | Raw IP is used only for the rate key, geo and the salted visitor hash, not persisted | `internal/ingest/handler.go:286`, `internal/clientip/clientip.go:1-3` |
 | Counters on `/metrics` and the Data health page | `internal/health/health.go`, `internal/api/metrics.go` |

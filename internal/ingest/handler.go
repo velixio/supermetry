@@ -31,9 +31,9 @@ import (
 )
 
 const (
-	previousSaltWindow             = 30 * time.Minute
-	defaultDimensionCardinalityCap = 10_000
-	defaultCompactCardinalityCap   = 200
+	previousSaltWindow = 30 * time.Minute
+	// OtherValue replaces values past the per-site, per-day distinct limit.
+	OtherValue = dict.OtherValue
 )
 
 // Bots counts filtered requests by enrich.BotReason. Index zero is unused.
@@ -77,9 +77,8 @@ type Handler struct {
 	// shared by every dictionary kind. Zero uses 10,000 for previously
 	// unbounded kinds and retains 200 for version, language and hostname.
 	DimensionCardinalityLimit int
-	capsOnce                  sync.Once
-	caps                      *valueCap
-	compactCaps               *valueCap
+	dailyOnce                 sync.Once
+	daily                     *dict.DailyLimit
 	ProfileTombstones         interface {
 		Contains(siteID int32, externalID string) bool
 	}
@@ -572,26 +571,6 @@ func (h *Handler) buildEvent(
 	}, hit, nil
 }
 
-func (h *Handler) capValue(siteID int32, localDay time.Time, kind dict.Kind, value string) string {
-	h.capsOnce.Do(func() {
-		limit := h.DimensionCardinalityLimit
-		compactLimit := defaultCompactCardinalityCap
-		if limit <= 0 {
-			limit = defaultDimensionCardinalityCap
-		} else {
-			compactLimit = limit
-		}
-		h.caps = newValueCap(limit)
-		h.compactCaps = newValueCap(compactLimit)
-	})
-	caps := h.caps
-	switch kind {
-	case dict.BrowserVersion, dict.OSVersion, dict.Language, dict.Hostname:
-		caps = h.compactCaps
-	}
-	return caps.Admit(siteID, localDay, kind, value)
-}
-
 func multiHost(site sites.Site) bool {
 	if len(site.AllowedHosts) > 1 {
 		return true
@@ -609,7 +588,8 @@ func (h *Handler) dimensionID(ctx context.Context, siteID int32, localDay time.T
 		return 0, nil
 	}
 	original := value
-	value = h.capValue(siteID, localDay, kind, value)
+	h.dailyOnce.Do(func() { h.daily = dict.NewDailyLimit(h.DimensionCardinalityLimit) })
+	value = h.daily.Admit(siteID, localDay, kind, value)
 	ids, err := h.Dict.IDsForSite(ctx, siteID, kind, []string{value})
 	if err != nil {
 		return 0, err
