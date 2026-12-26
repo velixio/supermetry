@@ -700,7 +700,7 @@ func realtimeResponse(ctx context.Context, store session.Store, minutes realtime
 		response.Cities[index] = RealtimeLocation{Label: dictLabel(dictionary, dict.City, value.ID), CountryCode: value.CountryCode, Visitors: int64(value.Visitors)}
 	}
 	for index, value := range snapshot.Devices {
-		response.Devices[index] = RealtimeLabel{Label: deviceLabel(int16(value.ID)), Visitors: int64(value.Visitors)}
+		response.Devices[index] = RealtimeLabel{Label: realtime.DeviceLabel(int16(value.ID)), Visitors: int64(value.Visitors)}
 	}
 	for index, value := range snapshot.Browsers {
 		response.Browsers[index] = RealtimeLabel{Label: dictLabel(dictionary, dict.Browser, value.ID), Visitors: int64(value.Visitors)}
@@ -721,7 +721,7 @@ func realtimeResponse(ctx context.Context, store session.Store, minutes realtime
 		}
 		response.RecentActivity[index] = RecentActivity{
 			Kind: kind, Page: dictLabel(dictionary, dict.Path, value.PathID), EventName: dictLabel(dictionary, dict.EventName, value.NameID),
-			CountryCode: value.CountryCode, City: dictLabel(dictionary, dict.City, value.CityID), Device: deviceLabel(value.Device),
+			CountryCode: value.CountryCode, City: dictLabel(dictionary, dict.City, value.CityID), Device: realtime.DeviceLabel(value.Device),
 			Browser: dictLabel(dictionary, dict.Browser, value.BrowserID), Source: dictLabel(dictionary, dict.Source, value.SourceID), Timestamp: value.Timestamp,
 		}
 	}
@@ -733,19 +733,6 @@ func dictLabel(dictionary dictionaryResolver, kind dict.Kind, id int32) string {
 		return ""
 	}
 	return realtimeLabel(dictionary, kind, strconv.FormatInt(int64(id), 10))
-}
-
-func deviceLabel(device int16) string {
-	switch device {
-	case 0:
-		return "Desktop"
-	case 1:
-		return "Mobile"
-	case 2:
-		return "Tablet"
-	default:
-		return "Unknown"
-	}
 }
 
 func realtimeLabel(dictionary dictionaryResolver, kind dict.Kind, encoded string) string {

@@ -4,7 +4,7 @@ import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
 import { apiProblem, type ApiProblem } from '@/lib/apiProblem'
 
-import { refusePoll, settlePoll, usePollingNeeded } from './liveConnection'
+import { livePageStaleMs, pageIsLive, refusePoll, settlePoll, usePollingNeeded } from './liveConnection'
 import { liveSummaryKey } from './liveSummaryKey'
 import { realtimePageKey } from './realtimePageKey'
 import { dataErrors } from '@/messages/dataErrors'
@@ -42,7 +42,7 @@ export function useRealtimePage(siteId: number) {
       }, requestedAt))
       return settlePoll('page', siteId, data, requestedAt)
     },
-    staleTime: 5_000,
+    staleTime: () => pageIsLive(siteId) ? livePageStaleMs : 5_000,
     refetchInterval: () => document.hidden || !polling ? false : 5_000,
     refetchIntervalInBackground: false,
   })

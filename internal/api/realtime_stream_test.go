@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -263,7 +264,11 @@ func TestRealtimeStreamDeliversFramesForSeveralSites(t *testing.T) {
 	if delta.data["active_visitors"] != 1.0 || delta.id == "" {
 		t.Fatalf("delta=%+v", delta)
 	}
+	// The lists that come at most every five seconds were not due with the pageview.
 	rig.advance(15 * time.Second)
+	if lists := stream.want("delta"); delta.data["top_entry_pages"] != nil || len(lists.data["top_entry_pages"].([]any)) != 1 || lists.data["active_visitors"] != nil {
+		t.Fatalf("delta=%v, then %v", delta.data, lists.data)
+	}
 	if beat, err := stream.next(); err != nil || beat.event != "heartbeat" {
 		t.Fatalf("frame=%+v err=%v, want a heartbeat", beat, err)
 	}
@@ -273,6 +278,47 @@ func TestRealtimeStreamDeliversFramesForSeveralSites(t *testing.T) {
 	rig.advance(time.Second)
 	if got := resumed.want("snapshot"); got.data["active_visitors"] != 1.0 || len(got.data["recent_activity"].([]any)) != 1 {
 		t.Fatalf("resumed snapshot=%v", got.data)
+	}
+}
+
+// The page shows the frames in the place of the polled answer, so they must agree.
+func TestRealtimeStreamHasAllOfThePolledAnswer(t *testing.T) {
+	rig := newStreamRig(t, rigOptions{auth: api.StaticKey("test-key"), sites: streamTestSites, mode: privacy.Identified})
+	now := rig.clock()
+	for i := range 60 {
+		hit := session.Hit{SiteID: 1, TS: now, VisitorID: int64(i%17 + 1), Kind: int16(i % 2), PathID: int32(i%12 + 1), Country: "FR", Region: int32(i%3 + 1), City: int32(i%4 + 1),
+			Device: int16(i % 4), Browser: int32(i%5 + 1), OS: int32(i%3 + 1), Source: int32(i % 6)}
+		visit := rig.store.Touch(hit)
+		rig.store.RecordActivity(session.Activity{SiteID: 1, Timestamp: now, VisitorID: visit.VisitorID, Kind: hit.Kind, PathID: hit.PathID, NameID: int32(i%7 + 1), Country: "FR",
+			CityID: hit.City, Device: hit.Device, BrowserID: hit.Browser, SourceID: hit.Source})
+	}
+	stream := rig.connect("site_id=1", bearer())
+	rig.advance(time.Second)
+	frame := stream.want("snapshot").data
+	request, err := http.NewRequest(http.MethodGet, rig.server.URL+"/api/private/realtime?site_id=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer test-key")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var polled map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&polled); err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, %v", response.StatusCode, err)
+	}
+	for _, item := range frame["recent_activity"].([]any) {
+		delete(item.(map[string]any), "seconds_ago")
+	}
+	for field, want := range polled {
+		if list, ok := want.([]any); ok && len(list) == 0 {
+			t.Errorf("%s is empty, so the test shows nothing", field)
+		}
+		if !reflect.DeepEqual(frame[field], want) {
+			t.Errorf("%s=%v, want %v", field, frame[field], want)
+		}
 	}
 }
 

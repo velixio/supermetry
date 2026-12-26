@@ -2,14 +2,14 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
 
-import { accessLost, lastPoll, type PollKind } from '../liveConnection'
+import { accessLost, lastPoll, livePageStaleMs, setPageLive, type PollKind } from '../liveConnection'
 import { liveSummaryKey } from '../liveSummaryKey'
 import { realtimePageKey } from '../realtimePageKey'
 import { mergeFrame, type Frame, type SiteState } from './frames'
 
 type Page = components['schemas']['RealtimeResponse']
 
-/** The page's other breakdowns and the feed's details are fetched when something changed, at most this often. */
+/** What the frames of an older server lack is fetched when something changed, at most this often. */
 export const detailsEveryMs = 5_000
 
 /** Lets the frames of one update cause one request. */
@@ -19,11 +19,30 @@ const clockChangeMs = 60_000
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
+/** The whole page, unless an older server sent the frames or an older tab passed them on. */
+function wholePage(state: SiteState): Page | undefined {
+  const {
+    active_visitors, visitors_last_30m, pageviews_last_30m, top_pages, countries, visitors_per_minute,
+    top_entry_pages, top_sources, regions, cities, devices, browsers, operating_systems, events, recent_activity,
+  } = state
+  if (
+    pageviews_last_30m === undefined || !top_pages || !countries || !visitors_per_minute || !top_entry_pages || !top_sources
+    || !regions || !cities || !devices || !browsers || !operating_systems || !events || !recent_activity
+  ) return undefined
+  return {
+    active_visitors, visitors_last_30m, pageviews_last_30m, top_pages, countries, visitors_per_minute,
+    top_entry_pages, top_sources, regions, cities, devices, browsers, operating_systems, events, recent_activity,
+  }
+}
+
 /** The fields of a polled query that the stream covers. In anonymous tracking mode that is only the summary. */
 function covered(kind: PollKind, state: SiteState): Partial<Page> {
   const { active_visitors, visitors_last_30m, pageviews_last_30m, top_pages, countries, visitors_per_minute } = state
   const summary = { active_visitors, visitors_last_30m }
-  if (kind === 'summary' || !top_pages || !countries || !visitors_per_minute || pageviews_last_30m === undefined) return summary
+  if (kind === 'summary') return summary
+  const whole = wholePage(state)
+  if (whole) return whole
+  if (!top_pages || !countries || !visitors_per_minute || pageviews_last_30m === undefined) return summary
   return { ...summary, pageviews_last_30m, top_pages, countries, visitors_per_minute }
 }
 
@@ -33,6 +52,7 @@ function covered(kind: PollKind, state: SiteState): Partial<Page> {
  */
 export function createBridge(client: QueryClient, siteId: number) {
   let state: SiteState | undefined
+  let lastUpdate = -Infinity
   // The least difference seen between this tab's clock and the server's time in a frame, which is
   // the clocks' difference plus the shortest delay. So receivedAt() is never before the real time
   // of a frame, and a frame that it places before a poll is certainly older than the answer.
@@ -57,6 +77,7 @@ export function createBridge(client: QueryClient, siteId: number) {
       // A request under way may have started before the change.
       if (query.state.fetchStatus === 'fetching' || document.hidden) return refreshDetails()
       owed = false
+      if (state && wholePage(state) && query.state.status === 'success') return
       void client.refetchQueries({ queryKey: pageKey, exact: true, type: 'active' }).then(() => {
         if (!state || query.state.status !== 'error') return
         owed = true
@@ -73,37 +94,56 @@ export function createBridge(client: QueryClient, siteId: number) {
       const next = mergeFrame(previous, frame)
       if (!next) return false
       const query = pageQuery()
-      // After every connection the page is fetched once: what happened before it was not reported.
-      if (!previous || frame.first || frame.event === 'event' || query?.state.status === 'error') owed = true
+      const whole = wholePage(next) !== undefined
+      // Without the whole page in the frames it is fetched once after every connection: what happened
+      // before it was not reported.
+      // Else only a first answer that is missing: it can still fail, and the next frame can be far away.
+      if (whole) owed = query !== undefined && query.state.status !== 'success'
+      else if (!previous || frame.first || frame.event === 'event' || query?.state.status === 'error') owed = true
       const behind = previous ? Date.parse(previous.at) - Date.parse(next.at) : 0
       // Only possible right after another tab took over: a late frame of the previous leader.
       if (behind > 0 && behind < clockChangeMs) return true
       if (behind > 0) offset = performance.now() - Date.parse(frame.data.at)
       state = next
+      if (next !== previous) lastUpdate = Date.now()
       // Polling finds out when the user may see the site again.
-      if (accessLost(siteId)) return false
+      if (accessLost(siteId)) {
+        setPageLive(undefined)
+        return false
+      }
+      setPageLive(whole ? siteId : undefined)
       if (receivedAt(state.at) >= lastPoll('summary', siteId)) {
         client.setQueryData(liveSummaryKey(siteId), covered('summary', state))
       }
       const page = client.getQueryData<Page>(pageKey)
       if (page && receivedAt(state.at) >= lastPoll('page', siteId)) {
-        const known: Partial<Page> = previous ? covered('page', previous) : page
-        const { visitors_per_minute: _minutes, ...counts } = covered('page', state)
-        owed ||= Object.entries(counts).some(([field, value]) => !same(value, known[field as keyof Page]))
+        if (!whole) {
+          const known: Partial<Page> = previous ? covered('page', previous) : page
+          const { visitors_per_minute: _minutes, ...counts } = covered('page', state)
+          owed ||= Object.entries(counts).some(([field, value]) => !same(value, known[field as keyof Page]))
+        }
         // Keep the age of the last full answer, or the fields the stream lacks would pass for fresh.
-        const updatedAt = client.getQueryState(pageKey)?.dataUpdatedAt
+        const updatedAt = whole ? undefined : client.getQueryState(pageKey)?.dataUpdatedAt
         client.setQueryData<Page>(pageKey, { ...page, ...covered('page', state) }, { updatedAt })
       }
       if (owed) refreshDetails()
+      else clearTimeout(detailsTimer)
       return true
     },
     /** Puts what arrived while a poll was under way over its answer. */
     overlay<T extends object>(kind: PollKind, site: number, data: T, requestedAt: number): T {
-      return site === siteId && state && receivedAt(state.at) >= requestedAt ? { ...data, ...covered(kind, state) } : data
+      if (site !== siteId || !state) return data
+      // performance.now() can stand still during sleep. Resume merging deltas from the fresh answer.
+      if (Date.now() - lastUpdate >= livePageStaleMs) {
+        if (kind === 'page' && wholePage(state)) state = { ...state, ...data }
+        return data
+      }
+      return receivedAt(state.at) >= requestedAt ? { ...data, ...covered(kind, state) } : data
     },
     /** Forgets the stream's state, which goes stale without a connection. */
     reset() {
       state = undefined
+      setPageLive(undefined)
       offset = Infinity
       clearTimeout(detailsTimer)
     },

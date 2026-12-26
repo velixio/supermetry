@@ -151,6 +151,10 @@ type RecentActivity struct {
 	placedAt time.Time
 }
 
+// PlacedAt is when it happened, or when the server got it if the visitor's
+// clock was ahead.
+func (r RecentActivity) PlacedAt() time.Time { return r.placedAt }
+
 type RealtimeSnapshot struct {
 	// ActiveVisitors counts visitors seen in the last LiveWindow (5 min);
 	// VisitorsLast30m counts the whole realtime window.

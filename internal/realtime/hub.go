@@ -20,6 +20,9 @@ const (
 	// SnapshotInterval is how often a watched site is rebuilt and sent in full
 	// even without activity, because live counts also fall as time passes.
 	SnapshotInterval = 30 * time.Second
+	// DetailsInterval is how often a site at most gets the lists that change with
+	// nearly every event but matter less than the counts, see detailLists.
+	DetailsInterval = 5 * time.Second
 	// HeartbeatInterval keeps proxies from closing an idle stream.
 	HeartbeatInterval = 15 * time.Second
 	// RecheckInterval is the longest a stream runs on one access decision.
@@ -99,6 +102,8 @@ type siteStream struct {
 	fullAt   time.Time // when the last full snapshot was published
 	refresh  bool      // rebuild on the next tick even without activity
 	stale    bool      // do not greet subscribers with view until it is rebuilt
+	detailAt time.Time // when the lists of view.details were built
+	detailed bool      // they are as new as the rest of view
 	snapshot []byte    // view encoded in full, on demand
 
 	minutes   []session.MinuteVisitors
@@ -249,8 +254,10 @@ func (h *Hub) tick(now time.Time) {
 	for id, site := range h.sites {
 		full := site.view == nil || now.Sub(site.fullAt) >= SnapshotInterval
 		due := !site.dueAt.IsZero() && !now.Before(site.dueAt)
-		if full || due || site.refresh || h.opts.Source.ActivitySequence(id) != site.seq {
-			queries = append(queries, session.LiveQuery{SiteID: id, After: site.seq})
+		// Half a tick less, because ticks are not exact.
+		details := !h.opts.CountsOnly && (full || now.Sub(site.detailAt) >= DetailsInterval-TickInterval/2)
+		if full || due || site.refresh || details && !site.detailed || h.opts.Source.ActivitySequence(id) != site.seq {
+			queries = append(queries, session.LiveQuery{SiteID: id, After: site.seq, Details: details})
 			builds[id] = build{site: site, full: full}
 			site.refresh = false
 		}
@@ -285,6 +292,9 @@ func (h *Hub) publish(live session.LiveSnapshot, site *siteStream, full bool, no
 	var frames [][]byte
 	var snapshot []byte
 	if previous := site.view; previous != nil {
+		if live.Details == nil {
+			view.details = previous.details
+		}
 		if len(live.New)+live.Missed > 0 && !h.opts.CountsOnly {
 			items := feedItems(live.New[:min(len(live.New), eventItems)], h.opts.Labels, now)
 			frames = append(frames, encodeFrame(h.frameID.Add(1), frameEvent, eventFrame{
@@ -304,6 +314,9 @@ func (h *Hub) publish(live session.LiveSnapshot, site *siteStream, full bool, no
 	site.view, site.seq, site.dueAt, site.stale, site.snapshot = &view, live.Sequence, live.DueAt, false, snapshot
 	if full {
 		site.fullAt = now
+	}
+	if site.detailed = live.Details != nil; site.detailed {
+		site.detailAt = now
 	}
 	for sub := range site.subs {
 		if sub.need[live.SiteID] {

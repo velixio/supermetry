@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Changed
+
+- Realtime: while the live connection is up, the page takes everything from it: also sources, entry pages, regions, cities, devices, browsers, operating systems, events and the details of the activity list. Before, it asked the server for them every 5 seconds. Without the live connection, or with an older server, it asks as before. The frames of `/api/private/realtime/stream` have new optional fields for this. When more than 20 events come within a second, the activity list can miss some of them for up to 30 seconds.
+
 ### Added
 
 - You can now show goal names on individual shared dashboards. Names are hidden by default.
@@ -25,6 +29,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The Where card tells you when all visitor countries are unknown.
 - The German dashboard now consistently calls analytics events “Ereignisse”.
 
+- Open tabs follow the language of the account when it was changed in another tab or on another device, also when it goes back to an earlier one. Before, a tab could keep the wrong language until it was closed.
 - App Monitoring: the chart on the page of an issue shows new events at once. Before, a new error was missing there for up to 10 minutes, until the daily totals were made.
 - Creating the first account of a server also signs the person in, with the same rules as the sign-in page. The answer of the API has the new field `authenticated`. When it is `false`, the account exists and the person signs in as before.
 - Inviting a member: the API returns the invitation’s `id` and an `email` field that says if the email was `sent`, is `not_configured` on this server, or `failed`. When the email failed, the answer now has the link of the invitation, so that it can be passed on another way. Before, it was only an error, although the invitation existed.
@@ -54,6 +59,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Shared dashboards: when the traffic chart has only the current, unfinished period, its dots are drawn whole. Before, they had gaps.
 - Forms of the settings: when the server or a proxy refuses a request because there were too many, the message says in the language of the dashboard how many minutes to wait, if it is a minute or more. Before, the time was missing, or only the number of the error was shown.
 - The audit logs show what an entry is about, where that is known: in an organization the name of the project, member, link, API key or repository, and the project that a goal, link or alert belongs to; in the instance administration for example the versions of an update. Before, there was only a number.
+- App projects: the page of an issue with very many events opens faster. The numbers are the same.
 
 ## v0.2.1 (2026-12-26)
 
