@@ -162,37 +162,22 @@ func refreshMonth(ctx context.Context, tx pgx.Tx, siteIDs []int32, day time.Time
 // RecomputeRollups rebuilds every completed day's additive rollups from the
 // closed-session tier. It is idempotent and does not require retained raw data.
 func RecomputeRollups(ctx context.Context, pool *pgxpool.Pool) (int, error) {
-	rows, err := pool.Query(ctx, `
-select closed.day, array_agg(closed.site_id order by closed.site_id)::int[]
-from day_close closed
-where closed.status='done'
-  and (exists (
-    select 1 from sessions_closed sessions
-    where sessions.site_id=closed.site_id and sessions.day=closed.day
-  ) or exists (select 1 from verified_page_sessions verified where verified.site_id=closed.site_id and verified.day=closed.day))
-group by closed.day
-order by closed.day`)
+	days, err := visitedDays(ctx, pool, nil, nil)
 	if err != nil {
-		return 0, fmt.Errorf("load completed days for rollup recompute: %w", err)
+		return 0, err
 	}
 	type batch struct {
 		day     time.Time
 		siteIDs []int32
 	}
 	var batches []batch
-	for rows.Next() {
-		var item batch
-		if err := rows.Scan(&item.day, &item.siteIDs); err != nil {
-			rows.Close()
-			return 0, fmt.Errorf("scan completed day for rollup recompute: %w", err)
+	for _, item := range days {
+		if last := len(batches) - 1; last >= 0 && batches[last].day.Equal(item.day) {
+			batches[last].siteIDs = append(batches[last].siteIDs, item.siteID)
+			continue
 		}
-		batches = append(batches, item)
+		batches = append(batches, batch{day: item.day, siteIDs: []int32{item.siteID}})
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, fmt.Errorf("iterate completed days for rollup recompute: %w", err)
-	}
-	rows.Close()
 
 	for _, item := range batches {
 		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
