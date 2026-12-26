@@ -137,6 +137,30 @@ describe('live stream in the dashboard', () => {
     view.unmount()
   })
 
+  it('keeps refreshed lists after an unchanged count from an older server', async () => {
+    const { result, unmount } = setup()
+    await wait(10)
+    await send('snapshot', snapshot(7, 1, { recent_activity: undefined }))
+    await wait(6_000)
+    const before = pagePolls()
+    act(() => setHidden(true))
+    vi.setSystemTime(Date.now() + 8 * 3_600_000)
+    polled = 99
+    act(() => setHidden(false))
+    await wait()
+    expect(result.current.page!.top_pages[0].visitors).toBe(99)
+    await send('delta', { site_id: 7, active_visitors: 99 })
+    expect(result.current.page!.top_pages[0].visitors).toBe(99)
+    await wait(6_000)
+    expect(pagePolls()).toBe(before + 1)
+    polled = 100
+    await send('delta', { site_id: 7, active_visitors: 100 })
+    await wait(200)
+    expect(pagePolls()).toBe(before + 2)
+    expect(result.current.page!.top_sources[0].source).toBe('source 100')
+    unmount()
+  })
+
   it('fetches what the stream lacks once per change, at most every 5 s', async () => {
     const { result, unmount } = await live()
     await wait(14_000)
@@ -160,6 +184,78 @@ describe('live stream in the dashboard', () => {
       return view
     }
 
+    it('resumes both counts by the next snapshot when the tab clock moves forward', async () => {
+      const { result, unmount } = await liveWhole()
+      const connection = server.last
+      const at = () => new Date(Date.now() - 3_600_000).toISOString()
+      vi.setSystemTime(Date.now() + 3_600_000)
+      for (const active_visitors of [2, 3]) {
+        await wait(5_000)
+        await send('delta', { site_id: 7, active_visitors }, at())
+      }
+      await send('snapshot', wholeSnapshot(7, 4), at())
+      expect(result.current.page!.active_visitors).toBe(4)
+      expect(result.current.summary!.active_visitors).toBe(4)
+      for (const active_visitors of [5, 6]) {
+        await wait(5_000)
+        await send('delta', { site_id: 7, active_visitors }, at())
+        expect(result.current.page!.active_visitors).toBe(active_visitors)
+        expect(result.current.summary!.active_visitors).toBe(active_visitors)
+      }
+      expect(server.last).toBe(connection)
+      unmount()
+    })
+
+    it('lets polling correct both counts while events look old after a forward clock change', async () => {
+      const { result, unmount } = await liveWhole()
+      const connection = server.last
+      const at = () => new Date(Date.now() - 3_600_000).toISOString()
+      vi.setSystemTime(Date.now() + 3_600_000)
+      polled = 99
+      for (let i = 0; i < 6; i++) {
+        await wait(5_000)
+        await send('event', { site_id: 7, items: [activity(`/${i}`)], skipped: 0 }, at())
+      }
+      expect(result.current.page!.active_visitors).toBe(99)
+      expect(result.current.summary!.active_visitors).toBe(99)
+      await send('snapshot', wholeSnapshot(7, 100), at())
+      await send('event', { site_id: 7, items: [activity('/new')], skipped: 0 }, at())
+      expect(result.current.page!.recent_activity[0].page).toBe('/new')
+      expect(result.current.state).toBe('live')
+      expect(server.last).toBe(connection)
+      unmount()
+    })
+
+    it('keeps both counts live when the tab clock moves back', async () => {
+      const { result, unmount } = await liveWhole()
+      const before = [pagePolls(), summaryPolls()]
+      vi.setSystemTime(Date.now() - 3_600_000)
+      await wait(5_000)
+      await send('delta', { site_id: 7, active_visitors: 2 }, new Date(Date.now() + 3_600_000).toISOString())
+      expect(result.current.page!.active_visitors).toBe(2)
+      expect(result.current.summary!.active_visitors).toBe(2)
+      expect([pagePolls(), summaryPolls()]).toEqual(before)
+      unmount()
+    })
+
+    it('refreshes on show after three consecutive frames from before sleep', async () => {
+      const { result, unmount } = await liveWhole()
+      act(() => setHidden(true))
+      const at = Date.now()
+      await wait(3_000)
+      vi.setSystemTime(Date.now() + 8 * 3_600_000)
+      polled = 99
+      await send('delta', { site_id: 7, active_visitors: 2 }, new Date(at).toISOString())
+      await send('event', { site_id: 7, items: [activity('/old')], skipped: 0 }, new Date(at + 1_000).toISOString())
+      await send('delta', { site_id: 7, active_visitors: 3 }, new Date(at + 2_000).toISOString())
+      act(() => setHidden(false))
+      await wait()
+      expect(result.current.page!.active_visitors).toBe(99)
+      expect(result.current.summary!.active_visitors).toBe(99)
+      expect(result.current.page!.recent_activity).toEqual([])
+      unmount()
+    })
+
     it.each(['tab', 'network'])('refreshes immediately after sleep when the %s returns', async (wake) => {
       const { result, unmount } = await liveWhole()
       const before = pagePolls()
@@ -178,6 +274,54 @@ describe('live stream in the dashboard', () => {
       await send('heartbeat', {})
       await send('event', { site_id: 7, items: [activity('/new')], skipped: 0 })
       expect(result.current.page!.active_visitors).toBe(99)
+      unmount()
+    })
+
+    it('refreshes on show even when a pre-sleep delta arrives first', async () => {
+      const { result, unmount } = await liveWhole()
+      const before = [pagePolls(), summaryPolls()]
+      act(() => setHidden(true))
+      const old = new Date().toISOString()
+      vi.setSystemTime(Date.now() + 8 * 3_600_000)
+      polled = 99
+      await send('delta', { site_id: 7, active_visitors: 2 }, old)
+      act(() => setHidden(false))
+      await wait(1_000)
+      expect([pagePolls(), summaryPolls()]).toEqual(before.map((count) => count + 1))
+      expect(result.current.page!.active_visitors).toBe(99)
+      expect(result.current.summary!.active_visitors).toBe(99)
+      await send('delta', { site_id: 7, active_visitors: 3 }, old)
+      await send('event', { site_id: 7, items: [activity('/new')], skipped: 0 })
+      expect(result.current.page!.active_visitors).toBe(99)
+      expect(result.current.summary!.active_visitors).toBe(99)
+      unmount()
+    })
+
+    it.each(['event', 'delta'] as const)('keeps fresh lists and the %s between wake-up answers', async (event) => {
+      const { result, unmount } = await liveWhole()
+      const before = pagePolls()
+      act(() => setHidden(true))
+      vi.setSystemTime(Date.now() + 8 * 3_600_000)
+      polled = 99
+      let answer = () => {}
+      get.mockImplementation((path: string) => path.endsWith('summary')
+        ? Promise.resolve({ data: { active_visitors: 99, visitors_last_30m: 99 }, response: { status: 200 } })
+        : new Promise((resolve) => { answer = () => resolve({ data: page(), response: { status: 200 } }) }))
+      act(() => setHidden(false))
+      await wait(10)
+      expect(result.current.summary!.active_visitors).toBe(99)
+      if (event === 'event') await send('event', { site_id: 7, items: [activity('/new')], skipped: 0 })
+      else await send('delta', { site_id: 7, active_visitors: 100 })
+      answer()
+      await wait()
+      const count = event === 'event' ? 99 : 100
+      expect(result.current.page).toMatchObject({ active_visitors: count, top_pages: [{ visitors: 99 }] })
+      expect(result.current.summary!.active_visitors).toBe(count)
+      if (event === 'event') expect(result.current.page!.recent_activity[0].page).toBe('/new')
+      await send('delta', { site_id: 7, visitors_last_30m: 101 })
+      await wait(6_000)
+      expect(result.current.page!.top_pages[0].visitors).toBe(99)
+      expect(pagePolls()).toBe(before + 1)
       unmount()
     })
 

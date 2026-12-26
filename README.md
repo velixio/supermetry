@@ -80,7 +80,7 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/readme/issue.webp" alt="An issue in App Monitoring: an AttributeError with 64 events, buttons to resolve or ignore it, a rising chart of events per day, and the number of events by release, platform, environment and payment tag">
+      <img src="docs/assets/readme/issue.webp" alt="An issue in App Monitoring: an AttributeError with 64 events, buttons to resolve or ignore it, a rising chart of events per day, the release that introduced it, and the newest event with the source lines around the error">
       <h3>Issues</h3>
       Errors from your Sentry SDK, grouped into issues, with events per day and the releases and environments they come from.
     </td>
