@@ -586,6 +586,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		ProfileErasures:    profileErasures,
 		AppErasures:        appErasures,
 		ReplayStore:        replayStore,
+		ReplayOpenWait:     platformhttp.ReplayOpenWait(cfg.HTTPWriteTimeout),
 		Exporter:           exporter,
 		ExportSchedules:    exportSchedules,
 		OrgBundle:          orgBundle,

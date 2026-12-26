@@ -286,6 +286,12 @@ func (h *handler) replayData(w http.ResponseWriter, r *http.Request) {
 // that does not answer at all would otherwise use up the time of the whole answer.
 const replayOpenWait = 30 * time.Second
 
+// ReplayOpenWait is replayOpenWait, but shorter if the server breaks off an answer after less
+// than 40 seconds: a quarter of that time stays for the answer that the storage is silent.
+func ReplayOpenWait(writeTimeout time.Duration) time.Duration {
+	return min(replayOpenWait, writeTimeout/4*3)
+}
+
 // openReplayFile opens a file and reads its first bytes before the answer begins, so that an
 // error until then gets an error status.
 func (h *handler) openReplayFile(ctx context.Context, key string, unpack func(io.Reader) io.Reader) (*bufio.Reader, func(), error) {
