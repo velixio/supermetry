@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "No se pudieron resolver algunos marcos: los source maps de esta versión faltan o están incompletos",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "Los marcos muestran código minificado hasta que se suban los mapas.",
   "appsCore.event.sourceMaps.upload": "Subir source maps",
+  "appsCore.event.lookupUnfinished": "El servidor no pudo buscar todos los source maps o archivos de depuración cuando llegó este error. Este evento se queda como está.",
   "appsCore.event.missingSymbols.label": "Símbolos que faltan",
   "appsCore.event.missingSymbols.partial": "No se pudieron resolver algunos marcos: faltan símbolos",
   "appsCore.event.missingSymbols.notSymbolicated": "Los marcos de pila no están simbolizados: faltan símbolos",

@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "Alguns frames não puderam ser resolvidos: os source maps estão ausentes ou incompletos para esta versão",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "Os frames mostram código minificado até que os maps sejam enviados.",
   "appsCore.event.sourceMaps.upload": "Enviar source maps",
+  "appsCore.event.lookupUnfinished": "O servidor não conseguiu procurar todos os source maps ou arquivos de depuração quando este erro chegou. Este evento permanece como está.",
   "appsCore.event.missingSymbols.label": "Símbolos ausentes",
   "appsCore.event.missingSymbols.partial": "Alguns frames não puderam ser resolvidos: há símbolos ausentes",
   "appsCore.event.missingSymbols.notSymbolicated": "Os frames de pilha não estão simbolizados: há símbolos ausentes",

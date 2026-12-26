@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "Sommige frames konden niet worden omgezet: source maps ontbreken of zijn onvolledig voor deze release",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "Frames tonen geminimaliseerde code totdat maps zijn geüpload.",
   "appsCore.event.sourceMaps.upload": "Source maps uploaden",
+  "appsCore.event.lookupUnfinished": "De server kon niet naar alle source maps of debugbestanden zoeken toen deze fout binnenkwam. Deze gebeurtenis blijft zo.",
   "appsCore.event.missingSymbols.label": "Ontbrekende symbolen",
   "appsCore.event.missingSymbols.partial": "Sommige frames konden niet worden omgezet: symbolen ontbreken",
   "appsCore.event.missingSymbols.notSymbolicated": "Stackframes zijn niet gesymboliseerd: symbolen ontbreken",

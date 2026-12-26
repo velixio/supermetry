@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "일부 프레임을 해석하지 못했습니다. 이 릴리스의 소스 맵이 없거나 불완전합니다",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "맵을 업로드할 때까지 프레임에 최소화된 코드가 표시됩니다.",
   "appsCore.event.sourceMaps.upload": "소스 맵 업로드",
+  "appsCore.event.lookupUnfinished": "이 오류가 도착했을 때 서버가 일부 소스 맵 또는 디버그 파일을 찾아보지 못했습니다. 이 이벤트는 이 상태로 유지됩니다.",
   "appsCore.event.missingSymbols.label": "누락된 심볼",
   "appsCore.event.missingSymbols.partial": "일부 프레임을 해석하지 못했습니다. 심볼이 없습니다",
   "appsCore.event.missingSymbols.notSymbolicated": "스택 프레임이 심볼화되지 않았습니다. 심볼이 없습니다",

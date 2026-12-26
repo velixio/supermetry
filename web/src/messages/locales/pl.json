@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "Nie udało się rozwiązać niektórych ramek: mapy źródeł dla tego wydania są niekompletne lub ich brakuje",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "Ramki pokazują zminifikowany kod do czasu przesłania map.",
   "appsCore.event.sourceMaps.upload": "Prześlij mapy źródeł",
+  "appsCore.event.lookupUnfinished": "Serwer nie mógł wyszukać wszystkich map źródeł lub plików debugowania, gdy nadszedł ten błąd. To zdarzenie pozostanie bez zmian.",
   "appsCore.event.missingSymbols.label": "Brakujące symbole",
   "appsCore.event.missingSymbols.partial": "Nie udało się rozwiązać niektórych ramek: brakuje symboli",
   "appsCore.event.missingSymbols.notSymbolicated": "Ramki stosu nie są symbolizowane: brakuje symboli",

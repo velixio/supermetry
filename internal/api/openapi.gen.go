@@ -4007,7 +4007,7 @@ type AppEventPlatform string
 
 // AppEventBody defines model for AppEventBody.
 type AppEventBody struct {
-	// Body message, release, symbolication (empty, ok, missing or partial), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional.
+	// Body message, release, symbolication (empty, ok, missing or partial), unfinished (true when the server could not look for every source map or debug file; symbolication is empty then), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional.
 	Body    map[string]interface{} `json:"body"`
 	EventId string                 `json:"event_id"`
 

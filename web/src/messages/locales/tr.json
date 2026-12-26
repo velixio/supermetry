@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "Bazı çerçeveler çözümlenemedi: bu sürüm için kaynak haritaları eksik veya tamamlanmamış",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "Haritalar yüklenene kadar çerçeveler küçültülmüş kodu gösterir.",
   "appsCore.event.sourceMaps.upload": "Kaynak haritalarını yükle",
+  "appsCore.event.lookupUnfinished": "Bu hata geldiğinde sunucu tüm kaynak haritalarını veya hata ayıklama dosyalarını arayamadı. Bu olay böyle kalır.",
   "appsCore.event.missingSymbols.label": "Eksik semboller",
   "appsCore.event.missingSymbols.partial": "Bazı çerçeveler çözümlenemedi: semboller eksik",
   "appsCore.event.missingSymbols.notSymbolicated": "Yığın çerçeveleri sembolleştirilmedi: semboller eksik",

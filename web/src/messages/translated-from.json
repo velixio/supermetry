@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "Some frames could not be resolved: source maps are missing or incomplete for this release",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "Frames show minified code until maps are uploaded.",
   "appsCore.event.sourceMaps.upload": "Upload source maps",
+  "appsCore.event.lookupUnfinished": "The server could not look for all source maps or debug files when this error arrived. This event stays as it is.",
   "appsCore.event.missingSymbols.label": "Missing symbols",
   "appsCore.event.missingSymbols.partial": "Some frames could not be resolved: symbols are missing",
   "appsCore.event.missingSymbols.notSymbolicated": "Stack frames are not symbolicated: symbols are missing",

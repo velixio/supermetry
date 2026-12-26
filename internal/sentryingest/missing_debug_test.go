@@ -2,7 +2,9 @@ package sentryingest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,12 +114,11 @@ func TestALookupWithoutAnAnswerNamesNoMissingFiles(t *testing.T) {
 	mapping := appingest.DebugImage{Type: "proguard", UUID: "6A1B8C0E-3D5F-3E2A-9B47-0C1D2E3F4A5B"}
 	for name, test := range map[string]struct {
 		resolver Resolver
-		status   string
 	}{
-		"native code":          {NativeResolver(), ""},
-		"obfuscated code":      {JVMResolver(), ""},
-		"while it lists them":  {failNative{}, ""},
-		"partly resolved code": {failNative{partial: true}, "partial"},
+		"native code":          {NativeResolver()},
+		"obfuscated code":      {JVMResolver()},
+		"while it lists them":  {failNative{}},
+		"partly resolved code": {failNative{partial: true}},
 	} {
 		for reason, files := range map[string]DebugFileStore{"cut off": silentCache{}, "failed": failingCache{}} {
 			t.Run(name+", "+reason, func(t *testing.T) {
@@ -135,10 +136,74 @@ func TestALookupWithoutAnAnswerNamesNoMissingFiles(t *testing.T) {
 				if !body.Unfinished || len(body.MissingDebug) != 0 || len(miss.seen) != 0 {
 					t.Errorf("unfinished %v, missing %+v, reported %+v", body.Unfinished, body.MissingDebug, miss.seen)
 				}
-				if ev.Symbolication != test.status || body.Symbolication != test.status {
-					t.Errorf("status %q and %q, want %q", ev.Symbolication, body.Symbolication, test.status)
+				// "missing" and "partial" would count it among the errors that lack files.
+				if ev.Symbolication != "" || body.Symbolication != "" {
+					t.Errorf("status %q and %q, want none", ev.Symbolication, body.Symbolication)
+				}
+				if stored, err := json.Marshal(body); err != nil || !strings.Contains(string(stored), `"unfinished":true`) {
+					t.Errorf("the stored event does not say it: %s, %v", stored, err)
 				}
 			})
 		}
+	}
+}
+
+// The same for a crash dump, whose stack is stored although no file was looked at.
+func TestACrashDumpWithoutAnAnswerNamesNoMissingFiles(t *testing.T) {
+	s, col, miss := dumpSymbolicator(t, true, func(c *SymbolicatorConfig) { c.DebugFiles = failingCache{} })
+	ev, body := dumpEvent(appDump())
+	if !s.Submit(ev, body, nil) {
+		t.Fatal("not queued")
+	}
+	ev, body = col.wait(t)
+	if ev.Symbolication != "" || body.Symbolication != "" || !body.Unfinished || len(body.MissingDebug) != 0 || len(miss.seen) != 0 {
+		t.Errorf("status %q and %q, unfinished %v, missing %+v, reported %+v", ev.Symbolication, body.Symbolication, body.Unfinished, body.MissingDebug, miss.seen)
+	}
+	if len(body.Exceptions) != 1 || len(body.Exceptions[0].Frames) == 0 || ev.Title == "" {
+		t.Errorf("the crash lost its stack or title: %+v, title %q", body.Exceptions, ev.Title)
+	}
+}
+
+// oneMap knows the source maps, but has no answer for one script.
+type oneMap struct {
+	*fakeArtifacts
+	unknown string
+}
+
+func (o oneMap) MapByURL(ctx context.Context, site int32, release, dist, url string) (string, bool, error) {
+	if strings.HasSuffix(url, o.unknown) {
+		return "", false, errors.New("no connection")
+	}
+	return o.fakeArtifacts.MapByURL(ctx, site, release, dist, url)
+}
+
+// And for JavaScript of which one script was resolved and the other could not be looked up.
+func TestAPartlyResolvedScriptErrorWithoutAnAnswerIsUnfinished(t *testing.T) {
+	v := loadVite(t)
+	for name, test := range map[string]struct {
+		unknown, status string
+	}{
+		"no answer": {"/other.js", ""},
+		"no map":    {"/none.js", "partial"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			known, blobs := newFakeArtifacts(), newMemBlobs()
+			known.addDebug(42, v.debugID, "map")
+			blobs.files["map"] = v.mapBytes
+			s, col := newSymb(t, oneMap{known, test.unknown}, blobs)
+			ev, body := jsEvent(t, v, "https://shop.example.com/assets/app.js", "1.0.0", v.debugID)
+			frames := &body.Exceptions[0].Frames
+			*frames = append([]appingest.Frame{{AbsURL: "https://shop.example.com/assets/other.js", Lineno: 1, Colno: 5, Function: "x"}}, *frames...)
+			if !s.Submit(ev, body, nil) {
+				t.Fatal("not queued")
+			}
+			ev, body = col.wait(t)
+			if ev.Symbolication != test.status || body.Symbolication != test.status || body.Unfinished != (test.status == "") {
+				t.Errorf("status %q and %q, unfinished %v", ev.Symbolication, body.Symbolication, body.Unfinished)
+			}
+			if topFrame(body).ContextLine == "" {
+				t.Error("the frame with a source map is not resolved")
+			}
+		})
 	}
 }

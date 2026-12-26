@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "تعذر تحليل بعض الإطارات: خرائط المصدر مفقودة أو غير مكتملة لهذا الإصدار",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "تعرض الإطارات شيفرة مصغّرة حتى تُرفع الخرائط.",
   "appsCore.event.sourceMaps.upload": "رفع خرائط المصدر",
+  "appsCore.event.lookupUnfinished": "لم يتمكن الخادم من البحث عن جميع خرائط المصدر أو ملفات التصحيح عند وصول هذا الخطأ. يبقى هذا الحدث كما هو.",
   "appsCore.event.missingSymbols.label": "رموز مفقودة",
   "appsCore.event.missingSymbols.partial": "تعذر تحليل بعض الإطارات: الرموز مفقودة",
   "appsCore.event.missingSymbols.notSymbolicated": "إطارات المكدس غير مفكوكة الرموز: الرموز مفقودة",

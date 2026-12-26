@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "一部のフレームを解決できませんでした：このリリースのソースマップがないか、不完全です",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "マップをアップロードするまで、フレームには圧縮されたコードが表示されます。",
   "appsCore.event.sourceMaps.upload": "ソースマップをアップロード",
+  "appsCore.event.lookupUnfinished": "このエラーの受信時に、サーバーは一部のソースマップまたはデバッグファイルを検索できませんでした。このイベントはこのまま変わりません。",
   "appsCore.event.missingSymbols.label": "不足しているシンボル",
   "appsCore.event.missingSymbols.partial": "一部のフレームを解決できませんでした：シンボルが不足しています",
   "appsCore.event.missingSymbols.notSymbolicated": "スタックフレームのシンボルが解決されていません：シンボルが不足しています",

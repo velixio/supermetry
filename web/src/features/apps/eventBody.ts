@@ -9,6 +9,7 @@ export type BodyMissingDebug = { kind?: string; debug_id?: string; code_file?: s
 export type EventBodyView = {
   release?: string
   symbolication?: string
+  unfinished?: boolean
   missing_debug?: BodyMissingDebug[]
   message?: string
   exceptions?: BodyException[]
@@ -29,6 +30,7 @@ export function readBody(raw: unknown) {
   return {
     release: typeof body.release === 'string' ? body.release : '',
     symbolication: typeof body.symbolication === 'string' ? body.symbolication : '',
+    unfinished: body.unfinished === true,
     missingDebug: asArray<BodyMissingDebug>(body.missing_debug).filter((m) => typeof m?.debug_id === 'string' && m.debug_id !== ''),
     message: typeof body.message === 'string' ? body.message : '',
     exceptions: asArray<BodyException>(body.exceptions).map((exception) => ({ ...exception, frames: asArray<BodyFrame>(exception?.frames) })),

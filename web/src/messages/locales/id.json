@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "Beberapa frame tidak dapat diselesaikan: source map hilang atau tidak lengkap untuk rilis ini",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "Frame menampilkan kode yang diminifikasi sampai map diunggah.",
   "appsCore.event.sourceMaps.upload": "Unggah source map",
+  "appsCore.event.lookupUnfinished": "Server tidak dapat mencari semua source map atau file debug saat kesalahan ini tiba. Peristiwa ini tetap seperti ini.",
   "appsCore.event.missingSymbols.label": "Simbol hilang",
   "appsCore.event.missingSymbols.partial": "Beberapa frame tidak dapat diselesaikan: simbol hilang",
   "appsCore.event.missingSymbols.notSymbolicated": "Stack frame tidak tersimbolisasi: simbol hilang",

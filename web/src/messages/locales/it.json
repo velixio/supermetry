@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "Alcuni frame non sono stati risolti: le source map sono mancanti o incomplete per questa versione",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "I frame mostrano codice minificato finché le map non vengono caricate.",
   "appsCore.event.sourceMaps.upload": "Carica source map",
+  "appsCore.event.lookupUnfinished": "Il server non ha potuto cercare tutte le source map o tutti i file di debug quando è arrivato questo errore. Questo evento resta così.",
   "appsCore.event.missingSymbols.label": "Simboli mancanti",
   "appsCore.event.missingSymbols.partial": "Alcuni frame non sono stati risolti: mancano dei simboli",
   "appsCore.event.missingSymbols.notSymbolicated": "I frame dello stack non sono simbolicati: mancano dei simboli",

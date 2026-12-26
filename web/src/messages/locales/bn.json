@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "কিছু ফ্রেম রিজলভ করা যায়নি: এই রিলিজের সোর্স ম্যাপ নেই বা অসম্পূর্ণ",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "ম্যাপ আপলোড না হওয়া পর্যন্ত ফ্রেমে মিনিফাই করা কোড দেখাবে।",
   "appsCore.event.sourceMaps.upload": "সোর্স ম্যাপ আপলোড করুন",
+  "appsCore.event.lookupUnfinished": "এই ত্রুটি আসার সময় সার্ভার সব সোর্স ম্যাপ বা ডিবাগ ফাইল খুঁজে দেখতে পারেনি। এই ইভেন্ট এমনই থাকবে।",
   "appsCore.event.missingSymbols.label": "অনুপস্থিত সিম্বল",
   "appsCore.event.missingSymbols.partial": "কিছু ফ্রেম রিজলভ করা যায়নি: সিম্বল নেই",
   "appsCore.event.missingSymbols.notSymbolicated": "স্ট্যাক ফ্রেম সিম্বলিকেট হয়নি: সিম্বল নেই",

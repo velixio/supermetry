@@ -7669,7 +7669,7 @@ components:
         event_id: { type: string }
         ts: { type: string, format: date-time }
         trace_id: { type: string, description: 'Trace of the event, 32 hex characters; present only when the event is linked to a trace.' }
-        body: { type: object, additionalProperties: true, description: 'message, release, symbolication (empty, ok, missing or partial), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional.' }
+        body: { type: object, additionalProperties: true, description: 'message, release, symbolication (empty, ok, missing or partial), unfinished (true when the server could not look for every source map or debug file; symbolication is empty then), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional.' }
     AppIssueDetail:
       type: object
       required: [id, title, kind, error_type, status, first_seen, last_seen, first_release, last_release, resolved_in_release, resolved_next, event_count, assignee_user_id, assignee_name, priority, snooze_until, snooze_events, snooze_users, archived_until_escalating, github_url, series, breakdowns, latest_events, introduced_in, suspect_commits]

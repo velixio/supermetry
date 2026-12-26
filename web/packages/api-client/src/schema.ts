@@ -6740,7 +6740,7 @@ export interface components {
             ts: string;
             /** @description Trace of the event, 32 hex characters; present only when the event is linked to a trace. */
             trace_id?: string;
-            /** @description message, release, symbolication (empty, ok, missing or partial), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional. */
+            /** @description message, release, symbolication (empty, ok, missing or partial), unfinished (true when the server could not look for every source map or debug file; symbolication is empty then), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional. */
             body: {
                 [key: string]: unknown;
             };

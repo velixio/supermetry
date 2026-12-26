@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "कुछ फ़्रेम रिज़ॉल्व नहीं हो सके: इस रिलीज़ के सोर्स मैप गायब या अधूरे हैं",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "मैप अपलोड होने तक फ़्रेम में मिनिफ़ाइड कोड दिखता है।",
   "appsCore.event.sourceMaps.upload": "सोर्स मैप अपलोड करें",
+  "appsCore.event.lookupUnfinished": "यह त्रुटि आने पर सर्वर सभी सोर्स मैप या डीबग फ़ाइलें नहीं खोज सका। यह इवेंट ऐसा ही रहेगा।",
   "appsCore.event.missingSymbols.label": "गायब सिंबल",
   "appsCore.event.missingSymbols.partial": "कुछ फ़्रेम रिज़ॉल्व नहीं हो सके: सिंबल गायब हैं",
   "appsCore.event.missingSymbols.notSymbolicated": "स्टैक फ़्रेम सिम्बलाइज़ नहीं हैं: सिंबल गायब हैं",

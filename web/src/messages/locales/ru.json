@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "Часть фреймов не удалось разобрать: source maps для этого релиза отсутствуют или неполны",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "Пока карты не загружены, во фреймах виден минифицированный код.",
   "appsCore.event.sourceMaps.upload": "Загрузить source maps",
+  "appsCore.event.lookupUnfinished": "Когда пришла эта ошибка, сервер не смог проверить все source maps или файлы отладки. Это событие останется таким.",
   "appsCore.event.missingSymbols.label": "Недостающие символы",
   "appsCore.event.missingSymbols.partial": "Часть фреймов не удалось разобрать: не хватает символов",
   "appsCore.event.missingSymbols.notSymbolicated": "Фреймы стека не символизированы: не хватает символов",

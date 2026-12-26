@@ -599,6 +599,7 @@
   "appsCore.event.sourceMaps.partialForThisRelease": "部分堆栈帧无法解析：此版本的 Source map 缺失或不完整",
   "appsCore.event.sourceMaps.minifiedUntilUploaded": "上传 Source map 之前，堆栈帧显示的是压缩后的代码。",
   "appsCore.event.sourceMaps.upload": "上传 Source map",
+  "appsCore.event.lookupUnfinished": "收到此错误时，服务器未能查找所有 Source map 或调试文件。此事件将保持现状。",
   "appsCore.event.missingSymbols.label": "缺失的符号",
   "appsCore.event.missingSymbols.partial": "部分堆栈帧无法解析：缺少符号",
   "appsCore.event.missingSymbols.notSymbolicated": "堆栈帧未符号化：缺少符号",
