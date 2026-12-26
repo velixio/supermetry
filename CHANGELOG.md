@@ -72,6 +72,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Shared dashboards: the range, the column names, the weekdays, hours and countries are in the language of the page, and the page names the time zone of the project when the browser has another one. The answer of the API for a shared dashboard has the new fields `timezone` and `date`.
 - App Monitoring: the page of a crash whose dump could not be read no longer says that source maps are missing.
 - Weekly rhythm: the labels of the hours and the totals below the grid stand at their own hour. Before, they stood one hour too early. The values of the cells, their tooltips and the busiest hour were right.
+- `supermetry recompute-rollups` finds the days with visits in one pass. Before, it could take very long on a server that has a project with many visits beside projects with many days without visits. The result is the same.
 
 ## v0.2.0 (2026-12-25)
 

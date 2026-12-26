@@ -67,39 +67,33 @@ func (b *RollupBackfill) Run(ctx context.Context) (RollupBackfillProgress, error
 		}
 		return progress, err
 	}
-	for progress.Running {
-		item, ok, err := b.next(ctx)
-		if err == nil && !ok {
-			finished, finishErr := b.finish(ctx)
-			if finishErr == nil {
-				return finished, nil
-			}
-			err = finishErr
+	if !progress.Running {
+		return progress, nil
+	}
+	items, err := b.remaining(ctx)
+	for _, item := range items {
+		var advanced RollupBackfillProgress
+		if advanced, err = b.recompute(ctx, item, plan); err != nil {
+			break
 		}
-		if err == nil {
-			var advanced RollupBackfillProgress
-			if advanced, err = b.recompute(ctx, item, plan); err == nil {
-				progress = advanced
+		progress = advanced
+		if b.pause != nil {
+			if err = b.pause(ctx); err != nil {
+				err = fmt.Errorf("pause rollup backfill: %w", err)
+				break
 			}
-		}
-		if err == nil && b.pause != nil {
-			if pauseErr := b.pause(ctx); pauseErr != nil {
-				err = fmt.Errorf("pause rollup backfill: %w", pauseErr)
-			}
-		}
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				return progress, nil
-			}
-			return progress, err
 		}
 	}
-	return progress, nil
-}
-
-type rollupBackfillItem struct {
-	day    time.Time
-	siteID int32
+	if err == nil {
+		var finished RollupBackfillProgress
+		if finished, err = b.finish(ctx); err == nil {
+			return finished, nil
+		}
+	}
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return progress, nil
+	}
+	return progress, err
 }
 
 type rollupBackfillPlan struct {
@@ -144,20 +138,17 @@ func (b *RollupBackfill) initialize(ctx context.Context) (RollupBackfillProgress
 		}
 
 		plan.mode, plan.dimensions = planRollupBackfill(stored, b.layout)
-		var throughDay *time.Time
-		var throughSite *int32
+		var through *siteDay
 		if plan.mode != rollupBackfillNone {
-			if err := tx.QueryRow(ctx, `
-				select day, site_id from day_close
-				where status='done' and (exists (
-				  select 1 from sessions_closed
-				  where sessions_closed.site_id=day_close.site_id and sessions_closed.day=day_close.day
-				) or exists (select 1 from verified_page_sessions verified where verified.site_id=day_close.site_id and verified.day=day_close.day))
-				order by day desc, site_id desc limit 1`).Scan(&throughDay, &throughSite); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			days, err := visitedDays(ctx, tx, nil, nil)
+			if err != nil {
 				return err
 			}
+			if len(days) > 0 {
+				through, progress.TotalDays = &days[len(days)-1], len(days)
+			}
 		}
-		if throughDay == nil {
+		if through == nil {
 			// Fresh install, nothing closed yet, or nothing to change: the
 			// current layout describes every closed day.
 			progress = RollupBackfillProgress{}
@@ -176,13 +167,6 @@ func (b *RollupBackfill) initialize(ctx context.Context) (RollupBackfillProgress
 			return err
 		}
 
-		if err := tx.QueryRow(ctx, `
-			select count(*) from day_close
-			where status='done' and (day,site_id) <= ($1::date,$2::int)
-			  and (exists (select 1 from sessions_closed where sessions_closed.site_id=day_close.site_id and sessions_closed.day=day_close.day) or exists (select 1 from verified_page_sessions verified where verified.site_id=day_close.site_id and verified.day=day_close.day))`,
-			*throughDay, *throughSite).Scan(&progress.TotalDays); err != nil {
-			return err
-		}
 		progress.DaysDone = 0
 		var oldVersion *string
 		oldDimensions, oldCounters := []int16{}, []string{}
@@ -204,7 +188,7 @@ func (b *RollupBackfill) initialize(ctx context.Context) (RollupBackfillProgress
 			  through_site_id=excluded.through_site_id, through_day=excluded.through_day,
 			  days_done=0, total_days=excluded.total_days, started_at=now(), finished_at=null`,
 			oldVersion, oldDimensions, oldCounters, version, b.layout.Dimensions, b.layout.Counters,
-			string(plan.mode), *throughSite, *throughDay, progress.TotalDays)
+			string(plan.mode), through.siteID, through.day, progress.TotalDays)
 		if err == nil {
 			progress.Running = true
 		}
@@ -216,28 +200,26 @@ func (b *RollupBackfill) initialize(ctx context.Context) (RollupBackfillProgress
 	return progress, plan, nil
 }
 
-func (b *RollupBackfill) next(ctx context.Context) (rollupBackfillItem, bool, error) {
-	var item rollupBackfillItem
-	err := b.pool.QueryRow(ctx, `
-		select closed.day, closed.site_id
-		from day_close closed cross join rollup_state state
-		where state.singleton and closed.status='done'
-		  and (closed.day,closed.site_id) <= (state.through_day,state.through_site_id)
-		  and (state.last_processed_day is null or
-		       (closed.day,closed.site_id) > (state.last_processed_day,state.last_processed_site_id))
-		  and (exists (select 1 from sessions_closed sessions
-		              where sessions.site_id=closed.site_id and sessions.day=closed.day) or exists (select 1 from verified_page_sessions verified where verified.site_id=closed.site_id and verified.day=closed.day))
-		order by closed.day, closed.site_id limit 1`).Scan(&item.day, &item.siteID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return rollupBackfillItem{}, false, nil
+// remaining returns the days that the backfill still has to rebuild.
+func (b *RollupBackfill) remaining(ctx context.Context) ([]siteDay, error) {
+	var lastDay, throughDay *time.Time
+	var lastSite, throughSite *int32
+	if err := b.pool.QueryRow(ctx, `
+		select last_processed_day, last_processed_site_id, through_day, through_site_id
+		from rollup_state where singleton`).Scan(&lastDay, &lastSite, &throughDay, &throughSite); err != nil {
+		return nil, fmt.Errorf("load rollup backfill position: %w", err)
 	}
-	if err != nil {
-		return rollupBackfillItem{}, false, fmt.Errorf("load next rollup backfill day: %w", err)
+	var after *siteDay
+	if lastDay != nil && lastSite != nil {
+		after = &siteDay{siteID: *lastSite, day: *lastDay}
 	}
-	return item, true, nil
+	if throughDay == nil || throughSite == nil {
+		return nil, nil
+	}
+	return visitedDays(ctx, b.pool, after, &siteDay{siteID: *throughSite, day: *throughDay})
 }
 
-func (b *RollupBackfill) recompute(ctx context.Context, item rollupBackfillItem, plan rollupBackfillPlan) (RollupBackfillProgress, error) {
+func (b *RollupBackfill) recompute(ctx context.Context, item siteDay, plan rollupBackfillPlan) (RollupBackfillProgress, error) {
 	progress := RollupBackfillProgress{Running: true}
 	err := pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		siteIDs := []int32{item.siteID}
