@@ -69,8 +69,8 @@ loose="$(sed 's/#.*//' .github/workflows/ci.yml | awk '
   needs && /[ [,]e2e([],]| *$)/ { needed = 1 }
   !job { next }
   /^ *exclude:/ { print "the matrix: has exclude:, which can leave out a group" }
-  /^ *group:/ && !/^        group: \[[a-z]+(, *[a-z]+)*\] *$/ { other = 1; next }
-  /^        group: \[/ { gsub(/.*\[|\].*|,/, ""); n = split($0, names, " "); for (i = 1; i <= n; i++) groups[names[i]] }
+  /^        group:/ && !/^        group: \[[a-z]+(, *[a-z]+)*\] *$/ { other = 1; next }
+  /^        group: \[/ { gsub(/.*\[|\].*/, ""); gsub(/,/, " "); n = split($0, names, " "); for (i = 1; i <= n; i++) groups[names[i]] }
   /^    if:/ { print name ": has a condition" }
   /continue-on-error/ { print name ": has continue-on-error" }
   /^      - / { check(); name = $0; sub(/^ *- (name: )?/, "", name) }
@@ -86,5 +86,5 @@ loose="$(sed 's/#.*//' .github/workflows/ci.yml | awk '
 if [[ -n "$loose" ]]; then
   printf 'In the job e2e of ci.yml:\n%s\n' "$loose" >&2
 fi
-[[ -z "$missing$gone$doubled$loose" && "$recorder" == 1 ]]
+[[ -z "$missing$gone$doubled$loose$limited" && "$recorder" == 1 ]]
 echo "ok: $(wc -l <<<"$tests") browser tests, each in a job or on the list, and those of the recorder"
