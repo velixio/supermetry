@@ -71,6 +71,7 @@ var statusByRank = [...]string{"ok", "exited", "errored", "abnormal", "crashed"}
 
 // WriterConfig tunes a Writer. Zero values use the defaults.
 type WriterConfig struct {
+	Stored     func(siteID int32)
 	QueueSize  int
 	BatchSize  int
 	FlushEvery time.Duration
@@ -85,6 +86,7 @@ type WriterConfig struct {
 // Its updates keep their places in the queue, so memory does not grow. Writing a batch again
 // is safe, because the upsert is idempotent.
 type Writer struct {
+	stored     func(siteID int32)
 	pool       *pgxpool.Pool
 	stats      Stats
 	ch         chan *Update
@@ -126,7 +128,7 @@ func newWriter(pool *pgxpool.Pool, cfg WriterConfig, stats Stats) *Writer {
 	work, stopWork := context.WithCancel(context.Background())
 	return &Writer{
 		work: work, stopWork: stopWork,
-		pool: pool, stats: stats, ch: make(chan *Update, cfg.QueueSize), batchSize: cfg.BatchSize,
+		stored: cfg.Stored, pool: pool, stats: stats, ch: make(chan *Update, cfg.QueueSize), batchSize: cfg.BatchSize,
 		flushEvery: cfg.FlushEvery, drop: cfg.Drop, stopLimit: shutdownTimeout,
 		done: make(chan struct{}), stop: make(chan struct{}), partitions: map[time.Time]struct{}{},
 	}
@@ -354,6 +356,11 @@ func (w *Writer) upsert(ctx context.Context, batch []Update) error {
 		clear(w.partitions) // a partition may have been dropped by retention
 		w.mu.Unlock()
 		return fmt.Errorf("upsert app sessions: %w", err)
+	}
+	if w.stored != nil {
+		for _, id := range sites {
+			w.stored(id)
+		}
 	}
 	return nil
 }

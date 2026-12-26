@@ -37,6 +37,7 @@ const (
 
 // WriterConfig tunes a Writer. Zero values use the defaults.
 type WriterConfig struct {
+	Stored     func(siteID int32)
 	BatchSize  int
 	FlushEvery time.Duration
 }
@@ -45,6 +46,7 @@ type WriterConfig struct {
 // secrets, upserts issues (with regression detection) and copies the events.
 // It is the only goroutine that touches the database for app events.
 type Writer struct {
+	stored     func(siteID int32)
 	pool       *pgxpool.Pool
 	in         *Intake
 	batchSize  int
@@ -87,7 +89,7 @@ func NewWriter(pool *pgxpool.Pool, in *Intake, cfg WriterConfig) *Writer {
 		cfg.FlushEvery = defaultFlushEvery
 	}
 	w := &Writer{
-		pool: pool, in: in, batchSize: cfg.BatchSize, flushEvery: cfg.FlushEvery,
+		stored: cfg.Stored, pool: pool, in: in, batchSize: cfg.BatchSize, flushEvery: cfg.FlushEvery,
 		attemptLimit: firstAttempt, shutdownLimit: shutdownTimeout, silenceLimit: silenceTimeout,
 		waiting: waiting{bySite: map[int32][]Queued{}}, waitLimit: longestWait,
 		secrets: map[int32][]byte{}, partitions: map[time.Time]struct{}{},
@@ -344,6 +346,13 @@ func (w *Writer) write(ctx context.Context, batch []Queued, rehearsal bool) erro
 		w.mu.Unlock()
 	}
 	if err == nil {
+		if w.stored != nil {
+			for id, secret := range secrets {
+				if secret != nil {
+					w.stored(id)
+				}
+			}
+		}
 		w.oldBuilds.add(looked) // only now: a batch that is written again has to look again
 	}
 	return err
