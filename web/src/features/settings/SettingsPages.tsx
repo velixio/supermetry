@@ -110,6 +110,7 @@ type AuditEntry = {
   target_type: string;
   target_id: number;
   created_at: string;
+  metadata?: { changes?: { setting: string; old: unknown; new: unknown }[] } | null;
 };
 
 function Page({
@@ -798,7 +799,14 @@ export function AuditPage({ orgId }: { orgId: number }) {
                   <td className="py-3 pe-4">
                     {fmt.dateTime(entry.created_at, "UTC")}
                   </td>
-                  <td className="pe-4">{entry.action}</td>
+                  <td className="py-3 pe-4">
+                    {entry.action}
+                    {entry.metadata?.changes?.map((change) => (
+                      <div key={change.setting} dir="ltr" className="text-muted-foreground break-all rtl:text-end">
+                        {change.setting}: {JSON.stringify(change.old)} → {JSON.stringify(change.new)}
+                      </div>
+                    ))}
+                  </td>
                   <td>
                     {entry.target_type} {entry.target_id}
                   </td>

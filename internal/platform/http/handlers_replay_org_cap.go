@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/replay"
 )
 
 const (
@@ -84,14 +86,21 @@ func (h *handler) adminResetReplayRetentionCap(w http.ResponseWriter, r *http.Re
 
 func (h *handler) changeReplayRetentionCap(w http.ResponseWriter, r *http.Request, orgID int64, days *int, actor int64) {
 	err := pgx.BeginFunc(r.Context(), h.deps.Store.Pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(r.Context(), `update orgs set replay_retention_cap_days=$2 where id=$1`, orgID, days)
+		var before *int
+		err := tx.QueryRow(r.Context(), `select replay_retention_cap_days from orgs where id=$1 for no key update`, orgID).Scan(&before)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errOrgNotFound
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return errOrgNotFound
+		if before == days || before != nil && days != nil && *before == *days {
+			return nil
 		}
-		meta, _ := json.Marshal(map[string]any{"days": days})
+		if _, err := tx.Exec(r.Context(), `update orgs set replay_retention_cap_days=$2 where id=$1`, orgID, days); err != nil {
+			return err
+		}
+		meta, _ := json.Marshal(map[string]any{"days": days, "changes": []replay.SettingChange{{Setting: "retention_cap_days", Old: before, New: days}}})
 		_, err = tx.Exec(r.Context(), `
 			insert into audit_log(org_id,actor_user_id,action,target_type,target_id,metadata)
 			values ($1,nullif($2::bigint,0),'replay.retention_cap_changed','organization',$1,$3)`, orgID, actor, meta)
