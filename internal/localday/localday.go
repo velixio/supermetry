@@ -12,29 +12,38 @@ import "time"
 // zone of day do not matter. A day that the zone left out begins when the next one does.
 func Start(day time.Time, loc *time.Location) time.Time {
 	year, month, date := day.Date()
-	return start(year, month, date, loc)
+	return start(year, month, date, 0, loc)
+}
+
+// Hour returns the first moment at which the clock in loc shows the day and the hour of at. The
+// zone of at does not matter. An hour that comes twice begins with the first pass, for which
+// time.Date takes the second one in some zones. An hour that the clock skips begins when the
+// next one does.
+func Hour(at time.Time, loc *time.Location) time.Time {
+	year, month, date := at.Date()
+	return start(year, month, date, at.Hour(), loc)
 }
 
 // Range returns the half-open interval from the start of the first day to the end of the last.
 func Range(first, last time.Time, loc *time.Location) (from, to time.Time) {
 	year, month, date := last.Date()
-	return Start(first, loc), start(year, month, date+1, loc)
+	return Start(first, loc), start(year, month, date+1, 0, loc)
 }
 
-func start(year int, month time.Month, date int, loc *time.Location) time.Time {
-	at := time.Date(year, month, date, 0, 0, 0, 0, loc)
+func start(year int, month time.Month, date, hour int, loc *time.Location) time.Time {
+	at := time.Date(year, month, date, hour, 0, 0, 0, loc)
 	_, offset := at.Zone()
 	shown := at.Unix() + int64(offset) // what the clock shows, as if it were UTC
 	began, ends := at.ZoneBounds()
-	switch midnight := time.Date(year, month, date, 0, 0, 0, 0, time.UTC).Unix(); {
-	case shown < midnight:
-		return ends // the clock skips midnight then
-	case shown > midnight:
+	switch wanted := time.Date(year, month, date, hour, 0, 0, 0, time.UTC).Unix(); {
+	case shown < wanted:
+		return ends // the clock skips the hour then
+	case shown > wanted:
 		return began
 	case began.IsZero():
 		return at
 	}
-	// The clock shows midnight. If it was set back shortly before, it did so already.
+	// The clock shows the hour. If it was set back shortly before, it did so already.
 	_, before := began.Add(-time.Second).Zone()
 	if back := time.Duration(before-offset) * time.Second; at.Sub(began) < back {
 		return at.Add(-back)
