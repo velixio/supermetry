@@ -5048,7 +5048,7 @@
   "uiAlerts.alerts.kinds.traffic_drop": "流量下降",
   "uiAlerts.alerts.kinds.goal_reached": "达成目标",
   "uiAlerts.alerts.thresholdNotes.traffic_spike": "活跃访客，最近 60 分钟。",
-  "uiAlerts.alerts.thresholdNotes.traffic_drop": "访客数相比一周前同一 24 小时的百分比。可能属于偶然的下降不会上报，因此每天只有少量访客的网站可能收不到告警。",
+  "uiAlerts.alerts.thresholdNotes.traffic_drop": "访客数相对于上周同一 24 小时的访客数和最多四周同期访客数中位数的百分比。可能由偶然因素造成的下降会被忽略，因此小型网站可能收不到告警。",
   "uiAlerts.alerts.thresholdNotes.goal_reached": "今日转化数。",
   "uiAlerts.alerts.threshold": "阈值 {value}",
   "uiAlerts.alerts.kindOf": "{kind}：{goal}",

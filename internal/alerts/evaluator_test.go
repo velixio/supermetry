@@ -289,6 +289,9 @@ type metricCall struct {
 
 type fakeMetricSource struct {
 	drop             VisitorDrop
+	earlier          [3]float64
+	weeks            []int
+	earlierErr       error
 	conversionValues []float64
 	dropCalls        []metricCall
 	conversionCalls  []metricCall
@@ -309,6 +312,11 @@ func (f *fakeActiveVisitors) ActiveSince(siteID int32, since time.Time) (int, []
 func (f *fakeMetricSource) VisitorDrop(_ context.Context, site sites.Site, now time.Time) (VisitorDrop, error) {
 	f.dropCalls = append(f.dropCalls, metricCall{siteID: site.ID, to: now})
 	return f.drop, nil
+}
+
+func (f *fakeMetricSource) EarlierVisitors(_ context.Context, _ sites.Site, _ VisitorDrop, weeks int) (float64, error) {
+	f.weeks = append(f.weeks, weeks)
+	return f.earlier[weeks-2], f.earlierErr
 }
 
 func (f *fakeMetricSource) Conversions(_ context.Context, site sites.Site, goalID int64, from, to time.Time) (float64, error) {

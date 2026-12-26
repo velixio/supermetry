@@ -72,22 +72,24 @@ describe('NoDataBanner', () => {
     expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
   })
 
-  async function firstEvent() {
+  async function firstEvent(imports: { status: string }[] = []) {
     let resolveImports!: () => void
-    const imports = new Promise<never[]>(resolve => { resolveImports = () => resolve([]) })
-    privateRequest.mockResolvedValueOnce({ install_status: 'waiting' }).mockReturnValueOnce(imports)
+    const list = new Promise<{ status: string }[]>(resolve => { resolveImports = () => resolve(imports) })
+    privateRequest.mockResolvedValueOnce({ install_status: 'waiting' }).mockReturnValueOnce(list)
     const client = renderBanner()
     expect(await screen.findByRole('link', { name: 'View installation steps' })).toBeVisible()
     expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
     resolveImports()
-    expect(await screen.findByText('Waiting for the first event')).toBeVisible()
-    expect(screen.queryByText('Widen the range or remove a filter.')).toBeNull()
+    const text = imports.length === 0 ? 'Waiting for the first event' : 'Widen the range or remove a filter.'
+    await waitFor(() => expect(client.getQueryState(['site-imports', 7])?.status).toBe('success'))
+    expect(await screen.findByText(text)).toBeVisible()
+    if (imports.length === 0) expect(screen.queryByText('Widen the range or remove a filter.')).toBeNull()
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     privateRequest.mockResolvedValue({ install_status: 'receiving' })
     await act(async () => { await client.refetchQueries({ queryKey: ['tracking-status', 7] }) })
     expect(await screen.findByText('Your first event arrived. The dashboard is live.')).toBeVisible()
-    expect(screen.getByText('Waiting for the first event')).toBeVisible()
+    expect(screen.getByText(text)).toBeVisible()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stats', 7] })
     expect(invalidate).toHaveBeenCalledTimes(1)
     return { client, invalidate }
@@ -108,6 +110,14 @@ describe('NoDataBanner', () => {
     expect(screen.getByText('Widen the range or remove a filter.')).toBeVisible()
     act(() => vi.advanceTimersByTime(30_000))
     expect(invalidate).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not take imported visitors for those of the first event', async () => {
+    const { client, invalidate } = await firstEvent([{ status: 'completed' }])
+    act(() => { client.setQueryData(['stats', 7, {}], { totals: { visitors: 200 } }) })
+    act(() => vi.advanceTimersByTime(30_000))
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(invalidate).toHaveBeenCalledTimes(7)
   })
 
   it('stops refreshing after thirty seconds even without visitors', async () => {
