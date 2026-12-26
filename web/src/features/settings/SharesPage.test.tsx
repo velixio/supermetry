@@ -169,6 +169,11 @@ describe('share settings expiry', () => {
         }),
       }) },
     ))
+    const url = `${window.location.origin}/share/shr_created`
+    const link = await screen.findByRole('link', { name: url })
+    expect(link).toHaveAttribute('href', url)
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.getByText('Copy this link now. It is shown only once.')).toBeVisible()
     expect(await screen.findByRole('button', { name: 'Copy embed code' })).toBeVisible()
   })
 

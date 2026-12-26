@@ -52,6 +52,12 @@ describe.each(Object.keys(languages))('%s', (code) => {
 })
 
 describe('de', () => {
+  it('uses Ereignis for analytics events during setup and retention changes', () => {
+    for (const key of ['install.stepVerify', 'install.waitingTitle', 'install.receivingTitle', 'install.quietTitle', 'admin.noEventsYet', 'site.lowerBody', 'site.bothRetention']) {
+      expect(languages.de![`uiFlows.${key}`]).toMatch(/ereignis/i)
+    }
+  })
+
   it('addresses the reader as "Sie" in every text', () => {
     const informal = Object.entries(languages.de!).filter(([, value]) => [value].flat().some((text) => /(?<![\p{L}])(du|dich|dir|dein\p{L}*)(?![\p{L}])/iu.test(text)))
     expect(informal.map(([path]) => path)).toEqual([])

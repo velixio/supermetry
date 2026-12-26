@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { PageContainer } from '@/components/PageContainer'
 import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 import { PageHeader } from '@/components/PageHeader'
@@ -28,6 +28,24 @@ type JourneysPageProps = {
   toolbar?: ReactNode
 }
 
+type WebControlsProps = Pick<JourneysPageProps, 'siteId' | 'dateRange' | 'filters'> & Omit<ComponentProps<typeof JourneyControls>, 'topPages'>
+
+function WebJourneyControls({ siteId, dateRange, filters, ...controls }: WebControlsProps) {
+  const pages = useStats({
+    siteId,
+    dateRange,
+    filters,
+    metrics: ['visitors'],
+    dimensions: ['page'],
+    orderBy: [{ column: 'visitors', direction: 'desc' }],
+    limit: 10,
+  })
+  const topPages = (pages.data?.rows ?? [])
+    .map((row) => String(row.page ?? ''))
+    .filter((page) => page !== '')
+  return <JourneyControls {...controls} topPages={topPages} />
+}
+
 export function JourneysPage({
   siteId,
   dateRange,
@@ -39,30 +57,15 @@ export function JourneysPage({
   onControlsChange,
   toolbar,
 }: JourneysPageProps) {
-  const pages = useStats({
-    siteId,
-    dateRange,
-    filters,
-    metrics: ['visitors'],
-    dimensions: ['page'],
-    orderBy: [{ column: 'visitors', direction: 'desc' }],
-    limit: 10,
-  })
   const report = useJourneyReport(siteId, dateRange, filters, direction, path, steps)
-  const topPages = (pages.data?.rows ?? [])
-    .map((row) => String(row.page ?? ''))
-    .filter((page) => page !== '')
+  const controls = { direction, path, steps, onChange: onControlsChange }
 
   return (
     <PageContainer>
       <PageHeader title={t.title} description={app ? 'Follow the screens installs viewed in sequence. Repeated consecutive screen views are collapsed.' : t.description} actions={toolbar} />
-      <JourneyControls
-        direction={direction}
-        path={path}
-        steps={steps}
-        topPages={topPages}
-        onChange={onControlsChange}
-      />
+      {app ? <JourneyControls {...controls} topPages={[]} /> : (
+        <WebJourneyControls {...controls} siteId={siteId} dateRange={dateRange} filters={filters} />
+      )}
       {report.isError ? (
         <ErrorState level="page" detail={report.error?.detail} onRetry={() => void report.refetch()} />
       ) : report.isPending || report.isLoading ? (

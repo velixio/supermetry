@@ -203,6 +203,7 @@ function WebDashboardStateRoute() {
       <Button variant="outline" onClick={() => void me.refetch()}>{routePagesDashboard.policyUnknown.reload}</Button>
     </section></PageContainer>
   }
+  const canManage = membership?.role === 'owner' || membership?.role === 'admin'
   const anonymous = isAnonymousTracking(site)
   if (anonymous && filters.some((filter) => !isAnonymousFilterAllowed(filter))) {
     return <PageContainer><PageHeader title={en.navigation.dashboard} /><section className="rounded-lg bg-card p-5 space-y-3" role="status">
@@ -352,24 +353,27 @@ function WebDashboardStateRoute() {
           </div>}
         />
       )}
-      {membership && me.data ? (
-        <GettingStartedChecklist
-          orgId={membership.org.id}
-          orgSlug={org}
-          siteId={site.id}
-          siteSlug={siteSlug}
-          userId={me.data.user.id}
-          canManage={membership.role === 'owner' || membership.role === 'admin'}
-          isDemo={site.is_demo}
-          anonymous={anonymous}
-        />
-      ) : null}
       <DashboardNoDataBanner
+        key={site.id}
         siteId={site.id}
         orgId={membership?.org.id}
         enabled={!site.is_demo}
+        canManage={canManage}
         href={`/app/${org}/${siteSlug}/settings/installation`}
-      />
+        setup={(fallback) => membership && me.data ? (
+          <GettingStartedChecklist
+            fallback={fallback}
+            orgId={membership.org.id}
+            orgSlug={org}
+            siteId={site.id}
+            siteSlug={siteSlug}
+            userId={me.data.user.id}
+            canManage={canManage}
+            isDemo={site.is_demo}
+            anonymous={anonymous}
+          />
+        ) : fallback}
+      >
       {/* Every chart below is of this project, those of saved dashboards too. */}
       <OtherZone timeZone={timezone} />
       {edit ? (
@@ -488,6 +492,7 @@ function WebDashboardStateRoute() {
           }
         />
       )}
+      </DashboardNoDataBanner>
       </div>
     </PageContainer>
   )

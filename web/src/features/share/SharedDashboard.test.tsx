@@ -48,6 +48,14 @@ function renderDashboard(
 afterEach(cleanup)
 
 describe('shared dashboard', () => {
+  it('labels devices and unknown traffic sources without adding columns', async () => {
+    const load = vi.fn().mockResolvedValue({ columns: ['device', 'source'], rows: [{ device: 'desktop', source: '' }] })
+    renderDashboard(undefined, undefined, load)
+    expect(await screen.findByRole('cell', { name: 'Desktop' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'Direct or unknown' })).toBeVisible()
+    expect(screen.getAllByRole('cell')).toHaveLength(2)
+  })
+
   it('uses current names when available and returns to goal numbers on the next request', async () => {
     const rows = [{ goal: '41', conversions: 8 }, { goal: '42', conversions: 7 }]
     const load = vi.fn()

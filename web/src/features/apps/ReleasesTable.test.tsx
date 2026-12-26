@@ -29,7 +29,7 @@ describe('ReleasesTable', () => {
   it('lists releases in the order given with rates and issue links', async () => {
     renderWithQuery(<ReleasesTable org="acme" site="desk" siteId={7} timezone="UTC" search={{ period: '30d' }} onSearch={vi.fn()} />)
     const first = (await screen.findByText('1.2.0')).closest('tr')!
-    expect(first).toHaveTextContent('2026-11-10')
+    expect(first).toHaveTextContent('Nov 10, 2026')
     expect(first).toHaveTextContent('1,200')
     expect(first).toHaveTextContent('99.1%')
     expect(first).toHaveTextContent('n/a')

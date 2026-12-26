@@ -1,5 +1,7 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useContext, useId, useMemo, useRef, useState } from 'react'
 
+import { WaitingForEvent } from '@/components/EmptyState'
+import { uiFlows } from '@/messages/uiFlows'
 import { ChartTooltip, rectFromElement, type TooltipRect } from '@/components/ChartTooltip'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -68,6 +70,7 @@ function cellLabel(cell: TrafficCell, weekday: string, metric: TrafficMetric, lo
 }
 
 export function TrafficGrid({ dateRange, rows, metric, timezone, locale = activeLocale(), isLoading = false, error, onRetry, onShorten, inspect }: TrafficGridProps) {
+  const waiting = useContext(WaitingForEvent)
   const summaryId = useId()
   const inspectHintId = useId()
   const weekdays = useMemo(() => orderedWeekdays(locale), [locale])
@@ -177,7 +180,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
           </div>
         ) : (
           <>
-            {maximum === 0 ? <div className="text-sm text-muted-foreground" role="status"><p>{en.map.noTraffic}</p><p>{en.polish.noTrafficNext}</p></div> : null}
+            {maximum === 0 ? <div className="text-sm text-muted-foreground" role="status">{waiting ? uiFlows.install.waitingTitle : <><p>{en.map.noTraffic}</p><p>{en.polish.noTrafficNext}</p></>}</div> : null}
             <div aria-describedby={summaryId} aria-label={pagesReportMap.weekly.gridLabel} className="@container/rhythm relative min-w-0" role="grid">
               <div ref={axisRef} className="grid grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px pb-1" role="row">
                 {/* The cell itself is not sr-only: without a place in the grid, every hour would move one column forward. */}

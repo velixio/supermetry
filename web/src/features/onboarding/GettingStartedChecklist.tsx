@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2Icon, ChevronDownIcon, CircleIcon, XIcon } from 'lucide-react'
@@ -14,6 +14,7 @@ import { uiOnboarding } from '@/messages/uiOnboarding'
 import { checklistItems, checklistProgress, readDismissed, writeDismissed, type ChecklistId, type ChecklistKey } from './checklist'
 
 type Props = {
+  fallback?: ReactNode
   orgId: number
   orgSlug: string
   siteId: number
@@ -26,7 +27,7 @@ type Props = {
   anonymous?: boolean
 }
 
-export function GettingStartedChecklist({ orgId, orgSlug, siteId, siteSlug, userId, canManage, isDemo = false, anonymous = false }: Props) {
+export function GettingStartedChecklist({ fallback = null, orgId, orgSlug, siteId, siteSlug, userId, canManage, isDemo = false, anonymous = false }: Props) {
   const [dismissed, setDismissed] = useState(() => readDismissed(userId, siteId))
   const [open, setOpen] = useState(false)
   const active = canManage && !isDemo && !dismissed
@@ -55,7 +56,8 @@ export function GettingStartedChecklist({ orgId, orgSlug, siteId, siteSlug, user
 
   // Wait for every answer so items do not tick on one by one. A failed lookup counts as not done.
   const settled = [status, members, invitations, keys].every((query) => !query.isPending)
-  if (!active || !settled || (!anonymous && goals.isPending)) return null
+  if (!active) return fallback
+  if (!settled || (!anonymous && goals.isPending)) return null
 
   const items = checklistItems({
     eventReceived: status.data?.install_status !== undefined && status.data.install_status !== 'waiting',

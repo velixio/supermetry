@@ -20,6 +20,7 @@ describe('RetentionHeatmap', () => {
     )
 
     expect(screen.getByText(/cannot identify the same person across days/i)).toBeVisible()
+    expect(screen.getByRole('rowheader', { name: 'Oct 6, 2026' })).toBeVisible()
     const table = screen.getByRole('table', { name: 'Within-day returning sessions' })
     expect(within(table).getByRole('columnheader', { name: 'Session 1' })).toBeVisible()
     expect(within(table).getByRole('columnheader', { name: 'Return 1' })).toBeVisible()

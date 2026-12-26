@@ -9,7 +9,6 @@ import { fmt } from '@/lib/format'
 import { appsCore } from '@/messages/appsCore'
 
 import { useAppDebugFiles, useDeleteDebugFile } from './api'
-import { dayInZone } from './format'
 
 const shortId = (id: string) => `${id.slice(0, 8)}…`
 
@@ -48,7 +47,7 @@ export function DebugFiles({ siteId, timezone, role }: { siteId: number; timezon
                     <TableCell><code className="font-mono text-xs">{m.debug_id}</code></TableCell>
                     <TableCell>{m.arch || '—'}</TableCell>
                     <TableCell className="text-end tabular-nums">{fmt.number(m.events)}</TableCell>
-                    <TableCell>{dayInZone(m.last_seen, timezone)}</TableCell>
+                    <TableCell>{fmt.date(m.last_seen, timezone)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

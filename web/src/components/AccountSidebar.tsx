@@ -42,6 +42,7 @@ export function accountDestinationIsActive(destination: AccountDestination, path
 export function AccountSidebar({ me }: { me: Me }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const { setOpenMobile, setPeek } = useSidebar()
+  const organizationLabel = me.memberships.length === 1 ? me.memberships[0].org.name : ui.sidebar.chooseOrganization
   const managed = useManaged()
   const { prefs, setGroupOpen } = useSidebarPrefs(me.user.id)
   const closeMobile = () => setOpenMobile(false)
@@ -98,9 +99,9 @@ export function AccountSidebar({ me }: { me: Me }) {
       <div className="px-2 pt-2 pb-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton className="h-11 gap-2 px-2 text-sm font-medium md:h-9 hover:bg-accent/60 hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!" tooltip={ui.sidebar.chooseOrganization}>
+            <SidebarMenuButton className="h-11 gap-2 px-2 text-sm font-medium md:h-9 hover:bg-accent/60 hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!" tooltip={organizationLabel}>
               <Building2Icon aria-hidden="true" />
-              <span className="truncate group-data-[collapsible=icon]:hidden">{ui.sidebar.chooseOrganization}</span>
+              <span className="truncate group-data-[collapsible=icon]:hidden">{organizationLabel}</span>
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">

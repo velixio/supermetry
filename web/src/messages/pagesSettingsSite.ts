@@ -65,6 +65,7 @@ export const pagesSettingsSite = {
     expiryOptions: { never: 'Never', '7': '7 days', '30': '30 days', '90': '90 days', '365': '365 days' },
     create: 'Create link',
     copyLink: 'Copy link',
+    shownOnce: 'Copy this link now. It is shown only once.',
     copyEmbed: 'Copy embed code',
     link: fmt('Link {id}', (id: number) => ({ id })),
     passwordProtected: 'Password protected',

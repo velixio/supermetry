@@ -14,7 +14,7 @@ import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
 import { useAppRelease, type AppReleaseDetailData } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
-import { dayInZone, formatRate, tooltipStyles } from './format'
+import { formatDay, formatRate, tooltipStyles } from './format'
 import type { AppSearch } from './search'
 
 export function ReleaseIssueList({ org, site, title, description, issues, empty }: {
@@ -48,9 +48,9 @@ export function RolloutChart({ data, timezone }: { data: AppReleaseDetailData; t
         <ResponsiveContainer width="100%" height="100%">
           <LineChart accessibilityLayer data={data.rollout}>
             <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-            <XAxis dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
+            <XAxis tickFormatter={formatDay} dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
             <YAxis domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
-            <Tooltip {...tooltipStyles} formatter={(value) => formatRate(typeof value === 'number' ? value : null)} />
+            <Tooltip labelFormatter={formatDay} {...tooltipStyles} formatter={(value) => formatRate(typeof value === 'number' ? value : null)} />
             <Line dataKey="adoption" name={t.common.adoption} stroke="var(--chart-2)" dot={false} connectNulls />
             <Line dataKey="crash_free_sessions" name={t.common.crashFreeSessions} stroke="var(--chart-3)" dot={false} connectNulls />
             {deployReferenceLines(markers)}
@@ -85,7 +85,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
   const health = data.health
   return (
     <PageContainer>
-      <PageHeader titleIsData title={release} description={<span>{data.created ? t.detail.created(dayInZone(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={actions} />
+      <PageHeader titleIsData title={release} description={<span>{data.created ? t.detail.created(fmt.date(data.created, timezone)) : t.detail.eventsOnly}</span>} actions={actions} />
       <OtherZone timeZone={timezone} />
       <AvailableFrom day={data.data_available_from} />
       <div className="flex flex-wrap items-center gap-2 text-sm">

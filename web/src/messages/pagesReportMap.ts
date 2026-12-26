@@ -11,6 +11,7 @@ export const pagesReportMap = {
   where: {
     title: 'Where',
     loading: 'Loading geography',
+    unknown: 'Visitor countries are unknown.',
   },
   countries: {
     listLabel: 'Countries ranked by traffic',
