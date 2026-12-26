@@ -4001,7 +4001,7 @@
   "pagesSiteReplay.storage.stopOld": "Stop using the old storage",
   "pagesSiteReplay.storage.stopOldTitle": "Stop using the old storage?",
   "pagesSiteReplay.storage.stopOldDescription": "Supermetry then no longer reads or deletes anything in {place}. Recordings and release files that are still there are not shown. You have to delete them by hand, also those of people whose deletion was requested. This cannot be undone.",
-  "pagesSiteReplay.storage.stopOldAllCopied": "All files there are also in the new storage.",
+  "pagesSiteReplay.storage.stopOldAllCopied": "At the last comparison, all files there were also in the new storage.",
   "pagesSiteReplay.storage.stopOldNotCopied": "Not in the new storage: {count, plural, one {# file} other {# files}}. Supermetry can then no longer show or use what is missing there.",
   "pagesSiteReplay.storage.stopOldUnknown": "It is not known how many of the files there are missing in the new storage. Supermetry can then no longer show or use those.",
   "pagesSiteReplay.storage.stopOldDone": "The old storage is no longer used.",

@@ -26,7 +26,7 @@ export function OldReplayStorage({
 }: {
   storage: OldStorage
   stopping: boolean
-  onStop: (place: string) => void
+  onStop: (place: string, notCopied: number | null) => void
 }) {
   const t = pagesSiteReplay.storage
   const [confirming, setConfirming] = useState(false)
@@ -47,6 +47,9 @@ export function OldReplayStorage({
           <CardDescription>
             {notCopied === null ? (storage.state === 'unreachable' ? t.oldNotCopiedUnknown : null) : notCopied > 0 ? t.oldNotCopied(notCopied) : null}
           </CardDescription>
+        ) : null}
+        {storage.other_files > 0 ? (
+          <CardDescription className="break-words">{t.oldOthers(storage.other_files, storage.other_names.join(', '))}</CardDescription>
         ) : null}
         {storage.state === 'moving' && storage.failed_files > 0 ? (
           <CardDescription className="break-words">{t.oldFailed(storage.failed_files, storage.failed_names.join(', '))}</CardDescription>
@@ -74,7 +77,7 @@ export function OldReplayStorage({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
-            <AlertDialogAction disabled={stopping} variant="destructive" onClick={() => onStop(storage.place)}>{t.stopOld}</AlertDialogAction>
+            <AlertDialogAction disabled={stopping} variant="destructive" onClick={() => onStop(storage.place, notCopied)}>{t.stopOld}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

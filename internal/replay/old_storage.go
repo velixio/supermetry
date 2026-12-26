@@ -80,6 +80,10 @@ type OldStorage struct {
 	// they are: for a recording only the project and the day.
 	FailedFiles int64    `json:"failed_files"`
 	FailedNames []string `json:"failed_names"`
+	// OtherFiles counts those that stay because the new storage has another file with the same
+	// name, and OtherNames has where they are.
+	OtherFiles int64    `json:"other_files"`
+	OtherNames []string `json:"other_names"`
 
 	allCopied bool
 }
@@ -89,9 +93,11 @@ func (o *OldStorage) AllCopied() bool { return o.allCopied }
 
 func (o *OldStorage) take(run *moveRun) {
 	o.NotCopied, o.RefusedFiles, o.FailedFiles, o.FailedNames, o.allCopied = nil, 0, 0, []string{}, false
+	o.OtherFiles, o.OtherNames = 0, []string{}
 	if run != nil {
 		o.NotCopied, o.RefusedFiles, o.FailedFiles, o.allCopied = &run.NotCopied, run.Refused, run.Failed, run.AllCopied
 		o.FailedNames = append(o.FailedNames, run.Names...)
+		o.OtherFiles, o.OtherNames = run.Others, append(o.OtherNames, run.OtherNames...)
 	}
 }
 
@@ -155,9 +161,9 @@ func OldStorageOf(masterKey, raw []byte, running StorageSettings, resolve func(S
 	if err != nil && request != nil {
 		// The server cannot open this storage, so every deletion fails.
 		if !request.fromKnown {
-			return &OldStorage{Backend: "unknown", Place: "unknown", State: OldUnreachable, FailedNames: []string{}}
+			return &OldStorage{Backend: "unknown", Place: "unknown", State: OldUnreachable, FailedNames: []string{}, OtherNames: []string{}}
 		}
-		return &OldStorage{Backend: resolve(request.From).Backend.V, Place: placeText(resolve(request.From)), State: OldUnreachable, FailedNames: []string{}}
+		return &OldStorage{Backend: resolve(request.From).Backend.V, Place: placeText(resolve(request.From)), State: OldUnreachable, FailedNames: []string{}, OtherNames: []string{}}
 	}
 	if !request.NeedsOld() {
 		return nil
@@ -174,6 +180,7 @@ func OldStorageOf(masterKey, raw []byte, running StorageSettings, resolve func(S
 	old.take(request.run)
 	if request.Finished {
 		old.NotCopied = &request.Left
+		old.OtherFiles, old.OtherNames = request.others, append(old.OtherNames, request.otherNames...)
 	}
 	return old
 }

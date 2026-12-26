@@ -3,7 +3,6 @@ package replay
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -43,8 +42,7 @@ type taker interface {
 
 // taken tells what a storage had before.
 type taken struct {
-	before bool   // a whole file with this name, which takeKeep has left there
-	sum    []byte // its SHA-256, if it is another one and had to be written again
+	before bool // a file with this name, which takeKeep has left there
 }
 
 type openFunc func() (io.ReadCloser, error)
@@ -61,12 +59,12 @@ const (
 func compareBlobs(target, source io.Reader) (found relation, common int64, err error) {
 	left, right := make([]byte, 32<<10), make([]byte, 32<<10)
 	for {
-		n, err := io.ReadFull(target, left)
-		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		n, err := fill(target, left)
+		if err != nil {
 			return differ, 0, err
 		}
-		m, err := io.ReadFull(source, right)
-		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		m, err := fill(source, right)
+		if err != nil {
 			return differ, 0, err
 		}
 		same := min(n, m)
@@ -395,25 +393,6 @@ func (s *S3Store) tryTake(ctx context.Context, key string, source openFunc, size
 			return had, false, nil
 		}
 		if renew {
-			if found == differ { // so that it can be compared afterwards
-				sum := sha256.New()
-				if _, err := io.Copy(sum, later); err != nil {
-					return had, false, fmt.Errorf("read replay S3 object: %w", err)
-				}
-				had.sum = sum.Sum(nil)
-				again, same, still, err := s.getObject(ctx, key)
-				if err != nil {
-					return had, false, err
-				}
-				if !still {
-					return had, false, nil
-				}
-				defer again.Close()
-				if same.ETag != info.ETag {
-					return had, false, nil
-				}
-				later = again
-			}
 			body, total = later, now.Size
 		} else {
 			if _, err := io.CopyN(io.Discard, later, shared); err != nil {

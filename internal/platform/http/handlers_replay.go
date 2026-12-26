@@ -515,6 +515,15 @@ const oldFilesWait = 40 * time.Second
 
 var errOldStorageChanged = errors.New("this storage is not in use as the old one any more: load the page again")
 
+var errOldFilesChanged = errors.New("the number of files that are not in the new storage has changed: load the page again")
+
+func notCopiedText(old *replay.OldStorage) string {
+	if old.NotCopied == nil {
+		return "unknown"
+	}
+	return strconv.FormatInt(*old.NotCopied, 10)
+}
+
 func (h *handler) stopOldReplayStorage(w http.ResponseWriter, r *http.Request) {
 	actorUserID, ok := h.instanceReplayEditor(w, r)
 	if !ok {
@@ -541,6 +550,11 @@ func (h *handler) stopOldReplayStorage(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusConflict, "Conflict", replayMoveRunning)
 		return
 	}
+	seen := r.URL.Query()
+	if now.State == replay.OldUnreachable && !seen.Has("not_copied") || seen.Has("not_copied") && seen.Get("not_copied") != notCopiedText(now) {
+		writeProblem(w, http.StatusConflict, "Conflict", errOldFilesChanged.Error())
+		return
+	}
 	if now.State == replay.OldRefuses {
 		// A list of many files can take longer than the write timeout of the server.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * oldFilesWait))
@@ -565,13 +579,16 @@ func (h *handler) stopOldReplayStorage(w http.ResponseWriter, r *http.Request) {
 		if now.State == replay.OldRefuses && !old.AllCopied() {
 			return nil, replay.ErrMoveRunning // a run has found something meanwhile
 		}
+		if notCopiedText(old) != notCopiedText(now) {
+			return nil, errOldFilesChanged
+		}
 		return map[string]any{"backend": old.Backend, "place": old.Place, "state": now.State, "files": old.Files, "not_copied": old.NotCopied}, nil
 	})
 	if errors.Is(err, replay.ErrMoveRunning) {
 		writeProblem(w, http.StatusConflict, "Conflict", replayMoveRunning)
 		return
 	}
-	if errors.Is(err, errOldStorageChanged) {
+	if errors.Is(err, errOldStorageChanged) || errors.Is(err, errOldFilesChanged) {
 		writeProblem(w, http.StatusConflict, "Conflict", err.Error())
 		return
 	}

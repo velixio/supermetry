@@ -145,6 +145,7 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `remote_timeout` | the remote service did not answer in time; try a shorter date range |
 | `replay_move_running` | the recordings are still being moved to the storage saved before: wait until that is finished, or leave them in place |
 | `replay_needs_account` | saved replays require a user account |
+| `replay_old_files_changed` | the number of files that are not in the new storage has changed: load the page again |
 | `replay_old_storage_changed` | this storage is not in use as the old one any more: load the page again |
 | `replay_old_storage_used` | files of the last move are still in the old storage: choose "Stop using the old storage" first |
 | `replay_place_unknown` | the recordings cannot be moved: the server cannot tell whether the new place is another one |

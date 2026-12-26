@@ -814,7 +814,7 @@ func TestStopUsingTheOldStorage(t *testing.T) {
 		t.Errorf("before the restart: status=%d body=%s", response.Code, response.Body.String())
 	}
 	running.Dir.V = to // the restart
-	if got := old(); got == nil || !reflect.DeepEqual(*got, replay.OldStorage{Backend: "disk", Place: from, State: replay.OldNotBegun, FailedNames: []string{}}) {
+	if got := old(); got == nil || !reflect.DeepEqual(*got, replay.OldStorage{Backend: "disk", Place: from, State: replay.OldNotBegun, FailedNames: []string{}, OtherNames: []string{}}) {
 		t.Errorf("during the move: %+v", got)
 	}
 	if response := stop("owner", from); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"replay_move_running"`) {
@@ -836,7 +836,7 @@ func TestStopUsingTheOldStorage(t *testing.T) {
 	}
 	f.deps.ReplayStore = replay.NewMovingStore(f.pool.Pool, move, f.blobs, func() (replay.BlobStore, error) { return nil, errors.New("no answer") })
 	f.handler = platformhttp.New(f.deps)
-	if got := old(); got == nil || !reflect.DeepEqual(*got, replay.OldStorage{Backend: "disk", Place: from, State: replay.OldUnreachable, Files: 2, NotCopied: &left, FailedNames: []string{}}) {
+	if got := old(); got == nil || !reflect.DeepEqual(*got, replay.OldStorage{Backend: "disk", Place: from, State: replay.OldUnreachable, Files: 2, NotCopied: &left, FailedNames: []string{}, OtherNames: []string{}}) {
 		t.Errorf("after a move that left files: %+v", got)
 	}
 
@@ -873,6 +873,15 @@ func TestStopUsingTheOldStorage(t *testing.T) {
 		t.Fatal("a refused request has stopped the use")
 	}
 
+	// The server cannot compare the files of this storage now, so the number counts that was seen.
+	for _, seen := range []string{"", "&not_copied=1", "&not_copied=unknown"} {
+		if response := f.request(t, "owner", http.MethodDelete, path+"/old?place="+url.QueryEscape(from)+seen, ""); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"replay_old_files_changed"`) {
+			t.Errorf("seen %q: status=%d body=%s", seen, response.Code, response.Body.String())
+		}
+	}
+	stop = func(actor, place string) *httptest.ResponseRecorder {
+		return f.request(t, actor, http.MethodDelete, path+"/old?not_copied=2&place="+url.QueryEscape(place), "")
+	}
 	if response := stop("owner", from); response.Code != http.StatusOK || strings.Contains(response.Body.String(), "old_storage") {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}

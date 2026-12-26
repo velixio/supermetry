@@ -23,7 +23,7 @@ const settings: ReplayStorageSettings = {
 }
 
 it('asks for the confirmation of the account before it stops the use of the old storage', async () => {
-  vi.mocked(getReplayStorage).mockResolvedValue({ ...settings, old_storage: { backend: 'disk', place: '/mnt/old', state: 'files_left', files: 1, not_copied: 1, refused_files: 0, failed_files: 0, failed_names: [] } })
+  vi.mocked(getReplayStorage).mockResolvedValue({ ...settings, old_storage: { backend: 'disk', place: '/mnt/old', state: 'files_left', files: 1, not_copied: 1, refused_files: 0, failed_files: 0, failed_names: [], other_files: 0, other_names: [] } })
   vi.mocked(stopOldReplayStorage)
     .mockRejectedValueOnce(new ReplayApiError(403, 'confirm', 'reauth_required'))
     .mockResolvedValueOnce(settings)
@@ -38,7 +38,7 @@ it('asks for the confirmation of the account before it stops the use of the old 
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
 
   await waitFor(() => expect(stopOldReplayStorage).toHaveBeenCalledTimes(2))
-  expect(stopOldReplayStorage).toHaveBeenLastCalledWith('/mnt/old')
+  expect(stopOldReplayStorage).toHaveBeenLastCalledWith('/mnt/old', 1)
   await waitFor(() => expect(screen.queryByText('Old storage')).toBeNull())
   vi.unstubAllGlobals()
 })

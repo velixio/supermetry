@@ -8553,6 +8553,13 @@ export interface components {
             failed_files: number;
             /** @description Where these files are, at most 20 places and then "…". For recordings only the folder of the project and the day, with the number of files. */
             failed_names: string[];
+            /**
+             * Format: int64
+             * @description How many files stay there because the new storage has another content under the same name. They are not moved and count as not copied.
+             */
+            other_files: number;
+            /** @description Where these files are, like failed_names. */
+            other_names: string[];
         };
         ReplaySummary: {
             session_id: string;
@@ -12404,6 +12411,8 @@ export interface operations {
             query: {
                 /** @description The place of old_storage, so that never another storage is meant. */
                 place: string;
+                /** @description The number not_copied of old_storage that the user has seen, or "unknown" for null. If it is another one now, the answer is 409. Required for a storage that is unreachable, because the server cannot compare its files then. */
+                not_copied?: string;
             };
             header?: never;
             path?: never;
@@ -12422,7 +12431,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description The server does not use this storage as an old one, or no longer, or files of it are not copied yet, although it can be used. */
+            /** @description The server does not use this storage as an old one, or no longer, or files of it are not copied yet, although it can be used, or the number of files that are not copied is not not_copied. */
             409: {
                 headers: {
                     [name: string]: unknown;

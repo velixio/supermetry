@@ -1,10 +1,8 @@
 package replay
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,10 +35,14 @@ type migrationCheckpoint struct {
 	Version  int    `json:"version,omitempty"`
 	// Left counts the files that stay in the old place: the new one cannot have a file with
 	// that name, or the database does not know the recording.
-	Left int64           `json:"left,omitempty"`
-	Run  *moveRun        `json:"run,omitempty"`
-	From json.RawMessage `json:"from,omitempty"`
-	To   json.RawMessage `json:"to,omitempty"`
+	Left int64 `json:"left,omitempty"`
+	// Others counts those of Left that the new place has with another content, and OtherNames
+	// has where they are, like Names of a run.
+	Others     int64           `json:"others,omitempty"`
+	OtherNames []string        `json:"other_names,omitempty"`
+	Run        *moveRun        `json:"run,omitempty"`
+	From       json.RawMessage `json:"from,omitempty"`
+	To         json.RawMessage `json:"to,omitempty"`
 }
 
 // moveRun is what the runs of a move have found. It is in the database, so that all servers
@@ -59,6 +61,10 @@ type moveRun struct {
 	// Failed counts the files that the last run could not move, and Names has where they are.
 	Failed int64    `json:"failed,omitempty"`
 	Names  []string `json:"names,omitempty"`
+	// Others and OtherNames are the same for the files that the new storage has with another
+	// content. No run moves them.
+	Others     int64    `json:"others,omitempty"`
+	OtherNames []string `json:"other_names,omitempty"`
 }
 
 // Only one server of an installation moves files. As with the lock of scheduled jobs, the name
@@ -218,7 +224,7 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 				}
 				return fmt.Errorf("the move stops after %d errors in a row: %w", inARow, errors.Join(failed.first, err))
 			}
-		case result == blobStays:
+		case result == blobStays, result == blobOther:
 			left++
 		case result == blobYoung:
 			young++
@@ -260,12 +266,14 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		}
 		return errors.Join(failed.err(), refusal, listErr) // or else the next run looks again
 	}
+	checkpoint.Others, checkpoint.OtherNames = report.others.count, namesOf(&report.others)
 	if err := finishMove(ctx, conn, checkpoint, from, left); err != nil {
 		return err
 	}
+	report.logOthers(ctx)
 	if left > 0 {
 		// The marker stays: it tells later that this is still the place with these files.
-		slog.WarnContext(ctx, "files stay in the old storage: recordings that the database does not know, and files whose names the new storage cannot have. Keep that storage: what is deleted later is deleted there too", "files", left, "names", unstorable)
+		slog.WarnContext(ctx, "files stay in the old storage: recordings that the database does not know, and files that the new storage cannot have, or has with another content. Keep that storage: what is deleted later is deleted there too", "files", left, "names", unstorable)
 	}
 	return nil
 }
@@ -296,6 +304,9 @@ func finishMove(ctx context.Context, conn *pgxpool.Conn, checkpoint migrationChe
 		return err
 	}
 	checkpoint.Complete, checkpoint.Version, checkpoint.Left, checkpoint.Run = true, MoveVersion, left, nil
+	if checkpoint.Others = min(checkpoint.Others, left); checkpoint.Others == 0 {
+		checkpoint.OtherNames = nil
+	}
 	if left == 0 {
 		checkpoint.ID, checkpoint.Started = "", false
 	}
@@ -322,6 +333,7 @@ func markerKey(id string) string { return moveFolder + "/" + id }
 func startMove(ctx context.Context, conn *pgxpool.Conn, checkpoint *migrationCheckpoint, from, to BlobStore) error {
 	if checkpoint.Complete { // by an older version, which took less
 		checkpoint.Complete, checkpoint.ID, checkpoint.Started, checkpoint.Run = false, "", false, nil
+		checkpoint.Others, checkpoint.OtherNames = 0, nil
 	}
 	if checkpoint.ID == "" {
 		checkpoint.ID, checkpoint.Left = rand.Text(), 0
@@ -469,6 +481,7 @@ const (
 	blobStays moveResult = iota
 	blobMoved
 	blobDeleted
+	blobOther // the new storage has another file with that name
 	blobYoung // the database may still get to know it, or the file has just grown
 )
 
@@ -654,19 +667,27 @@ func (s *MovingStore) moveBlob(ctx context.Context, from BlobStore, to taker, ke
 	if s.unread[key] {
 		had = taken{}
 	}
-	backErr := readBack(ctx, to, key, open, size, had)
+	backErr := readBack(ctx, to, key, open, size, mode, had)
+	if errors.Is(backErr, errOtherFile) {
+		if backErr = s.replaceChunk(ctx, to, key, open, size); backErr == nil {
+			had = taken{}
+		}
+	}
 	// A server that is still stopping can have added a part since.
 	now, err := blobSize(ctx, from, key)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return blobStays, errSourceGone
+	case backErr != nil && mode == takeKeep && !had.before:
+		// Or the next run would take it for a file that the new storage had before.
+		s.dropUnread(ctx, to, key)
+	}
+	switch {
 	case err != nil:
 		return blobStays, fmt.Errorf("read the size of a file in the old storage: %w", kindError{err})
+	case errors.Is(backErr, errOtherFile):
+		return blobOther, nil
 	case backErr != nil:
-		if mode == takeKeep && !had.before {
-			// Or the next run would take it for a file that the new storage had before.
-			s.dropUnread(ctx, to, key)
-		}
 		return blobStays, fmt.Errorf("read a file back from the new storage: %w", kindError{backErr})
 	case now != size:
 		return blobYoung, nil // the next run takes the rest
@@ -676,6 +697,29 @@ func (s *MovingStore) moveBlob(ctx context.Context, from BlobStore, to taker, ke
 		return blobStays, fmt.Errorf("%w: %w", errDeleteOld, kindError{err})
 	}
 	return blobMoved, nil
+}
+
+// replaceChunk puts the old file in the place of a damaged one in the new storage, if the name
+// proves that. Otherwise it returns errOtherFile.
+func (s *MovingStore) replaceChunk(ctx context.Context, to taker, key string, source openFunc, size int64) error {
+	target := func() (io.ReadCloser, error) { return to.Open(ctx, key) }
+	damaged, err := onlyOldChunkIsWhole(key, target, source)
+	if err != nil {
+		return err
+	}
+	if !damaged {
+		return errOtherFile
+	}
+	slog.WarnContext(ctx, "an uploaded chunk in the new storage is damaged and gets replaced by the one of the old storage", "file", key)
+	s.dropUnread(ctx, to, key)
+	if _, err := to.take(ctx, key, source, size, takeKeep); err != nil {
+		return err
+	}
+	if err := readBack(ctx, to, key, source, size, takeKeep, taken{}); err != nil {
+		s.dropUnread(ctx, to, key)
+		return err
+	}
+	return nil
 }
 
 // dropUnread deletes a copy that does not read back as it was written.
@@ -689,48 +733,6 @@ func (s *MovingStore) dropUnread(ctx context.Context, to BlobStore, key string) 
 	if _, err := to.Delete(ctx, key); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		slog.WarnContext(ctx, "a copy that could not be read back stays in the new storage", "file", shownName(key), "error", kindError{err})
 	}
-}
-
-// readBack makes sure that the new storage gives the file back, before the only other copy is
-// deleted. A file whose name says what is in it can have been there before as another one, for
-// example if it was compressed differently. Then it has to be readable to its end.
-func readBack(ctx context.Context, to BlobStore, key string, source openFunc, size int64, had taken) error {
-	target, err := to.Open(ctx, key)
-	if err != nil {
-		return err
-	}
-	defer target.Close()
-	reader, err := source()
-	if err != nil {
-		return err
-	}
-	copied := contextReader{ctx: ctx, reader: target}
-	found, _, err := compareBlobs(copied, &exactReader{Reader: reader, left: size})
-	if err = errors.Join(err, reader.Close()); err != nil {
-		return err
-	}
-	switch {
-	case found == sourceInTarget:
-		return nil
-	case found != differ || !had.before:
-		return errNotReadBack
-	case had.sum == nil:
-		_, err := io.Copy(io.Discard, copied)
-		return err
-	}
-	again, err := to.Open(ctx, key)
-	if err != nil {
-		return err
-	}
-	defer again.Close()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, contextReader{ctx: ctx, reader: again}); err != nil {
-		return err
-	}
-	if !bytes.Equal(sum.Sum(nil), had.sum) {
-		return errNotReadBack
-	}
-	return nil
 }
 
 // failedFiles names the files that a run could not move.
@@ -839,8 +841,8 @@ func listReadable(ctx context.Context, from BlobStore, skipped func(folder strin
 }
 
 // isRecording reports whether the file grows. The name of every other file says what is
-// in it, so the same name in both places is the same file: style sheets, uploads of
-// releases and what is made from them.
+// in it, so the same name in both places should be the same file: style sheets, uploads of
+// releases and what is made from them. A damaged copy is not, see readBack.
 func isRecording(key string) bool {
 	return strings.HasPrefix(key, "replay/") && !isStyleSheet(key)
 }
