@@ -996,7 +996,7 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	}
 	w.suppressRestrictedIdentity(events)
 	w.suppressTombstonedProfiles(events)
-	once := dbretry.Once{Pool: pool, What: "events"}
+	once := dbretry.Once{Pool: pool, What: "events", Asking: w.eventRows.asks}
 	return storeUndeleted(ctx, w.working(ctx), once, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting, end: w.endVisits, sample: storedEvent}, func(tx pgx.Tx, events []Event) error {
 		lateDays := olderLocalDays(w, events, w.now(), eventDay)
 		if len(lateDays) != 0 {

@@ -23,7 +23,7 @@ type Body struct {
 	DebugImages   []DebugImage              `json:"-"`                       // in memory only, for symbolication
 	Minidump      []byte                    `json:"-"`                       // raw crash dump, in memory only until symbolication; never stored
 	BadMinidump   bool                      `json:"-"`                       // set by symbolication when the dump could not be read
-	Unfinished    bool                      `json:"-"`                       // set when symbolication failed: the event is stored as it was sent
+	Unfinished    bool                      `json:"unfinished,omitempty"`    // set when symbolication failed or could not look for every file; Symbolication is "" then
 	MissingDebug  []MissingDebug            `json:"missing_debug,omitempty"` // images no uploaded file covered, for the event banner
 	Level         string                    `json:"level,omitempty"`
 	Platform      string                    `json:"platform,omitempty"`

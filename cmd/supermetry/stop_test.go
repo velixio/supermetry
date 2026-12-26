@@ -105,13 +105,17 @@ func TestAStopDoesNotWaitForWhatHangs(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
 	defer slog.SetDefault(before)
 	synctest.Test(t, func(t *testing.T) {
-		s := &stopping{stopLimits: stopLimits{data: 5 * time.Second, all: 7 * time.Second}}
+		s := &stopping{stopLimits: stopLimits{jobs: 2 * time.Second, data: 5 * time.Second, all: 7 * time.Second}}
 		over := make(chan struct{})
 		defer close(over)
 		hang := func() error { <-over; return nil }
 		early := false
 		s.close("not begun", func() { early = true })
 		s.begin()
+		s.wait(s.jobs, resume(s.start("jobs", hang))...)
+		if took := time.Since(s.began); took != s.jobs || s.err != nil {
+			t.Errorf("waited %s for what the next start does, want %s; error %v", took, s.jobs, s.err)
+		}
 		s.wait(s.data, s.start("hangs", hang), s.start("fails", func() error { time.Sleep(time.Second); return errors.New("broken") }), s.start("hangs too", hang))
 		if took := time.Since(s.began); took != s.data || !early {
 			t.Errorf("waited %s, want %s", took, s.data)
@@ -131,6 +135,14 @@ func TestAStopDoesNotWaitForWhatHangs(t *testing.T) {
 		if !strings.Contains(logged.String(), name) {
 			t.Errorf("the log does not name %s:\n%s", name, logged)
 		}
+	}
+	for line := range strings.Lines(logged.String()) {
+		if strings.Contains(line, "part=jobs ") != strings.Contains(line, "level=INFO") || strings.Contains(line, "part=jobs ") != strings.Contains(line, "nothing is lost") {
+			t.Errorf("only the line about the jobs says that nothing is lost: %s", line)
+		}
+	}
+	if !strings.Contains(logged.String(), "part=jobs ") {
+		t.Errorf("the log does not name the jobs:\n%s", logged)
 	}
 }
 
@@ -314,13 +326,25 @@ func stopServerWithWork(t *testing.T, state string) {
 	} else if err != nil || took > 5*time.Second || strings.Contains(logged.String(), "does not wait longer") {
 		t.Errorf("a stop with a working database took %s and ended with %v\n%s", took, err, logged)
 	}
+	misses := `select coalesce(sum(events),0) from app_missing_debug_files`
+	if returns {
+		// A lookup without an answer does not know whether the file is missing. Its event counts
+		// as one without full details instead.
+		misses = `select (` + misses + `) + (select coalesce(sum(count),0) from site_drop_daily where reason='app_details_skipped')`
+	}
+	if returns {
+		var unfinished int
+		if err := pool.QueryRow(ctx, `select coalesce(sum(count),0) from site_drop_daily where reason='app_details_skipped'`).Scan(&unfinished); err != nil || unfinished == 0 {
+			t.Errorf("errors without full details: %d, %v, want some", unfinished, err)
+		}
+	}
 	for _, query := range []string{
+		misses,
 		`select count(*) from events`, `select count(*) from sessions`, `select coalesce(sum(clicks),0) from heatmap_cells`,
 		`select count(*) from app_events`, `select count(*) from spans`, `select count(*) from metric_points`, `select count(*) from app_feedback`,
 		`select coalesce(sum(quantity),0) from app_client_reports`, `select coalesce(sum(count),0) from site_drop_daily where reason='app_invalid'`,
 		`select coalesce(sum(clicks),0) from link_clicks_daily`, `select coalesce(sum(views),0) from pixel_views_daily`,
 		`select count(*) from replay_sessions`, `select coalesce(sum(views),0) from open_counter_views_daily`,
-		`select coalesce(sum(events),0) from app_missing_debug_files`,
 	} {
 		var stored int
 		if err := pool.QueryRow(ctx, query).Scan(&stored); err != nil || stored != rounds {

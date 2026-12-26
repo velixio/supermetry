@@ -53,7 +53,7 @@ func newRetentionEnv(t *testing.T, defaultDays int, forever bool) retentionEnv {
 	principal := authz.Principal{UserID: userID, OrgID: orgID, Role: authz.RoleOwner}
 	handler := platformhttp.New(platformhttp.Deps{
 		Authenticator: actorAuthenticator{"owner": principal}, Sites: registry,
-		Mutations: platformhttp.Services{Sites: service}, Store: data,
+		Mutations: withoutIconSearch{platformhttp.Services{Sites: service}}, Store: data,
 		Auth:            platformauth.New(data, &mail.Fake{}, box, "https://supermetry.example"),
 		Signup:          "invite",
 		RetentionPolicy: service.RetentionPolicy,

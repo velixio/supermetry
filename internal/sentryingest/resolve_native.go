@@ -152,7 +152,7 @@ func (nativeResolver) Resolve(ctx context.Context, ev appingest.Event, body *app
 			key, found = s.remoteCache(ctx, body.SiteID, ni.im)
 		}
 		if !found {
-			if s.cfg.Misses != nil {
+			if s.cfg.Misses != nil && !unanswered(ctx) {
 				s.cfg.Misses.Missing(body.SiteID, ni.miss, ni.im, time.Now())
 			}
 			return nil

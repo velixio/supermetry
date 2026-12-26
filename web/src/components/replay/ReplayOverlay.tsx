@@ -24,6 +24,7 @@ import { getReplayCSS, getReplayData } from '@/lib/replay-api'
 import { en } from '@/messages/en'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
+import type { FetchCSS } from './css-rehydrate'
 import { ReplayPlayer, type MountPlayer, type ReplayPlayerHandle } from './ReplayPlayer'
 import { fmt } from '@/lib/format'
 
@@ -83,7 +84,7 @@ function ReplayOverlayContent({
     (signal: AbortSignal) => getReplayData(siteId, sessionId!, signal),
     [sessionId, siteId],
   )
-  const fetchCSS = useCallback((hash: string) => getReplayCSS(siteId, hash), [siteId])
+  const fetchCSS = useCallback<FetchCSS>((hash, signal, arrived) => getReplayCSS(siteId, hash, signal, arrived), [siteId])
   const handleReady = useCallback((next: ReplayPlayerHandle | null) => setPlayer(next), [])
   const search = useMemo(() => ({
     period: '30d' as const,

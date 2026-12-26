@@ -508,3 +508,24 @@ test('realtime, goals and replays fit a 320 px window while an update waits, in 
   }
   expect(problems).toEqual({})
 })
+
+test('the audit log fits a 320 px window with the user of each entry in every language', async ({ page, owner }) => {
+  test.setTimeout(180_000)
+  const actors = [
+    { kind: 'user', name: 'Maximiliane Oberschmidt-Hohenstein', email: 'maximiliane.oberschmidt-hohenstein@accounting.example.test' },
+    { kind: 'not_member' }, { kind: 'deleted_user' }, { kind: 'admin_api_key' }, { kind: 'unknown' }, { kind: 'system' }, { kind: 'system_or_deleted_api_key' },
+    { kind: 'api_key', name: 'Nightly_export_of_the_accounting_department', prefix: 'abcd1234' },
+  ]
+  const path = `/app/${owner.orgSlug}/settings/audit`
+  await page.route('**/api/private/orgs/*/audit*', (route) => route.fulfill({ json: { next_cursor: null, data: actors.map((actor, i) => ({
+    id: 100 - i, actor_user_id: 7, actor, action: 'site.replay_settings_changed', target_type: 'site', target_id: 7, created_at: '2026-12-25T20:15:00Z',
+    metadata: { impersonated_by: i ? undefined : 1, changes: [{ setting: 'mask', old: false, new: true }, { setting: 'triggers.url_patterns', old: [], new: Array.from({ length: 900 }, (_, n) => `/a-long-path-without-a-break-in-it/${n}`) }] },
+  })) } }))
+  await owner.login(page, path)
+  await inEveryLanguage(page, path, 'tbody tr', async () => {
+    const hidden = await page.locator('tbody td').evaluateAll((cells) => cells
+      .filter((cell) => { const box = cell.getBoundingClientRect(); return box.left < 0 || box.right > document.documentElement.clientWidth || cell.scrollWidth > cell.clientWidth })
+      .map((cell) => cell.textContent ?? ''))
+    return [...await tooWide(page), ...hidden]
+  })
+})
