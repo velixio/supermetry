@@ -9,6 +9,7 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderWithRouter } from '@/features/onboarding/testUtils'
 import { MembersPage, InvitationsPage } from './SettingsPages'
 import { privateRequest } from './privateApi'
 
@@ -165,6 +166,12 @@ describe('member permission requests', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove member' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith('DELETE', '/api/private/orgs/1/members/2', { orgId: 1 }))
     expect(await screen.findByText('Alex was removed.')).toBeVisible()
+  })
+
+  it('leads from a list with nobody else to the invitations', async () => {
+    request.mockResolvedValue({ data: [{ user_id: 1, name: 'Me', email: 'me@example.test', role: 'owner', site_ids: null, capabilities: [], billing_admin: false }] } as never)
+    await renderWithRouter(<MembersPage orgId={1} orgSlug="acme" orgName="Acme" actorRole="owner" sites={sites} currentUserId={1} />)
+    expect(await screen.findByRole('link', { name: 'Invite teammate' })).toHaveAttribute('href', '/app/acme/settings/invites')
   })
 
   it('lets a viewer leave, and explains the last-owner rule', async () => {

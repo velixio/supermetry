@@ -3,6 +3,7 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 
 import {
   AlertDialog,
@@ -240,8 +241,10 @@ export function LeaveOrganization({ orgId, orgName, onLeft = () => window.locati
   )
 }
 
-export function MembersPage({ orgId, orgName = '', actorRole, sites, currentUserId }: {
+export function MembersPage({ orgId, orgSlug, orgName = '', actorRole, sites, currentUserId }: {
   orgId: number
+  /** For the link to the invitations; without it the sentence stands alone. */
+  orgSlug?: string
   orgName?: string
   actorRole: MemberRole
   sites: { id: number; name: string }[]
@@ -284,7 +287,12 @@ export function MembersPage({ orgId, orgName = '', actorRole, sites, currentUser
               />
             ))}
           </ul>
-          {members.isSuccess && others.length === 0 ? <p className="text-sm text-muted-foreground">{uiFlows.members.empty}</p> : null}
+          {members.isSuccess && others.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {uiFlows.members.empty}
+              {orgSlug ? <> <Link className="font-medium text-foreground underline underline-offset-4" to="/app/$org/settings/invites" params={{ org: orgSlug }}>{uiFlows.members.emptyInvite}</Link></> : null}
+            </p>
+          ) : null}
         </Surface>
         <LeaveOrganization orgId={orgId} orgName={orgName} />
       </div>

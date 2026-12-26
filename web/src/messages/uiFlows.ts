@@ -81,7 +81,7 @@ export const uiFlows = {
   },
   site: {
     domain: 'Domain',
-    domainHint: 'Hostname without https:// or a path, e.g. supermetry.com.',
+    domainHint: 'Hostname without https:// or a path, e.g. example.com.',
     domainHintManaged: 'Use a full domain such as example.com.',
     notDomain: fmt('host "{host}" is not a domain: use something like example.com', (host: string) => ({ host })),
     acceptedFrom: 'Events are accepted from',
@@ -172,7 +172,8 @@ export const uiFlows = {
     removeBody: 'They lose access to all projects now. You can invite them again.',
     removeConfirm: 'Remove member',
     removed: fmt('{name} was removed.', (name: string) => ({ name })),
-    empty: 'Only you so far. Invite teammates from Invitations.',
+    empty: 'Only you so far.',
+    emptyInvite: 'Invite teammate',
     leaveTitle: 'Leave organization',
     leaveDescription: 'You lose access to its projects right away.',
     leave: 'Leave organization',
