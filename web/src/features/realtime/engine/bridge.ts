@@ -52,7 +52,11 @@ function covered(kind: PollKind, state: SiteState): Partial<Page> {
  */
 export function createBridge(client: QueryClient, siteId: number) {
   let state: SiteState | undefined
-  let lastUpdate = -Infinity
+  // Unlike performance.now(), the wall clock keeps running while the computer sleeps.
+  let wallOffset = Infinity
+  const stale = (value: { at: string }) => Date.now() - (Date.parse(value.at) + wallOffset) >= livePageStaleMs
+  // Only changes since waking can be applied on top of the outstanding page answer.
+  let pending: Frame[] | undefined
   // The least difference seen between this tab's clock and the server's time in a frame, which is
   // the clocks' difference plus the shortest delay. So receivedAt() is never before the real time
   // of a frame, and a frame that it places before a poll is certainly older than the answer.
@@ -93,6 +97,20 @@ export function createBridge(client: QueryClient, siteId: number) {
       const previous = state
       const next = mergeFrame(previous, frame)
       if (!next) return false
+      const behind = previous ? Date.parse(previous.at) - Date.parse(next.at) : 0
+      // Only possible right after another tab took over: a late frame of the previous leader.
+      if (previous && behind > 0 && behind < clockChangeMs) return !stale(previous)
+      if (behind > 0) offset = performance.now() - Date.parse(frame.data.at)
+      const delay = Date.now() - Date.parse(frame.data.at)
+      wallOffset = behind > 0 ? delay : Math.min(wallOffset, delay)
+      // A snapshot can start over after the tab clock jumps forward. Late changes from before
+      // sleep must neither move the baseline nor postpone polling.
+      if (stale(frame.data)) {
+        if (frame.event !== 'snapshot') return false
+        wallOffset = delay
+      }
+      // A timely heartbeat keeps the connection alive without refreshing old data.
+      if (next === previous && stale(next)) return !accessLost(siteId)
       const query = pageQuery()
       const whole = wholePage(next) !== undefined
       // Without the whole page in the frames it is fetched once after every connection: what happened
@@ -100,12 +118,12 @@ export function createBridge(client: QueryClient, siteId: number) {
       // Else only a first answer that is missing: it can still fail, and the next frame can be far away.
       if (whole) owed = query !== undefined && query.state.status !== 'success'
       else if (!previous || frame.first || frame.event === 'event' || query?.state.status === 'error') owed = true
-      const behind = previous ? Date.parse(previous.at) - Date.parse(next.at) : 0
-      // Only possible right after another tab took over: a late frame of the previous leader.
-      if (behind > 0 && behind < clockChangeMs) return true
-      if (behind > 0) offset = performance.now() - Date.parse(frame.data.at)
+      if (frame.event === 'snapshot' || query?.state.fetchStatus !== 'fetching') pending = undefined
+      else if (next !== previous) {
+        if (previous && stale(previous)) pending = []
+        pending?.push(frame)
+      }
       state = next
-      if (next !== previous) lastUpdate = Date.now()
       // Polling finds out when the user may see the site again.
       if (accessLost(siteId)) {
         setPageLive(undefined)
@@ -133,9 +151,18 @@ export function createBridge(client: QueryClient, siteId: number) {
     /** Puts what arrived while a poll was under way over its answer. */
     overlay<T extends object>(kind: PollKind, site: number, data: T, requestedAt: number): T {
       if (site !== siteId || !state) return data
-      // performance.now() can stand still during sleep. Resume merging deltas from the fresh answer.
-      if (Date.now() - lastUpdate >= livePageStaleMs) {
-        if (kind === 'summary' || wholePage(state)) state = { ...state, ...data }
+      if (stale(state) || (kind === 'page' && pending)) {
+        // An older stream must still lack the fields it cannot keep up to date.
+        const fields = covered(kind, state)
+        const fresh = Object.fromEntries(Object.entries(data).filter(([key]) => key in fields))
+        state = { ...state, ...fresh }
+        if (kind === 'page' && pending) {
+          for (const frame of pending) {
+            if (receivedAt(frame.data.at) >= requestedAt) state = mergeFrame(state, frame)!
+          }
+          pending = undefined
+          return { ...data, ...covered(kind, state) }
+        }
         return data
       }
       return receivedAt(state.at) >= requestedAt ? { ...data, ...covered(kind, state) } : data
@@ -145,6 +172,8 @@ export function createBridge(client: QueryClient, siteId: number) {
       state = undefined
       setPageLive(undefined)
       offset = Infinity
+      wallOffset = Infinity
+      pending = undefined
       clearTimeout(detailsTimer)
     },
     /** Fetches both queries now instead of after a full interval. */

@@ -19,6 +19,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Realtime refreshes visitor counts and lists after your computer wakes up, even when live updates arrive late or during the refresh.
 - Voice control finds the buttons for invitations, sessions, alert channels, GitHub stars, pixels, imports and some others by their visible labels in all languages.
 - After a language change and reload, the dashboard follows a switch back to the previous language in another tab.
 - The live visitor count in the header stays up to date after the computer wakes from sleep.
