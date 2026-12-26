@@ -210,3 +210,19 @@ func BenchmarkLiveSnapshots(b *testing.B) {
 		})
 	}
 }
+
+func TestDetailsNameTheRightLists(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 34, 56, 0, time.UTC)
+	memory := NewMemory(1, nil)
+	memory.Touch(Hit{SiteID: 1, TS: now, VisitorID: 1, PathID: 2, Country: "DE", Source: 3, Region: 4, City: 5, Device: 1, Browser: 6, OS: 7})
+	memory.RecordActivity(Activity{SiteID: 1, Timestamp: now, VisitorID: 1, Kind: 1, PathID: 2, NameID: 8})
+	one := func(id int32) []ActiveValue { return []ActiveValue{{id, 1}} }
+	place := func(id int32) []ActiveLocation { return []ActiveLocation{{id, "DE", 1}} }
+	want := LiveDetails{
+		EntryPages: one(2), Sources: one(3), Regions: place(4), Cities: place(5),
+		Devices: one(1), Browsers: one(6), OperatingSystems: one(7), Events: []ActiveEvent{{8, 1}},
+	}
+	if got := memory.LiveSnapshots([]LiveQuery{{SiteID: 1, Details: true}}, testLiveWindow, now)[0].Details; !reflect.DeepEqual(*got, want) {
+		t.Errorf("details=%+v, want %+v", *got, want)
+	}
+}
