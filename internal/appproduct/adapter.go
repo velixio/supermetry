@@ -88,6 +88,7 @@ type Adapter struct {
 	w     *writer.Writer
 	sess  session.Store
 	dict  *dict.Dict
+	daily *dict.DailyLimit
 	drops DropRecorder
 	now   func() time.Time
 }
@@ -97,7 +98,7 @@ func New(w *writer.Writer, sess session.Store, d *dict.Dict, drops DropRecorder,
 	if now == nil {
 		now = time.Now
 	}
-	return &Adapter{w: w, sess: sess, dict: d, drops: drops, now: now}
+	return &Adapter{w: w, sess: sess, dict: d, daily: dict.NewDailyLimit(0), drops: drops, now: now}
 }
 
 func (a *Adapter) drop(site sites.Site, now time.Time, reason dropstats.Reason) Outcome {
@@ -132,6 +133,7 @@ type Prepared struct {
 	hit         Hit
 	path        string
 	event       writer.Event
+	folded      int
 }
 
 // QueueFull reports whether the hit cannot be stored now but could be later.
@@ -148,6 +150,11 @@ func (p *Prepared) Commit() Outcome {
 	result := p.a.sess.Touch(p.event.Hit)
 	p.event.SessionID, p.event.VisitorID = result.SessionID, result.VisitorID
 	p.reservation.Commit(p.event)
+	if p.a.drops != nil {
+		for range p.folded {
+			p.a.drops.Record(p.site.ID, salts.LocalDay(p.now, p.site.TZ), dropstats.DimensionOverflow, "")
+		}
+	}
 	return Outcome{}
 }
 
@@ -228,7 +235,7 @@ func (p *Prepared) Resolve(ctx context.Context) {
 	if !p.a.w.PathsAllowed(p.site.ID) {
 		path = "" // the writer would not store it, and a lookup keeps the text
 	}
-	ids, err := p.a.dimensions(ctx, p.site.ID, p.hit, path)
+	ids, err := p.a.dimensions(ctx, p.site.ID, salts.LocalDay(p.now, p.site.TZ), p.hit, path)
 	if err != nil {
 		p.outcome = Outcome{QueueFull: true}
 		return
@@ -236,13 +243,17 @@ func (p *Prepared) Resolve(ctx context.Context) {
 	hit := &p.event.Hit
 	hit.PathID, hit.NameID, hit.Region, hit.City = ids.path, ids.name, ids.region, ids.city
 	hit.OS, hit.OSVer, hit.Hostname = ids.os, ids.osVersion, ids.hostname
+	p.folded = ids.folded
 }
 
 type dimensionIDs struct {
 	path, name, region, city, os, osVersion, hostname int32
+	folded                                            int // names that became OtherValue
 }
 
-func (a *Adapter) dimensions(ctx context.Context, siteID int32, h Hit, path string) (dimensionIDs, error) {
+// dimensions counts the names on the day they arrive: a hit can be older than the two days
+// that the daily limit knows.
+func (a *Adapter) dimensions(ctx context.Context, siteID int32, today time.Time, h Hit, path string) (dimensionIDs, error) {
 	var out dimensionIDs
 	for _, d := range []struct {
 		dst   *int32
@@ -260,9 +271,14 @@ func (a *Adapter) dimensions(ctx context.Context, siteID int32, h Hit, path stri
 		if d.value == "" {
 			continue
 		}
-		ids, err := a.dict.IDsForSite(ctx, siteID, d.kind, []string{d.value})
+		ids, err := a.dict.IDsForSite(ctx, siteID, d.kind, []string{a.daily.Admit(siteID, today, d.kind, d.value)})
 		if err != nil {
 			return out, err
+		}
+		if d.value != dict.OtherValue {
+			if stored, ok := a.dict.Value(d.kind, ids[0]); ok && stored == dict.OtherValue {
+				out.folded++
+			}
 		}
 		*d.dst = ids[0]
 	}

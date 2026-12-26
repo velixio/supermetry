@@ -265,13 +265,13 @@ func prelude(publicID string, settings sites.TrackerSettings, replaySettings rep
 		builder.WriteString(`d.hash??="true";`)
 	}
 	if replaySettings.Enabled {
+		// The page may be stricter than the project, up to no recording at all, but not less
+		// strict. A value that is not known means no recording, for every version of the tracker.
+		auto := "auto"
 		if replaySettings.Consent == "always" {
-			builder.WriteString(`d.replay="`)
-		} else {
-			builder.WriteString(`d.replay??="`)
+			auto = "always"
 		}
-		builder.WriteString(replaySettings.Consent)
-		builder.WriteString(`";`)
+		builder.WriteString(`d.replay={auto:"` + auto + `",always:"always"}[d.replay??"auto"]??"";`)
 	} else {
 		builder.WriteString(`d.replay="";`)
 	}

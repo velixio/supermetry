@@ -46,6 +46,16 @@ describe.each(routes)('replay %s route', (_name, Component, history) => {
     expect(screen.getByText(history)).toBeVisible()
     expect(screen.getByText(/The instance does not permit new recording/)).toBeVisible()
   })
+  it.each([
+    ['project_consent_never', 'Consent is set to "Never record", so nothing is recorded.'],
+    ['sample_rate_zero', 'The sample rate is 0%, so nothing is recorded.'],
+  ])('says that recording is off when nobody is to be recorded: %s', (restriction, text) => {
+    availability.mockReturnValue({ enabled: false, isPending: false, data: { enabled: false, instance_enabled: true, configured_enabled: true, restrictions: [restriction] } })
+    render(<Component />)
+    expect(screen.getByText(history)).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Recording is off' })).toBeVisible()
+    expect(screen.getByText(text)).toBeVisible()
+  })
   it('does not show a recording notice for the effective enabled state', () => {
     availability.mockReturnValue({ enabled: true, isPending: false, data: { enabled: true, instance_enabled: true, configured_enabled: true, restrictions: [] } })
     render(<Component />)

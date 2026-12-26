@@ -5,6 +5,8 @@ import (
 	"compress/gzip"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
 	"supermetry/internal/api"
@@ -29,6 +31,32 @@ func TestReplayJSReturnsEmbeddedBundleAndStableETag(t *testing.T) {
 	again, againETag := replay.ReplayJS()
 	if !bytes.Equal(body, again) || etag != againETag {
 		t.Fatal("ReplayJS returned unstable content or ETag")
+	}
+}
+
+// Browsers keep the recorder for a day, under the address with this number.
+const (
+	recorderNumber = "3"
+	recorderSum    = "6a498d344a64fa2b"
+)
+
+func TestAChangedRecorderHasANewNumber(t *testing.T) {
+	t.Parallel()
+
+	_, etag := replay.ReplayJS()
+	if sum := strings.Trim(etag, `"`); sum != recorderSum {
+		t.Errorf("the recorder has changed, and browsers would go on with the old one of their cache. "+
+			"If the number %s is in a release, raise it in internal/tracker/tracker.replay.js, in its runtime test and here, "+
+			"and run go generate ./internal/tracker. Then set recorderSum to %s", recorderNumber, sum)
+	}
+	for _, name := range []string{"tracker.replay.js", "tracker.replay.min.js", "tracker.full.min.js"} {
+		source, err := os.ReadFile("../tracker/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(source, []byte(`"?`+recorderNumber+`"`)) {
+			t.Errorf("%s does not load the recorder with the number %s", name, recorderNumber)
+		}
 	}
 }
 

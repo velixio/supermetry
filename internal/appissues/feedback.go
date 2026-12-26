@@ -190,13 +190,17 @@ func (w *FeedbackWriter) store(work context.Context, keep *dbretry.Keeper, batch
 	}
 }
 
-// withoutErased leaves out the reports of erased users, and those about their events, that
-// were in the queue for so long that the erasure can have ended.
+// withoutErased leaves out the reports of erased users that were in the queue for so long that
+// the erasure can have ended, and the reports about events that an erasure covers.
 func withoutErased(ctx context.Context, tx pgx.Tx, items []FeedbackItem) ([]FeedbackItem, error) {
-	var late, aboutEvents []FeedbackItem
+	var late, aboutEvents, fresh []FeedbackItem
 	var rows []lateerase.Row
 	kept := make([]FeedbackItem, 0, len(items))
 	for _, it := range items {
+		if !lateerase.Late(it.At) && it.EventID != "" {
+			fresh = append(fresh, it)
+			continue
+		}
 		if !lateerase.Late(it.At) || len(it.UserHash) == 0 && it.EventID == "" {
 			kept = append(kept, it)
 			continue
@@ -221,8 +225,166 @@ func withoutErased(ctx context.Context, tx pgx.Tx, items []FeedbackItem) ([]Feed
 			aboutEvents = append(aboutEvents, late[i])
 		}
 	}
-	aboutEvents, err = withoutErasedEvents(ctx, tx, aboutEvents)
-	return append(kept, aboutEvents...), err
+	// Without the lock, so that the reports of other projects do not wait.
+	search, others, err := askedSinceEvents(ctx, tx, fresh)
+	if err != nil {
+		return nil, err
+	}
+	kept = append(kept, others...)
+	// Their events can be on their way to the database. One lock for all, see LockEvents.
+	if err := lateerase.LockReports(ctx, tx, sitesOf(append(slices.Clone(aboutEvents), search...))); err != nil {
+		return nil, err
+	}
+	if aboutEvents, err = withoutErasedEvents(ctx, tx, aboutEvents); err != nil {
+		return nil, err
+	}
+	// That compares with the erasures since the report. An earlier one can have cleared the
+	// event before the report arrived, as with new reports.
+	cleared, others, err := askedSinceEvents(ctx, tx, aboutEvents)
+	if err != nil {
+		return nil, err
+	}
+	kept = append(kept, others...)
+	if search, err = withoutClearedEvents(ctx, tx, append(search, cleared...)); err != nil {
+		return nil, err
+	}
+	return append(kept, search...), nil
+}
+
+func sitesOf(items []FeedbackItem) []int32 {
+	sites := make([]int32, len(items))
+	for i, it := range items {
+		sites[i] = it.SiteID
+	}
+	return sites
+}
+
+// feedbackEventAge is how much older than the report its event can be.
+const feedbackEventAge = 48 * time.Hour
+
+// askedSinceEvents divides reports about events: an erasure of the project can cover the events
+// of the first ones, as far as that is known before it is known when they arrived.
+func askedSinceEvents(ctx context.Context, tx pgx.Tx, items []FeedbackItem) (covered, others []FeedbackItem, err error) {
+	if len(items) == 0 {
+		return nil, nil, nil
+	}
+	oldest := make([]time.Time, len(items))
+	for i, it := range items {
+		oldest[i] = it.At.Add(-feedbackEventAge)
+	}
+	asked, err := lateerase.AskedAfter(ctx, tx, sitesOf(items), oldest)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, it := range items {
+		if asked[i].Content() {
+			covered = append(covered, it)
+		} else {
+			others = append(others, it)
+		}
+	}
+	return covered, others, nil
+}
+
+// Both queries read the events of a few projects from one time on, once for all reports, and
+// not at all without reports to look for. That time and the projects are parameters of their
+// own, so that PostgreSQL leaves out the partitions before it: it does not do that with the
+// times of the single reports. "is true" keeps the search for the IDs a lookup in a hash table;
+// as a join it could read the events again for each report.
+const (
+	clearedEventsSQL = `
+with f as materialized (
+  select * from unnest($1::int[],$2::text[],$3::timestamptz[]) with ordinality as f(site_id,event_id,since,n)
+  where not exists(select from app_event_bodies b where b.site_id=f.site_id and b.event_id=f.event_id and b.ts>=f.since and b.ts>=$4)
+), e as materialized (
+  select e.site_id, e.event_id, e.ts, e.received_at, e.user_hash, e.install_hash from app_events e
+  where exists(select from f) and e.site_id=any($1) and e.ts>=$4 and (e.user_hash is null or e.install_hash is null)
+    and (e.event_id in (select f.event_id from f)) is true
+)
+select f.n, f.site_id, e.received_at, e.user_hash is null, e.install_hash is null
+from f join e on e.site_id=f.site_id and e.event_id=f.event_id and e.ts>=f.since`
+
+	lateEventsSQL = `
+with f as materialized (
+  select * from unnest($1::int[],$2::text[],$3::timestamptz[]) with ordinality as f(site_id,event_id,since,n)
+), e as materialized (
+  select e.site_id, e.event_id, e.ts, e.user_hash, e.install_hash from app_events e
+  where e.site_id=any($1) and e.ts>=$4 and (e.event_id in (select f.event_id from f)) is true
+)
+select f.n, e.user_hash, e.install_hash,
+  exists(select from app_event_bodies b where b.site_id=e.site_id and b.event_id=e.event_id and b.ts=e.ts and b.ts>=$4)
+from f join e on e.site_id=f.site_id and e.event_id=f.event_id and e.ts>=f.since`
+)
+
+// eventsOf returns the parameters of these queries.
+func eventsOf(items []FeedbackItem) []any {
+	ids, since := make([]string, len(items)), make([]time.Time, len(items))
+	for i, it := range items {
+		ids[i], since[i] = it.EventID, it.At.Add(-feedbackEventAge)
+	}
+	return []any{sitesOf(items), ids, since, slices.MinFunc(since, time.Time.Compare)}
+}
+
+// withoutClearedEvents leaves out reports about events that have lost their person to an
+// erasure. An event that still names its person needs no look: the erasure finds the report by
+// it, unless it clears the event in the milliseconds between this read and the end of the
+// transaction. But nothing finds a report about an event that was stored without its person,
+// or has lost it already, so the report must not be stored after that.
+//
+// The event has to have arrived before the request. So reports about new events are stored,
+// also while the details of the event are still on their way. As in withoutErasedEvents, an
+// older event without details that never had a person looks the same.
+func withoutClearedEvents(ctx context.Context, tx pgx.Tx, items []FeedbackItem) ([]FeedbackItem, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	// Most events have their details, which are found by their key. Only for the others are
+	// two days of the project's events read.
+	found, err := tx.Query(ctx, clearedEventsSQL, eventsOf(items)...)
+	if err != nil {
+		return nil, fmt.Errorf("find the cleared events of feedback: %w", err)
+	}
+	type cleared struct {
+		index         int
+		user, install bool
+	}
+	var events []cleared
+	var sites []int32
+	var received []time.Time
+	var n int
+	var site int32
+	var at time.Time
+	var noUser, noInstall bool
+	if _, err := pgx.ForEachRow(found, []any{&n, &site, &at, &noUser, &noInstall}, func() error {
+		events, sites, received = append(events, cleared{n - 1, noUser, noInstall}), append(sites, site), append(received, at)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("find the cleared events of feedback: %w", err)
+	}
+	if len(events) == 0 {
+		return items, nil
+	}
+	asked, err := lateerase.AskedAfter(ctx, tx, sites, received)
+	if err != nil {
+		return nil, err
+	}
+	gone := make([]bool, len(items))
+	for i, e := range events {
+		if asked[i].User && e.user || asked[i].Install && e.install {
+			gone[e.index] = true
+		}
+	}
+	return without(items, gone), nil
+}
+
+func without(items []FeedbackItem, gone []bool) []FeedbackItem {
+	kept := make([]FeedbackItem, 0, len(items))
+	for i, it := range items {
+		if !gone[i] {
+			kept = append(kept, it)
+		}
+	}
+	return kept
 }
 
 // withoutErasedEvents leaves out late reports if an erasure covers their event, also those
@@ -239,31 +401,25 @@ func withoutErasedEvents(ctx context.Context, tx pgx.Tx, items []FeedbackItem) (
 	if len(items) == 0 {
 		return nil, nil
 	}
-	sites, ids, times := make([]int32, len(items)), make([]string, len(items)), make([]time.Time, len(items))
+	times := make([]time.Time, len(items))
 	for i, it := range items {
-		sites[i], ids[i], times[i] = it.SiteID, it.EventID, it.At
+		times[i] = it.At
 	}
-	// Their events can be on their way to the database.
-	if err := lateerase.LockReports(ctx, tx, sites); err != nil {
-		return nil, err
-	}
-	asked, err := lateerase.Asked(ctx, tx, sites, times)
+	asked, err := lateerase.Asked(ctx, tx, sitesOf(items), times)
 	if err != nil {
 		return nil, err
 	}
-	search := make([]bool, len(items))
-	for i := range items {
-		search[i] = asked[i].Content()
+	var search []FeedbackItem
+	var searched []int // their places in items
+	for i, it := range items {
+		if asked[i].Content() {
+			search, searched = append(search, it), append(searched, i)
+		}
 	}
-	if !slices.Contains(search, true) {
+	if len(search) == 0 {
 		return items, nil
 	}
-	found, err := tx.Query(ctx, `
-select f.n, e.user_hash, e.install_hash,
-  exists(select from app_event_bodies b where b.site_id=f.site_id and b.event_id=f.event_id and b.ts=e.ts)
-from unnest($1::int[],$2::text[],$3::timestamptz[],$4::bool[]) with ordinality as f(site_id,event_id,at,search,n)
-join app_events e on e.site_id=f.site_id and e.event_id=f.event_id and e.ts>=f.at-interval '48 hours'
-where f.search`, sites, ids, times, search)
+	found, err := tx.Query(ctx, lateEventsSQL, eventsOf(search)...)
 	if err != nil {
 		return nil, fmt.Errorf("find the events of late feedback: %w", err)
 	}
@@ -274,7 +430,7 @@ where f.search`, sites, ids, times, search)
 	var user, install []byte
 	var hasBody bool
 	if _, err := pgx.ForEachRow(found, []any{&n, &user, &install, &hasBody}, func() error {
-		i := n - 1
+		i := searched[n-1]
 		if !hasBody && (asked[i].User && len(user) == 0 || asked[i].Install && len(install) == 0) {
 			gone[i] = true
 		}
@@ -293,13 +449,7 @@ where f.search`, sites, ids, times, search)
 			gone[index[i]] = true
 		}
 	}
-	kept := make([]FeedbackItem, 0, len(items))
-	for i, it := range items {
-		if !gone[i] {
-			kept = append(kept, it)
-		}
-	}
-	return kept, nil
+	return without(items, gone), nil
 }
 
 // Write stores reports of sites that still exist. A report is linked to the

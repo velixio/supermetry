@@ -98,12 +98,13 @@ function useCached<T>(key: readonly unknown[], enabled = true): T | undefined {
 function usePanelFacts(orgId: number | undefined, siteId: number | undefined): PanelFacts {
   const status = useCached<{ install_status?: string }>(['tracking-status', siteId], siteId !== undefined)
   const goals = useCached<unknown[]>(goalKeys.all(siteId ?? 0), siteId !== undefined)
-  const replay = useCached<{ enabled?: boolean; instance_enabled?: boolean }>(replayKeys.settings(siteId ?? 0), siteId !== undefined)
+  const replay = useCached<{ enabled?: boolean; instance_enabled?: boolean; restrictions?: string[] }>(replayKeys.settings(siteId ?? 0), siteId !== undefined)
   const health = useCached<{ drops_503?: number }>(['data-health', orgId], orgId !== undefined)
   return {
     installStatus: status?.install_status,
     goalCount: Array.isArray(goals) ? goals.length : undefined,
     replayOff: replay ? replay.enabled === false && replay.instance_enabled !== false : undefined,
+    replayOffByChoice: replay?.restrictions?.some((reason) => reason === 'project_consent_never' || reason === 'sample_rate_zero'),
     rejectedEvents: health?.drops_503,
   }
 }
