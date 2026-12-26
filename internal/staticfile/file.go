@@ -39,16 +39,20 @@ func tag(body []byte) string {
 	return `"` + hex.EncodeToString(sum[:8]) + `"`
 }
 
-// One file at a time: a writer takes about 1 MB, and many first requests can arrive at once.
-var compressing sync.Mutex
+// One writer for all files: it takes about 1 MB, and many first requests can arrive at once.
+var (
+	compressing sync.Mutex
+	packer, _   = gzip.NewWriterLevel(nil, gzip.BestCompression)
+)
 
 func compress(raw []byte) []byte {
 	compressing.Lock()
 	defer compressing.Unlock()
 	var buf bytes.Buffer
-	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
-	_, _ = zw.Write(raw)
-	_ = zw.Close()
+	packer.Reset(&buf)
+	_, _ = packer.Write(raw)
+	_ = packer.Close()
+	packer.Reset(nil)
 	return bytes.Clone(buf.Bytes())
 }
 
