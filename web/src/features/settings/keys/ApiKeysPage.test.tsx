@@ -51,6 +51,7 @@ describe('ApiKeysPage', () => {
     expect(rows[2]).toHaveTextContent('Unused 90 days')
     expect(rows[3]).toHaveTextContent('Revoked')
     // last-used details are available to assistive tech and the tooltip
+    expect(rows[1]).toHaveTextContent(/Nov 4, 2026, 10:00\sAM UTC/)
     expect(rows[1]).toHaveTextContent('Client: MCP')
     expect(rows[1]).toHaveTextContent('Country: DE')
   })
@@ -78,6 +79,10 @@ describe('ApiKeysPage', () => {
     expect(drawer).toHaveTextContent('ygviw4h4')
     expect(drawer).toHaveTextContent('profiles:read')
     expect(drawer).toHaveTextContent('Marketing')
+    // The key stops at the start of 2 February in UTC, not at its end.
+    expect(drawer).toHaveTextContent(/Feb 2, 2027, 12:00\sAM/)
+    expect(drawer).toHaveTextContent(/Nov 4, 2026, 10:00\sAM/)
+    expect(drawer).toHaveTextContent('Times in UTC')
   })
 
   it('names the key in the revoke confirmation and deletes it', async () => {
