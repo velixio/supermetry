@@ -36,21 +36,34 @@ test('the pseudo-locale lengthens text without breaking layouts at 390 px', asyn
   await page.screenshot({ path: `${screenshotDir}/pseudo-account-390.png`, fullPage: true })
 })
 
-test('the account language preference is applied after sign in', async ({ page, owner }) => {
-  await owner.login(page, '/app/account/profile')
-  const saved = await page.request.patch('/api/private/me', { headers: owner.apiHeaders, data: { preferences: { locale: 'en-XA' } } })
-  expect(saved.ok(), await saved.text()).toBe(true)
-  try {
-    // Loading the profile makes the app follow the stored preference and reload once.
-    await page.reload()
-    await page.waitForFunction(() => window.localStorage.getItem('supermetry.locale') === 'en-XA', undefined, { timeout: 15_000 })
-    await page.waitForLoadState('load')
-    await expect(page.locator('label[for="interface-language"]')).toHaveText(/^\[/, { timeout: 15_000 })
-  } finally {
+test.describe('the language of the account', () => {
+  // In a hook and not in a `finally`: an error here is reported next to the error of the test and
+  // does not replace it. The browser's own storage goes away with the page of the test.
+  test.afterEach(async ({ page, owner }) => {
     const cleared = await page.request.patch('/api/private/me', { headers: owner.apiHeaders, data: { preferences: { locale: '' } } })
-    expect(cleared.ok()).toBe(true)
-    await page.evaluate(() => { window.localStorage.removeItem('supermetry.locale'); window.sessionStorage.clear() })
-  }
+    expect(cleared.ok(), await cleared.text()).toBe(true)
+  })
+
+  test('the account language preference is applied after sign in', async ({ page, owner }) => {
+    await owner.login(page, '/app/account/profile')
+    // The page has its profile now. Before that, its request could already read the new language, and
+    // the app would reload at the same moment as this test.
+    await expect(page.locator('label[for="interface-language"]')).toHaveText('Interface language')
+    const saved = await page.request.patch('/api/private/me', { headers: owner.apiHeaders, data: { preferences: { locale: 'en-XA' } } })
+    expect(saved.ok(), await saved.text()).toBe(true)
+    const documents: string[] = []
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url())
+    })
+    // Loading the profile makes the app follow the stored preference and reload once. That can start
+    // before the page's "load" event, and would then abort a reload that still waits for the event.
+    await page.reload({ waitUntil: 'commit' })
+    await expect.poll(() => documents.length, { message: 'the app reloads by itself', timeout: 15_000 }).toBe(2)
+    await page.waitForFunction(() => window.localStorage.getItem('supermetry.locale') === 'en-XA', undefined, { timeout: 15_000 })
+    await expect(page.locator('label[for="interface-language"]')).toHaveText(/^\[/, { timeout: 15_000 })
+    await page.waitForLoadState('load')
+    expect(documents, 'one reload by the test and one by the app').toHaveLength(2)
+  })
 })
 
 for (const [locale, word] of [['de', /Analyse|Verhalten|Konversion/], ['es', /Análisis|Comportamiento|Conversión/], ['bn', /বিশ্লেষণ|আচরণ|রূপান্তর/]] as const) {
