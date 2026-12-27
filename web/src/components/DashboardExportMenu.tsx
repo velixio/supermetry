@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useDashboards } from '@/features/dashboards/api'
-import { dashboardFilters } from '@/features/dashboards/layout'
+import { dashboardCompare, dashboardFilters } from '@/features/dashboards/layout'
 import { isNonPageMetric } from '@/lib/chart'
 import { downloadStatsCSV } from '@/lib/csv'
 import { fmt } from '@/lib/format'
@@ -53,7 +53,7 @@ function SavedDashboardExport({ dashboardId, query, ...props }: ExportProps & { 
   const dashboards = useDashboards(query.siteId)
   const layout = dashboards.data?.find((item) => item.id === dashboardId)?.layout
   if (!layout || dashboards.isError) return null
-  return <ExportMenu {...props} query={{ ...query, filters: dashboardFilters(layout, query.filters) }} />
+  return <ExportMenu {...props} query={{ ...query, compare: dashboardCompare(layout, query.compare), filters: dashboardFilters(layout, query.filters) }} />
 }
 
 function ExportMenu({ query, interval, metric, anonymous = false }: ExportProps) {

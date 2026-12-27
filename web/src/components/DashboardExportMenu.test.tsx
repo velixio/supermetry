@@ -81,3 +81,13 @@ it('keeps the chart interval and metric for a previous-year time series export',
     dimensions: ['time'], metrics: ['visits'], compare: 'previous_year', interval: 'month',
   })))
 })
+
+it('uses the saved comparison for a direct dashboard link', async () => {
+  useDashboards.mockReturnValue({ data: [{ id: 2, layout: { compare: 'previous_year' } }] })
+  render(<DashboardExportMenu dashboardId={2} query={{ ...query, compare: 'off' }} interval="day" />)
+  fireEvent.keyDown(screen.getByRole('button', { name: t.exportCsv }), { key: 'ArrowDown' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: t.options.time }))
+  await waitFor(() => expect(downloadStatsCSV).toHaveBeenCalledWith(expect.objectContaining({
+    dimensions: ['time'], compare: 'previous_year', interval: 'day',
+  })))
+})

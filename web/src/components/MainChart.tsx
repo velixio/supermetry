@@ -25,7 +25,7 @@ import {
 import type { Annotation } from '@/features/annotations/types'
 import { intervalAllowed, isNonPageMetric, resolveInterval, trimFutureBuckets, xTickGap, type ChartInterval } from '@/lib/chart'
 import { axisBucketLabel, timeBucketLabel } from '@/lib/bucketLabel'
-import { fmt } from '../lib/format'
+import { fmt, isRevenueMetric } from '../lib/format'
 import type { Compare } from '../lib/search'
 import { useTimeseries, type StatsQuery } from '../lib/stats'
 import { en } from '../messages/en'
@@ -47,6 +47,7 @@ const countMetrics: ReadonlySet<ChartMetric> = new Set<ChartMetric>(['visitors',
 type MainChartProps = {
   query: StatsQuery
   metric: ChartMetric
+  revenueCurrency?: string
   compare: Compare
   /** Requested granularity (URL or remembered); resolved against the range. */
   interval?: ChartInterval
@@ -82,7 +83,8 @@ function metricLabel(metric: ChartMetric): string {
   return metric.split('_').join(' ')
 }
 
-function metricValue(metric: ChartMetric, value: number): string {
+function metricValue(metric: ChartMetric, value: number, currency?: string): string {
+  if (isRevenueMetric(metric)) return fmt.revenue(value, currency)
   if (metric === 'bounce_rate' || metric === 'conversion_rate') {
     return fmt.percent(value)
   }
@@ -119,6 +121,7 @@ function ChartHoverCard({
   active,
   payload,
   metric,
+  formatValue,
   interval,
   timezone,
   showComparison,
@@ -126,6 +129,7 @@ function ChartHoverCard({
   active?: boolean
   payload?: TooltipPayloadItem[]
   metric: ChartMetric
+  formatValue: (value: number) => string
   interval: ChartInterval
   timezone: string
   showComparison: boolean
@@ -136,13 +140,13 @@ function ChartHoverCard({
     <div className="rounded-lg border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md" data-testid="chart-hover-card">
       <p className="mb-1 text-muted-foreground">{timeBucketLabel(point.time, interval, timezone)}</p>
       <p className="text-sm font-medium tabular-nums">
-        {point.value === null ? '–' : metricValue(metric, point.value)}
+        {point.value === null ? '–' : formatValue(point.value)}
         <span className="ms-1.5 font-normal text-muted-foreground">{metricLabel(metric)}</span>
       </p>
       {point.partialBucket ? <p className="mt-1 text-muted-foreground">{interval === 'hour' || interval === 'day' ? dashboardView.todaySoFar : dashboardView.partialPeriod}</p> : null}
       {point.noData ? <p className="mt-1 text-muted-foreground">{dashboardView.noDataYet}</p> : null}
       {showComparison && point.comparison !== undefined ? (
-        <p className="mt-1 tabular-nums text-muted-foreground">{interpolate(shellDashboard.chart.compared, { value: metricValue(metric, point.comparison) })}</p>
+        <p className="mt-1 tabular-nums text-muted-foreground">{interpolate(shellDashboard.chart.compared, { value: formatValue(point.comparison) })}</p>
       ) : null}
     </div>
   )
@@ -269,6 +273,7 @@ function AnnotationMarkers({
 export function MainChart({
   query,
   metric,
+  revenueCurrency,
   compare,
   interval,
   onIntervalChange,
@@ -292,6 +297,7 @@ export function MainChart({
     setLocalInterval(interval)
   }, [interval, query.dateRange.from, query.dateRange.to])
   const chartMetric = isNonPageMetric(metric) ? metric : 'visitors'
+  const formatValue = (value: number) => metricValue(chartMetric, value, revenueCurrency)
   const wantedInterval = resolveInterval(query.dateRange.from, query.dateRange.to, onIntervalChange ? interval : localInterval)
   const chooseInterval = (next: ChartInterval) => {
     if (onIntervalChange) onIntervalChange(next)
@@ -340,13 +346,13 @@ export function MainChart({
   const low = measured.reduce<(ChartPoint & { value: number }) | undefined>((best, point) => !best || point.value < best.value ? point : best, undefined)
   const total = numeric(current.data?.totals ?? {}, chartMetric)
   const pointSummary = (point: (ChartPoint & { value: number }) | undefined) => point
-    ? en.a11y2.peakOn.replace('{value}', metricValue(chartMetric, point.value)).replace('{time}', timeBucketLabel(point.time, resolvedInterval, timezone))
+    ? en.a11y2.peakOn.replace('{value}', formatValue(point.value)).replace('{time}', timeBucketLabel(point.time, resolvedInterval, timezone))
     : '0'
   const summary = en.a11y2.dataSummary
     .replace('{title}', `${label.charAt(0).toUpperCase()}${label.slice(1)}`)
     .replace('{from}', fmt.date(query.dateRange.from, timezone))
     .replace('{to}', fmt.date(query.dateRange.to, timezone))
-    .replace('{total}', metricValue(chartMetric, total))
+    .replace('{total}', formatValue(total))
     .replace('{peak}', pointSummary(peak))
     .replace('{low}', pointSummary(low))
   if (current.isError) {
@@ -437,7 +443,7 @@ export function MainChart({
               <YAxis allowDecimals={!countMetrics.has(chartMetric)} axisLine={false} tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }} tickLine={false} tickMargin={8} width={44} />
               <Tooltip
                 cursor={{ stroke: 'var(--muted-foreground)', strokeWidth: 1, strokeDasharray: '3 3' }}
-                content={<ChartHoverCard metric={chartMetric} interval={resolvedInterval} timezone={timezone} showComparison={comparing} />}
+                content={<ChartHoverCard formatValue={formatValue} metric={chartMetric} interval={resolvedInterval} timezone={timezone} showComparison={comparing} />}
               />
               <Area
                 type="linear"
@@ -492,9 +498,9 @@ export function MainChart({
           {points.map((point) => (
             <tr key={point.time}>
               <th scope="row">{timeBucketLabel(point.time, resolvedInterval, timezone)}</th>
-              <td>{point.value === null ? '–' : metricValue(chartMetric, point.value)}</td>
+              <td>{point.value === null ? '–' : formatValue(point.value)}</td>
               {!comparing ? null : (
-                <td>{point.comparison === undefined ? '–' : metricValue(chartMetric, point.comparison)}</td>
+                <td>{point.comparison === undefined ? '–' : formatValue(point.comparison)}</td>
               )}
             </tr>
           ))}

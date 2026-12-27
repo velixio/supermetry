@@ -452,6 +452,7 @@ function WebDashboardStateRoute() {
                 />}
               />
               <DashboardChart
+                revenueCurrency={site.revenue_currency}
                 embedded
                 controls={<CompareSelect
                   className="min-w-0"

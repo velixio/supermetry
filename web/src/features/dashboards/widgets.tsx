@@ -3,9 +3,10 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { BreakdownCard } from '@/components/BreakdownCard'
 import { ErrorState } from '@/components/ErrorState'
 import { MainChart } from '@/components/MainChart'
-import { isRevenueMetric, StatsStrip } from '@/components/StatsStrip'
+import { StatsStrip } from '@/components/StatsStrip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { isCohortFilter } from '@/features/cohorts/FilterBarCohorts'
 import { FunnelChart } from '@/features/funnels/FunnelChart'
 import { useFunnelResult, useFunnels } from '@/features/funnels/api'
 import { useGoals } from '@/features/goals/api'
@@ -15,11 +16,12 @@ import { WhereCard } from '@/features/map/WhereCard'
 import { RetentionHeatmap } from '@/features/retention/RetentionHeatmap'
 import { useRetentionReport } from '@/features/retention/api'
 import { useVitals, type VitalMetricName } from '@/features/vitals/api'
-import { fmt } from '@/lib/format'
+import { fmt, isRevenueMetric } from '@/lib/format'
 import type { Compare, Filter } from '@/lib/search'
 import { useStats, type StatsQuery } from '@/lib/stats'
 import { isAnonymousDimensionAllowed } from '@/lib/tracking-policy'
 import { isNonPageMetric } from '@/lib/chart'
+import { dataErrors } from '@/messages/dataErrors'
 import { en } from '@/messages/en'
 
 import type { DashboardWidget } from './api'
@@ -129,7 +131,7 @@ export function WidgetBody(props: WidgetContext) {
           <h2 className="sr-only">{title}</h2>
           {config.metric && !isNonPageMetric(config.metric)
             ? <Message>{t.seriesPageMetrics}</Message>
-            : <MainChart query={query} metric={config.metric ?? 'visitors'} compare={compare} />}
+            : <MainChart query={query} revenueCurrency={props.revenueCurrency} metric={config.metric ?? 'visitors'} compare={compare} />}
         </div>
       )
     case 'breakdown': {
@@ -141,6 +143,7 @@ export function WidgetBody(props: WidgetContext) {
           title={title}
           limit={config.limit}
           visibleMetrics={metrics}
+          revenueCurrency={props.revenueCurrency}
           query={query}
           tabs={[{ key: dimension, label: title, dimension, metric: metrics[0], metrics }]}
           onFilter={props.onFilter}
@@ -157,7 +160,11 @@ export function WidgetBody(props: WidgetContext) {
     case 'funnel':
       return anonymous ? <Restricted title={title} /> : <FunnelWidget title={title} query={query} funnelId={config.funnel_id} />
     case 'retention':
-      return anonymous ? <Restricted title={title} /> : <RetentionWidget title={title} query={query} />
+      if (anonymous) return <Restricted title={title} />
+      if (query.filters.some(isCohortFilter)) {
+        return <WidgetCard title={title}><p className="text-sm" role="status">{dataErrors.cohortFilter.unsupported}</p></WidgetCard>
+      }
+      return <RetentionWidget title={title} query={query} />
     case 'web_vitals':
       return <VitalsWidget title={title} query={query} />
     case 'obs_metric':

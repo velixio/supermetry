@@ -35,6 +35,10 @@ export type ViewerContext = {
   now?: Date
 }
 
+export function dashboardCompare(layout: DashboardLayout, compare: StatsQuery['compare']) {
+  return compare && compare !== 'off' ? compare : layout.compare ?? compare
+}
+
 export function dashboardFilters(layout: DashboardLayout, urlFilters: Filter[]): Filter[] {
   return [...(layout.filters ?? []), ...urlFilters]
 }
