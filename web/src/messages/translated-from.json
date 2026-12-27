@@ -2531,6 +2531,7 @@
   "mainLinks.pixelNote": "Email clients skew counts. Treat impressions as a trend.",
   "mainRevenue.title": "Revenue by breakdown",
   "mainRevenue.description": "Orders and revenue by one dimension, optionally attributed.",
+  "mainRevenue.filterScope": "Filters apply to orders. The visitor count includes all daily visitors in the period. First and last click can credit visits outside the filters.",
   "mainRevenue.breakdown": "Break down by",
   "mainRevenue.attribution": "Attribution",
   "mainRevenue.lookback": "Lookback days",

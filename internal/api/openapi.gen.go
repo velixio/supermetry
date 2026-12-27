@@ -8440,6 +8440,8 @@ type ListPowerUsersParams struct {
 
 // ListRevenueCustomersParams defines parameters for ListRevenueCustomers.
 type ListRevenueCustomersParams struct {
+	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
+	Filter *Filters           `form:"filter,omitempty" json:"filter,omitempty"`
 	From   openapi_types.Date `form:"from" json:"from"`
 	To     openapi_types.Date `form:"to" json:"to"`
 	Search *string            `form:"search,omitempty" json:"search,omitempty"`
@@ -8448,6 +8450,8 @@ type ListRevenueCustomersParams struct {
 
 // GetRevenueReportParams defines parameters for GetRevenueReport.
 type GetRevenueReportParams struct {
+	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
+	Filter       *Filters                           `form:"filter,omitempty" json:"filter,omitempty"`
 	From         openapi_types.Date                 `form:"from" json:"from"`
 	To           openapi_types.Date                 `form:"to" json:"to"`
 	Breakdown    GetRevenueReportParamsBreakdown    `form:"breakdown" json:"breakdown"`
@@ -19444,6 +19448,19 @@ func (siw *ServerInterfaceWrapper) ListRevenueCustomers(w http.ResponseWriter, r
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListRevenueCustomersParams
 
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
 	// ------------- Required query parameter "from" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
@@ -19524,6 +19541,19 @@ func (siw *ServerInterfaceWrapper) GetRevenueReport(w http.ResponseWriter, r *ht
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetRevenueReportParams
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
 
 	// ------------- Required query parameter "from" -------------
 

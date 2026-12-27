@@ -2531,6 +2531,7 @@
   "mainLinks.pixelNote": "E-Mail-Programme verzerren Zahlen. Als Trend lesen.",
   "mainRevenue.title": "Umsatz nach Aufschlüsselung",
   "mainRevenue.description": "Bestellungen und Umsatz nach einer Dimension, optional mit Attribution.",
+  "mainRevenue.filterScope": "Die Filter gelten für Bestellungen. Die Besucherzahl umfasst alle täglichen Besucher im Zeitraum. Beim ersten oder letzten Klick können auch Besuche außerhalb der Filter berücksichtigt werden.",
   "mainRevenue.breakdown": "Aufschlüsseln nach",
   "mainRevenue.attribution": "Attribution",
   "mainRevenue.lookback": "Rückblick in Tagen",

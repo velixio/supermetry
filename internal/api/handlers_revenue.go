@@ -21,12 +21,13 @@ var (
 
 type revenueService interface {
 	RevenueReport(ctx context.Context, siteID int32, req RevenueReportRequest) (RevenueReport, error)
-	RevenueCustomers(ctx context.Context, siteID int32, from, to time.Time, search string, limit int) ([]RevenueCustomer, error)
+	RevenueCustomers(ctx context.Context, siteID int32, from, to time.Time, search string, limit int, filters ...Filter) ([]RevenueCustomer, error)
 }
 
 // RevenueReportRequest is the parsed query of a revenue report.
 type RevenueReportRequest struct {
 	From, To     time.Time
+	Filters      []Filter
 	Dimension    string
 	Attribution  string
 	LookbackDays int
@@ -94,8 +95,13 @@ func (h *handlers) revenueReport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	filters, problem := parseStatsFilters(r.URL.Query()["filter"])
+	if problem != nil {
+		writeProblem(w, *problem)
+		return
+	}
 	report, err := h.revenue.RevenueReport(r.Context(), siteID, RevenueReportRequest{
-		From: from, To: to, Dimension: r.URL.Query().Get("breakdown"), Attribution: r.URL.Query().Get("attribution"), LookbackDays: lookback, Limit: limit,
+		Filters: filters, From: from, To: to, Dimension: r.URL.Query().Get("breakdown"), Attribution: r.URL.Query().Get("attribution"), LookbackDays: lookback, Limit: limit,
 		// A file does not say that it leaves rows out.
 		AllRows: limit == 0 && wantsCSV(r),
 	})
@@ -126,7 +132,12 @@ func (h *handlers) revenueCustomers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	customers, err := h.revenue.RevenueCustomers(r.Context(), siteID, from, to, r.URL.Query().Get("search"), limit)
+	filters, problem := parseStatsFilters(r.URL.Query()["filter"])
+	if problem != nil {
+		writeProblem(w, *problem)
+		return
+	}
+	customers, err := h.revenue.RevenueCustomers(r.Context(), siteID, from, to, r.URL.Query().Get("search"), limit, filters...)
 	if err != nil {
 		if !errors.Is(err, ErrRevenueInput) {
 			// Anonymous mode or profiles disabled: the feature is unavailable, not a server fault.

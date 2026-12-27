@@ -4288,7 +4288,8 @@ export interface paths {
          *     a source or campaign never take credit, and an order with no qualifying visit is reported under the empty key (direct). Orders in more than one
          *     currency are refused. Computed from retained raw events and sessions, capped at 20,000 orders (`truncated`). Send `Accept: text/csv` to export,
          *     which needs the `data:export` scope. An export without `limit` has every row.
-         *     When the period has more than 20,000 orders, the export covers only the first 20,000 and has the header
+         *     Filters select orders before attribution and CSV export. Daily visitor counts and earlier visits used for click attribution are unfiltered.
+         *     When more than 20,000 orders match, the export covers only the first 20,000 and has the header
          *     `X-Supermetry-Order-Limit` with that number.
          */
         get: operations["getRevenueReport"];
@@ -4311,7 +4312,7 @@ export interface paths {
         };
         /**
          * Identified customers by revenue
-         * @description Available only in identified mode with profiles enabled and gated by the `profiles:read` scope, because external ids can be personal data.
+         * @description Filters select orders before grouping by customer. Available only in identified mode with profiles enabled and gated by the `profiles:read` scope, because external ids can be personal data.
          */
         get: operations["listRevenueCustomers"];
         put?: never;
@@ -17191,6 +17192,8 @@ export interface operations {
     getRevenueReport: {
         parameters: {
             query: {
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
                 from: string;
                 to: string;
                 breakdown: "country" | "region" | "source" | "campaign" | "page" | "product";
@@ -17235,6 +17238,8 @@ export interface operations {
     listRevenueCustomers: {
         parameters: {
             query: {
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
                 from: string;
                 to: string;
                 search?: string;

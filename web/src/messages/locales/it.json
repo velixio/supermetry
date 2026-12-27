@@ -2531,6 +2531,7 @@
   "mainLinks.pixelNote": "I client di posta falsano i conteggi. Considera le impressioni come una tendenza.",
   "mainRevenue.title": "Ricavi per suddivisione",
   "mainRevenue.description": "Ordini e ricavi per una dimensione, con attribuzione facoltativa.",
+  "mainRevenue.filterScope": "I filtri si applicano agli ordini. Il conteggio include tutti i visitatori giornalieri del periodo. Il primo e l’ultimo clic possono attribuire ordini a visite che non corrispondono ai filtri.",
   "mainRevenue.breakdown": "Suddividi per",
   "mainRevenue.attribution": "Attribuzione",
   "mainRevenue.lookback": "Giorni di retrospettiva",

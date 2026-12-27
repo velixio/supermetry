@@ -89,6 +89,10 @@ Amounts are converted from Stripe's minor units, including zero-decimal currenci
 
 When a checkout is attributed, Supermetry remembers the source, medium, campaign, country and product for that Stripe customer (under a keyed hash of the customer id). Later renewals for the customer are recorded with the same channel, so subscription revenue keeps its original source. They count as revenue, not as new visits. The stored channel is deleted after 400 days without a payment, or when you disconnect.
 
+### Revenue filters
+
+In **Revenue**, filters select orders for the headline, trend, breakdown, CSV and customer list. For example, a Newsletter source filter includes only orders recorded with that source. First and last click can still credit a visit from another source. Revenue per visitor divides the filtered revenue by all daily visitors in the selected period.
+
 ### Refunds
 
 The revenue report shows gross revenue: refunds are not subtracted, because negative revenue would distort orders and average order value. The Stripe card lists refunds from the last 30 days.

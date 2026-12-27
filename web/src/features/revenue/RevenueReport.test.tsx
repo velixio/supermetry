@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { useStats } = vi.hoisted(() => ({ useStats: vi.fn() }))
@@ -35,7 +36,38 @@ describe('RevenueReport', () => {
       data: response(query.dimensions?.[0]), isPending: false, isError: false, refetch: vi.fn(),
     }))
   })
-  afterEach(cleanup)
+  afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+  it('sends the active filters to the breakdown, customers and CSV', async () => {
+    const requests: URL[] = []
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      const url = new URL(path, 'http://localhost')
+      requests.push(url)
+      if (new Headers(init.headers).get('Accept') === 'text/csv') return new Response(null, { status: 403 })
+      return Response.json(url.pathname.endsWith('/customers') ? { data: [] } : {
+        rows: [], orders: 1, visitors: 2, revenue_per_visitor: 5, average_order_value: 10, unique_customers: 1,
+      })
+    })
+    const client = new QueryClient()
+    const view = (source: string) => <QueryClientProvider client={client}>
+      <RevenueReport {...base} orgId={3} filters={[
+        { dimension: 'source', operator: 'is', values: [source] },
+        { dimension: 'prop:product', operator: 'contains', values: ['a,b'] },
+      ]} />
+    </QueryClientProvider>
+    const { rerender } = render(view('Newsletter'))
+    await screen.findByLabelText('Search customers')
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+    await waitFor(() => expect(requests).toHaveLength(3))
+    expect(requests.map((url) => url.pathname.split('/').pop())).toEqual(['report', 'customers', 'report'])
+    for (const url of requests) {
+      expect(url.searchParams.getAll('filter')).toEqual(['source:is:Newsletter', 'prop:product:contains:a%2Cb'])
+    }
+    expect(screen.getByText(/visitor count includes all daily visitors/i)).toBeVisible()
+    rerender(view('Search'))
+    await waitFor(() => expect(requests).toHaveLength(5))
+    for (const url of requests.slice(3)) expect(url.searchParams.get('filter')).toBe('source:is:Search')
+  })
 
   it('runs one bounded trend and three event-attribution breakdown queries', () => {
     render(<RevenueReport {...base} />)

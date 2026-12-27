@@ -78,7 +78,7 @@ func setupRevenueReport(t *testing.T, mode privacy.Mode, extraEUR bool) (*query.
 	if err := dictionary.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
-	site := sites.Site{ID: 1, PublicID: "revreport001", TZ: time.UTC, Retention: db.Ret30, ProfilesEnabled: true, RevenueCurrency: "USD"}
+	site := sites.Site{ID: 1, PublicID: "revreport001", TZ: time.UTC, Retention: db.Ret30, ProfilesEnabled: true, RevenueCurrency: "USD", RevenueCurrencyState: sites.RevenueCurrencyConfigured}
 	engine := query.NewEngine(pool, dictionary, registry{site: site})
 	engine.SetTrackingMode(mode)
 	return engine, pool
@@ -222,5 +222,41 @@ func TestRevenueCustomersSearchAndEscaping(t *testing.T) {
 	none, _ := engine.RevenueCustomers(ctx, 1, day("2026-10-01"), day("2026-10-05"), "%", 10)
 	if len(none) != 0 {
 		t.Fatalf("a literal percent must not act as a wildcard: %+v", none)
+	}
+}
+
+func TestRevenueFiltersOrdersBeforeAttributionAndCustomerGrouping(t *testing.T) {
+	engine, pool := setupRevenueReport(t, privacy.Identified, false)
+	ctx := context.Background()
+	// The two orders share a session but only the $10 order came from the newsletter.
+	if _, err := pool.Exec(ctx, "update events set source_id=2 where revenue_micros=10000000"); err != nil {
+		t.Fatal(err)
+	}
+	req := revenueRequest("source", "event", 30)
+	req.Filters = []api.Filter{{Dimension: "source", Operator: api.Is, Values: []string{"newsletter"}}}
+	for _, tc := range []struct {
+		model, key string
+		export     bool
+	}{
+		{"event", "newsletter", false}, {"event", "newsletter", true}, {"first_click", "google", false},
+	} {
+		req.Attribution, req.AllRows = tc.model, tc.export
+		report, err := engine.RevenueReport(ctx, 1, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertRows(t, tc.model, report, map[string]float64{tc.key: 10})
+		if report.Orders != 1 || report.Revenue != 10 || report.Visitors != 5 || report.RevenuePerVisitor != 2 || report.RepeatCustomers == nil || *report.RepeatCustomers != 0 {
+			t.Fatalf("report = %+v", report)
+		}
+	}
+	customers, err := engine.RevenueCustomers(ctx, 1, req.From, req.To, "cust", 1, req.Filters...)
+	if err != nil || len(customers) != 1 || customers[0].ExternalId != "cust-a" || customers[0].Orders != 1 || customers[0].Revenue != 10 || !customers[0].FirstOrderAt.Equal(customers[0].LastOrderAt) {
+		t.Fatalf("customers = %+v, err = %v", customers, err)
+	}
+	req.Filters = append(req.Filters, api.Filter{Dimension: "prop:product", Operator: api.Is, Values: []string{"pro"}})
+	report, err := engine.RevenueReport(ctx, 1, req)
+	if err != nil || report.Orders != 0 {
+		t.Fatalf("report = %+v, err = %v", report, err)
 	}
 }
