@@ -3693,7 +3693,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Track file downloads",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Records clicks on common downloadable file types.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Track form submissions",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Records successful form submissions as custom events.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Records attempts to submit a form as custom events.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Track Web Vitals",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Measures LCP, CLS, and INP when a visitor leaves.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "Track 404 pages",

@@ -3693,7 +3693,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Lacak unduhan file",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Mencatat klik pada jenis file umum yang dapat diunduh.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Lacak pengiriman formulir",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Mencatat pengiriman formulir yang berhasil sebagai peristiwa kustom.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Mencatat upaya pengiriman formulir sebagai peristiwa kustom.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Lacak Web Vitals",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Mengukur LCP, CLS, dan INP saat pengunjung pergi.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "Lacak halaman 404",

@@ -3693,7 +3693,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "फ़ाइल डाउनलोड ट्रैक करें",
   "pagesSettingsTracking.tracker.controls.downloads.help": "आम डाउनलोड योग्य फ़ाइल प्रकारों पर क्लिक रिकॉर्ड करता है।",
   "pagesSettingsTracking.tracker.controls.forms.label": "फ़ॉर्म सबमिशन ट्रैक करें",
-  "pagesSettingsTracking.tracker.controls.forms.help": "सफल फ़ॉर्म सबमिशन को कस्टम इवेंट के रूप में रिकॉर्ड करता है।",
+  "pagesSettingsTracking.tracker.controls.forms.help": "फ़ॉर्म सबमिट करने के प्रयासों को कस्टम इवेंट के रूप में रिकॉर्ड करता है।",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Web Vitals ट्रैक करें",
   "pagesSettingsTracking.tracker.controls.vitals.help": "विज़िटर के जाते समय LCP, CLS और INP मापता है।",
   "pagesSettingsTracking.tracker.controls.not_found.label": "404 पेज ट्रैक करें",

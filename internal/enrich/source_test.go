@@ -126,3 +126,34 @@ func TestSourceClassifierFallbacks(t *testing.T) {
 		})
 	}
 }
+
+func TestExplicitPaidSearchSurvivesEnrichment(t *testing.T) {
+	c, err := NewSourceClassifier()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{"paid-search", "PAID_SEARCH"} {
+		page := "https://site.test/?utm_source=regionalengine&utm_medium=" + tag
+		source, medium := c.Source("", page, ParseUTM(page))
+		if source != "regionalengine" || Channel(source, medium) != ChannelPaidSearch {
+			t.Errorf("%s became %s / %s", tag, source, medium)
+		}
+	}
+}
+
+func TestSearchReferrerDomainBoundary(t *testing.T) {
+	c, err := NewSourceClassifier()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"google.de", "images.google.co.uk", "news.google.com.br", "maps.google.co.jp", "www.google.com.au", "news.google.com"} {
+		if source, medium := c.Source("https://"+host+"/", "https://site.test/", UTM{}); source != "Google" || medium != "organic" {
+			t.Errorf("%s became %s / %s", host, source, medium)
+		}
+	}
+	for _, host := range []string{"news.google.example.org", "google.example.co.uk", "google.com.example.org", "google.github.io", "notgoogle.co.nz", "google.invalid"} {
+		if source, medium := c.Source("https://"+host+"/", "https://site.test/", UTM{}); source != host || medium != "referral" {
+			t.Errorf("%s became %s / %s", host, source, medium)
+		}
+	}
+}

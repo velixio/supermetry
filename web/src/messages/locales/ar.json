@@ -3693,7 +3693,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "تتبع تنزيلات الملفات",
   "pagesSettingsTracking.tracker.controls.downloads.help": "يسجّل النقرات على أنواع الملفات الشائعة القابلة للتنزيل.",
   "pagesSettingsTracking.tracker.controls.forms.label": "تتبع إرسال النماذج",
-  "pagesSettingsTracking.tracker.controls.forms.help": "يسجّل عمليات إرسال النماذج الناجحة كأحداث مخصصة.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "يسجّل محاولات إرسال النماذج كأحداث مخصصة.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "تتبع Web Vitals",
   "pagesSettingsTracking.tracker.controls.vitals.help": "يقيس LCP وCLS وINP عند مغادرة الزائر.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "تتبع صفحات 404",

@@ -3693,7 +3693,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Отслеживать скачивание файлов",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Записывает клики по ссылкам на распространённые типы файлов.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Отслеживать отправку форм",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Записывает успешные отправки форм как пользовательские события.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Записывает попытки отправки форм как пользовательские события.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Отслеживать Web Vitals",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Измеряет LCP, CLS и INP, когда посетитель уходит.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "Отслеживать страницы 404",

@@ -71,7 +71,8 @@ If you use the generic `/js/script.js`, set `data-site="YOUR_SITE_ID"`. When Sup
 
 Notes:
 
-- `data-supermetry-event` elements are tracked when at least one switch in **Project settings → Tracking** is on, for example **Track outbound links**. The same page has switches for file downloads, form submissions, 404 pages, hash routes and Web Vitals.
+- `data-supermetry-event` elements are tracked when at least one switch in **Project settings → Tracking** is on, for example **Track outbound links**. The same page has switches for file downloads, form submission attempts, 404 pages, hash routes and Web Vitals.
+- `Form: Submit` records an attempt to submit a form, even if the application rejects it. For a goal that counts successful submissions, send a separate event after the application confirms success.
 - `identify` works in projects with profiles turned on (the default for new projects); see [Tracking and privacy](../tracking-privacy.md).
 - Session replay and heatmaps are separate per-project opt-ins.
 - If you proxied Umami to avoid ad blockers, point the same proxy at Supermetry; see [Ad blockers](ad-blockers.md).

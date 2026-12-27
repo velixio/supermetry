@@ -3693,7 +3693,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "ファイルのダウンロードをトラッキング",
   "pagesSettingsTracking.tracker.controls.downloads.help": "一般的なダウンロード可能なファイル形式へのクリックを記録します。",
   "pagesSettingsTracking.tracker.controls.forms.label": "フォームの送信をトラッキング",
-  "pagesSettingsTracking.tracker.controls.forms.help": "正常に送信されたフォームを、カスタムイベントとして記録します。",
+  "pagesSettingsTracking.tracker.controls.forms.help": "フォームの送信を試みたことをカスタムイベントとして記録します。",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Web Vitalsをトラッキング",
   "pagesSettingsTracking.tracker.controls.vitals.help": "訪問者が離れるときにLCP、CLS、INPを計測します。",
   "pagesSettingsTracking.tracker.controls.not_found.label": "404ページをトラッキング",

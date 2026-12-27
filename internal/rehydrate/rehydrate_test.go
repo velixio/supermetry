@@ -294,3 +294,41 @@ func TestRestartIgnoresSessionlessRenewals(t *testing.T) {
 		t.Fatalf("renewals created activity: %+v", got)
 	}
 }
+
+func TestRestartPreservesStoredEntryAndVisitKey(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	pool := migratedPool(t, now)
+	start := now.Add(-time.Minute)
+	insertEvents(t, pool, 1, 91, 900, start.Add(-time.Second), start)
+	insertSessionRow(t, pool, 1, 91, 900, start, 2)
+	if _, err := pool.Exec(t.Context(), "update sessions set entry_path=2"); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(4, realClock{})
+	if _, err := rehydrate.Run(t.Context(), pool, m, now); err != nil {
+		t.Fatal(err)
+	}
+	touch(m, 91, now)
+	if got := findSnapshot(t, m.Dirty(10), 900); got.Entry != 2 || !got.Start.Equal(start) {
+		t.Fatalf("visit: %+v", got)
+	}
+}
+
+func TestRestartQueuesAnEntryRecoveredFromEvents(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	pool := migratedPool(t, now)
+	start := now.Add(-time.Minute)
+	insertEvents(t, pool, 1, 91, 900, start, now)
+	insertSessionRow(t, pool, 1, 91, 900, start, 0)
+	if _, err := pool.Exec(t.Context(), `update sessions set entry_path=0,exit_path=0,events=1;
+ update events set kind=1 where path_id=1`); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(4, realClock{})
+	if _, err := rehydrate.Run(t.Context(), pool, m, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := findSnapshot(t, m.Dirty(10), 900); got.Entry != 2 || got.Pageviews != 1 {
+		t.Fatalf("visit: %+v", got)
+	}
+}

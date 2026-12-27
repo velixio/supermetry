@@ -1,4 +1,4 @@
-(() => {
+((document) => {
   var script = document.currentScript;
   var data = script.dataset;
   if (!data.site || navigator.webdriver ||
@@ -140,7 +140,7 @@
     }
   }
 
-  function startPage(url, props) {
+  function startPage(/*@full*/url, props/*@end*/) {
     /*@full*/
     if (lastLocation) {
       supermetry._nav.forEach((hook) => hook());
@@ -151,7 +151,7 @@
     /*@full*/ supermetry._url = pageURL = url || lastLocation; /*@end*/
     maxScroll = 0;
     started = document.hidden ? 0 : Date.now();
-    send("pageview", props);
+    send("pageview"/*@full*/, props/*@end*/);
   }
 
   function navigate() {
@@ -174,9 +174,11 @@
   /*@end*/
   route("replaceState");
   addEventListener("scroll", () => {
-    /*@full*/ if (!lastLocation) return; /*@end*/
-    updateScroll();
-    started ??= 0;
+    if (!started || document.hidden) return;
+    if (Date.now() - started >= 600000) {
+      flushEngagement();
+      started = Date.now();
+    } else updateScroll();
   });
   document.addEventListener("visibilitychange", () =>
     /*@full*/ !lastLocation ? 0 : /*@end*/ document.hidden ?
@@ -254,4 +256,4 @@
   // For a page that kept one of the waiting functions.
   supermetry._q = {push: call => call()};
   /*@end*/
-})();
+})(document);

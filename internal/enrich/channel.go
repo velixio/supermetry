@@ -67,12 +67,14 @@ func buildChannelRules() []ChannelRule {
 			panic("enrich: sources.json lacks a category or medium the channel rules need")
 		}
 	}
+	// Keep the original precedence for paid media already stored on visits.
+	paid := append(medium["paid"], medium["paid-search"]...)
 	empty := []string{""}
 	return []ChannelRule{
 		{Channel: ChannelAI, Sources: category["ai"]},
-		{Channel: ChannelPaidSearch, Sources: category["search"], Mediums: medium["paid"]},
-		{Channel: ChannelPaidSocial, Sources: category["social"], Mediums: medium["paid"]},
-		{Channel: ChannelPaidSearch, Mediums: []string{"paid-search", "paid_search"}},
+		{Channel: ChannelPaidSearch, Sources: category["search"], Mediums: paid},
+		{Channel: ChannelPaidSocial, Sources: category["social"], Mediums: paid},
+		{Channel: ChannelPaidSearch, Mediums: medium["paid-search"]},
 		{Channel: ChannelEmail, Mediums: medium["email"]},
 		{Channel: ChannelOrganicSearch, Mediums: medium["organic"]},
 		{Channel: ChannelOrganicSearch, Sources: category["search"], Mediums: empty},

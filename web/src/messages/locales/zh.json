@@ -3693,7 +3693,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "跟踪文件下载",
   "pagesSettingsTracking.tracker.controls.downloads.help": "记录对常见可下载文件类型的点击。",
   "pagesSettingsTracking.tracker.controls.forms.label": "跟踪表单提交",
-  "pagesSettingsTracking.tracker.controls.forms.help": "把成功的表单提交记录为自定义事件。",
+  "pagesSettingsTracking.tracker.controls.forms.help": "将尝试提交表单的操作记录为自定义事件。",
   "pagesSettingsTracking.tracker.controls.vitals.label": "跟踪 Web Vitals",
   "pagesSettingsTracking.tracker.controls.vitals.help": "在访客离开时测量 LCP、CLS 和 INP。",
   "pagesSettingsTracking.tracker.controls.not_found.label": "跟踪 404 页面",

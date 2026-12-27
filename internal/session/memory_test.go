@@ -507,3 +507,17 @@ func TestWebVitalsOnlyAttachToVisit(t *testing.T) {
 		t.Fatal("measurement extended the visit")
 	}
 }
+
+func TestLateFirstPageAfterCustomEvent(t *testing.T) {
+	m := session.NewMemory(4, realClock{})
+	now := time.Now().UTC()
+	hit := session.Hit{SiteID: 1, VisitorID: 1, Retention: db.Ret30, LocalDay: now, TS: now, Kind: 1}
+	r := m.Touch(hit)
+	hit.Kind, hit.PathID, hit.TS = 0, 7, now.Add(-time.Second)
+	m.Touch(hit)
+	hit.PathID, hit.TS = 8, now.Add(time.Second)
+	m.Touch(hit)
+	if got := findSnap(t, m.Dirty(10), r.SessionID); got.Entry != 7 || got.Exit != 8 {
+		t.Fatalf("visit: %+v", got)
+	}
+}

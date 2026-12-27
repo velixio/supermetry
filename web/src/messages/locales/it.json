@@ -3693,7 +3693,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Traccia i download di file",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Registra i clic sui tipi di file scaricabili più comuni.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Traccia gli invii di moduli",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Registra gli invii di moduli riusciti come eventi personalizzati.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Registra i tentativi di invio dei moduli come eventi personalizzati.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Traccia i Web Vitals",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Misura LCP, CLS e INP quando un visitatore se ne va.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "Traccia le pagine 404",
