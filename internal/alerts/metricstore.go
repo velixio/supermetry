@@ -65,17 +65,29 @@ func (s *MetricStore) ErrorCount(ctx context.Context, siteID int32, from, to tim
 }
 
 func (s *MetricStore) CrashFree(ctx context.Context, siteID int32, from, to time.Time, f Filters, users bool) (float64, int64, error) {
-	unit, bad := `*`, `count(*) filter (where status in ('crashed','abnormal'))`
-	if users {
-		unit = `distinct install_hash`
-		bad = `count(distinct install_hash) filter (where status in ('crashed','abnormal'))`
-	}
-	var total, crashed int64
-	err := s.pool.QueryRow(ctx, `select count(`+unit+`), `+bad+` from app_sessions
-		where site_id=$1 and started >= $2 and started < $3
+	const filters = `
 		  and (cardinality($4::text[]) = 0 or environment = any($4))
 		  and (cardinality($5::text[]) = 0 or release = any($5))
-		  and (cardinality($6::text[]) = 0 or platform = any($6))`,
+		  and (cardinality($6::text[]) = 0 or platform = any($6))`
+	unit := "*"
+	if users {
+		unit = "distinct install_hash"
+	}
+	query := `select count(` + unit + `) as total, count(` + unit + `) filter (where status = 'crashed') as crashed
+		from app_sessions
+		where site_id=$1 and started >= $2 and started < $3` + filters
+	if !users {
+		// Aggregate reports have no install IDs. Hashed session pings already appear in app_sessions.
+		query = `select sum(total)::bigint, sum(crashed)::bigint from (
+			` + query + `
+			union all
+			select sum(occurrences), sum(occurrences) filter (where exit_reason = 'crashed')
+			from app_events
+			where site_id=$1 and ts >= $2 and ts < $3 and kind = 'session' and session_hash is null` + filters + `
+		) sessions`
+	}
+	var total, crashed int64
+	err := s.pool.QueryRow(ctx, query,
 		siteID, from, to, orEmpty(f.Environments), orEmpty(f.Releases), orEmpty(f.Platforms)).Scan(&total, &crashed)
 	if err != nil {
 		return 0, 0, fmt.Errorf("count sessions: %w", err)

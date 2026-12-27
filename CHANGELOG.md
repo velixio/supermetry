@@ -8,9 +8,13 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
+- Crash-free session and user alerts no longer count abnormal sessions as crashes. Existing alerts may fire less often.
+
 - Servers with many projects use less memory while idle, especially when projects share a time zone.
 
 ### Fixed
+
+- Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 

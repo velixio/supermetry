@@ -41,7 +41,7 @@ In React, an error boundary keeps the errors it catches to itself. To report the
 use `Sentry.ErrorBoundary`, or from React 19 on pass `Sentry.reactErrorHandler()` as
 `onCaughtError`, `onUncaughtError` and `onRecoverableError` to `createRoot`.
 
-**These SDKs send sessions only when `release` is set. Without it, and with an SDK that sends no sessions, crash-free rates fall back to error events.**
+**These SDKs send sessions only when `release` is set. Without it, and with an SDK that sends no sessions, the Releases page falls back to error events for crash-free rates.**
 
 The Releases page shows adoption, crash-free sessions and users and session counts per release. Click a release to see its daily crash-free sessions, the session status split (healthy, errored, abnormal, crashed) and handled versus unhandled errors. Abnormal sessions (ANR, app hang) are not counted as crashes. Releases without tracked sessions are marked "from error events".
 
@@ -510,6 +510,8 @@ App projects notify you through **alert rules** under Settings, Alerts. A rule i
 - **Issue events**: an issue gets more than N events (or affects more than N users) in a window of 5 to 1,440 minutes, or spikes against its usual rate for that hour of the day. A rule notifies at most once per issue per frequency period (default 60 minutes).
 - **Metric**: error count, crash-free sessions, crash-free users, transaction count, transaction failure rate, or transaction duration p50, p75, p95 and p99 crosses a threshold, either a static value or a percent change against the same window a day or a week earlier. A warning level and a resolve level are optional. Crash-free and transaction metrics read whole closed hours (windows of 60 to 1,440 minutes in steps of 60) and need a minimum sample, so a quiet hour does not fire. A percent change with no baseline never fires.
 - **Cron monitor**: a monitor misses its check-in, reports an error or runs past its maximum runtime. See [Cron monitors](#cron-monitors).
+
+Crash-free session alerts count both individual sessions and the session totals sent by server SDKs. Crash-free user alerts count distinct installs from individual sessions only. Both alerts include abnormal sessions in the sample and count only sessions marked `crashed` as crashes. Without enough session data, they skip evaluation even when the Releases page shows a rate from error events.
 
 Metric and monitor rules open an **incident** when the condition starts and resolve it when it ends; the notice says which. Restarting the server never repeats a notice.
 

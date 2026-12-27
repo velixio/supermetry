@@ -67,17 +67,63 @@ func TestMetricStoreCrashFree(t *testing.T) {
 	}
 	flt := Filters{Releases: []string{"9.9.9"}}
 	ratio, sample, err := store.CrashFree(ctx, f.SiteID, metricHour, metricHour.Add(time.Hour), flt, false)
-	if err != nil || sample != 40 || math.Abs(ratio-0.925) > 1e-9 {
-		t.Fatalf("sessions: ratio=%v sample=%d err=%v, want 0.925 over 40", ratio, sample, err)
+	if err != nil || sample != 40 || math.Abs(ratio-0.95) > 1e-9 {
+		t.Fatalf("sessions: ratio=%v sample=%d err=%v, want 0.95 over 40", ratio, sample, err)
 	}
 	ratio, sample, err = store.CrashFree(ctx, f.SiteID, metricHour, metricHour.Add(time.Hour), flt, true)
-	if err != nil || sample != 10 || math.Abs(ratio-0.7) > 1e-9 {
-		t.Fatalf("users: ratio=%v sample=%d err=%v, want 0.7 over 10", ratio, sample, err)
+	if err != nil || sample != 10 || math.Abs(ratio-0.8) > 1e-9 {
+		t.Fatalf("users: ratio=%v sample=%d err=%v, want 0.8 over 10", ratio, sample, err)
 	}
 	ratio, sample, err = store.CrashFree(ctx, f.SiteID, metricHour.Add(2*time.Hour), metricHour.Add(3*time.Hour), flt, false)
 	if err != nil || sample != 0 || ratio != 1 {
 		t.Fatalf("empty window: ratio=%v sample=%d err=%v", ratio, sample, err)
 	}
+}
+
+func TestMetricStoreCrashFreeAggregates(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := context.Background()
+	store := NewMetricStore(f.Pool, nil, nil)
+	to := metricHour.Add(time.Hour)
+	flt := Filters{Releases: []string{"9.9.9"}, Environments: []string{"production"}, Platforms: []string{"node"}}
+	if _, err := f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release,environment,platform,exit_reason,occurrences) values
+		($1,$2,$2,'exited','session','9.9.9','production','node','exited',900),
+		($1,$2,$2,'crashed','session','9.9.9','production','node','crashed',100),
+		($1,$2,$2,'other-release','session','9.9.8','production','node','crashed',10),
+		($1,$2,$2,'other-env','session','9.9.9','staging','node','crashed',10),
+		($1,$2,$2,'other-platform','session','9.9.9','production','python','crashed',10),
+		($1,$2,$2,'error','error','9.9.9','production','node','crashed',10),
+		($1,$3,$3,'late','session','9.9.9','production','node','crashed',10)`, f.SiteID, metricHour, to); err != nil {
+		t.Fatal(err)
+	}
+	check := func(users bool, wantRatio float64, wantSample int64) {
+		t.Helper()
+		ratio, sample, err := store.CrashFree(ctx, f.SiteID, metricHour, to, flt, users)
+		if err != nil || sample != wantSample || math.Abs(ratio-wantRatio) > 1e-9 {
+			t.Errorf("users=%t: ratio=%v sample=%d err=%v, want %v over %d", users, ratio, sample, err, wantRatio, wantSample)
+		}
+	}
+	check(false, 0.9, 1000)
+	check(true, 1, 0)
+
+	m := MetricTrigger{Name: MetricCrashFreeSessions, Op: "below", Critical: 95, WindowMinutes: 60, MinSample: 100}
+	e := new(RuleEvaluator).SetMetricSource(store)
+	value, ok, err := e.metricValue(ctx, f.SiteID, m, flt, metricHour, to)
+	if _, fires := evaluateThreshold(m, value); err != nil || !ok || !fires {
+		t.Errorf("expected alert below 95%%: value=%v ok=%t err=%v", value, ok, err)
+	}
+
+	if _, err := f.Pool.Exec(ctx, `insert into app_sessions(site_id,started,session_hash,install_hash,release,environment,platform,status,errors,updated_at)
+		values($1,$2,$3,$4,'9.9.9','production','node','crashed',0,$2)`, f.SiteID, metricHour, appfixture.Hash("single"), appfixture.Hash("install")); err != nil {
+		t.Fatal(err)
+	}
+	f.Insert(t, appfixture.Event{ID: "ping", Kind: "session", Release: "9.9.9", Platform: "node", Session: "single", At: metricHour})
+	if _, err := f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,release,environment,platform,exit_reason,occurrences)
+		values($1,$2,$2,'abnormal','session','9.9.9','production','node','abnormal',99)`, f.SiteID, metricHour); err != nil {
+		t.Fatal(err)
+	}
+	check(false, 1-101.0/1100, 1100)
+	check(true, 0, 1)
 }
 
 func TestPerfStoreSumsClosedSegmentRows(t *testing.T) {
