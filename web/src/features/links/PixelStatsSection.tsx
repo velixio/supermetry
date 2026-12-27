@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { fmt } from '@/lib/format'
 import { resolveRange, type Period } from '@/lib/search'
+import { useProjectRange } from '@/lib/useProjectRange'
 import { mainLinks } from '@/messages/mainLinks'
 
 import { usePixelStats } from './api'
@@ -35,7 +36,7 @@ const MAX_HOURLY_DAYS = 7
 export function PixelStatsSection({ siteId, timezone, tag }: Props) {
   const [period, setPeriod] = useState<Period>('30d')
   const [granularity, setGranularity] = useState<ChartGranularity>('day')
-  const range = useMemo(() => resolveRange(period, timezone, new Date()), [period, timezone])
+  const range = useProjectRange(period, timezone)
   const stats = usePixelStats(siteId, range, tag)
   const hourAllowed = daysBetween(range.from, range.to).length <= MAX_HOURLY_DAYS
   const choosePeriod = (next: Period) => {
@@ -106,6 +107,7 @@ export function PixelStatsSection({ siteId, timezone, tag }: Props) {
             from={stats.data.from}
             granularity={granularity === 'hour' && !hourAllowed ? 'day' : granularity}
             hourly={stats.data.hourly}
+            metric="impressions"
             title={t.pixelStatsTitle}
             to={stats.data.to}
             unit={t.pixelStatsTitle}

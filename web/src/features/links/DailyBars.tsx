@@ -1,9 +1,11 @@
+import { useState } from 'react'
+
+import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 import { fmt } from '@/lib/format'
 import { mainLinks } from '@/messages/mainLinks'
 
 import { bucketKey, type Granularity } from '../pixels/buckets'
 import type { DayCount, HourCount } from './types'
-import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 
 const t = mainLinks
 
@@ -25,6 +27,7 @@ type Props = {
   to: string
   daily: DayCount[]
   hourly?: HourCount[]
+  metric?: 'clicks' | 'impressions'
   unit: string
   title: string
   granularity?: ChartGranularity
@@ -52,22 +55,25 @@ function chartBuckets(from: string, to: string, daily: DayCount[], hourly: HourC
 }
 
 /** A bar-per-bucket chart with a text summary and an equivalent data table. */
-export function DailyBars({ from, to, daily, hourly = [], unit, title, granularity = 'day' }: Props) {
+export function DailyBars({ from, to, daily, hourly = [], metric = 'clicks', unit, title, granularity = 'day' }: Props) {
+  const [position, setPosition] = useState<number | null>(null)
   const days = chartBuckets(from, to, daily, hourly, granularity)
   const total = days.reduce((sum, item) => sum + item.count, 0)
   const peak = days.reduce((best, item) => (item.count > best.count ? item : best), days[0] ?? { day: from, count: 0 })
   if (total === 0) {
-    return <p className="rounded-md bg-muted/50 p-4 text-center text-sm text-muted-foreground">{t.dailyNone}</p>
+    return <p className="rounded-md bg-muted/50 p-4 text-center text-sm text-muted-foreground">{metric === 'impressions' ? t.pixelNone : t.dailyNone}</p>
   }
-  const summary = (granularity === 'hour' ? t.hourlyAlt : t.dailyAlt)
+  const pixelAlt = { hour: t.hourlyAlt, day: t.pixelDailyAlt, week: t.pixelWeeklyAlt, month: t.pixelMonthlyAlt }
+  const summary = (metric === 'impressions' ? pixelAlt[granularity] : t.dailyAlt)
     .replace('{total}', fmt.number(total))
     .replace('{from}', from)
     .replace('{to}', to)
     .replace('{peakDay}', peak.day)
     .replace('{peak}', fmt.number(peak.count))
+  const label = (item: (typeof days)[number]) => `${item.day}: ${fmt.number(item.count)} ${unit}`
   const width = Math.max(days.length, 1)
   return (
-    <figure className="flex flex-col gap-2">
+    <figure className="flex flex-col gap-2" dir="ltr">
       <figcaption className="sr-only">{title}</figcaption>
       <div className="flex items-stretch gap-2">
         <span aria-hidden="true" className="flex w-10 shrink-0 flex-col justify-between text-xs text-muted-foreground tabular-nums">
@@ -79,8 +85,18 @@ export function DailyBars({ from, to, daily, hourly = [], unit, title, granulari
           className="h-44 min-w-0 flex-1 rounded-md bg-muted/40"
           preserveAspectRatio="none"
           role="img"
+          tabIndex={0}
+          onBlur={() => setPosition(null)}
+          onFocus={() => setPosition(0)}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            const next = (position ?? 0) + (event.key === 'ArrowRight' ? 1 : -1)
+            setPosition(Math.max(0, Math.min(days.length - 1, next)))
+          }}
           viewBox={`0 0 ${width} 100`}
         >
+          {position !== null && <rect className="pointer-events-none fill-foreground/15 stroke-foreground" strokeWidth={2} vectorEffect="non-scaling-stroke" height={100} width={1} x={position} />}
           {days.map((item, index) => {
             const height = (item.count / peak.count) * 96
             return (
@@ -88,11 +104,13 @@ export function DailyBars({ from, to, daily, hourly = [], unit, title, granulari
                 className="fill-primary"
                 height={Math.max(height, item.count > 0 ? 1 : 0)}
                 key={item.day}
+                onMouseEnter={() => { if (position !== null) setPosition(index) }}
+                onClick={() => setPosition(index)}
                 width={0.78}
                 x={index + 0.11}
                 y={100 - height}
               >
-                <title>{`${item.day}: ${fmt.number(item.count)} ${unit}`}</title>
+                <title>{label(item)}</title>
               </rect>
             )
           })}
@@ -102,10 +120,11 @@ export function DailyBars({ from, to, daily, hourly = [], unit, title, granulari
         <span>{granularity === 'hour' ? days[0].day : from}</span>
         <span>{granularity === 'hour' ? days[days.length - 1].day : to}</span>
       </div>
+      <div className="text-center text-sm empty:hidden" role="status">{position !== null && days[position] && label(days[position])}</div>
       <ScreenReaderTable>
         <caption>{title}</caption>
         <thead>
-          <tr><th scope="col">{granularity === 'hour' ? t.hour : t.day}</th><th scope="col">{unit}</th></tr>
+          <tr><th scope="col">{t[granularity]}</th><th scope="col">{unit}</th></tr>
         </thead>
         <tbody>
           {days.filter((item) => item.count > 0).map((item) => (

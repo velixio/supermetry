@@ -165,6 +165,10 @@ Short links redirect through your own domain and count clicks without storing IP
 | `GET /sites/{site}/pixel?campaign=` | Pixel image URL and HTML snippet |
 | `GET /sites/{site}/pixel/stats?from&to` | Impressions per day and per campaign, plus per site-local hour (`hourly`) for ranges of 7 days or less. Hourly counts are kept for 30 days. |
 
+The dashboard rolls short-link and pixel date ranges forward at midnight in the project’s time zone. Short links count clicks. A tracking pixel’s **Stats** tab shows impressions by hour, day, week or month. Weekly bars start on Monday and monthly bars on the first of the month. Only dates in the selected period count toward each bar.
+
+Time runs from left to right in these bar charts, including in Arabic. Tab to the chart and use the left and right arrow keys to read earlier and later values.
+
 A link has a `slug` (2 to 64 lowercase letters, digits, `-` or `_`; reserved words such as `api` or `admin` are refused; generated when omitted), a `name`, a `destination`, optional default `utm_*` parameters, `enabled`, optional `expires_at` and optional `click_limit`. Destinations must be absolute `http` or `https` URLs of at most 2048 characters with no credentials, spaces or control characters, and may not point back at a short link. Changes are recorded in the audit log without the destination.
 
 Public endpoints, no authentication:
