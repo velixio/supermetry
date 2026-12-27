@@ -216,6 +216,36 @@ final class SupermetryTests: XCTestCase {
         wait(for: [done], timeout: 2)
     }
 
+    func testSharedReplacementRestoresOptInAndResetFromFlushCallback() {
+        let responses = OperationQueue()
+        responses.isSuspended = true
+        let config = makeConfig(delegateQueue: responses)
+        defaults.set("previous", forKey: "supermetry.site_123.profileId")
+        let first = Supermetry.configure(config)
+        first.optOut()
+        let configured = expectation(description: "reconfigured")
+        first.flush {
+            first.optIn()
+            first.reset()
+            first.track("Visible")
+            Supermetry.configure(config)
+            configured.fulfill()
+        }
+        wait(for: [configured], timeout: 2)
+        let replacement = Supermetry.shared
+        XCTAssertFalse(replacement.isOptedOut)
+        XCTAssertNil(replacement.profileId)
+        XCTAssertEqual(replacement.queuedCount, 1)
+
+        responses.isSuspended = false
+        flush(first)
+        flush(replacement)
+        XCTAssertEqual(replacement.queuedCount, 0)
+        var disabled = makeConfig()
+        disabled.disabled = true
+        Supermetry.configure(disabled)
+    }
+
     func testSharedReplacementKeepsSavedEventsAfterLateResponse() throws {
         let firstResponses = OperationQueue()
         let nextResponses = OperationQueue()

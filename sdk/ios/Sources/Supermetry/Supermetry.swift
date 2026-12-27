@@ -104,6 +104,7 @@ public final class Supermetry: @unchecked Sendable {
         sharedBox.queue.async {
             previous?.retired = true
             previous?.retryWork?.cancel()
+            if previous != nil { instance.restorePreferences() }
             instance.restoreQueue()
         }
         sharedBox.instance = instance
@@ -130,7 +131,7 @@ public final class Supermetry: @unchecked Sendable {
     private var flushCompletions: [@Sendable () -> Void] = []
     private var retryWork: DispatchWorkItem?
     private var profileIDValue: String?
-    private var optedOutValue: Bool
+    private var optedOutValue = false
     private var currentScreenURL: String?
     private var observers: [NSObjectProtocol] = []
 
@@ -177,9 +178,6 @@ public final class Supermetry: @unchecked Sendable {
         }
         self.enabled = !config.disabled && problem == nil
 
-        self.profileIDValue = config.userDefaults.string(forKey: defaultsPrefix + "profileId")
-        self.optedOutValue = config.userDefaults.bool(forKey: defaultsPrefix + "optOut")
-
         if enabled {
             let directory = config.storageDirectory ?? Supermetry.defaultStorageDirectory()
             let safeSite = config.site.unicodeScalars
@@ -190,6 +188,8 @@ public final class Supermetry: @unchecked Sendable {
             self.queueFile = nil
         }
 
+        // A callback on the shared queue can read the new client before restoration runs.
+        restorePreferences()
         if let problem {
             config.onError?(.invalidConfiguration(problem))
             return
@@ -462,6 +462,11 @@ public final class Supermetry: @unchecked Sendable {
             return nil
         }
         return base.appendingPathComponent("Supermetry", isDirectory: true)
+    }
+
+    private func restorePreferences() {
+        profileIDValue = config.userDefaults.string(forKey: defaultsPrefix + "profileId")
+        optedOutValue = config.userDefaults.bool(forKey: defaultsPrefix + "optOut")
     }
 
     private func restoreQueue() {

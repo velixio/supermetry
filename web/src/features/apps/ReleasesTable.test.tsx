@@ -62,6 +62,17 @@ describe('ReleasesTable', () => {
     expect(screen.queryByRole('link', { name: 'Open the setup steps' })).not.toBeInTheDocument()
   })
 
+  it('keeps the active filters on comparison, release and issue links', async () => {
+    const search = { period: '7d' as const, environment: 'production', platform: 'linux' }
+    renderWithQuery(<ReleasesTable org="acme" site="desk" siteId={7} timezone="UTC" search={search} onSearch={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Compare 1.1.0' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Compare 1.2.0' }))
+    const filters = 'period=7d&environment=production&platform=linux'
+    expect(screen.getByRole('link', { name: 'Compare selected' })).toHaveAttribute('href', `/app/acme/desk/releases/compare?${filters}&a=1.1.0&b=1.2.0`)
+    expect(screen.getByRole('link', { name: '1.2.0' })).toHaveAttribute('href', `/app/acme/desk/releases/1.2.0?${filters}`)
+    expect(screen.getByRole('link', { name: '3' })).toHaveAttribute('href', `/app/acme/desk/issues?${filters}&release=1.2.0&status=all`)
+  })
+
   it('compares two ticked releases', async () => {
     renderWithQuery(<ReleasesTable org="acme" site="desk" siteId={7} timezone="UTC" search={{ period: '30d' }} onSearch={vi.fn()} />)
     await screen.findByText('1.2.0')

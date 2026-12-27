@@ -105,6 +105,8 @@ class SupermetryClient @JvmOverloads constructor(
         if (problem != null) report(SupermetryError.InvalidConfiguration(problem))
         worker = if (isEnabled) QueueWorker.acquire(queueStore) else null
         submit {
+            // A previous client may have queued identify or reset before shutdown.
+            profileIdValue = keyValueStore.getString(prefix + "profileId")
             pending.addAll(queueStore.load())
             if (optedOutValue) {
                 pending.clear()

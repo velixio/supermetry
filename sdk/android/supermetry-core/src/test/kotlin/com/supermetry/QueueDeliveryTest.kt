@@ -2,6 +2,7 @@ package com.supermetry
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +37,40 @@ class QueueDeliveryTest {
             assertTrue(counts.all { it == 1 })
         } finally {
             client.shutdown()
+        }
+    }
+
+    @Test fun replacementRestoresOptInAndResetFromFlushCallback() {
+        val file = tmp.newFile()
+        val store = InMemoryKeyValueStore()
+        store.putString("supermetry.site_123.profileId", "previous")
+        val sent = ArrayList<String>()
+        val transport = Transport { _, body, _ ->
+            sent.add(body)
+            TransportResult(202)
+        }
+        val old = SupermetryClient(config, store, FileQueueStore(file), transport)
+        val configured = CountDownLatch(1)
+        var replacement: SupermetryClient? = null
+        try {
+            old.optOut()
+            old.flush {
+                old.optIn()
+                old.reset()
+                old.track("Visible")
+                old.shutdown()
+                replacement = SupermetryClient(config, store, FileQueueStore(file), transport)
+                configured.countDown()
+            }
+            assertTrue(configured.await(2, TimeUnit.SECONDS))
+            val client = checkNotNull(replacement)
+            assertTrue(client.flushBlocking(2000))
+            assertFalse(client.isOptedOut)
+            assertNull(client.profileId)
+            assertTrue(sent.single().contains("Visible"))
+        } finally {
+            old.shutdown()
+            replacement?.shutdown()
         }
     }
 
