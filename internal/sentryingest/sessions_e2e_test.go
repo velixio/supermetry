@@ -302,3 +302,38 @@ values($1,1,'appsite00042','App','UTC',30,'app')`, fdSite); err != nil {
 		}
 	}
 }
+
+func TestFastClockSessionAcrossWriterRestarts(t *testing.T) {
+	pool := groupingDB(t)
+	ctx := t.Context()
+	start := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	for i, raw := range []string{
+		`{"sid":"s1","started":"2026-11-17T12:10:00Z","init":true,"status":"ok","attrs":{"release":"r@1"}}`,
+		`{"sid":"s1","started":"2026-11-17T12:10:00Z","status":"crashed","attrs":{"release":"r@1"}}`,
+	} {
+		now := start.Add(time.Duration(i) * 15 * time.Minute)
+		_, updates, err := ParseSession([]byte(raw), EventContext{SentAt: now.Add(10 * time.Minute)}, testSite(), now)
+		if err != nil || len(updates) != 1 {
+			t.Fatalf("update %d: %v, %d updates", i, err, len(updates))
+		}
+		w := appsessions.NewWriter(pool, appsessions.WriterConfig{}, nil)
+		ok := w.Enqueue(updates[0])
+		w.Close()
+		if !ok {
+			t.Fatal("enqueue refused")
+		}
+	}
+	var first time.Time
+	if err := pool.QueryRow(ctx, "select min(started) from app_sessions").Scan(&first); err != nil || !first.Equal(start) {
+		t.Fatalf("start = %v, %v", first, err)
+	}
+	day := start.Truncate(24 * time.Hour)
+	if err := approllup.RecomputeDay(ctx, pool, fdSite, day); err != nil {
+		t.Fatal(err)
+	}
+	var sessions, crashed int
+	if err := pool.QueryRow(ctx, `select sessions, crashed from app_session_daily
+		where site_id=$1 and day=$2 and release='r@1'`, fdSite, day).Scan(&sessions, &crashed); err != nil || sessions != 1 || crashed != 1 {
+		t.Fatalf("want one session, 0%% crash-free, got %d sessions and %d crashes, %v", sessions, crashed, err)
+	}
+}

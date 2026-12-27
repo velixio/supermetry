@@ -248,7 +248,6 @@ func (w *Writer) store(work context.Context, keep *dbretry.Keeper, batch []Updat
 type key struct {
 	site    int32
 	session string
-	started int64
 }
 
 // merge folds updates of the same session into one row (the same rules as the
@@ -257,7 +256,7 @@ func merge(batch []Update) []Update {
 	idx := make(map[key]int, len(batch))
 	out := make([]Update, 0, len(batch))
 	for _, u := range batch {
-		k := key{u.SiteID, string(u.SessionHash), u.Started.UnixMicro()}
+		k := key{u.SiteID, string(u.SessionHash)}
 		i, ok := idx[k]
 		if !ok {
 			idx[k] = len(out)
@@ -288,13 +287,27 @@ func merge(batch []Update) []Update {
 	return out
 }
 
+// Lock in a consistent order even when two servers see different candidate
+// starts for the same session. The next statement gets a fresh snapshot after
+// waiting, so it can reuse the first writer's start.
+const lockSessionsSQL = `select pg_advisory_xact_lock(k)
+from (
+  select hashtextextended(encode(session_hash, 'hex'), site_id) as k
+  from unnest($1::int[], $2::bytea[]) as u(site_id, session_hash)
+) keys
+order by k`
+
 // upsertSQL writes a batch with one statement. Rows of deleted sites are
 // skipped by the join so one gone site cannot fail the batch. Rank is an
 // inline case expression, not a SQL function. The rows have one order, because two servers
 // that lock the same ones in different orders deadlock.
 const upsertSQL = `
 insert into app_sessions (site_id, started, session_hash, install_hash, release, environment, platform, status, errors, duration_ms, updated_at)
-select u.site_id, u.started, u.session_hash, u.install_hash, u.release, u.environment, u.platform, u.status, u.errors, u.duration_ms, $11
+select u.site_id, coalesce((
+  select a.started from app_sessions a
+  where a.site_id = u.site_id and a.session_hash = u.session_hash
+  order by a.started limit 1
+), u.started), u.session_hash, u.install_hash, u.release, u.environment, u.platform, u.status, u.errors, u.duration_ms, $11
 from unnest($1::int[], $2::timestamptz[], $3::bytea[], $4::bytea[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::bigint[])
   as u(site_id, started, session_hash, install_hash, release, environment, platform, status, errors, duration_ms)
 join sites s on s.id = u.site_id and s.deleted_at is null
@@ -342,6 +355,9 @@ func (w *Writer) upsert(ctx context.Context, batch []Update) error {
 			return err
 		}
 		if err := lateerase.Lock(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, lockSessionsSQL, sites, sessions); err != nil {
 			return err
 		}
 		installs, err := withoutErased(ctx, tx, batch, installs)

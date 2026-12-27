@@ -704,3 +704,36 @@ func TestAStopDeliversEventsThatCannotBeResolved(t *testing.T) {
 		t.Errorf("%d of %d events were handed over", len(col.evs), events)
 	}
 }
+
+func TestSymbolicateDebugImageExactURLBeforePath(t *testing.T) {
+	v := loadVite(t)
+	store, blobs := newFakeArtifacts(), newMemBlobs()
+	const other = "11111111-2222-4333-8444-555555555555"
+	blobs.files["a"] = bytes.ReplaceAll(v.mapBytes, []byte("cart.js"), []byte("other.js"))
+	blobs.files["b"] = v.mapBytes
+	store.addDebug(42, other, "a")
+	store.addDebug(42, v.debugID, "b")
+	s, col := newSymb(t, store, blobs)
+	ev, body := jsEvent(t, v, "https://b.example/app.js", "1.0.0", v.debugID)
+	body.DebugImages = append([]appingest.DebugImage{{Type: "sourcemap", CodeFile: "https://a.example/app.js", DebugID: other}}, body.DebugImages...)
+	s.Submit(ev, body, nil)
+	_, gb := col.wait(t)
+	if got := topFrame(gb).Filename; got != "src/cart.js" {
+		t.Fatalf("exact match resolved to %q", got)
+	}
+}
+
+func TestSymbolicateDebugImagePathFallback(t *testing.T) {
+	v := loadVite(t)
+	store, blobs := newFakeArtifacts(), newMemBlobs()
+	blobs.files["bundle"] = v.mapBytes
+	store.addDebug(42, v.debugID, "bundle")
+	s, col := newSymb(t, store, blobs)
+	ev, body := jsEvent(t, v, "https://b.example/app.js", "1.0.0", v.debugID)
+	body.DebugImages[0].CodeFile = "/app.js"
+	s.Submit(ev, body, nil)
+	_, gb := col.wait(t)
+	if got := topFrame(gb).Filename; got != "src/cart.js" {
+		t.Fatalf("path match resolved to %q", got)
+	}
+}

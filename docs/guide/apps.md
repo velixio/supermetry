@@ -43,6 +43,8 @@ use `Sentry.ErrorBoundary`, or from React 19 on pass `Sentry.reactErrorHandler()
 
 **These SDKs send sessions only when `release` is set. Without it, and with an SDK that sends no sessions, the Releases page falls back to error events for crash-free rates.**
 
+For each session ID in a project, Supermetry keeps the first stored start time and the most severe status it receives. If a device clock runs fast, a later crash report still counts against the same session. Use a new ID for each session.
+
 The Releases page shows adoption, crash-free sessions and users and session counts per release. Click a release to see its daily crash-free sessions, the session status split (healthy, errored, abnormal, crashed) and handled versus unhandled errors. Abnormal sessions (ANR, app hang) are not counted as crashes. Releases without tracked sessions are marked "from error events".
 
 The DSN public key is meant to ship inside client bundles, so it is shown in

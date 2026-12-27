@@ -284,3 +284,22 @@ func TestSeriesAreTouchedInOneOrder(t *testing.T) {
 		t.Errorf("%d series are updated, want 2", n)
 	}
 }
+
+func TestWriterDelayedCumulativeSum(t *testing.T) {
+	pool := fixture(t)
+	w := newWriter(t, pool, WriterConfig{}, nil)
+	k := SeriesKey{Name: "requests", Kind: "counter"}
+	for _, minute := range []int{0, 2, 1, 3} {
+		v := float64(1000 + 10*minute)
+		p := Point{SiteID: 7, SeriesKey: k, Hash: k.Hash(), TS: testNow.Add(time.Duration(minute-3) * time.Minute), Cumulative: true, Start: s1, Value: &v}
+		if _, ok := w.Enqueue([]Point{p}); !ok {
+			t.Fatal("enqueue")
+		}
+		w.Flush(t.Context())
+	}
+	var n int
+	var sum float64
+	if err := pool.QueryRow(t.Context(), "select count(*), sum(value) from metric_points where site_id=7").Scan(&n, &sum); err != nil || n != 2 || sum != 30 {
+		t.Fatalf("rows=%d sum=%v, want 2 rows totaling 30, %v", n, sum, err)
+	}
+}
