@@ -4,7 +4,7 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
-## Unreleased
+## v0.2.4 (2026-12-27)
 
 ### Fixed
 
@@ -47,7 +47,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Web Vitals measurements no longer change the bounce rate, duration or number of events of new visits. Days that are already closed keep their figures.
 - The live view counts visitors for the full 30 minutes, also after a restart.
 - Heatmaps with very many spots keep the busiest ones and say that quieter ones are left out.
-- The Stripe guide lists `checkout.session.async_payment_succeeded`. Without this event in your Stripe webhook, payments that succeed later (for example by bank transfer) are not recorded: please add it. The subscription example now also links the first payment to the customer's profile.
+- The Stripe guide lists `checkout.session.async_payment_succeeded`. Without this event in your Stripe webhook, payments that succeed later (for example by bank transfer) are not recorded: please add it, unless you record `payment_intent.succeeded`, which would count such payments twice. The subscription example now also links the first payment to the customer's profile.
 - Renewals keep the first known source of a Stripe customer. A later purchase from another source no longer takes them over.
 - Revenue shows amounts with the decimals of the currency, also in CSV for currencies with three decimals.
 - Refunds that arrive in the wrong order stay in the 30-day total for the right time.

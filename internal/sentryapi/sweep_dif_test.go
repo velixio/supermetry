@@ -270,6 +270,7 @@ func TestDebugFileRowsComeFromALivingProject(t *testing.T) {
 	e.mustExec(t, `insert into sites(id,org_id,public_id,name,timezone,retention_class,deleted_at,erasure_started_at) overriding system value values (5,$1,'appsite00005','Going','UTC',30,now(),now())`, e.owner.OrgID)
 	e.mustExec(t, `update app_dif_uploads set site_ids='{5,10}'`)
 	e.mustExec(t, copyRow, 5)
+	e.mustExec(t, `update app_debug_files set kind='macho'`) // only these files have several parts
 	if got := e.waitDIF(t, token, "appsite00020", sum, req); got["state"] != "ok" {
 		t.Fatal(got)
 	}
