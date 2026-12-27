@@ -7,9 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"supermetry/internal/appfixture"
 	"supermetry/internal/approllup"
 	"supermetry/internal/db"
+	"supermetry/internal/rawcoverage"
 )
 
 const activeDay = `select day, visitor_id, release, platform, country, device, events, screens, sessions, engagement_ms from app_active_day order by 1,2`
@@ -342,5 +345,23 @@ from app_active_day where day = '2026-10-06' and visitor_id = $1`, p.Visitor("A"
 			p.Add(t, hit("E", 20))
 			recompute(5)
 		})
+	}
+}
+
+func TestRecomputeDayKeepsInstallsAfterPartitionDrop(t *testing.T) {
+	p := appfixture.NewProduct(t, "UTC")
+	p.AddDataset(t, true)
+	recomputeDays(t, p, "2026-10-06")
+	if err := pgx.BeginFunc(t.Context(), p.Pool, func(tx pgx.Tx) error {
+		return rawcoverage.Expire(t.Context(), tx, "events", day("2026-10-07"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Pool.Exec(t.Context(), "drop table events_r90_20261006"); err != nil {
+		t.Fatal(err)
+	}
+	recomputeDays(t, p, "2026-10-06")
+	if n := countByDay(t, p)["2026-10-06"]; n != 3 {
+		t.Fatalf("got %d active installs, want 3", n)
 	}
 }

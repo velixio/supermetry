@@ -9,6 +9,7 @@ import (
 
 	"supermetry/internal/db"
 	"supermetry/internal/retention"
+	"supermetry/internal/spanrollup"
 	"supermetry/internal/testpg"
 )
 
@@ -117,5 +118,59 @@ values(1,$1,10,1,decode(repeat('01',16),'hex'),decode(repeat('02',8),'hex'),deco
 	var n int64
 	if err := pool.QueryRow(ctx, `select count from span_hourly where site_id=1 and local_hour=$1 and is_segment and name='items'`, h).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("count %d: %v", n, err)
+	}
+}
+
+func TestRecreatedSpanPartitionDoesNotReopenFinishedTotals(t *testing.T) {
+	pool, now := spansFixture(t, `{"app":{"span_retention_days":3}}`)
+	ctx := t.Context()
+	h := now.AddDate(0, 0, -5)
+	write := func(duration int) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `insert into spans(site_id,start_ts,duration_us,bucket,trace_id,span_id,segment_id,is_segment,name)
+values(1,$1,$2,1,decode(repeat('01',16),'hex'),decode(repeat('02',8),'hex'),decode(repeat('02',8),'hex'),true,'items')`, h, duration); err != nil {
+			t.Fatal(err)
+		}
+		if err := spanrollup.MarkDirty(ctx, pool, 1, []time.Time{h}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(10)
+	if err := spanrollup.RecomputeHour(ctx, pool, 1, time.UTC, h); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another server holds the removal lock. The first run cannot expire
+	// anything, so a late span must still be included.
+	other, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback(ctx)
+	if _, err := other.Exec(ctx, `select pg_advisory_xact_lock(hashtext('supermetry:retention:' || current_schema()))`); err != nil {
+		t.Fatal(err)
+	}
+	if dropped, err := retention.Run(ctx, pool, now); err != nil || len(dropped) != 0 {
+		t.Fatalf("while locked: %v, %v", dropped, err)
+	}
+	if err := other.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	write(20)
+	if dropped, err := retention.Run(ctx, pool, now); err != nil || !containsPrefix(dropped, "spans_20261113") {
+		t.Fatalf("after unlock: %v, %v", dropped, err)
+	}
+	if err := db.EnsureDailyPartitions(ctx, pool, "spans", h, h.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	write(100)
+	if err := spanrollup.BeforeExpiry(ctx, pool, 1, time.UTC, now); err != nil {
+		t.Fatal(err)
+	}
+	var sum int64
+	var status string
+	if err := pool.QueryRow(ctx, `select sum_us,status from span_hourly join span_hour_state using(site_id,local_hour)
+where site_id=1 and local_hour=$1`, h).Scan(&sum, &status); err != nil || sum != 30 || status != "done" {
+		t.Fatalf("sum %d state %q: %v", sum, status, err)
 	}
 }

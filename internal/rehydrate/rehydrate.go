@@ -103,8 +103,13 @@ SELECT
     greatest(e.event_last, s.last),
     e.local_day,
     coalesce(nullif(s.entry_path, 0), e.entry_path),
-    coalesce(s.entry_path, 0) = 0 and e.entry_path <> 0,
-    e.exit_path,
+    s.start is null
+      or (s.entry_path = 0 and e.entry_path <> 0)
+      or e.event_last > s.last
+      or e.pageviews > s.pageviews
+      or e.events > s.events
+      or least(e.engagement_ms, 2147483647) > s.engagement_ms,
+    case when s.pageviews >= e.pageviews and s.exit_path <> 0 then s.exit_path else e.exit_path end,
     greatest(e.pageviews, coalesce(s.pageviews, 0))::integer,
     greatest(e.events, coalesce(s.events, 0))::integer,
     least(greatest(e.engagement_ms, coalesce(s.engagement_ms, 0)), 2147483647)::integer,
@@ -128,7 +133,7 @@ SELECT
     e.device
 FROM event_state AS e
 LEFT JOIN LATERAL (
-    SELECT start, last, entry_path, pageviews, events, engagement_ms
+    SELECT start, last, entry_path, exit_path, pageviews, events, engagement_ms
     FROM sessions
     WHERE site_id = e.site_id
       AND retention_class = e.retention_class
@@ -157,7 +162,7 @@ ORDER BY e.site_id, e.session_id`, cutoff, lower)
 			&snapshot.Last,
 			&snapshot.LocalDay,
 			&snapshot.Entry,
-			&snapshot.FlushEntry,
+			&snapshot.NeedsFlush,
 			&snapshot.Exit,
 			&snapshot.Pageviews,
 			&snapshot.Events,

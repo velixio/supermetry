@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/approllup"
+	"supermetry/internal/rawcoverage"
 )
 
 // rollupWindow is where the rollups can be rebuilt from events: from the
@@ -23,6 +24,10 @@ type rollupWindow struct {
 }
 
 func (s *Service) window(ctx context.Context, tx pgx.Tx, siteID int32) (rollupWindow, error) {
+	first, err := rawcoverage.Start(ctx, tx, "app_events")
+	if err != nil {
+		return rollupWindow{}, err
+	}
 	var zone string
 	var oldest *time.Time
 	if err := tx.QueryRow(ctx, `select timezone, (select min(ts) from app_events where site_id = $1) from sites where id = $1`, siteID).Scan(&zone, &oldest); err != nil {
@@ -38,10 +43,12 @@ func (s *Service) window(ctx context.Context, tx pgx.Tx, siteID int32) (rollupWi
 		w.dayFrom, w.dayTs, w.hourTs = far, far, far
 		return w, nil
 	}
-	// Retention drops whole monthly partitions, so every event of the oldest
-	// stored event's month still exists: that month is fully covered.
+	// A late report may have recreated a month that retention dropped.
 	ou := oldest.UTC()
 	month := time.Date(ou.Year(), ou.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if month.Before(first) {
+		month = first
+	}
 	start, end := approllup.DayBounds(month.In(loc), loc)
 	if start.Before(month) {
 		start = end

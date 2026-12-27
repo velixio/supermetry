@@ -985,6 +985,14 @@ func TestWebVitalsLeaveVisitUnchangedOnBothClosePaths(t *testing.T) {
 			(select count(*) from events where kind=1 and name_id=45) from sessions_closed`).Scan(&events, &duration, &engagement, &bounces, &raw); err != nil {
 			t.Fatal(err)
 		}
+		var steps, customRows int
+		if err := pool.QueryRow(ctx, `select cardinality(seq), (select count(*) from custom_closed where name_id=45)
+			from sessions_closed`).Scan(&steps, &customRows); err != nil {
+			t.Fatal(err)
+		}
+		if steps != 1 || customRows != 1 {
+			t.Errorf("split=%v: got %d visit steps and %d Web Vitals rows, want one of each", split, steps, customRows)
+		}
 		if events != 0 || duration != 60000 || engagement != 5000 || bounces != 1 || raw != 1 {
 			t.Fatalf("split=%v: events=%d duration=%d engagement=%d bounces=%d raw=%d", split, events, duration, engagement, bounces, raw)
 		}

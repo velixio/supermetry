@@ -97,3 +97,45 @@ func TestDailyLimitEvictsDatesOutsideTimeZoneSpread(t *testing.T) {
 		t.Fatalf("oldest current date lost its limit: %q", got)
 	}
 }
+
+func TestDailyLimitReservesBuiltInEventNames(t *testing.T) {
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
+	for _, name := range []string{
+		"Web Vitals", "Outbound Link: Click", "File Download", "Form: Submit", "404",
+		"identify", "$app_open", "Stripe: Purchase", "Stripe: Renewal", "Stripe: Payment",
+	} {
+		t.Run(name, func(t *testing.T) {
+			limit := NewDailyLimit(1)
+			limit.Admit(2, day, EventName, "Signup")
+			if got := limit.Admit(2, day, EventName, name); got != name {
+				t.Errorf("%q after the limit = %q", name, got)
+			}
+			for _, tt := range []struct {
+				kind        Kind
+				value, want string
+			}{
+				{EventName, name, name},
+				{EventName, "Signup", "Signup"},
+				{EventName, "Purchase", OtherValue},
+				{EventName, "Signup", "Signup"},
+				{Path, "/first", "/first"},
+				{Path, name, OtherValue},
+			} {
+				if got := limit.Admit(1, day, tt.kind, tt.value); got != tt.want {
+					t.Errorf("kind %d value %q = %q, want %q", tt.kind, tt.value, got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestDailyLimitMatchesBuiltInEventNamesExactly(t *testing.T) {
+	limit := NewDailyLimit(1)
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
+	limit.Admit(1, day, EventName, "Signup")
+	for _, name := range []string{"web vitals", " Web Vitals", "Web Vitals ", "Web  Vitals", "Stripe: Custom", "$app_open_1"} {
+		if got := limit.Admit(1, day, EventName, name); got != OtherValue {
+			t.Errorf("%q bypassed the daily limit", name)
+		}
+	}
+}

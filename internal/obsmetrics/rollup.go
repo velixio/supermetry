@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/rawcoverage"
 	"supermetry/internal/rowbatch"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
@@ -75,8 +76,8 @@ from pts left join buckets using (series_id)`
 // RecomputeHour replaces the site's metric_hourly rows for one site-local hour
 // (a wall-clock timestamp, see spanrollup.Wall) in one transaction: delete,
 // then insert from the raw points. Running it again changes nothing, and it
-// picks up late points. A local hour that does not exist (a spring-forward
-// gap) just clears.
+// picks up late points. An hour without complete raw coverage keeps its totals.
+// A local hour that does not exist (a spring-forward gap) just clears.
 func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Location, hour time.Time) error {
 	hour = spanrollup.Wall(hour)
 	if loc == nil {
@@ -90,13 +91,23 @@ func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *t
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(rollupLockClass), siteID); err != nil {
 			return fmt.Errorf("lock metric rollups: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `delete from metric_hourly where site_id = $1 and hour = $2`, siteID, hour); err != nil {
-			return fmt.Errorf("clear metric hour: %w", err)
-		}
 		if len(bounds) == 0 {
-			return nil
+			_, err := tx.Exec(ctx, `delete from metric_hourly where site_id = $1 and hour = $2`, siteID, hour)
+			return err
 		}
 		lo, hi := bounds[0][0], bounds[len(bounds)-1][1]
+		complete, err := rawcoverage.Complete(ctx, tx, "metric_points", lo)
+		if err != nil {
+			return err
+		}
+		if !complete {
+			var saved bool
+			if err := tx.QueryRow(ctx, `select exists(select from metric_hourly where site_id = $1 and hour = $2)`, siteID, hour).Scan(&saved); err != nil || saved {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `delete from metric_hourly where site_id = $1 and hour = $2`, siteID, hour); err != nil {
+			return fmt.Errorf("clear metric hour: %w", err)
+		}
 		if _, err := tx.Exec(ctx, rollupSQL, siteID, hour, lo, hi); err != nil {
 			return fmt.Errorf("rebuild metric hour: %w", err)
 		}

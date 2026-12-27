@@ -8,12 +8,14 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/closer"
 	"supermetry/internal/db"
 	"supermetry/internal/realtime"
 	"supermetry/internal/rehydrate"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
 	"supermetry/internal/testpg"
+	"supermetry/internal/writer"
 )
 
 type realClock struct{}
@@ -330,5 +332,85 @@ func TestRestartQueuesAnEntryRecoveredFromEvents(t *testing.T) {
 	}
 	if got := findSnapshot(t, m.Dirty(10), 900); got.Entry != 2 || got.Pageviews != 1 {
 		t.Fatalf("visit: %+v", got)
+	}
+}
+
+func TestRestartFlushesMissingAndBehindVisitsWithoutAnotherHit(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	pool := migratedPool(t, now)
+	start := now.Add(-time.Minute)
+	insertEvents(t, pool, 1, 91, 900, start)
+	insertEvents(t, pool, 1, 92, 901, start, start)
+	insertSessionRow(t, pool, 1, 92, 901, start, 1)
+	insertEvents(t, pool, 1, 93, 902, start)
+	insertSessionRow(t, pool, 1, 93, 902, start, 1)
+	if _, err := pool.Exec(ctx, `update events set kind=1,name_id=46 where session_id=900 or path_id=2`); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(4, realClock{})
+	if n, err := rehydrate.Run(ctx, pool, m, now); err != nil || n != 3 {
+		t.Fatalf("restored %d visits: %v", n, err)
+	}
+	dirty := m.Dirty(10)
+	if len(dirty) != 2 {
+		t.Fatalf("want only the missing and behind visits, got %+v", dirty)
+	}
+	if s := findSnapshot(t, dirty, 900); s.Events != 1 || s.Pageviews != 0 || s.Entry != 0 || !s.Start.Equal(start) || !s.Last.Equal(start) {
+		t.Fatalf("event-only visit: %+v", s)
+	}
+	if s := findSnapshot(t, dirty, 901); s.Events != 1 || s.Pageviews != 1 || s.Bounce || !s.Last.Equal(start) {
+		t.Fatalf("visit with an unflushed event: %+v", s)
+	}
+}
+
+func TestRestartClosesEventOnlyVisitWithoutAnotherHit(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	pool := migratedPool(t, now)
+	insertEvents(t, pool, 1, 91, 900, now.Add(-time.Minute))
+	if _, err := pool.Exec(ctx, `update events set kind=1,name_id=46`); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(1, realClock{})
+	if _, err := rehydrate.Run(ctx, pool, m, now); err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := writer.New(pool, m, 10, time.Hour, time.Hour).Run(runCtx); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := closer.CloseDay(ctx, pool, []int32{1}, now.Truncate(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Sessions != 1 || stats.Custom != 1 {
+		t.Fatalf("closed %d visits and %d custom events, want one of each", stats.Sessions, stats.Custom)
+	}
+	m = session.NewMemory(1, realClock{})
+	if _, err := rehydrate.Run(ctx, pool, m, now); err != nil {
+		t.Fatal(err)
+	}
+	if dirty := m.Dirty(10); len(dirty) != 0 {
+		t.Fatalf("queued the stored visit again: %+v", dirty)
+	}
+}
+
+func TestRestartKeepsStoredExitWhenOnlyEventCountIsBehind(t *testing.T) {
+	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	pool := migratedPool(t, now)
+	start := now.Add(-time.Minute)
+	insertSessionRow(t, pool, 1, 91, 900, start, 1)
+	insertEvents(t, pool, 1, 91, 900, start)
+	if _, err := pool.Exec(t.Context(), `update events set kind=1,name_id=46`); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(1, realClock{})
+	if _, err := rehydrate.Run(t.Context(), pool, m, now); err != nil {
+		t.Fatal(err)
+	}
+	if s := findSnapshot(t, m.Dirty(10), 900); s.Pageviews != 1 || s.Events != 1 || s.Exit != 1 {
+		t.Fatalf("merged visit: %+v", s)
 	}
 }

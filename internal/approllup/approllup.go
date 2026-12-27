@@ -17,6 +17,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/localday"
+	"supermetry/internal/rawcoverage"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
 )
@@ -175,8 +176,35 @@ func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 		return err
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(lockClass), siteID); err != nil {
-			return fmt.Errorf("lock app rollups: %w", err)
+		if err := LockSite(ctx, tx, siteID); err != nil {
+			return err
+		}
+		if !keepActive {
+			complete, err := rawcoverage.Complete(ctx, tx, "events", start)
+			if err != nil {
+				return err
+			}
+			keepActive = !complete
+		}
+		var events, sessions bool
+		var kept time.Time // raw app events from here on are all there
+		if health {
+			var err error
+			kept, err = rawcoverage.Start(ctx, tx, "app_events")
+			if err != nil {
+				return err
+			}
+			events = !hourFrom.Before(kept)
+			if events {
+				kept = hourFrom
+			}
+			// Session totals use both session rows and aggregate event pings.
+			if events {
+				sessions, err = rawcoverage.Complete(ctx, tx, "app_sessions", start)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		type statement struct {
 			name string
@@ -193,7 +221,7 @@ select $1, $2::date, a.* from (` + ActiveDaySelect + `) a`
 			statements = append(statements, statement{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2`, []any{siteID, date}})
 		}
 		statements = append(statements, statement{"insert app active day", insertActive, []any{siteID, date, start, activeEnd}})
-		ofHealth := []statement{
+		ofIssues := []statement{
 			{"clear issue daily", `delete from app_issue_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert issue daily", `
 insert into app_issue_daily (site_id, issue_id, day, events, installs, crashes)
@@ -204,6 +232,8 @@ select site_id, issue_id, $2::date,
 from app_events
 where site_id = $1 and ts >= $3 and ts < $4 and issue_id is not null and kind <> 'session'
 group by site_id, issue_id`, []any{siteID, date, start, end}},
+		}
+		ofReleases := []statement{
 			{"clear release daily", `delete from app_release_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert release daily", `
 with pings as (
@@ -222,6 +252,8 @@ from app_events e
 left join pings p on p.session_hash = e.session_hash
 where e.site_id = $1 and e.ts >= $3 and e.ts < $4
 group by e.site_id, e.release, e.platform`, []any{siteID, date, start, end}},
+		}
+		ofSessions := []statement{
 			{"clear session daily", `delete from app_session_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert session daily", `
 with s as (
@@ -254,13 +286,19 @@ select $1, $2::date, coalesce(s.release, a.release), coalesce(s.environment, a.e
        coalesce(s.abnormal, 0) + coalesce(a.abnormal, 0),
        coalesce(s.users, 0), coalesce(s.crashed_users, 0), coalesce(s.errored_users, 0)
 from s full join a on a.release = s.release and a.environment = s.environment and a.platform = s.platform`, []any{siteID, date, start, end}},
-			{"clear issue hourly", `delete from app_issue_hourly where site_id = $1 and hour >= $2 and hour < $3`, []any{siteID, hourFrom, hourTo}},
+		}
+		ofIssueRows := []statement{
+			{"clear issue hourly", `delete from app_issue_hourly where site_id = $1 and hour >= $2 and hour < $3`, []any{siteID, kept, hourTo}},
 			{"insert issue hourly", `
 insert into app_issue_hourly (site_id, issue_id, hour, events)
-select site_id, issue_id, to_timestamp(floor(extract(epoch from ts) / 3600) * 3600), sum(occurrences)
-from app_events
-where site_id = $1 and ts >= $2 and ts < $3 and issue_id is not null and kind <> 'session'
-group by site_id, issue_id, 3`, []any{siteID, hourFrom, hourTo}},
+select * from (
+  select site_id, issue_id, to_timestamp(floor(extract(epoch from ts) / 3600) * 3600) as hour, sum(occurrences)
+  from app_events
+  where site_id = $1 and ts >= $2 and ts < $3 and issue_id is not null and kind <> 'session'
+  group by site_id, issue_id, 3
+) totals
+where totals.hour >= $4 or not exists (
+  select from app_issue_hourly h where h.site_id = $1 and h.hour = totals.hour)`, []any{siteID, hourFrom, hourTo, kept}},
 			// Tags are keyed by issue, not by day: every issue that had events
 			// today gets its rows rebuilt from all its retained events.
 			{"clear issue tags", `
@@ -280,7 +318,28 @@ group by e.site_id, e.issue_id, k.key, left(k.value, 200)
 on conflict (issue_id, key, value) do update set events = excluded.events, last_seen = excluded.last_seen`, []any{siteID, start, end}},
 		}
 		if health {
-			statements = append(statements, ofHealth...)
+			for _, daily := range []struct {
+				table    string
+				complete bool
+				steps    []statement
+			}{
+				{"app_issue_daily", events, ofIssues},
+				{"app_release_daily", events, ofReleases},
+				{"app_session_daily", sessions, ofSessions},
+			} {
+				if !daily.complete {
+					var saved bool
+					if err := tx.QueryRow(ctx, "select exists(select from "+daily.table+" where site_id = $1 and day = $2)", siteID, date).Scan(&saved); err != nil {
+						return err
+					}
+					if saved {
+						continue
+					}
+					daily.steps = daily.steps[1:]
+				}
+				statements = append(statements, daily.steps...)
+			}
+			statements = append(statements, ofIssueRows...)
 		}
 		for _, s := range statements {
 			if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {

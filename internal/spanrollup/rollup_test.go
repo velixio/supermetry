@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/rawcoverage"
 	"supermetry/internal/sites"
 	"supermetry/internal/spanrollup"
 	"supermetry/internal/spans"
@@ -680,6 +682,150 @@ func TestStragglersAfterAnEarlierDoneHour(t *testing.T) {
 		}
 		if got, ok := e.row(t, "2026-11-18T09:00", true, "items", "http.server"); !ok || got.count != want {
 			t.Fatalf("minute %d: %+v, want %d", minute, got, want)
+		}
+	}
+}
+
+func TestLateSpanAfterBeforeExpiry(t *testing.T) {
+	for _, zone := range []string{"UTC", "Asia/Kathmandu"} {
+		t.Run(zone, func(t *testing.T) {
+			e := setup(t, zone)
+			ctx := t.Context()
+			cut := e.hour("2026-11-18T00:00")
+			at := cut.Add(-10 * time.Minute)
+			hour := spanrollup.Wall(at.In(e.loc))
+			span := func(at time.Time) spans.Span {
+				return mk(at, 100, "items", "http.server", "", "ok", true)
+			}
+			e.write(t, nil, span(at))
+			if err := spanrollup.BeforeExpiry(ctx, e.pool, 7, e.loc, cut); err != nil {
+				t.Fatal(err)
+			}
+			before := e.dump(t)
+			if before == "" {
+				t.Fatal("no finished hour")
+			}
+			e.write(t, nil, span(at.Add(time.Minute)))
+			if zone != "UTC" {
+				// More surviving rows than the finished count.
+				e.write(t, nil, span(cut), span(cut.Add(time.Minute)))
+			}
+			if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+				return rawcoverage.Expire(ctx, tx, "spans", cut)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.pool.Exec(ctx, "drop table spans_20261117"); err != nil {
+				t.Fatal(err)
+			}
+			open := func(want int) {
+				t.Helper()
+				hours, err := spanrollup.OpenHours(ctx, e.pool, 7, hour, hour.Add(time.Hour))
+				if err != nil || len(hours) != want {
+					t.Fatalf("open hours %v, want %d: %v", hours, want, err)
+				}
+			}
+			open(1)
+			if err := e.job()(ctx); err != nil {
+				t.Fatal(err)
+			}
+			open(0)
+			if err := spanrollup.RecomputeHour(ctx, e.pool, 7, e.loc, hour); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.dump(t); got != before {
+				t.Fatalf("totals changed from %q to %q", before, got)
+			}
+		})
+	}
+}
+
+func TestRefusedSpanCoverageLockLeavesHourDirty(t *testing.T) {
+	e := setup(t, "UTC")
+	ctx := t.Context()
+	h := e.hour("2026-11-17T10:00")
+	e.write(t, nil, mk(h, 100, "items", "http.server", "", "ok", true))
+	other, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback(ctx)
+	if err := rawcoverage.Expire(ctx, other, "spans", h.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	cfg := e.pool.Config()
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "100ms"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := spanrollup.RecomputeHour(ctx, pool, 7, e.loc, h); !db.IsLockError(err) {
+		t.Fatalf("want lock timeout, got %v", err)
+	}
+	if err := other.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := spanrollup.BeforeExpiry(ctx, pool, 7, e.loc, e.now); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := e.row(t, "2026-11-17T10:00", true, "items", "http.server"); !ok || got.count != 1 {
+		t.Fatalf("after retry: %+v, present %v", got, ok)
+	}
+}
+
+func TestDirtySpanHourInClockGapFinishes(t *testing.T) {
+	e := setup(t, "America/New_York")
+	ctx := t.Context()
+	h := e.hour("2026-03-08T02:00")
+	if _, err := e.pool.Exec(ctx, `insert into span_hour_state(site_id,local_hour,status) values (7,$1,'dirty')`, h); err != nil {
+		t.Fatal(err)
+	}
+	// Totals from before the project changed its time zone.
+	at := e.hour("2026-11-18T12:00")
+	e.write(t, nil, mk(at, 100, "items", "http.server", "", "ok", true))
+	if err := spanrollup.RecomputeHour(ctx, e.pool, 7, e.loc, spanrollup.Wall(at.In(e.loc))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `update span_hourly set local_hour = $1`, h); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.job()(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := spanrollup.OpenHours(ctx, e.pool, 7, h, h.Add(time.Hour)); err != nil || len(open) != 0 {
+		t.Fatalf("open hours %v: %v", open, err)
+	}
+	var left int
+	if err := e.pool.QueryRow(ctx, `select count(*) from span_hourly where local_hour = $1`, h).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d totals of an hour that does not exist: %v", left, err)
+	}
+}
+
+func TestFirstKathmanduSpanHour(t *testing.T) {
+	e := setup(t, "Asia/Kathmandu")
+	ctx := t.Context()
+	at := e.hour("2026-11-18T00:00")
+	if _, err := e.pool.Exec(ctx, "drop table spans_20261117"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if i == 1 {
+			if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+				return rawcoverage.Expire(ctx, tx, "spans", at.Add(2*time.Hour))
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := at.Add(time.Duration(i) * time.Hour)
+		e.write(t, nil, mk(ts, 100, "items", "http.server", "", "ok", true))
+		hour := spanrollup.Wall(ts.In(e.loc))
+		if err := spanrollup.RecomputeHour(ctx, e.pool, 7, e.loc, hour); err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		if err := e.pool.QueryRow(ctx, "select count from span_hourly where site_id = 7 and local_hour = $1", hour).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("hour %v count %d: %v", hour, count, err)
 		}
 	}
 }
