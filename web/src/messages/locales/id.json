@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Lihat di mana sesi atau pengunjung berlanjut dan di mana mereka pergi.",
   "pagesReportFunnels.page.descriptionApp": "Lihat di mana sesi atau instalasi berlanjut dan di mana mereka pergi.",
   "pagesReportFunnels.page.saved": "Corong tersimpan",
+  "pagesReportFunnels.page.missing": "Corong ini sudah tidak ada.",
   "pagesReportFunnels.page.loading": "Memuat corong…",
   "pagesReportFunnels.page.countBy": "Hitung menurut",
   "pagesReportFunnels.page.showResult": "Tampilkan hasil",

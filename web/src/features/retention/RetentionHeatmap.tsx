@@ -13,16 +13,30 @@ export function RetentionHeatmap({
   cohorts,
   identityWindow,
   interval,
+  to,
 }: {
   cohorts: RetentionCohort[]
   identityWindow: string
+  to: string
   interval: 'day' | 'week' | 'month'
 }) {
-  const columns = Math.max(0, ...cohorts.map((cohort) => cohort.retained.length))
   const text = pagesReportRetention.heatmap
   // Profiles and installs are recognised on later days; anonymous visitors only within a day.
   const installs = identityWindow === 'install'
   const acrossDays = installs || identityWindow === 'profile'
+  const end = Date.parse(to)
+  const rows = cohorts.map((cohort) => {
+    if (!acrossDays) return cohort
+    const start = new Date(cohort.start)
+    const retained = cohort.retained.filter((_, index) => {
+      const period = new Date(start)
+      if (interval === 'month') period.setUTCMonth(start.getUTCMonth() + index)
+      else period.setUTCDate(start.getUTCDate() + index * (interval === 'week' ? 7 : 1))
+      return period.getTime() <= end
+    })
+    return { ...cohort, retained }
+  })
+  const columns = Math.max(0, ...rows.map((row) => row.retained.length))
   const title = installs ? text.installTitle : acrossDays ? text.profileTitle : text.anonymousTitle
 
   return (
@@ -47,7 +61,7 @@ export function RetentionHeatmap({
             </tr>
           </thead>
           <tbody>
-            {cohorts.map((cohort) => (
+            {rows.map((cohort) => (
               <tr key={cohort.start}>
                 <th scope="row" className="whitespace-nowrap px-3 py-2 text-start font-medium">{fmt.date(cohort.start, 'UTC')}</th>
                 <td className="px-3 py-2 text-end tabular-nums">{fmt.number(cohort.size)}</td>

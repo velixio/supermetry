@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "اطّلع على أين تستمر الجلسات أو الزوار وأين يغادرون.",
   "pagesReportFunnels.page.descriptionApp": "اطّلع على أين تستمر الجلسات أو عمليات التثبيت وأين تتوقف.",
   "pagesReportFunnels.page.saved": "مسارات التحويل المحفوظة",
+  "pagesReportFunnels.page.missing": "لم يعد مسار التحويل هذا موجودًا.",
   "pagesReportFunnels.page.loading": "جارٍ تحميل مسارات التحويل…",
   "pagesReportFunnels.page.countBy": "العدّ حسب",
   "pagesReportFunnels.page.showResult": "عرض النتيجة",

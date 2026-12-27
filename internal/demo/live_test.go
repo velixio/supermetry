@@ -3,6 +3,7 @@ package demo
 import (
 	"context"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
 	"supermetry/internal/realtime"
+	"supermetry/internal/replay"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
 	"supermetry/internal/synth"
@@ -754,5 +756,43 @@ func TestFallingBusyTargetLetsVisitorsAgeOut(t *testing.T) {
 	}
 	if got := realtime.RichSnapshot(sessions, site.ID, now.Add(realtime.LiveWindow)).ActiveVisitors; got != 0 {
 		t.Fatalf("still live after window = %d", got)
+	}
+}
+
+func TestLiveReplayWaitsForLastHit(t *testing.T) {
+	blobs, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Service{deps: Deps{Blobs: blobs, Index: replay.NewIndexWriter(nil, time.Second, nil)}}
+	start := time.Date(2026, 10, 12, 23, 59, 0, 0, time.UTC)
+	pending := pendingVisit{
+		visit: synth.DemoVisit{Start: start, Replay: true, Hits: []synth.DemoHit{{Path: "/"}, {Kind: 2, Offset: 2 * time.Minute}}},
+		next:  1, sessionID: 42, localDay: start,
+	}
+	key := replay.SessionKey(1, pending.localDay, pending.sessionID)
+	if err := s.writeLiveReplay(t.Context(), 1, &pending); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blobs.Size(t.Context(), key); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unfinished replay on disk: %v", err)
+	}
+	pending.next++
+	if err := s.writeLiveReplay(t.Context(), 1, &pending); err != nil {
+		t.Fatal(err)
+	}
+	if size, err := blobs.Size(t.Context(), key); err != nil || size == 0 {
+		t.Fatalf("completed replay size %d: %v", size, err)
+	}
+}
+
+func TestHistoryReplayStopsAtCutoff(t *testing.T) {
+	start := time.Date(2026, 10, 12, 23, 59, 0, 0, time.UTC)
+	recording := demoReplay{visit: synth.DemoVisit{Start: start, Hits: []synth.DemoHit{
+		{Path: "/"}, {Kind: 2, Offset: 30 * time.Second}, {Path: "/next", Offset: time.Minute},
+	}}}
+	recording.trimAfter(start.Add(30 * time.Second))
+	if got := len(recording.visit.Hits); got != 2 {
+		t.Fatalf("recording has %d hits, want both hits up to and including cutoff", got)
 	}
 }

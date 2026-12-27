@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "セッションや訪問者が先に進む箇所と、離脱する箇所を確認します。",
   "pagesReportFunnels.page.descriptionApp": "セッションやインストールが先に進む箇所と、離脱する箇所を確認します。",
   "pagesReportFunnels.page.saved": "保存済みのファネル",
+  "pagesReportFunnels.page.missing": "このファネルはもう存在しません。",
   "pagesReportFunnels.page.loading": "ファネルを読み込み中…",
   "pagesReportFunnels.page.countBy": "集計の単位",
   "pagesReportFunnels.page.showResult": "結果を表示",

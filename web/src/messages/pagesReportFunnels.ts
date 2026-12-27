@@ -7,6 +7,7 @@ export const pagesReportFunnels = {
     description: 'See where sessions or visitors continue and where they leave.',
     descriptionApp: 'See where sessions or installs continue and where they leave.',
     saved: 'Saved funnels',
+    missing: 'This funnel no longer exists.',
     loading: 'Loading funnels…',
     countBy: 'Count by',
     showResult: 'Show result',

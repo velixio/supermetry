@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Bekijk waar sessies of bezoekers doorgaan en waar ze afhaken.",
   "pagesReportFunnels.page.descriptionApp": "Bekijk waar sessies of installaties doorgaan en waar ze afhaken.",
   "pagesReportFunnels.page.saved": "Opgeslagen trechters",
+  "pagesReportFunnels.page.missing": "Deze trechter bestaat niet meer.",
   "pagesReportFunnels.page.loading": "Trechters laden…",
   "pagesReportFunnels.page.countBy": "Tellen op",
   "pagesReportFunnels.page.showResult": "Resultaat tonen",

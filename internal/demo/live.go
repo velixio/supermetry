@@ -35,12 +35,11 @@ const (
 )
 
 type pendingVisit struct {
-	visit         synth.DemoVisit
-	next          int
-	sessionID     int64
-	localDay      time.Time
-	pathID        int32
-	replayWritten bool
+	visit     synth.DemoVisit
+	next      int
+	sessionID int64
+	localDay  time.Time
+	pathID    int32
 }
 
 type liveHit struct {
@@ -171,7 +170,7 @@ func (s *Service) tickSite(ctx context.Context, state store.DemoState, now time.
 	})
 	if now.Sub(from) > demoGapThreshold {
 		gapEnd := now.Add(-demoLiveTail)
-		if err := s.writeHistory(ctx, site, model.Visits(from, gapEnd)); err != nil {
+		if err := s.writeHistory(ctx, site, model.Visits(from, gapEnd), gapEnd); err != nil {
 			return fmt.Errorf("backfill gap: %w", err)
 		}
 		s.cursors[site.ID] = gapEnd
@@ -372,11 +371,8 @@ func (s *Service) writePending(ctx context.Context, site sites.Site, visits []sy
 		if !busy && pending.next == len(pending.visit.Hits) {
 			s.deps.Sessions.FinishVisit(site.ID, demoVisitorID(pending.visit), pending.sessionID)
 		}
-		if pending.visit.Replay && pending.sessionID != 0 && !pending.replayWritten {
-			if err := s.writeLiveReplay(ctx, site.ID, pending); err != nil {
-				return err
-			}
-			pending.replayWritten = true
+		if err := s.writeLiveReplay(ctx, site.ID, pending); err != nil {
+			return err
 		}
 	}
 
@@ -484,6 +480,9 @@ func enqueueHeatmap(ctx context.Context, output *writer.Writer, event writer.Hea
 }
 
 func (s *Service) writeLiveReplay(ctx context.Context, siteID int32, pending *pendingVisit) error {
+	if !pending.visit.Replay || pending.sessionID == 0 || pending.next < len(pending.visit.Hits) {
+		return nil
+	}
 	key := replay.SessionKey(siteID, pending.localDay, pending.sessionID)
 	written, err := s.deps.Blobs.Append(ctx, key, bytes.NewReader(synth.DemoRecording(pending.visit)))
 	if err != nil {

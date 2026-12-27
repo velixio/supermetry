@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"supermetry/internal/db"
@@ -35,7 +36,7 @@ type visitDimensions struct {
 	language, hostname                                                 map[string]int32
 }
 
-func (s *Service) writeHistory(ctx context.Context, site sites.Site, visits []synth.DemoVisit) error {
+func (s *Service) writeHistory(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time) error {
 	if len(visits) == 0 {
 		return nil
 	}
@@ -64,6 +65,10 @@ func (s *Service) writeHistory(ctx context.Context, site sites.Site, visits []sy
 	if writeErr != nil || flushErr != nil {
 		return errors.Join(writeErr, flushErr)
 	}
+	// History selects visits by start time, so a recording may extend past the cutoff.
+	for i := range replays {
+		replays[i].trimAfter(through)
+	}
 	return s.writeReplays(ctx, site, replays)
 }
 
@@ -72,6 +77,12 @@ type demoReplay struct {
 	sessionID int64
 	localDay  time.Time
 	pathID    int32
+}
+
+func (r *demoReplay) trimAfter(through time.Time) {
+	end := through.Sub(r.visit.Start)
+	n := sort.Search(len(r.visit.Hits), func(i int) bool { return r.visit.Hits[i].Offset > end })
+	r.visit.Hits = r.visit.Hits[:n]
 }
 
 func heatmapClicks(width int, pixels [][2]int) [][2]int {

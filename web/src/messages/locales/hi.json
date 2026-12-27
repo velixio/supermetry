@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "देखें कि सेशन या विज़िटर कहां आगे बढ़ते हैं और कहां छोड़ देते हैं।",
   "pagesReportFunnels.page.descriptionApp": "देखें कि सेशन या इंस्टॉल कहां आगे बढ़ते हैं और कहां छोड़ देते हैं।",
   "pagesReportFunnels.page.saved": "सेव किए गए फ़नल",
+  "pagesReportFunnels.page.missing": "यह फ़नल अब मौजूद नहीं है।",
   "pagesReportFunnels.page.loading": "फ़नल लोड हो रहे हैं…",
   "pagesReportFunnels.page.countBy": "गिनती का आधार",
   "pagesReportFunnels.page.showResult": "नतीजा दिखाएँ",

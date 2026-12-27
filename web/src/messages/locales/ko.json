@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "세션 또는 방문자가 어디까지 이어지고 어디서 이탈하는지 확인하세요.",
   "pagesReportFunnels.page.descriptionApp": "세션 또는 설치가 어디까지 이어지고 어디서 이탈하는지 확인하세요.",
   "pagesReportFunnels.page.saved": "저장된 퍼널",
+  "pagesReportFunnels.page.missing": "이 퍼널은 더 이상 존재하지 않습니다.",
   "pagesReportFunnels.page.loading": "퍼널을 불러오는 중…",
   "pagesReportFunnels.page.countBy": "집계 기준",
   "pagesReportFunnels.page.showResult": "결과 보기",

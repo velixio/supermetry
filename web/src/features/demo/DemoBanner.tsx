@@ -33,9 +33,11 @@ type DemoSiteSummary = {
 }
 
 export function demoSiteRefetchInterval(query: {
-  state: { data?: { demo_ready?: boolean; demo_failed?: boolean } }
-}): 2000 | false {
-  return query.state.data?.demo_ready === false && query.state.data.demo_failed !== true ? 2_000 : false
+  state: { data?: { demo_ready?: boolean; demo_failed?: boolean }; error?: unknown }
+}, fallback?: DemoSiteSummary): number | false {
+  const site = query.state.data ?? fallback
+  if (site?.demo_ready !== false || site.demo_failed || isNotFound(query.state.error)) return false
+  return query.state.error ? 30_000 : 2_000
 }
 
 export function DemoBanner({
@@ -52,7 +54,7 @@ export function DemoBanner({
   const current = useQuery({
     queryKey: ['site', site.id],
     queryFn: () => getSite(site.id, org.id),
-    refetchInterval: demoSiteRefetchInterval,
+    refetchInterval: (query) => demoSiteRefetchInterval(query, site),
     retry: (count, error) => !isNotFound(error) && count < 1,
   })
   useEffect(() => {

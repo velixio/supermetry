@@ -90,6 +90,7 @@ function RetentionContent({ siteId, dateRange, filters, interval, identity: choi
         <FeatureEmptyState kind="retention" />
       ) : (
         <RetentionHeatmap
+          to={dateRange.to}
           cohorts={report.data.cohorts}
           identityWindow={report.data.identity_window}
           interval={interval}

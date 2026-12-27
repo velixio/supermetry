@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Mira dónde continúan las sesiones o los visitantes y dónde abandonan.",
   "pagesReportFunnels.page.descriptionApp": "Mira dónde continúan las sesiones o las instalaciones y dónde abandonan.",
   "pagesReportFunnels.page.saved": "Embudos guardados",
+  "pagesReportFunnels.page.missing": "Este embudo ya no existe.",
   "pagesReportFunnels.page.loading": "Cargando embudos…",
   "pagesReportFunnels.page.countBy": "Contar por",
   "pagesReportFunnels.page.showResult": "Mostrar resultado",

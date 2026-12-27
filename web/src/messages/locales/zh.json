@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "查看会话或访客在哪里继续、在哪里离开。",
   "pagesReportFunnels.page.descriptionApp": "查看会话或安装在哪里继续、在哪里离开。",
   "pagesReportFunnels.page.saved": "已保存的漏斗",
+  "pagesReportFunnels.page.missing": "此漏斗已不存在。",
   "pagesReportFunnels.page.loading": "正在加载漏斗…",
   "pagesReportFunnels.page.countBy": "统计依据",
   "pagesReportFunnels.page.showResult": "显示结果",

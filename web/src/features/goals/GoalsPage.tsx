@@ -1,5 +1,5 @@
 import { PlusIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 
 import { PageContainer } from '@/components/PageContainer'
@@ -33,12 +33,16 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
   const goals = useGoals(siteId)
   const save = useSaveGoal(siteId)
   const remove = useDeleteGoal(siteId)
-  const [editor, setEditor] = useState<{ goal?: Goal; trigger: HTMLButtonElement }>()
+  const [editor, setEditor] = useState<{ goal?: Goal; trigger?: HTMLButtonElement }>()
   const createButton = useRef<HTMLButtonElement>(null)
   const empty = goals.data?.length === 0
 
-  useEffect(() => {
-    if (editor?.trigger.isConnected) document.getElementById('goal-name')?.focus()
+  if (empty && canEdit && !editor) setEditor({})
+
+  const currentEditor = useRef(editor)
+  useLayoutEffect(() => {
+    currentEditor.current = editor
+    if (editor?.trigger?.isConnected) document.getElementById('goal-name')?.focus()
   }, [editor])
 
   function closeEditor() {
@@ -81,16 +85,16 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
             {pagesReportGoals.editor.createTitle}
           </Button>
         ) : null}
-        {canEdit && (empty || editor) ? <GoalEditor
+        {canEdit && editor ? <GoalEditor
           projectCurrency={revenueCurrency}
           currencyState={revenueCurrencyState}
-          goal={editor?.goal}
+          goal={editor.goal}
           suggest={orgId === undefined ? undefined : { siteId, orgId, dateRange }}
           pending={save.isPending}
           onCancel={empty ? undefined : closeEditor}
           onSave={async (input) => {
-            await save.mutateAsync({ id: editor?.goal?.id, input })
-            closeEditor()
+            await save.mutateAsync({ id: editor.goal?.id, input })
+            if (currentEditor.current === editor) closeEditor()
           }}
         /> : null}
         <section aria-label={pagesReportGoals.page.title} className="relative overflow-x-auto rounded-lg bg-card focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>

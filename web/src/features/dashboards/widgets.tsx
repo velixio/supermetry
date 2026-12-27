@@ -245,7 +245,7 @@ function RetentionWidget({ title, query }: { title: string; query: StatsQuery })
       {report.isError ? <ErrorState detail={report.error?.detail} error={report.error} onRetry={() => void report.refetch()} />
         : report.isPending ? <Loading title={title} />
         : report.data.cohorts.length === 0 ? <Message>{t.retentionEmpty}</Message>
-        : <div className="overflow-x-auto" tabIndex={0}><RetentionHeatmap cohorts={report.data.cohorts} identityWindow={report.data.identity_window} interval="week" /></div>}
+        : <div className="overflow-x-auto" tabIndex={0}><RetentionHeatmap to={query.dateRange.to} cohorts={report.data.cohorts} identityWindow={report.data.identity_window} interval="week" /></div>}
     </WidgetCard>
   )
 }

@@ -62,6 +62,17 @@ describe('DemoBanner', () => {
     expect(demoSiteRefetchInterval({ state: { data: { ...demo, demo_ready: true } } })).toBe(false)
   })
 
+  it('polls slowly after the initial request and retry fail, then stops when ready', async () => {
+    vi.useFakeTimers()
+    getSite.mockRejectedValueOnce(new Error()).mockRejectedValueOnce(new Error()).mockResolvedValue({ ...demo, demo_ready: true })
+    renderBanner()
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(getSite).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(getSite).toHaveBeenCalledTimes(3)
+    expect(screen.getByTestId('demo-chip')).toHaveAccessibleName("You're viewing demo data")
+  })
+
   it('shows a terminal failure state and stops polling', () => {
     const failed = { ...demo, demo_failed: true }
     renderBanner(failed)

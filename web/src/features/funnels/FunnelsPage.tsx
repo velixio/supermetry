@@ -43,10 +43,13 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
   const [name, setName] = useState('')
   const [choice, setChoice] = useState<number | 'new'>()
   const [editing, setEditing] = useState(false)
-  const selected = choice === 'new' ? undefined
-    : funnels.data?.find((funnel) => funnel.id === (choice ?? funnelId)) ?? funnels.data?.[0]
-  const selectedId = selected?.id
-  const showBuilder = editing || funnels.data?.length === 0
+  const [initialSteps, setInitialSteps] = useState<FunnelStep[]>()
+  const requested = choice ?? funnelId
+  const selected = requested === undefined ? funnels.data?.[0] : funnels.data?.find((funnel) => funnel.id === requested)
+  const selectedId = typeof requested === 'number' ? requested : selected?.id
+  const missing = selectedId !== undefined && funnels.data !== undefined && !selected
+  const showBuilder = editing || choice === 'new'
+  if (requested === undefined && funnels.data?.length === 0) setChoice('new')
   // Changes when the person opens another funnel, not when a new one gets its id: the builder and the focus stay.
   const [draft, setDraft] = useState(0)
   const openDraft = useRef(0)
@@ -63,6 +66,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
   function open(id?: number | 'new', edit = false) {
     setChoice(id)
     setEditing(edit)
+    setInitialSteps(edit && id !== 'new' ? selected?.steps : undefined)
     setPreviewSteps([])
     openDraft.current += 1
     setDraft(openDraft.current)
@@ -114,9 +118,15 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
             </ul>
           ) : funnels.isError ? (
             <ErrorState detail={funnels.error.message} error={funnels.error} onRetry={() => void funnels.refetch()} />
-          ) : funnels.isPending ? <p className="text-sm text-muted-foreground" role="status">{pagesReportFunnels.page.loading}</p> : <FeatureEmptyState kind="funnels" noAction={!canEdit} onAction={() => document.getElementById('funnel-name')?.focus()} />}
+          ) : funnels.isPending ? (
+            <p className="text-sm text-muted-foreground" role="status">{pagesReportFunnels.page.loading}</p>
+          ) : <FeatureEmptyState kind="funnels" noAction={!canEdit} onAction={() => {
+            if (missing) open('new', true)
+            else document.getElementById('funnel-name')?.focus()
+          }} />}
         </section>
         <section className="flex min-w-0 flex-col gap-5 rounded-lg bg-card p-4">
+          {missing ? <p role="status">{pagesReportFunnels.page.missing}</p> : null}
           {selected && !showBuilder ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="min-w-0 font-medium wrap-anywhere"><bdi>{selected.name}</bdi></h2>
@@ -175,22 +185,24 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
             </Field> : null}
             <FunnelBuilder
               key={draft}
-              initialSteps={selected?.steps}
+              initialSteps={initialSteps}
               suggest={orgId === undefined ? undefined : { siteId, orgId, dateRange }}
-              pending={create.isPending || update.isPending}
+              pending={missing || create.isPending || update.isPending}
               saveLabel={!canEdit ? pagesReportFunnels.page.showResult : selectedId === undefined ? undefined : pagesReportFunnels.builder.saveChanges}
               onSubmit={async (nextSteps) => {
+                if (missing) return
                 setPreviewSteps(nextSteps)
                 if (!canEdit) return
                 const input = { name: name.trim() || pagesReportFunnels.page.untitled, steps: nextSteps }
                 // From here on saving changes this funnel; "New funnel" starts another one.
                 if (selectedId !== undefined) await update.mutateAsync({ id: selectedId, ...input })
                 else {
-                  setChoice('new')
-                  setEditing(true)
                   const saved = await create.mutateAsync(input)
                   // Another funnel was opened while this one was saved: stay there.
-                  if (openDraft.current === draft) setChoice(saved.id)
+                  if (openDraft.current === draft) {
+                    setChoice(saved.id)
+                    setEditing(true)
+                  }
                 }
               }}
             />
