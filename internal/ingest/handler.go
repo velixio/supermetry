@@ -272,7 +272,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusAccepted)
 			return
 		}
-		if h.acceptHeatmap(w, r.Context(), payload, pageURL, site, eventTime) && h.Dedup != nil {
+		device := h.Enricher.Client(r.UserAgent()).Device
+		if h.acceptHeatmap(w, r.Context(), payload, pageURL, site, eventTime, device) && h.Dedup != nil {
 			h.Dedup.Record(site.ID, payload.ID, receivedAt)
 		}
 		return
@@ -398,7 +399,7 @@ func requestOriginHost(r *http.Request) string {
 	return strings.ToLower(parsed.Hostname())
 }
 
-func (h *Handler) acceptHeatmap(w http.ResponseWriter, ctx context.Context, payload Payload, pageURL *url.URL, site sites.Site, eventTime time.Time) bool {
+func (h *Handler) acceptHeatmap(w http.ResponseWriter, ctx context.Context, payload Payload, pageURL *url.URL, site sites.Site, eventTime time.Time, device int16) bool {
 	path := pageURL.Path
 	if path == "" {
 		path = "/"
@@ -411,7 +412,7 @@ func (h *Handler) acceptHeatmap(w http.ResponseWriter, ctx context.Context, payl
 	}
 	if !h.Writer.EnqueueHeatmap(writer.HeatmapEvent{
 		SiteID: site.ID, LocalDay: localDay, PathID: pathID,
-		ViewportWidth: payload.ViewportWidth, Clicks: payload.Clicks,
+		Device: device, Clicks: payload.Clicks,
 	}) {
 		health.HeatmapDropped.Add(1)
 		health.IngestDropped.Add(1)

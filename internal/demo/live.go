@@ -382,7 +382,7 @@ func (s *Service) enqueueLiveHit(
 	}
 	if syntheticHit.Kind == 0 && len(syntheticHit.Clicks) > 0 {
 		if err := enqueueHeatmap(ctx, s.deps.Writer, writer.HeatmapEvent{
-			SiteID: site.ID, LocalDay: hit.LocalDay, PathID: hit.PathID, ViewportWidth: visit.ScreenW, Clicks: syntheticHit.Clicks,
+			SiteID: site.ID, LocalDay: hit.LocalDay, PathID: hit.PathID, Device: hit.Device, Clicks: syntheticHit.Clicks,
 		}); err != nil {
 			return session.Result{}, err
 		}

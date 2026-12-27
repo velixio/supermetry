@@ -64,7 +64,7 @@ func TestAStopWithASilentConnection(t *testing.T) {
 					w.Enqueue(reliabilityEvent(day))
 				} else {
 					count = `select coalesce(sum(clicks), 0) from heatmap_cells`
-					w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 1, ViewportWidth: 1200, Clicks: [][2]int{{1, 1}}})
+					w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 1, Device: DeviceDesktop, Clicks: [][2]int{{1, 1}}})
 				}
 				select {
 				case <-silent:
@@ -172,7 +172,7 @@ func TestDataHealthShowsACommitWithoutAnAnswer(t *testing.T) {
 				w.Enqueue(reliabilityEvent(day))
 			} else {
 				count = `select coalesce(sum(clicks), 0) from heatmap_cells`
-				w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 1, ViewportWidth: 1200, Clicks: [][2]int{{1, 1}}})
+				w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 1, Device: DeviceDesktop, Clicks: [][2]int{{1, 1}}})
 			}
 			until := func(limit time.Duration, what string, reached func() bool) {
 				t.Helper()

@@ -30,7 +30,6 @@
 
   /*@full*/
   var manual = data.manual == "true";
-  var viewStarted = !manual;
   /*@end*/
   var lastLocation;
   var ignored;
@@ -123,7 +122,7 @@
 
   function flushEngagement() {
     /*@full*/
-    if (!viewStarted) return;
+    if (!lastLocation) return;
     /*@end*/
     if (started != null) {
       updateScroll();
@@ -142,9 +141,14 @@
   }
 
   function startPage(url, props) {
-    /*@full*/ viewStarted = true; /*@end*/
+    /*@full*/
+    if (lastLocation) {
+      supermetry._nav.forEach((hook) => hook());
+      flushEngagement();
+    }
+    /*@end*/
     lastLocation = location.href;
-    /*@full*/ pageURL = url; /*@end*/
+    /*@full*/ supermetry._url = pageURL = url || lastLocation; /*@end*/
     maxScroll = 0;
     started = document.hidden ? 0 : Date.now();
     send("pageview", props);
@@ -152,8 +156,7 @@
 
   function navigate() {
     if (/*@full*/ manual || /*@end*/ key(location.href) == key(lastLocation)) return;
-    /*@full*/ supermetry._nav.forEach((hook) => hook()); /*@end*/
-    flushEngagement();
+    /*@core*/ flushEngagement(); /*@end*/
     startPage();
   }
 
@@ -171,12 +174,12 @@
   /*@end*/
   route("replaceState");
   addEventListener("scroll", () => {
-    /*@full*/ if (!viewStarted) return; /*@end*/
+    /*@full*/ if (!lastLocation) return; /*@end*/
     updateScroll();
     started ??= 0;
   });
   document.addEventListener("visibilitychange", () =>
-    /*@full*/ !viewStarted ? 0 : /*@end*/ document.hidden ?
+    /*@full*/ !lastLocation ? 0 : /*@end*/ document.hidden ?
     flushEngagement() : (started = Date.now()));
   addEventListener("pagehide", flushEngagement);
 
@@ -209,7 +212,6 @@
     } catch (error) {
       return;
     }
-    flushEngagement();
     startPage(url, options?.props);
   };
   supermetry.consent = (granted) => {

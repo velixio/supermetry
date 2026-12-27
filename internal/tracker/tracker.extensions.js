@@ -146,15 +146,17 @@
           if (ttfb >= 0) values.ttfb = "" + Math.round(ttfb);
         } catch (_) {}
       }
-      observe("layout-shift", 2, !soft);
+      if (observe("layout-shift", 2, !soft) && PerformanceObserver.supportedEntryTypes?.includes("layout-shift")) {
+        values.cls = "0";
+      }
       observe("event", 3, !soft);
     }
 
     function sendVitals() {
-      if (sent) return;
+      if (sent || !p._url) return;
       sent = true;
       stop();
-      if (values.lcp || values.cls || values.inp) t("Web Vitals", values);
+      if (Object.keys(values).length) t("Web Vitals", values);
     }
 
     document.addEventListener("pointerdown", () => stop(1), true);
@@ -168,7 +170,6 @@
 
   if (d.heatmap == "true") {
     let points = [];
-    let pageURL = location.href;
     p._clearHeatmap = () => { points = []; };
     const root = document.documentElement;
 
@@ -177,7 +178,7 @@
     }
 
     function heatClick(e) {
-      if (!p._allowed()) { points = []; return; }
+      if (!p._url || !p._allowed()) { points = []; return; }
       const width = root.scrollWidth || 1;
       if (points.length < 200) points.push([
         bound(e.pageX * 1000 / width, 1000),
@@ -186,12 +187,12 @@
     }
 
     function sendHeatmap() {
-      if (!p._allowed()) { points = []; return; }
+      if (!p._url || !p._allowed()) { points = []; return; }
       if (!points.length) return;
       const payload = {
         site: d.site,
         name: "heatmap",
-        url: pageURL,
+        url: p._url,
         screen_width: screen.width,
         clicks: points,
         doc_h: bound(root.scrollHeight, 100000),
@@ -204,6 +205,6 @@
 
     document.addEventListener("click", heatClick);
     addEventListener("pagehide", sendHeatmap);
-    p._nav.push(() => { sendHeatmap(); pageURL = location.href; });
+    p._nav.push(sendHeatmap);
   }
 })();

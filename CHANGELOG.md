@@ -14,6 +14,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Manual pageviews now keep clicks on the right page and load timings on the first page.
+- Web Vitals now counts pages with no layout shifts when the browser supports CLS.
+- Web Vitals now reports FCP and TTFB even when no other measurements are available.
+- New heatmap clicks use the same device type as scroll depth, even in narrow windows.
+- The feedback guide now gives the message limit in bytes (5,000).
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.
