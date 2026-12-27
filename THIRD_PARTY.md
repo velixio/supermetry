@@ -193,6 +193,8 @@ notice above as its hover text, whenever MaxMind data is in use.
 
 ## Public-domain and public data
 
+- [Simple Icons](https://github.com/simple-icons/simple-icons/tree/16.42.0)
+  v16.42.0 supplies the SVG paths in `web/src/components/source-icons.ts`. License: CC0 1.0.
 - Matomo Referrer Spam List, bundled as the 2,352-line
   `internal/enrich/lists/referrer-spam.txt`, is copied verbatim from
   `matomo-org/referrer-spam-list` revision

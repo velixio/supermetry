@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
-import { CompassIcon, ExternalLinkIcon, GlobeIcon } from 'lucide-react'
+import { CompassIcon, ExternalLinkIcon, MailIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { breakdownNote } from '@/lib/breakdown-labels'
 import { cn } from '@/lib/utils'
 import { dashboardView } from '@/messages/dashboardView'
+import { sourceIconPath } from './source-icons'
 
 /** The share bar behind a row's label. Every top-N panel draws it the same way. */
 export function TopListBar({ width }: { width: string }) {
@@ -71,10 +72,21 @@ export function OpenLinkAction({ link }: { link: RowLink }) {
   )
 }
 
-/** Leading icon for source rows; a no-referrer row gets its own, so no row is left without one. */
 export function SourceIcon({ value }: { value: string }) {
-  const Icon = value === '' ? CompassIcon : GlobeIcon
-  return <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" data-testid="source-icon" />
+  const source = value.trim().toLowerCase()
+  const props = { 'aria-hidden': true, className: 'size-4 shrink-0 text-muted-foreground', 'data-testid': 'source-icon' }
+  if (source === '' || source === '(direct)' || source === 'direct') return <CompassIcon {...props} />
+  if (source === 'newsletter' || source === 'email' || source === 'e-mail') return <MailIcon {...props} />
+
+  const path = sourceIconPath(source)
+  if (path) return <svg {...props} viewBox="0 0 24 24" fill="currentColor"><path d={path} /></svg>
+
+  const initial = value.match(/[\p{L}\p{Nd}]/u)?.[0].toUpperCase()
+  return (
+    <span {...props} className={cn(props.className, 'inline-grid place-items-center rounded-sm bg-muted-foreground/10 text-[11px] font-semibold leading-none')}>
+      {initial}
+    </span>
+  )
 }
 
 /** A row label that explains itself where the raw value does not (no-referrer traffic). */
