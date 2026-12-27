@@ -1,10 +1,13 @@
 package demo
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"supermetry/internal/dict"
 	"supermetry/internal/enrich"
+	"supermetry/internal/replay"
 	"supermetry/internal/synth"
 )
 
@@ -36,5 +39,21 @@ func TestDemoHeatmapClicks(t *testing.T) {
 		if points[0][0] != width/2 {
 			t.Error("replay coordinates changed")
 		}
+	}
+}
+
+func TestHistoryRecordingUsesOneIndexUpdate(t *testing.T) {
+	// A stopped writer reports each Add synchronously through onDrop.
+	updates := 0
+	index := replay.NewIndexWriter(nil, time.Hour, func() { updates++ })
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := index.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := Service{deps: Deps{Index: index}}
+	s.indexRecording(synth.DemoVisit{Hits: []synth.DemoHit{{Path: "/"}, {Path: "/pricing"}}}, replay.IndexUpdate{})
+	if updates != 1 {
+		t.Fatalf("two-page recording sent %d updates, want one", updates)
 	}
 }

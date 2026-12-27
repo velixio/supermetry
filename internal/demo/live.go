@@ -1,7 +1,6 @@
 package demo
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"supermetry/internal/localday"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/realtime"
-	"supermetry/internal/replay"
 	"supermetry/internal/salts"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/session"
@@ -38,8 +36,6 @@ type pendingVisit struct {
 	visit     synth.DemoVisit
 	next      int
 	sessionID int64
-	localDay  time.Time
-	pathID    int32
 }
 
 type liveHit struct {
@@ -125,9 +121,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		return err
 	}
 	var tickErrs []error
-	activeSites := make(map[int32]bool, len(states))
 	for _, state := range states {
-		activeSites[state.SiteID] = true
 		if state.SeededAt == nil || state.LiveThrough == nil || (!now.After(*state.LiveThrough) && !s.watching(state.SiteID, now)) {
 			continue
 		}
@@ -152,10 +146,6 @@ func (s *Service) Tick(ctx context.Context) error {
 		}
 		if !active {
 			s.dropPending(siteID)
-		} else if !activeSites[siteID] {
-			if err := s.finishPending(ctx, siteID, now); err != nil {
-				tickErrs = append(tickErrs, err)
-			}
 		}
 	}
 	return errors.Join(tickErrs...)
@@ -200,21 +190,19 @@ func (s *Service) tickSite(ctx context.Context, state store.DemoState, now time.
 
 func (s *Service) writeBusy(ctx context.Context, site sites.Site, model *synth.Demo, now time.Time) error {
 	if !s.watching(site.ID, now) {
+		delete(s.busyPending, site.ID)
 		delete(s.busyWatching, site.ID)
-		return s.finishVisits(ctx, site.ID, s.busyPending, now, nil)
+		return nil
 	}
 	warm := !s.busyWatching[site.ID]
 	// Do not resume an expired session as a new visit with the same identity.
-	expired := func(p pendingVisit) bool {
+	s.busyPending[site.ID] = slices.DeleteFunc(s.busyPending[site.ID], func(p pendingVisit) bool {
 		if p.sessionID == 0 {
 			return false
 		}
 		hit := session.Hit{SiteID: site.ID, VisitorID: demoVisitorID(p.visit), TS: now}
 		return s.deps.Sessions.Join(hit).SessionID != p.sessionID
-	}
-	if err := s.finishVisits(ctx, site.ID, s.busyPending, now, expired); err != nil {
-		return err
-	}
+	})
 	if err := s.writePending(ctx, site, nil, now, true); err != nil {
 		return err
 	}
@@ -252,7 +240,6 @@ func (s *Service) busyVisits(siteID int32, model *synth.Demo, now time.Time, war
 			end := min(cutoff.Sub(start), time.Duration(4+key%7)*time.Minute)
 			n := sort.Search(len(visit.Hits), func(i int) bool { return visit.Hits[i].Offset >= end })
 			visit.Hits = visit.Hits[:n]
-			visit.Replay = false
 			visits = append(visits, visit)
 		}
 	}
@@ -276,7 +263,6 @@ func (s *Service) busyVisits(siteID int32, model *synth.Demo, now time.Time, war
 			}
 		}
 		visit.Hits = nil
-		visit.Replay = false
 		for i, minute := range recent {
 			page := pages[i%len(pages)]
 			page.Offset = minute.Sub(visit.Start)
@@ -373,17 +359,24 @@ func (s *Service) writePending(ctx context.Context, site sites.Site, visits []sy
 		pending.next = item.hit + 1
 		if result.SessionID != 0 && pending.sessionID == 0 {
 			pending.sessionID = result.SessionID
-			pending.localDay = salts.LocalDay(item.at, site.TZ)
-			pending.pathID = dims.path[syntheticHit.Path]
 		}
 		if !busy && pending.next == len(pending.visit.Hits) {
 			s.deps.Sessions.FinishVisit(site.ID, demoVisitorID(pending.visit), pending.sessionID)
 		}
 	}
 
-	return s.finishVisits(ctx, site.ID, pendingBySite, through, func(p pendingVisit) bool {
-		return p.next == len(p.visit.Hits)
-	})
+	remaining := pendingBySite[site.ID][:0]
+	for _, pending := range pendingBySite[site.ID] {
+		if pending.next < len(pending.visit.Hits) {
+			remaining = append(remaining, pending)
+		}
+	}
+	if len(remaining) == 0 {
+		delete(pendingBySite, site.ID)
+	} else {
+		pendingBySite[site.ID] = append([]pendingVisit(nil), remaining...)
+	}
+	return nil
 }
 
 func (s *Service) enqueueLiveHit(
@@ -472,77 +465,6 @@ func enqueueHeatmap(ctx context.Context, output *writer.Writer, event writer.Hea
 		case <-retry.C:
 		}
 	}
-	return nil
-}
-
-// Pending visits are demo data only, so a crash can lose their recordings.
-func (s *Service) finishPending(ctx context.Context, siteID int32, now time.Time) error {
-	delete(s.busyWatching, siteID)
-	return errors.Join(s.finishVisits(ctx, siteID, s.pending, now, nil), s.finishVisits(ctx, siteID, s.busyPending, now, nil))
-}
-
-func (s *Service) finishVisits(ctx context.Context, siteID int32, visits map[int32][]pendingVisit, now time.Time, finish func(pendingVisit) bool) error {
-	var errs []error
-	remaining := slices.DeleteFunc(visits[siteID], func(p pendingVisit) bool {
-		if finish != nil && !finish(p) {
-			return false
-		}
-		if err := s.finishReplay(ctx, siteID, p, now); err != nil {
-			errs = append(errs, err)
-			return false
-		}
-		return true
-	})
-	if len(remaining) == 0 {
-		delete(visits, siteID)
-	} else {
-		visits[siteID] = remaining
-	}
-	return errors.Join(errs...)
-}
-
-func (s *Service) finishReplay(ctx context.Context, siteID int32, p pendingVisit, now time.Time) error {
-	if !p.visit.Replay || p.sessionID == 0 || p.next == 0 {
-		return nil
-	}
-	if p.next == len(p.visit.Hits) {
-		return s.writeLiveReplay(ctx, siteID, &p)
-	}
-	recording := demoReplay{visit: p.visit}
-	recording.visit.Hits = recording.visit.Hits[:p.next]
-	recording.trimAfter(now)
-	if len(recording.visit.Hits) == 0 {
-		return nil
-	}
-	p.visit = recording.visit
-	p.next = len(p.visit.Hits)
-	return s.writeLiveReplay(ctx, siteID, &p)
-}
-
-func (s *Service) writeLiveReplay(ctx context.Context, siteID int32, pending *pendingVisit) error {
-	if !pending.visit.Replay || pending.sessionID == 0 || pending.next < len(pending.visit.Hits) {
-		return nil
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if !s.deps.Index.Reserve() {
-		return errors.New("demo replay index full")
-	}
-	defer s.deps.Index.Release()
-	key := replay.SessionKey(siteID, pending.localDay, pending.sessionID)
-	data := synth.DemoRecording(pending.visit)
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	written, err := s.deps.Blobs.Append(ctx, key, bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("write live demo replay: %w", err)
-	}
-	s.indexRecording(pending.visit, replay.IndexUpdate{
-		SiteID: siteID, SessionID: pending.sessionID, Day: pending.localDay,
-		Bytes: written, Page: pending.pathID != 0, Trigger: "manual",
-	})
 	return nil
 }
 

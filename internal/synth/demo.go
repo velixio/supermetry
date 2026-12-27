@@ -164,7 +164,7 @@ func (d *Demo) BusyVisit(start time.Time, busyKey uint64) DemoVisit {
 		UTMCampaign: channel.campaign, UTMContent: channel.content, UTMTerm: channel.term,
 		Country: geo.country, Region: place[0], City: place[1], Language: geo.language,
 		Browser: device.browser, BrowserVer: device.browserVer, OS: device.os, OSVer: device.osVer,
-		Device: device.kind, ScreenW: device.screenW, Hits: hits, Replay: r.chance(20_000),
+		Device: device.kind, ScreenW: device.screenW, Hits: hits,
 	}
 }
 

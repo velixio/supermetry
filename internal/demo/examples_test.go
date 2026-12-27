@@ -193,7 +193,7 @@ func TestWriteReplaysRequiresPersistedIndex(t *testing.T) {
 	started := time.Date(2026, 10, 10, 10, 0, 0, 0, time.UTC)
 	recording := demoReplay{
 		visit:     synth.DemoVisit{Start: started, ScreenW: 1440, Hits: []synth.DemoHit{{Kind: 0, Path: "/"}}},
-		sessionID: 41, localDay: started, pathID: 1,
+		sessionID: 41, localDay: started,
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
@@ -306,6 +306,9 @@ func assertReplays(t *testing.T, f *seedFixture, blobs replay.BlobStore, siteID 
 		}
 		if err := reader.Close(); err != nil {
 			t.Fatal(err)
+		}
+		if end.After(seedNow) {
+			t.Errorf("recording ends at %v after cutoff %v", end, seedNow)
 		}
 		if pages != snapshots || end.UnixMilli() != last || !end.After(start) {
 			t.Errorf("replay index %d pages ending %v (start %v), recording %d pages ending %v", pages, end, start, snapshots, time.UnixMilli(last))

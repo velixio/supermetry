@@ -1,14 +1,11 @@
 package demo
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"supermetry/internal/platform/authz"
@@ -270,9 +267,25 @@ func TestLiveVisitsUseVisitBoundariesForSessions(t *testing.T) {
 		{Start: start, VisitorKey: 77, Replay: true, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/"}}},
 		{Start: start.Add(5 * time.Minute), VisitorKey: 77, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/pricing"}}},
 	}
+	dir := t.TempDir()
+	blobs, err := replay.NewDiskStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.service.deps.Blobs = blobs
+	index := replay.NewIndexWriter(f.data.Pool, time.Hour, func() { t.Error("unexpected index drop") })
+	f.service.deps.Index = index
 	before := eventCount(t, f, site.ID)
 	if err := f.service.writeLive(ctx, mustDemoSite(t, f, site.ID), visits, start.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := index.Run(stopped); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("live recording directory = %v, %v, want empty", entries, err)
 	}
 	waitForEventCount(t, f, site.ID, before+len(visits))
 	deadline := time.Now().Add(5 * time.Second)
@@ -289,11 +302,11 @@ func TestLiveVisitsUseVisitBoundariesForSessions(t *testing.T) {
 			where e.site_id=$1 and e.ts >= $2`, site.ID, start).Scan(&rows, &replays); err != nil {
 			t.Fatal(err)
 		}
-		if sessions == len(visits) && rows == len(visits) && replays == 1 {
+		if sessions == len(visits) && rows == len(visits) && replays == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("live sessions = %d, rows = %d, want %d of each and one replay, got %d replays", sessions, rows, len(visits), replays)
+			t.Fatalf("live sessions = %d, rows = %d, want %d of each and no replays, got %d replays", sessions, rows, len(visits), replays)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -762,93 +775,6 @@ func TestFallingBusyTargetLetsVisitorsAgeOut(t *testing.T) {
 	}
 }
 
-type failingReplayStore struct {
-	replay.BlobStore
-	keys []string
-}
-
-func (b *failingReplayStore) Append(ctx context.Context, key string, r io.Reader) (int64, error) {
-	b.keys = append(b.keys, key)
-	if len(b.keys) == 2 || b.BlobStore == nil {
-		return 0, io.ErrShortWrite
-	}
-	return b.BlobStore.Append(ctx, key, r)
-}
-
-func TestLiveReplayRetriesOnlyFailedRecording(t *testing.T) {
-	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
-	f := newLiveFixture(t, now)
-	site := mustDemoSite(t, f, f.create("UTC").ID)
-	store := &failingReplayStore{BlobStore: f.service.deps.Blobs}
-	f.service.deps.Blobs = store
-	before := eventCount(t, f, site.ID)
-	visit := synth.DemoVisit{Start: now, VisitorKey: 77, Replay: true, Host: "www.demo.example", Hits: []synth.DemoHit{{Path: "/"}}}
-	other := visit
-	other.VisitorKey++
-	if err := f.service.writeLive(t.Context(), site, []synth.DemoVisit{visit, other}, now); !errors.Is(err, io.ErrShortWrite) {
-		t.Fatalf("write error = %v", err)
-	}
-	if err := f.service.writeLive(t.Context(), site, nil, now.Add(demoJobInterval)); err != nil {
-		t.Fatal(err)
-	}
-	if len(store.keys) != 3 || store.keys[0] == store.keys[1] || store.keys[1] != store.keys[2] {
-		t.Fatalf("expected only the second recording to be retried, got %v", store.keys)
-	}
-	if len(f.service.pending[site.ID]) != 0 {
-		t.Fatal("completed visits still pending")
-	}
-	waitForEventCount(t, f, site.ID, before+2)
-}
-
-func TestCloseBoundsSeedWaitAndSkipsLateRecordings(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		store := &failingReplayStore{}
-		s := New(Deps{Blobs: store, Index: replay.NewIndexWriter(nil, time.Second, nil)})
-		start := time.Now()
-		s.pending[1] = []pendingVisit{{
-			visit: synth.DemoVisit{Start: start, Replay: true, Hits: []synth.DemoHit{{Path: "/"}, {Offset: time.Hour}}},
-			next:  1, sessionID: 42, localDay: start,
-		}}
-		s.wg.Go(func() { time.Sleep(6 * time.Second) })
-		s.Close()
-		if elapsed := time.Since(start); elapsed >= 5*time.Second {
-			t.Errorf("Close took %s", elapsed)
-		}
-		s.Wait()
-		synctest.Wait()
-		if len(store.keys) != 0 {
-			t.Fatal("started a recording after the shutdown deadline")
-		}
-	})
-}
-
-func TestLiveReplayWaitsForLastHit(t *testing.T) {
-	blobs, err := replay.NewDiskStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := Service{deps: Deps{Blobs: blobs, Index: replay.NewIndexWriter(nil, time.Second, nil)}}
-	start := time.Date(2026, 10, 12, 23, 59, 0, 0, time.UTC)
-	pending := pendingVisit{
-		visit: synth.DemoVisit{Start: start, Replay: true, Hits: []synth.DemoHit{{Path: "/"}, {Kind: 2, Offset: 2 * time.Minute}}},
-		next:  1, sessionID: 42, localDay: start,
-	}
-	key := replay.SessionKey(1, pending.localDay, pending.sessionID)
-	if err := s.writeLiveReplay(t.Context(), 1, &pending); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := blobs.Size(t.Context(), key); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("unfinished replay on disk: %v", err)
-	}
-	pending.next++
-	if err := s.writeLiveReplay(t.Context(), 1, &pending); err != nil {
-		t.Fatal(err)
-	}
-	if size, err := blobs.Size(t.Context(), key); err != nil || size == 0 {
-		t.Fatalf("completed replay size %d: %v", size, err)
-	}
-}
-
 func TestHistoryReplayStopsAtCutoff(t *testing.T) {
 	start := time.Date(2026, 10, 12, 23, 59, 0, 0, time.UTC)
 	recording := demoReplay{visit: synth.DemoVisit{Start: start, Hits: []synth.DemoHit{
@@ -857,49 +783,5 @@ func TestHistoryReplayStopsAtCutoff(t *testing.T) {
 	recording.trimAfter(start.Add(30 * time.Second))
 	if got := len(recording.visit.Hits); got != 2 {
 		t.Fatalf("recording has %d hits, want both hits up to and including cutoff", got)
-	}
-}
-
-func TestInterruptedLiveReplay(t *testing.T) {
-	for _, reason := range []string{"heartbeat", "shutdown", "busy shutdown"} {
-		t.Run(reason, func(t *testing.T) {
-			blobs, err := replay.NewDiskStore(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
-			start := time.Date(2026, 10, 12, 23, 59, 0, 0, time.UTC)
-			now := start.Add(time.Minute)
-			s := New(Deps{Blobs: blobs, Index: replay.NewIndexWriter(nil, time.Second, nil), Now: func() time.Time { return now }})
-			p := pendingVisit{visit: synth.DemoVisit{Start: start, Replay: true, Hits: []synth.DemoHit{
-				{Path: "/"}, {Kind: 2, Offset: 30 * time.Second}, {Path: "/future", Offset: 2 * time.Minute}, {Path: "/later", Offset: 3 * time.Minute},
-			}}, next: 2, sessionID: 42, localDay: start}
-			if reason == "shutdown" {
-				p.next++
-				s.pending[1] = []pendingVisit{p}
-			} else {
-				s.busyPending[1] = []pendingVisit{p}
-			}
-			if reason == "heartbeat" {
-				if err := s.writeBusy(t.Context(), sites.Site{ID: 1}, nil, now); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				s.Close()
-			}
-			key := replay.SessionKey(1, start, 42)
-			p.visit.Hits = p.visit.Hits[:2]
-			file, err := blobs.Open(t.Context(), key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
-			got, err := io.ReadAll(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(got, synth.DemoRecording(p.visit)) {
-				t.Fatal("recording does not match the first two hits")
-			}
-		})
 	}
 }

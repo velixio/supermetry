@@ -317,6 +317,9 @@ func TestBusyVisitShape(t *testing.T) {
 	}
 	for key := uint64(0); key < 128; key++ {
 		candidate := model.BusyVisit(start, key)
+		if candidate.Replay {
+			t.Fatalf("busy visit %d marked for replay", key)
+		}
 		candidateDuration := candidate.Hits[len(candidate.Hits)-1].Offset
 		if candidateDuration < 8*time.Minute || candidateDuration > 25*time.Minute {
 			t.Fatalf("key %d duration = %s, want 8m..25m", key, candidateDuration)
