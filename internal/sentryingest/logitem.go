@@ -181,6 +181,7 @@ func logSeverity(e *logEntry) int16 {
 // guard or the per-key event budget.
 func (h *Handler) ingestLogs(out *outcome, site sites.Site, it Item, now time.Time) {
 	if h.logs == nil {
+		out.unsupported++
 		h.stats.Add("item:log", 1)
 		return
 	}

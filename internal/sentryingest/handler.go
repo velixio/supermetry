@@ -509,6 +509,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.fail(w, http.StatusTooManyRequests, "rate limited")
 	default:
+		out.recordOmissions(h.reports, site, now)
 		limits := unsupportedLimits(h.perfOn(site), h.logs != nil)
 		if out.logLimited > 0 {
 			limits += "," + logLimits
@@ -589,7 +590,29 @@ func (h *Handler) detachParts(items []Item, lease *bodyLease) error {
 	return lease.reserve(int64(min(files, appattach.MaxEvent)))
 }
 
+// A slash cannot occur in an SDK category after ParseClientReport.
+const serverCategory = "sentry/server"
+
+func (o outcome) recordOmissions(reports ClientReportSink, site sites.Site, now time.Time) {
+	if reports == nil {
+		return
+	}
+	add := func(reason string, n int) {
+		if n > 0 {
+			reports.Add(site.ID, salts.LocalDay(now, site.TZ), reason, serverCategory, int64(n))
+		}
+	}
+	add("unsupported_item", o.unsupported)
+	add("attachment_limit", o.attachmentLimit)
+	add("attachment_content", o.attachmentContent)
+	add("attachment_no_event", o.attachmentNoEvent)
+	add("attachment_symbolication", o.attachmentSymbolication)
+}
+
 type outcome struct {
+	unsupported, attachmentLimit, attachmentContent int
+	attachmentNoEvent, attachmentSymbolication      int
+
 	accepted, rateLimited, queueFull int
 	dropped                          int // items refused by a full queue that count as drops already
 	spanLimited                      int // items over the span budget (also counted in rateLimited when nothing fit)
@@ -665,11 +688,15 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 		h.intake.Drop(site, now, dropstats.AppInvalid)
 	}
 	prep := h.prepareAttachments(env.Items)
+	out.attachmentLimit = prep.TooLarge + prep.overCount
+	out.attachmentContent = prep.refused
+	out.attachmentNoEvent = prep.withoutEvent
 	perf := h.perfOn(site)
 	for _, it := range env.Items {
 		switch it.Type {
 		case "transaction":
 			if !perf {
+				out.unsupported++
 				h.stats.Add("item:transaction", 1)
 				continue
 			}
@@ -679,6 +706,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 			h.ingestSpans(&out, site, it, ctx, now, env.Header.EventID, false, parseTransaction)
 		case "span":
 			if !perf || !strings.HasPrefix(it.ContentType, "application/vnd.sentry.items.span.v2") {
+				out.unsupported++
 				h.stats.Add("item:span", 1)
 				continue
 			}
@@ -695,6 +723,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 				continue
 			}
 			if h.normalise == nil {
+				out.unsupported++
 				h.stats.Add("event_unsupported", 1)
 				continue
 			}
@@ -740,6 +769,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 						h.storeBody(site, now, body, incomplete{unreadable || body.BadMinidump, body.Unfinished, req.EventLost})
 					}
 				}) {
+					out.attachmentSymbolication = len(prep.Files) - len(body.Files)
 					continue
 				}
 				places.Join(place)
@@ -786,6 +816,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 				h.stats.Add("checkin_invalid", 1)
 				h.intake.Drop(site, now, dropstats.AppCheckInInvalid)
 			case h.checkins == nil:
+				out.unsupported++
 				h.stats.Add("checkin_discarded", 1)
 			default:
 				ci.SiteID, ci.At = site.ID, checkInAt(now)
@@ -803,6 +834,7 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 				h.stats.Add("feedback_invalid", 1)
 				h.intake.Drop(site, now, dropstats.AppInvalid)
 			case h.feedback == nil:
+				out.unsupported++
 				h.stats.Add("feedback_discarded", 1)
 			case h.feedback.Add(item):
 				h.stats.Add("feedback_stored", 1)
@@ -822,6 +854,8 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 					}
 				}
 				h.stats.Add("client_report_discarded", uint64(max(total, 0)))
+			} else {
+				h.intake.Drop(site, now, dropstats.AppInvalid)
 			}
 			h.stats.Add("item:client_report", 1)
 		case "attachment":
@@ -834,8 +868,11 @@ func (h *Handler) process(site sites.Site, key sites.DSNKey, env Envelope, csp [
 				h.stats.Add("item:attachment", 1)
 			}
 		case "csp":
-			// Already turned into events above.
+			if len(csp) == 0 {
+				out.unsupported++
+			}
 		default:
+			out.unsupported++
 			h.stats.Add("item:"+safeCategory(it.Type), 1)
 		}
 	}

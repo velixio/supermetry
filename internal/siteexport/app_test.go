@@ -55,6 +55,7 @@ insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,level,relea
  (9,'2026-10-02T09:00:00Z','2026-10-02T09:00:01Z','evt-other',3,'crash','error','','','','','','','',1,null,null,null,'','','','');
 insert into app_event_bodies(site_id,ts,event_id,body,size) values (7,'2026-10-02T11:00:00Z','evt-b','{"user":{"email":"leak@example.test","ip_address":"203.0.113.9"}}',10);
 insert into app_client_reports(site_id,day,reason,category,quantity) values
+ (7,'2026-10-02','attachment_limit','sentry/server',2),
  (7,'2026-10-02','ratelimit_backoff','error',5),(7,'2026-09-15','queue_overflow','error',1),(9,'2026-10-02','network_error','error',9);
 insert into app_session_daily(site_id,day,release,environment,platform,sessions,errored,crashed,abnormal,users,crashed_users,errored_users) values
  (7,'2026-10-02','1.1.0','prod','javascript',32,3,4,1,4,1,2),(7,'2026-09-15','1.0.0','prod','javascript',9,0,0,0,1,0,0),(9,'2026-10-02','x','prod','javascript',5,0,0,0,1,0,0);
