@@ -28,6 +28,14 @@ func NewDailyLimit(limit int) *DailyLimit {
 // Admit returns value, or OtherValue once the site has used up its limit for the day.
 func (l *DailyLimit) Admit(site int32, localDay time.Time, kind Kind, value string) string {
 	switch kind {
+	case EventName:
+		// Only fixed names may bypass the cap. VisitEventSQL needs the exact
+		// Web Vitals label to exclude measurements when rebuilding visits.
+		switch value {
+		case "Web Vitals", "Outbound Link: Click", "File Download", "Form: Submit", "404",
+			"identify", "$app_open", "Stripe: Purchase", "Stripe: Renewal", "Stripe: Payment":
+			return value
+		}
 	case BrowserVersion, OSVersion, Language, Hostname:
 		return l.compact.Admit(site, localDay, kind, value)
 	}

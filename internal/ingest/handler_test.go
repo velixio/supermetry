@@ -1618,3 +1618,32 @@ func TestWebVitalsKeepRawMeasurementWithoutChangingVisit(t *testing.T) {
 		t.Fatal("measurement changed the visit or lost its LCP value")
 	}
 }
+
+func TestWebVitalsAfterDailyEventNameLimit(t *testing.T) {
+	f := newHandlerFixture(t, 32, nil)
+	f.h.DimensionCardinalityLimit = 1
+	remote := httptest.NewRequest(http.MethodPost, "/api/event", nil).RemoteAddr
+	send := func(body string) {
+		t.Helper()
+		if rr := post(t, f.h, body, testUA, remote); rr.Code != http.StatusAccepted {
+			t.Fatalf("code=%d", rr.Code)
+		}
+	}
+	send(`{"site":"abc123","name":"Signup","url":"https://supermetry.com/"}`)
+	f.clock.now = f.clock.now.Add(session.IdleTimeout + time.Minute)
+	send(okBody)
+	send(`{"site":"abc123","name":"Web Vitals","url":"https://supermetry.com/","props":{"lcp":"1200"}}`)
+	f.stop(t)
+
+	var ok bool
+	if err := f.pool.QueryRow(t.Context(), `
+		select s.bounce and s.events=0 and d.value='Web Vitals' and not `+session.VisitEventSQL+`
+		from sessions s join events e using(site_id,session_id)
+		join dict d on d.kind=7 and d.id=e.name_id
+		where s.pageviews=1 and e.kind=1`).Scan(&ok); err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("Web Vitals changed the bounce or counted as activity on replay")
+	}
+}
