@@ -97,6 +97,53 @@ describe('HeatmapsPage', () => {
     expect(props.onChange).toHaveBeenCalledWith({ device: 'mobile', path: '/docs' })
   })
 
+  it('waits for popular pages only when the URL has no path', () => {
+    useStats.mockReturnValue({ isPending: true })
+    useHeatmapReport.mockReturnValueOnce({ isPending: true, isLoading: false })
+
+    const { rerender, props } = renderPage({ path: '' })
+    expect(screen.getByLabelText('Loading heatmap report')).toBeVisible()
+
+    rerender(<HeatmapsPage {...props} path="/pricing" />)
+    expect(screen.getByTitle('Live preview of /pricing')).toBeVisible()
+  })
+
+  it('stops loading when there are no popular pages to select', () => {
+    useStats.mockReturnValue({ data: { rows: [] }, isPending: false, isError: false })
+    useHeatmapReport.mockReturnValue({ isPending: true, isLoading: false })
+
+    renderPage({ path: '' })
+
+    expect(screen.getByText('No heatmap data for this selection')).toBeVisible()
+    expect(screen.queryByLabelText('Loading heatmap report')).not.toBeInTheDocument()
+  })
+
+  it('retries the popular pages request when no path is selected', () => {
+    const refetch = vi.fn()
+    useStats.mockReturnValue({ isError: true, error: { detail: 'Pages unavailable' }, refetch })
+    useHeatmapReport.mockReturnValue({ isPending: true, isLoading: false })
+
+    renderPage({ path: '' })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Pages unavailable')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(refetch).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the desktop frame and overlay at the same scrolling width', () => {
+    renderPage({ device: 'desktop' })
+
+    const frame = screen.getByTitle('Live preview of /pricing')
+    const canvas = screen.getByLabelText('Click density overlay')
+    expect(canvas.parentElement).toBe(frame.parentElement)
+    expect(canvas).toHaveClass('w-full')
+    const preview = frame.parentElement!
+    expect(preview).toHaveStyle({ width: frame.style.width })
+    expect(preview.style.maxWidth).not.toBe('100%')
+    expect(preview.closest('[role="region"]')).toHaveClass('overflow-x-auto')
+    expect(preview.closest('[role="region"]')).toHaveAttribute('tabindex', '0')
+  })
+
   it('preserves a URL-selected page that is outside the current top pages', () => {
     renderPage({ path: '/campaign' })
 
