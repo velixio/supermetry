@@ -6,6 +6,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ## Unreleased
 
+### Added
+
+- App Monitoring settings show which Sentry items and attachments were left out although the request succeeded, why, and what to do about it.
+
 ### Fixed
 
 - Visits and custom events no longer go missing after an unexpected server shutdown.

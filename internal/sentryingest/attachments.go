@@ -12,29 +12,40 @@ const symbolicationAttachmentBytes = 128 << 10
 // preparedAttachments is what Prepare decided for one envelope's attachments.
 type preparedAttachments struct {
 	appattach.Result
+	overCount, withoutEvent, refused int
 }
 
 // prepareAttachments scrubs, classifies and caps the attachment items of an
-// envelope. Nothing runs unless the envelope carries an event to attach them
-// to. Oversize files are counted per item by the item loop; this counts what
-// that loop cannot see: files dropped by the per-event cap and unsupported
-// types or content.
+// envelope. Declared minidumps are processed separately, even beyond
+// the attachment count limit. Files identified only by a .dmp suffix
+// are refused by Prepare and never reach the minidump processor.
 func (h *Handler) prepareAttachments(items []Item) preparedAttachments {
 	var in []appattach.Input
-	hasEvent, oversize := false, 0
+	var p preparedAttachments
+	hasEvent := false
+	ordinary, declaredDumps, oversize := 0, 0, 0
 	for _, it := range items {
 		switch it.Type {
 		case "event":
 			hasEvent = true
 		case "attachment":
 			in = append(in, appattach.Input{Name: it.Filename, ContentType: it.ContentType, AttachmentType: it.AttachmentType, Payload: it.Payload})
-			if len(it.Payload) > MaxAttachment && it.AttachmentType != "event.minidump" {
+			if it.AttachmentType == "event.minidump" {
+				if len(in) <= appattach.MaxPerEvent {
+					declaredDumps++
+				}
+				continue
+			}
+			ordinary++
+			if len(in) > appattach.MaxPerEvent {
+				p.overCount++
+			} else if len(it.Payload) > MaxAttachment {
 				oversize++
 			}
 		}
 	}
 	if !hasEvent || len(in) == 0 {
-		return preparedAttachments{}
+		return preparedAttachments{withoutEvent: ordinary}
 	}
 	res := appattach.Prepare(in, ScrubText)
 	for i, f := range res.Files {
@@ -51,7 +62,9 @@ func (h *Handler) prepareAttachments(items []Item) preparedAttachments {
 	if res.Unsupported > 0 {
 		h.stats.Add("attachment_unsupported", uint64(res.Unsupported))
 	}
-	return preparedAttachments{res}
+	p.refused = res.Unsupported + res.Minidump - declaredDumps
+	p.Result = res
+	return p
 }
 
 // symbolicationAttachments returns the attachments to carry with an event that waits

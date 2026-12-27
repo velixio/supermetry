@@ -9,6 +9,7 @@ import (
 
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/salts"
 	coresites "supermetry/internal/sites"
 )
 
@@ -16,7 +17,8 @@ import (
 // show what a project that has not chosen will get.
 type appSettingsResponse struct {
 	coresites.AppSettings
-	FilterLocalhostDefault bool `json:"filter_localhost_default"`
+	FilterLocalhostDefault bool             `json:"filter_localhost_default"`
+	SentryOmissions        map[string]int64 `json:"sentry_omissions,omitempty"`
 }
 
 func (h *handler) appSettingsResponse(s coresites.AppSettings) appSettingsResponse {
@@ -38,7 +40,34 @@ func (h *handler) getAppSettings(w http.ResponseWriter, r *http.Request) {
 		appServiceError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, h.appSettingsResponse(settings))
+	response := h.appSettingsResponse(settings)
+	// SDK reason and category names are supplied by clients. Only return their combined count.
+	rows, err := h.deps.Store.Pool.Query(r.Context(), `select
+	case when category = 'sentry/server' then reason else 'sdk_discarded' end, sum(quantity)::bigint
+	from app_client_reports
+	where site_id = $1 and day between $2::date - 6 and $2::date
+	and (category <> 'sentry/server' or reason in ('unsupported_item','attachment_limit','attachment_content','attachment_no_event','attachment_symbolication'))
+	group by 1 having sum(quantity) > 0`, site.ID, salts.LocalDay(h.deps.Now(), site.TZ))
+	if err != nil {
+		appServiceError(w, r, err)
+		return
+	}
+	defer rows.Close()
+	response.SentryOmissions = make(map[string]int64)
+	for rows.Next() {
+		var reason string
+		var count int64
+		if err := rows.Scan(&reason, &count); err != nil {
+			appServiceError(w, r, err)
+			return
+		}
+		response.SentryOmissions[reason] = count
+	}
+	if err := rows.Err(); err != nil {
+		appServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h *handler) updateAppSettings(w http.ResponseWriter, r *http.Request) {

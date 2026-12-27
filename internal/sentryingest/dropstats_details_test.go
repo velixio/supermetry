@@ -98,6 +98,7 @@ func TestIncompleteErrorsAndLostItemsReachDropStats(t *testing.T) {
 				v2ItemEnv(v2Container(v2Item("2222222222222222", "", true, "GET /x", 0, 0.1, "{}"))))), 200, false, one("app_spans_rate_limited")},
 		{"log item too large", logs, send(item("log", strings.Repeat("x", MaxLogItemBytes+1))), 200, false, one("app_invalid")},
 		{"log item invalid", logs, send(item("log", "x")), 200, false, one("app_invalid")},
+		{"client report invalid", nil, send(item("client_report", "x")), 200, false, one("app_invalid")},
 		{"feedback invalid", nil, send(item("feedback", "x")), 200, false, one("app_invalid")},
 		{"feedback queue", func(_ *testing.T, e *env) { e.h.WithFeedback(&feedbackSink{full: true}) }, send(item("feedback", report)), 503, false, one("app_request_busy")},
 		{"feedback stored", func(_ *testing.T, e *env) { e.h.WithFeedback(&feedbackSink{}) }, send(item("feedback", report)), 200, false, map[string]int{}},

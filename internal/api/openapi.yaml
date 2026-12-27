@@ -3328,7 +3328,7 @@ paths:
     get:
       operationId: getAppSettings
       tags: [Sites]
-      summary: Read an app project's tag allowlist, report age limit and environments
+      summary: Read app settings and recent Sentry omissions
       responses:
         '200': { description: App settings, content: { application/json: { schema: { $ref: '#/components/schemas/AppSettings' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -6080,6 +6080,17 @@ components:
     AppSettings:
       type: object
       properties:
+        sentry_omissions:
+          type: object
+          readOnly: true
+          description: Counts for today and the six preceding project-local days on GET. Server counts are items or attachments omitted from envelopes acknowledged with HTTP 200. SDK counts are quantities reported in discarded_events. Zero counts are omitted.
+          properties:
+            unsupported_item: { type: integer, format: int64, minimum: 0 }
+            attachment_limit: { type: integer, format: int64, minimum: 0 }
+            attachment_content: { type: integer, format: int64, minimum: 0 }
+            attachment_no_event: { type: integer, format: int64, minimum: 0 }
+            attachment_symbolication: { type: integer, format: int64, minimum: 0 }
+            sdk_discarded: { type: integer, format: int64, minimum: 0 }
         tag_allowlist: { type: array, maxItems: 50, items: { type: string, pattern: '^[a-z][a-z0-9_.]{0,39}$' } }
         max_report_age_days: { type: integer, minimum: 0, maximum: 30, description: "0 means the default of 7." }
         environments: { type: array, maxItems: 20, items: { type: string, pattern: '^[a-z0-9][a-z0-9_.-]{0,31}$' } }

@@ -102,3 +102,23 @@ func TestAppSettingsGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestAppSettingsSentryOmissions(t *testing.T) {
+	f := newAppKeyFixture(t)
+	// The fixture's local day in Kathmandu is already October 13.
+	_, err := f.pool.Exec(t.Context(), `insert into app_client_reports(site_id,day,reason,category,quantity) values
+ ($1,'2026-10-13','attachment_limit','sentry/server',2),
+ ($1,'2026-10-07','attachment_limit','sentry/server',3),
+ ($1,'2026-10-06','attachment_limit','sentry/server',8),
+ ($1,'2026-10-14','attachment_limit','sentry/server',8),
+ ($2,'2026-10-13','attachment_limit','sentry/server',8),
+ ($1,'2026-10-13','unsupported_item','error',4),
+ ($1,'2026-10-13','sample_rate','transaction',7)`, f.siteID, f.otherSite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := f.request(t, "owner", http.MethodGet, fmt.Sprintf("/api/private/sites/%d/app-settings", f.siteID), "")
+	if res.Code != 200 || !strings.Contains(res.Body.String(), `"sentry_omissions":{"attachment_limit":5,"sdk_discarded":11}`) {
+		t.Fatalf("get = %d %s", res.Code, res.Body)
+	}
+}
