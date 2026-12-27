@@ -42,7 +42,7 @@ export function DashboardBelowFold({
       key={card.id}
       title={page ? ui.breakdown.verifiedPages : anonymous && card.id === 'sources' ? ui.breakdown.channels : card.title}
       tabs={tabs}
-      defaultTab={card.id === 'location' ? 'region' : undefined}
+      defaultTab={card.id === 'location' ? 'city' : undefined}
       query={page ? { ...query, includeImported: false } : query}
       onFilter={onFilter}
       inspect={inspect}
