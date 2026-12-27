@@ -166,7 +166,10 @@ func (s *Service) tickSite(ctx context.Context, state store.DemoState, now time.
 	})
 	if now.Sub(from) > demoGapThreshold {
 		gapEnd := now.Add(-demoLiveTail)
-		if err := s.writeHistory(ctx, site, model.Visits(from, gapEnd), gapEnd); err != nil {
+		if err := s.writeHistory(ctx, site, model.Visits(from, gapEnd), gapEnd); errors.Is(err, errRecordings) {
+			// The visits are saved: filling the gap again would count them twice.
+			slog.Warn("demo gap filled without all recordings", "site_id", site.ID, "error", err)
+		} else if err != nil {
 			return fmt.Errorf("backfill gap: %w", err)
 		}
 		s.cursors[site.ID] = gapEnd

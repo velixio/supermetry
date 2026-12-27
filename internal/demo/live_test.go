@@ -3,6 +3,7 @@ package demo
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"sync"
 	"testing"
@@ -141,6 +142,41 @@ func TestTickGapBackfillOnce(t *testing.T) {
 	if sessions != distinctSessions {
 		t.Fatalf("sessions = %d, distinct session ids = %d", sessions, distinctSessions)
 	}
+}
+
+type fullReplayStore struct {
+	replay.BlobStore
+	calls int
+}
+
+func (b *fullReplayStore) Append(context.Context, string, io.Reader) (int64, error) {
+	b.calls++
+	return 0, io.ErrShortWrite
+}
+
+func TestTickFillsGapOnceWithoutRecordings(t *testing.T) {
+	start := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	f := newLiveFixture(t, start)
+	site := f.create("UTC")
+	ctx := t.Context()
+	before := eventCount(t, f, site.ID)
+	store := &fullReplayStore{BlobStore: f.service.deps.Blobs}
+	f.service.deps.Blobs = store
+
+	f.clock.Set(start.Add(50 * time.Hour))
+	now := f.clock.Now()
+	if _, err := f.data.Pool.Exec(ctx, `update sites set demo_viewed_at=$2 where id=$1`, site.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.service.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.calls != 1 {
+		t.Fatalf("recordings tried %d times, want once", store.calls)
+	}
+	waitForEventCount(t, f, site.ID, before+generatedHitCount(f.service, site.ID, start, now))
 }
 
 func TestTickDoesNotDuplicateAfterLiveThroughUpdateFailure(t *testing.T) {

@@ -36,6 +36,9 @@ type visitDimensions struct {
 	language, hostname                                                 map[string]int32
 }
 
+// errRecordings says that all visits were saved, but not all recordings.
+var errRecordings = errors.New("save demo recordings")
+
 func (s *Service) writeHistory(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time) error {
 	if len(visits) == 0 {
 		return nil
@@ -69,7 +72,10 @@ func (s *Service) writeHistory(ctx context.Context, site sites.Site, visits []sy
 	for i := range replays {
 		replays[i].trimAfter(through)
 	}
-	return s.writeReplays(ctx, site, replays)
+	if err := s.writeReplays(ctx, site, replays); err != nil {
+		return fmt.Errorf("%w: %w", errRecordings, err)
+	}
+	return nil
 }
 
 type demoReplay struct {
