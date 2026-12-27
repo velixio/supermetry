@@ -1,6 +1,7 @@
 # Supermetry SDK contract
 
-Every SDK in `sdk/` sends events to one endpoint and must follow this contract exactly.
+The web, server and mobile analytics SDKs use the events endpoint below.
+The App Health clients use the separate endpoint described at the end of this document.
 The server source of truth is `internal/ingest/payload.go` and `internal/ingest/handler.go`.
 
 ## Endpoint
@@ -69,7 +70,23 @@ used. Visitors are derived server-side from IP + User-Agent + a daily salt.
   `screen("Checkout")` sends `pageview` with `url = appUrl + "/" + screen path`. Persist
   `profile_id` across launches; queue events in memory (and on disk where cheap), retry with
   the same `id`/`ts` on network failure or 429/5xx, drop on 400. Flush when the app
-  backgrounds. `optOut()`/`optIn()` persisted.
+  backgrounds. On launch, retry saved events automatically when tracking is enabled.
+  Keep them saved until acknowledgement, permanent rejection, expiry, queue or retry
+  limits, or opt-out. `optOut()`/`optIn()` persisted.
 - Validate locally where cheap (drop invalid traits rather than letting the server reject
   the whole event) and truncate props to 30 keys.
 - Version `0.1.0`, license Apache-2.0, each package has a README with install + quick start.
+
+## Delivery deadlines and App Health
+
+Where a flush or shutdown accepts a timeout, one deadline covers waiting for an existing
+upload, sending batches, retry delays and waiting for a worker. Stop waiting at the deadline.
+An outstanding request may finish later. A late reply from a closed client must never clear
+a replacement client's queue.
+
+The Python and TypeScript App Health clients send batches to `/api/public/v1/app-events`.
+Merge saved reports with startup captures before saving the queue. Preserve the original
+`id` and `ts` across retries and restarts so the server can deduplicate a replay. If a
+periodic upload fails during shutdown, use the remaining time to retry pending reports.
+Ignore session starts while disabled. The first enabled start queues one session report
+and later events share its session ID. Omit non-finite numeric tags before encoding JSON.

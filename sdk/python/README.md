@@ -27,11 +27,15 @@ except Exception as err:
 sm.flush(2.0)                    # before exit
 ```
 
-`capture_crash(error_type=, exit_reason=, signal=, exit_code=, frames=, tags=)` sends `kind="crash"`, level `fatal`. `capture_event(kind, **fields)` sends `install_failed`, `incompatibility`, `operation_failed`, `hang` and the other kinds. `track(name, props=None)` records a custom product event and `screen(name, props=None)` a screen view, for the app's product analytics (active users, funnels, retention). Both need `install_id`, queue and batch like every other report, never send a user id, and ignore a name the server would reject: event names are 1 to 64 characters of letters, digits and `_ . : $ - ` and space, and must not start with `$`; props are strings (up to 20 keys, values up to 200 bytes, no `$` keys). `set_enabled(bool)`, `flush(timeout)` (returns `True` when the queue is empty) and `shutdown()` finish the API. `Client(...)` gives an independent instance with the same keyword options.
+`capture_crash(error_type=, exit_reason=, signal=, exit_code=, frames=, tags=)` sends `kind="crash"`, level `fatal`. `capture_event(kind, **fields)` sends `install_failed`, `incompatibility`, `operation_failed`, `hang` and the other kinds. `track(name, props=None)` records a custom product event and `screen(name, props=None)` a screen view, for the app's product analytics (active users, funnels, retention). Both need `install_id`, queue and batch like every other report, never send a user id, and ignore a name the server would reject: event names are 1 to 64 characters of letters, digits and `_ . : $ - ` and space, and must not start with `$`; props are strings (up to 20 keys, values up to 200 bytes, no `$` keys). `set_enabled(bool)`, `flush(timeout)` (returns `True` when the queue is empty) and `shutdown(timeout=10.0)` finish the API. `Client(...)` gives an independent instance with the same keyword options.
 
 Options: `max_queue` (100), `flush_interval_ms` (5000, `0` disables the background thread), `max_age_days` (7, older events are discarded unsent), `in_app(path)` (first-party filter; the default drops `site-packages` and `<frozen ...>`), `on_drop(events, reason)`, `os_version`, `device_class`, `transport`, `storage`.
 
 ## Delivery
+
+Call `start_session()` after enabling tracking. Calls while disabled have no effect. The first enabled call queues one session report. Tags with NaN or infinite values are omitted.
+
+Both `flush` and `shutdown` take a total time budget in seconds (default 10 seconds), including any upload already in progress and retries. A slow request may finish after the call returns. Use storage to keep pending reports across process exits.
 
 Events queue in memory (oldest dropped first when full) and go out in batches of at most 20 events and 16 KB, with header `X-Supermetry-Key` and body `{"site": app_id, "events": [...]}`. Each event has a random 32-hex `id`, reused on retry so the server can drop duplicates. Network errors, 429 and 5xx retry with exponential backoff (1 s, doubling, capped at 5 min, with jitter). 400 and 401 drop the batch and call `on_drop`. The User-Agent is `supermetry-python/<version>`.
 

@@ -6,7 +6,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"supermetry/internal/health"
 )
 
 // Queue entries are recycled, so an event must never be seen twice, lost, or mixed
@@ -57,5 +60,59 @@ func TestQueuedEventsAreRecycledIntact(t *testing.T) {
 		if count != 1 {
 			t.Fatalf("event %d written %d times", id, count)
 		}
+	}
+}
+
+func TestQueueHealthThroughRetry(t *testing.T) {
+	synctest.Test(t, queueHealthThroughRetry)
+}
+
+func queueHealthThroughRetry(t *testing.T) {
+	w := New(nil, nil, 1, time.Hour, time.Hour)
+	before := health.WriterQueueDepth.Load()
+	check := func(want float64) {
+		want += before
+		t.Helper()
+		if got := health.Snapshot()["writer_queue_depth"]; got != want {
+			t.Errorf("queue depth = %v, want %v", got, want)
+		}
+	}
+	r, ok := w.ReserveEvent()
+	if !ok {
+		t.Fatal("reservation failed")
+	}
+	check(1)
+	r.Cancel()
+	check(0)
+	if !w.Enqueue(Event{}) || w.Enqueue(Event{}) {
+		t.Fatal("wrong capacity")
+	}
+	check(1)
+	batch := w.take(nil, <-w.ch)
+	ctx := t.Context()
+	health.CopySeconds.Store(0)
+	_, err := w.flushEvents(ctx, ctx, batch, func(context.Context, []Event) error {
+		check(1)
+		time.Sleep(time.Second)
+		return errDayClosing
+	})
+	if err != errDayClosing {
+		t.Fatalf("first attempt: %v", err)
+	}
+	check(1)
+	if health.CopySeconds.Load() != 0 {
+		t.Error("failed attempt counted as a completed write")
+	}
+	_, err = w.flushEvents(ctx, ctx, batch, func(context.Context, []Event) error {
+		check(1)
+		time.Sleep(125 * time.Millisecond)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	if got := health.CopySeconds.Load(); got != 0.125 {
+		t.Errorf("write duration = %v, want 0.125", got)
 	}
 }

@@ -62,9 +62,9 @@ type Sink interface {
 	Reserve() (Slot, bool)
 }
 
-// Slot is a reserved writer capacity unit; exactly one of Commit or Cancel runs.
+// Slot is a reserved writer capacity unit; Store writes within the delivery transaction.
 type Slot interface {
-	Commit(writer.Event) bool
+	Store(context.Context, pgx.Tx, writer.Event, time.Time) (bool, error)
 	Cancel()
 }
 
@@ -395,8 +395,8 @@ func (s *Service) connection(ctx context.Context, endpointID string) (connection
 }
 
 // HandleWebhook verifies and processes one delivery and returns the HTTP
-// status for Stripe: 2xx when handled or deliberately skipped, 400 for an
-// unknown endpoint or a bad signature (the two are indistinguishable), and
+// status for Stripe: 2xx when handled or deliberately skipped, 400 for a
+// bad signature, unknown endpoint or invalid revenue timestamp, and
 // 5xx when Stripe should retry.
 func (s *Service) HandleWebhook(ctx context.Context, endpointID, signature string, body []byte) int {
 	now := s.now()
@@ -466,7 +466,16 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 	}
 
 	var slot Slot
+	created := time.Unix(envelope.Created, 0)
+	receiptTime := now
 	if action.Kind == ActionRevenue {
+		// Once a receipt expires we cannot distinguish a resend from a first delivery.
+		if created.Before(now.Add(-EventRetention)) || created.After(now.Add(5*time.Minute)) {
+			return http.StatusBadRequest
+		}
+		if created.After(now) {
+			receiptTime = created
+		}
 		var ok bool
 		if slot, ok = s.sink.Reserve(); !ok {
 			return http.StatusServiceUnavailable
@@ -475,7 +484,7 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 	}
 
 	eventTime := now
-	if created := time.Unix(envelope.Created, 0); envelope.Created > 0 && now.Sub(created) <= MaxEventAge && created.Sub(now) <= 5*time.Minute {
+	if envelope.Created > 0 && now.Sub(created) <= MaxEventAge && created.Sub(now) <= 5*time.Minute {
 		eventTime = created
 	}
 	identity := s.identityAllowed(site)
@@ -527,17 +536,22 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 		}
 	}
 
-	handled := false
+	stored := false
 	err := s.store.Tx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `insert into stripe_webhook_events(site_id,event_id,received_at) values($1,$2,$3) on conflict do nothing`, site.ID, envelope.ID, now)
+		tag, err := tx.Exec(ctx, `insert into stripe_webhook_events(site_id,event_id,received_at) values($1,$2,$3) on conflict do nothing`, site.ID, envelope.ID, receiptTime)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
-		handled = true
-		if channel != nil {
+		if slot != nil {
+			stored, err = slot.Store(ctx, tx, event, created)
+			if err != nil {
+				return err
+			}
+		}
+		if channel != nil && (stored || action.Kind == ActionCustomer) {
 			if _, err := tx.Exec(ctx, `insert into stripe_customers(site_id,customer_key,source,utm_source,medium,campaign,country,product,last_seen_at)
 				values($1,$2,$3,$4,$5,$6,$7,$8,$9)
 				on conflict (site_id,customer_key) do update set source=excluded.source,utm_source=excluded.utm_source,medium=excluded.medium,
@@ -547,7 +561,7 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 				channel.campaign, channel.country, channel.product, now); err != nil {
 				return err
 			}
-		} else if action.Kind == ActionRevenue && action.Customer != "" {
+		} else if stored && action.Customer != "" {
 			if _, err := tx.Exec(ctx, `update stripe_customers set last_seen_at=$3 where site_id=$1 and customer_key=$2`,
 				site.ID, keyedHash(c.hashKey, "customer", action.Customer), now); err != nil {
 				return err
@@ -562,7 +576,7 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 			}
 		}
 		revenue := 0
-		if action.Kind == ActionRevenue {
+		if stored {
 			revenue = 1
 		}
 		_, err = tx.Exec(ctx, `update stripe_connections set events_received=events_received+1,revenue_events=revenue_events+$2,
@@ -575,8 +589,8 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 		s.logger.Error("stripe webhook processing failed", "error", err)
 		return http.StatusInternalServerError
 	}
-	if handled && slot != nil {
-		slot.Commit(event)
+	if stored {
+		writer.Written.Add(1)
 	}
 	return http.StatusOK
 }

@@ -1609,7 +1609,7 @@ export interface paths {
         put?: never;
         /**
          * Call the Model Context Protocol endpoint
-         * @description JSON-only Streamable HTTP MCP endpoint. The API key must grant stats:read; individual tools may require profiles:read, replay:read, or data:export. Invalid credentials, insufficient scopes, and other protocol-level failures are returned with HTTP 200 in the JSON-RPC response envelope. Invalid origin or protocol headers, rate limits, and service availability use RFC 9457 problem details. JSON-RPC notifications and response-only messages are acknowledged with 202.
+         * @description JSON-only Streamable HTTP MCP endpoint. The API key must grant stats:read; individual tools may require profiles:read, replay:read, or data:export. Invalid credentials, insufficient scopes, and other protocol-level failures are returned with HTTP 200 in the JSON-RPC response envelope. Invalid origin or protocol headers, rate limits, and service availability use RFC 9457 problem details. JSON-RPC notifications and response-only messages are acknowledged with 202. get_timeseries requests up to 366 daily rows. If a query has more rows, an additional text item flags the omission.
          */
         post: operations["mcp"];
         delete?: never;
@@ -4903,7 +4903,11 @@ export interface paths {
          * @description Stripe calls this URL; it is not meant for other clients. The body (at
          *     most 256 KiB) must carry a valid `Stripe-Signature` made with the
          *     site's signing secret. Unknown endpoints and bad signatures both
-         *     answer 400.
+         *     answer 400. Revenue deliveries also require a Stripe creation time
+         *     within the last 30 days, allowing up to five minutes of clock skew
+         *     into the future. Older deliveries cannot be checked for duplicates
+         *     and receive 400. Revenue and its delivery ID commit together before
+         *     acknowledgement.
          */
         post: operations["receiveStripeWebhook"];
         delete?: never;
@@ -9184,15 +9188,24 @@ export interface components {
             visitors_last_30m: number;
         };
         DataHealthResponse: {
-            /** Format: double */
+            /**
+             * Format: double
+             * @description Events accepted by this server in the last minute divided by 60, including during startup.
+             */
             ingest_rate: number;
             /** Format: int64 */
             drops_503: number;
             /** Format: int64 */
             bots_filtered: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Event queue slots in use on this server, including reservations, writes in progress and retries.
+             */
             queue_depth: number;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description Seconds since the earliest outstanding day close was due on this server, or zero when caught up.
+             */
             close_lag_seconds: number;
             /** Format: int64 */
             duplicates: number;
@@ -18204,7 +18217,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Backfill scheduled. */
+            /** @description Backfill scheduled for the next sync even if a sync is in progress. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -18410,6 +18423,15 @@ export interface operations {
                 content?: never;
             };
             429: components["responses"]["RateLimited"];
+            /** @description Delivery processing failed. Stripe should retry. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description The event writer is saturated; Stripe retries the delivery. */
             503: {
                 headers: {

@@ -48,7 +48,10 @@ func (e *RuleEvaluator) monitorCandidates(ctx context.Context, alert Alert, site
 	if alert.CreatedAt.After(since) {
 		since = alert.CreatedAt
 	}
-	q := appmonitors.AlertQuery{SiteID: site.ID, AlertID: alert.ID, Since: since, Slugs: trig.Slugs, Environments: rule.Filters.Environments, Limit: appCandidateLimit}
+	q := appmonitors.AlertQuery{
+		SiteID: site.ID, AlertID: alert.ID, Since: since, Limit: appCandidateLimit,
+		Slugs: trig.Slugs, Environments: rule.Filters.Environments, Releases: rule.Filters.Releases,
+	}
 	for _, status := range []string{appmonitors.StatusError, appmonitors.StatusMissed, appmonitors.StatusTimeout} {
 		if slices.Contains(trig.On, monitorTriggerName(status)) {
 			q.Failures = append(q.Failures, status)

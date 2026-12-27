@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/health"
 	"supermetry/internal/privacy"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
@@ -186,6 +187,8 @@ func TestPGOutageThenRecoveryNoDoubleCount(t *testing.T) {
 
 	runCtx, cancel := context.WithCancel(context.Background())
 	w := writer.New(bad, session.NewMemory(1, realClock{}), 10, 10*time.Millisecond, time.Hour)
+	before := health.WriterQueueDepth.Load()
+	health.CopySeconds.Store(0)
 	stopped := runWriter(w, runCtx)
 	for i := range 10 {
 		if !w.Enqueue(testEvent(day, i)) {
@@ -197,6 +200,9 @@ func TestPGOutageThenRecoveryNoDoubleCount(t *testing.T) {
 		t.Fatal("event must be rejected while all capacity is uncommitted")
 	}
 
+	if got := health.WriterQueueDepth.Load() - before; got != 10 {
+		t.Errorf("waiting events = %v, want 10", got)
+	}
 	w.SetPool(pool)
 	eventually(t, func() bool {
 		var count int
@@ -204,6 +210,9 @@ func TestPGOutageThenRecoveryNoDoubleCount(t *testing.T) {
 	})
 	cancel()
 	waitStopped(t, stopped)
+	if health.WriterQueueDepth.Load() != before || health.CopySeconds.Load() <= 0 {
+		t.Error("missing copy duration or queue not drained after recovery")
+	}
 
 	var count int
 	if err := pool.QueryRow(ctx, `select count(*) from events`).Scan(&count); err != nil {

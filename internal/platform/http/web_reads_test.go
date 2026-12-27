@@ -61,7 +61,7 @@ func (f linkFixture) webReads(t *testing.T) map[string]string {
 		fmt.Sprintf("/api/private/profiles/%d", profile):        "events",
 		site + "/replays?from=2026-10-01&to=2026-10-12":         "replay_sessions",
 		site + "/imports/compare?from=2026-10-01&to=2026-10-12": "imported_day",
-		"/api/private/sites/overview":                           "visitors_per_minute",
+		"/api/private/sites/overview":                           "sessions",
 		"/api/private/sites/overview?period=7d":                 "rollup_day",
 	}
 }

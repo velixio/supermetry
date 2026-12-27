@@ -279,3 +279,137 @@ def test_disabled_client_records_no_product_events():
     client.track("purchase")
     client.flush()
     assert server.requests == []
+
+
+def test_session_starts_only_when_enabled():
+    server, client, _, _ = setup(enabled=False)
+    client.start_session()
+    client.set_enabled(True)
+    client.start_session()
+    client.start_session()
+    client.capture_crash()
+    client.flush()
+    assert [e["kind"] for e in server.accepted] == ["session", "crash"]
+    assert server.accepted[0]["session_id"] == server.accepted[1]["session_id"]
+
+
+def test_nonfinite_tags_do_not_spoil_a_batch():
+    server, client, _, _ = setup()
+    client.capture_crash()
+    client.capture_event("hang", tags={"a": float("nan"), "b": float("inf"), "c": -float("inf"), "ok": 1.5})
+    client.flush()
+    events = json.loads(server.requests[0]["body"])["events"]
+    json.dumps(events, allow_nan=False)
+    assert [e["kind"] for e in events] == ["crash", "hang"]
+    assert events[1]["tags"] == {"ok": 1.5}
+
+
+def test_flush_bounds_slow_upload_and_stops_before_next_batch():
+    import time
+
+    batches = []
+
+    def slow(url, headers, body):
+        time.sleep(0.05)
+        batches.append(json.loads(body)["events"])
+        return 202, ""
+
+    _, client, _, _ = setup(transport=slow)
+    for _ in range(21):
+        client.capture_crash()
+    assert client.flush(0.005) is False
+    assert not batches
+    time.sleep(0.11)
+    assert len(batches) == 1
+    assert client.flush()
+    assert [len(batch) for batch in batches] == [20, 1]
+
+
+def test_restore_removes_legacy_nonfinite_tags(tmp_path):
+    storage = JsonFileStorage(str(tmp_path / "events.json"))
+    storage.save([{"id": "a" * 32, "ts": 123, "kind": "hang", "tags": {"bad": float("inf"), "ok": 1}}])
+    server, client, _, _ = setup(storage=storage, now=lambda: 123)
+    client.flush()
+    assert server.accepted[0]["tags"] == {"ok": 1}
+
+
+def test_late_ack_after_shutdown_cannot_erase_new_queue(tmp_path):
+    import time
+
+    def slow(url, headers, body):
+        time.sleep(0.05)
+        return 202, ""
+
+    storage = JsonFileStorage(str(tmp_path / "events.json"))
+    _, client, _, _ = setup(storage=storage, transport=slow)
+    client.capture_crash()
+    original = storage.load()[0]["id"]
+    client.shutdown(0.005)
+    _, other, _, _ = setup(storage=storage)
+    other.start_session()
+    time.sleep(0.06)
+    saved = storage.load()
+    assert [e["kind"] for e in saved] == ["crash", "session"]
+    assert saved[0]["id"] == original
+
+
+def test_builtin_transport_uses_remaining_budget(monkeypatch):
+    def urlopen(request, timeout):
+        timeouts.append(timeout)
+        raise OSError("offline")
+
+    timeouts = []
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    _, client, _, _ = setup(transport=None)
+    client.capture_crash()
+    assert not client.flush(0.2)
+    assert len(timeouts) == 1
+    assert 0 < timeouts[0] <= 0.2
+
+
+def test_permanently_oversized_restored_event_is_removed(tmp_path):
+    storage = JsonFileStorage(str(tmp_path / "events.json"))
+    storage.save([{"id": "a" * 32, "ts": 123, "kind": "crash", "frames": "x" * 16384}])
+    _, client, _, drops = setup(storage=storage, now=lambda: 123)
+    assert client.flush()
+    assert drops == [("too_large", 1)]
+    assert storage.load() == []
+
+
+def test_flush_sends_when_no_thread_can_start(monkeypatch):
+    import threading
+
+    server, client, _, _ = setup()
+    client.capture_event("hang")
+
+    def refuse(self):
+        raise RuntimeError("can't create new thread at interpreter shutdown")
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    assert client.flush() is True
+    assert len(server.accepted) == 1
+    client.capture_event("hang")
+    assert client.flush() is True  # the lock is free again
+    assert len(server.accepted) == 2
+
+
+def test_flush_at_program_exit():
+    import os
+    import subprocess
+    import sys
+
+    program = """
+import atexit
+from fake_server import FakeServer
+from supermetry_apps import Client
+server = FakeServer()
+client = Client(app_id="app_1", ingest_key="k_test", host="https://example.test", release="1", transport=server.transport, flush_interval_ms=0)
+client.capture_event("hang")
+def end():
+    client.shutdown()
+    print(len(server.accepted))
+atexit.register(end)
+"""
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    done = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, env=env, timeout=30)
+    assert done.stdout.strip() == "1", done.stderr

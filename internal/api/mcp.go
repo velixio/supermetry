@@ -256,7 +256,11 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 		writeMCPError(w, request.ID, -32603, "Internal error", nil)
 		return
 	}
-	writeMCPResult(w, request.ID, mcpCallResult{Content: []mcpTextContent{{Type: "text", Text: string(payload)}}})
+	content := []mcpTextContent{{Type: "text", Text: string(payload)}}
+	if response, ok := result.(QueryResponse); ok && response.NextCursor != nil {
+		content = append(content, mcpTextContent{Type: "text", Text: "Additional rows omitted. Totals cover the full query."})
+	}
+	writeMCPResult(w, request.ID, mcpCallResult{Content: content})
 }
 
 // queryCaller names the credential of r for the query limit, as the platform
@@ -348,6 +352,8 @@ func (h *mcpHandler) runTool(ctx context.Context, r *http.Request, name string, 
 		if err != nil {
 			return nil, err
 		}
+		limit := 366 // One daily bucket per day in the longest supported range.
+		request.Limit = &limit
 		return h.query(ctx, r, request)
 	case "get_breakdown":
 		var input mcpBreakdownInput

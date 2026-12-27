@@ -17,10 +17,12 @@ type DailyLimit struct{ values, compact *valueCap }
 
 // NewDailyLimit builds a DailyLimit. A limit above zero replaces the one of every kind.
 func NewDailyLimit(limit int) *DailyLimit {
+	values, compact := dailyValues, dailyCompactValues
 	if limit > 0 {
-		return &DailyLimit{newValueCap(limit), newValueCap(limit)}
+		values, compact = limit, limit
 	}
-	return &DailyLimit{newValueCap(dailyValues), newValueCap(dailyCompactValues)}
+	// UTC+14 and UTC-11 can have current dates two days apart.
+	return &DailyLimit{newValueCap(values, 2), newValueCap(compact, 2)}
 }
 
 // Admit returns value, or OtherValue once the site has used up its limit for the day.
@@ -41,14 +43,15 @@ type capKey struct {
 // valueCap bounds distinct dimension values per site, local day and kind in
 // process memory. The closer makes the closed day exact (top 200 by sessions).
 type valueCap struct {
-	mu     sync.Mutex
-	limit  int
-	newest int32
-	seen   map[capKey]map[string]struct{}
+	mu       sync.Mutex
+	limit    int
+	newest   int32
+	lookback int32
+	seen     map[capKey]map[string]struct{}
 }
 
-func newValueCap(limit int) *valueCap {
-	return &valueCap{limit: limit, seen: make(map[capKey]map[string]struct{})}
+func newValueCap(limit int, lookback int32) *valueCap {
+	return &valueCap{limit: limit, lookback: lookback, seen: make(map[capKey]map[string]struct{})}
 }
 
 // Admit returns value, or OtherValue once limit other values were admitted.
@@ -64,12 +67,12 @@ func (c *valueCap) Admit(site int32, localDay time.Time, kind Kind, value string
 	if len(c.seen) == 0 || day > c.newest {
 		c.newest = day
 		for key := range c.seen {
-			if key.day < day-1 {
+			if key.day < day-c.lookback {
 				delete(c.seen, key)
 			}
 		}
 	}
-	if day < c.newest-1 {
+	if day < c.newest-c.lookback {
 		return value
 	}
 	key := capKey{site: site, day: day, kind: kind}

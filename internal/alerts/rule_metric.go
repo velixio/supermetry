@@ -242,6 +242,7 @@ func (e *RuleEvaluator) evalMetric(ctx context.Context, alert Alert, site sites.
 	}
 	switch {
 	case cur.NotifiedAt == nil:
+		cur.Severity, cur.Threshold = severity, thresholdFor(m, severity)
 		return []Candidate{e.openCandidate(b, cur)}, nil
 	case severity == severityCritical && cur.Severity == severityWarning:
 		return []Candidate{e.escalateCandidate(b, cur)}, nil

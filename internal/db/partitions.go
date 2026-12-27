@@ -579,7 +579,7 @@ ORDER BY leaf.relname`, table)
 		if err != nil {
 			return nil, fmt.Errorf("partition %s: %w", name, err)
 		}
-		from, to, err := parseRangeBound(*rangeBound)
+		from, to, err := ParseRangeBound(*rangeBound)
 		if err != nil {
 			return nil, fmt.Errorf("partition %s: %w", name, err)
 		}
@@ -600,7 +600,8 @@ func parseRetentionClass(bound string) (RetentionClass, error) {
 	return 0, fmt.Errorf("unrecognized retention bound %q", bound)
 }
 
-func parseRangeBound(bound string) (time.Time, time.Time, error) {
+// ParseRangeBound reads a range partition bound rendered by pg_get_expr in ISO date style.
+func ParseRangeBound(bound string) (time.Time, time.Time, error) {
 	matches := rangeBoundPattern.FindStringSubmatch(bound)
 	if len(matches) != 3 {
 		return time.Time{}, time.Time{}, fmt.Errorf("unrecognized range bound %q", bound)

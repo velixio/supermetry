@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,34 +143,59 @@ func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site r
 		}
 		total += row.bytes
 	}
+	rows, err = applyQuota(ctx, pool, store, site, now, rows, total)
+	if err != nil {
+		return err
+	}
+	return errors.Join(mergeErr, garbageCollectCSS(ctx, store, site.id, rows, localday.Start(oldest, site.location)))
+}
+
+type replayDeleter interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func applyQuota(ctx context.Context, pool replayDeleter, store BlobStore, site retentionSite, now time.Time, rows []retainedReplay, total int64) ([]retainedReplay, error) {
 	quota := site.settings.QuotaBytes.V
+	if total <= quota {
+		return rows, nil
+	}
+	// Older servers could leave several index entries for the same file.
+	active := make(map[string]bool)
+	idleBefore := now.Add(-replayRetentionIdleTimeout)
+	for _, row := range rows {
+		if row.lastSeen.After(idleBefore) {
+			active[row.blobKey] = true
+		}
+	}
+
+	kept := rows[:0]
 	for total > quota && len(rows) != 0 {
 		end := dayGroupEnd(rows, 0)
-		if end < len(rows) {
-			dayBytes := replayBytes(rows[:end])
-			if err := deleteReplayDay(ctx, pool, store, site.id, rows[0].day); err != nil {
-				return err
+		day := rows[:end]
+		rows = rows[end:]
+		if len(rows) != 0 && !slices.ContainsFunc(day, func(row retainedReplay) bool { return active[row.blobKey] }) {
+			if err := deleteReplayDay(ctx, pool, store, site.id, day[0].day); err != nil {
+				return nil, err
 			}
-			total -= dayBytes
-			rows = rows[end:]
+			total -= replayBytes(day)
 			continue
 		}
-		idleBefore := now.Add(-replayRetentionIdleTimeout)
-		kept := rows[:0]
-		for _, row := range rows {
-			if total > quota && !row.lastSeen.After(idleBefore) {
+		for _, row := range day {
+			if total > quota && !active[row.blobKey] {
 				if err := deleteReplaySession(ctx, pool, store, site.id, row); err != nil {
-					return err
+					return nil, err
 				}
 				total -= row.bytes
 				continue
 			}
 			kept = append(kept, row)
 		}
-		rows = kept
-		break
 	}
-	return errors.Join(mergeErr, garbageCollectCSS(ctx, store, site.id, rows, localday.Start(oldest, site.location)))
+	if total > quota {
+		slog.WarnContext(ctx, "replay quota temporarily exceeded because only active recordings remain",
+			"site_id", site.id, "bytes", total, "quota_bytes", quota)
+	}
+	return append(kept, rows...), nil
 }
 
 // logRetention writes one line per site per run, with counts only. An
@@ -346,7 +372,7 @@ func deleteOrphanedProfileReplays(ctx context.Context, pool *pgxpool.Pool, store
 	return kept, nil
 }
 
-func deleteReplayDay(ctx context.Context, pool *pgxpool.Pool, store BlobStore, siteID int32, day time.Time) error {
+func deleteReplayDay(ctx context.Context, pool replayDeleter, store BlobStore, siteID int32, day time.Time) error {
 	prefix := "replay/" + strconv.FormatInt(int64(siteID), 10) + "/" + day.Format(time.DateOnly) + "/"
 	if _, err := store.DeletePrefix(ctx, prefix); err != nil {
 		return fmt.Errorf("delete replay day %s for site %d: %w", day.Format(time.DateOnly), siteID, err)
@@ -357,7 +383,7 @@ func deleteReplayDay(ctx context.Context, pool *pgxpool.Pool, store BlobStore, s
 	return nil
 }
 
-func deleteReplaySession(ctx context.Context, pool *pgxpool.Pool, store BlobStore, siteID int32, row retainedReplay) error {
+func deleteReplaySession(ctx context.Context, pool replayDeleter, store BlobStore, siteID int32, row retainedReplay) error {
 	if _, err := store.Delete(ctx, row.blobKey); err != nil {
 		return fmt.Errorf("delete a recording for site %d: %w", siteID, kindError{err})
 	}
