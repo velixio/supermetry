@@ -36,7 +36,7 @@ What is imported, per day: visitors, visits, pageviews, bounces and visit durati
 
 Good to know:
 
-- **No double counting.** On any day that already has live Supermetry data, live data wins. If two imports cover the same day, the newest one wins for that whole day.
+- **No double counting.** In reports and [ZIP exports](../export-format.md#imported-history), live Supermetry data wins for the whole day. If two imports cover the same day, the most recently completed import wins for that whole day.
 - **Large sites.** One upload can be up to 512 MB with up to 2,000,000 session-days. To go further, split the export by date (for example one file per year), and split on whole days in the site's time zone. Because the newest import wins per day, a day split across two files would keep only the second half.
 - **Undo.** Each import in the history can be removed; live data is never touched.
 - **Not carried over:** event properties (`event_data`), UTM breakdowns, regions and cities, revenue, and goal, funnel or report definitions.

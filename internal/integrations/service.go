@@ -348,7 +348,8 @@ func (s *Service) Callback(ctx context.Context, p authz.Principal, providerID, c
 		if err := tx.QueryRow(ctx, `insert into integration_connections(org_id,site_id,provider,property,status,credentials,connected_by,backfill_from,next_attempt_at)
 			values ($1,$2,$3,$4,'active',$5,$6,$7,$8)
 			on conflict (site_id,provider) do update set property=excluded.property,status='active',credentials=excluded.credentials,connected_by=excluded.connected_by,
-				backfill_from=excluded.backfill_from,last_error='',failure_count=0,next_attempt_at=excluded.next_attempt_at,updated_at=excluded.next_attempt_at
+				backfill_from=excluded.backfill_from,last_error='',failure_count=0,next_attempt_at=excluded.next_attempt_at,
+				updated_at=greatest(excluded.next_attempt_at,integration_connections.updated_at+interval '1 microsecond')
 			returning id`, p.OrgID, siteID, provName, property, sealed, p.UserID, from, now).Scan(&id); err != nil {
 			return fmt.Errorf("save connection: %w", err)
 		}
@@ -410,7 +411,8 @@ func (s *Service) Backfill(ctx context.Context, p authz.Principal, siteID int32,
 	now := s.now().UTC()
 	return s.store.Tx(ctx, func(tx pgx.Tx) error {
 		var id int64
-		err := tx.QueryRow(ctx, `update integration_connections set backfill_from=$4,synced_through=null,next_attempt_at=$5,updated_at=$5
+		err := tx.QueryRow(ctx, `update integration_connections set backfill_from=$4,synced_through=null,next_attempt_at=$5,
+			updated_at=greatest($5,updated_at+interval '1 microsecond')
 			where site_id=$1 and provider=$2 and org_id=$3 and status='active' returning id`, siteID, providerID, p.OrgID, dateOnly(now).AddDate(0, 0, -days), now).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -505,7 +507,9 @@ type dueConnection struct {
 	credentials   []byte
 	syncedThrough *time.Time
 	backfillFrom  time.Time
-	failures      int
+	// A backfill can reset the same date range, even within one clock tick.
+	generation time.Time
+	failures   int
 }
 
 // siteActive is true while neither the project s nor its organization o is deleted.
@@ -518,7 +522,7 @@ var errSiteDeleted = errors.New("the project is deleted")
 // Sync imports every due connection, except those of deleted projects. Failures are
 // recorded on the connection (with backoff) and never abort the run.
 func (s *Service) Sync(ctx context.Context) error {
-	rows, err := s.store.Pool.Query(ctx, `select c.id,c.site_id,c.provider,c.property,c.credentials,c.synced_through,c.backfill_from,c.failure_count
+	rows, err := s.store.Pool.Query(ctx, `select c.id,c.site_id,c.provider,c.property,c.credentials,c.synced_through,c.backfill_from,c.updated_at,c.failure_count
 		from integration_connections c join sites s on s.id=c.site_id join orgs o on o.id=s.org_id
 		where c.status='active' and c.next_attempt_at<=$1 and `+siteActive+` order by c.next_attempt_at limit $2`, s.now(), connectionsBatch)
 	if err != nil {
@@ -527,7 +531,7 @@ func (s *Service) Sync(ctx context.Context) error {
 	var due []dueConnection
 	for rows.Next() {
 		var c dueConnection
-		if err := rows.Scan(&c.id, &c.siteID, &c.provider, &c.property, &c.credentials, &c.syncedThrough, &c.backfillFrom, &c.failures); err != nil {
+		if err := rows.Scan(&c.id, &c.siteID, &c.provider, &c.property, &c.credentials, &c.syncedThrough, &c.backfillFrom, &c.generation, &c.failures); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan due connection: %w", err)
 		}
@@ -560,7 +564,7 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 	// The connections before this one can have taken a while.
 	var active bool
 	if err := s.store.Pool.QueryRow(ctx, `select exists(select 1 from integration_connections c join sites s on s.id=c.site_id join orgs o on o.id=s.org_id
-		where c.id=$1 and `+siteActive+`)`, c.id).Scan(&active); err != nil || !active {
+		where c.id=$1 and c.updated_at=$2 and `+siteActive+`)`, c.id, c.generation).Scan(&active); err != nil || !active {
 		if err != nil {
 			slog.WarnContext(ctx, "check project before integration sync failed", "connection_id", c.id)
 		}
@@ -582,8 +586,12 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 			s.recordFailure(ctx, c, err)
 			return
 		}
-		if _, err := s.store.Pool.Exec(ctx, `update integration_connections set credentials=$2,updated_at=now() where id=$1`, c.id, sealed); err != nil {
+		tag, err := s.store.Pool.Exec(ctx, `update integration_connections set credentials=$2 where id=$1 and updated_at=$3`, c.id, sealed, c.generation)
+		if err != nil {
 			slog.WarnContext(ctx, "save refreshed integration credentials failed", "connection_id", c.id)
+			return
+		}
+		if tag.RowsAffected() == 0 {
 			return
 		}
 	}
@@ -606,7 +614,7 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 		}
 		if err := s.replaceDay(ctx, c, day, rows); err != nil {
 			if errors.Is(err, ErrNotFound) || errors.Is(err, errSiteDeleted) {
-				return // disconnected or deleted while syncing
+				return // disconnected, deleted or superseded while syncing
 			}
 			s.recordFailure(ctx, c, err)
 			return
@@ -616,7 +624,8 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 	if end.Before(target) {
 		next = now // more backfill windows remain
 	}
-	if _, err := s.store.Pool.Exec(ctx, `update integration_connections set last_sync_at=$2,last_error='',failure_count=0,next_attempt_at=$3,updated_at=$2 where id=$1`, c.id, now, next); err != nil {
+	if _, err := s.store.Pool.Exec(ctx, `update integration_connections set last_sync_at=$2,last_error='',failure_count=0,next_attempt_at=$3,
+		updated_at=greatest($2,updated_at+interval '1 microsecond') where id=$1 and updated_at=$4`, c.id, now, next, c.generation); err != nil {
 		slog.WarnContext(ctx, "record integration sync failed", "connection_id", c.id)
 	}
 }
@@ -676,10 +685,10 @@ func truncateBytes(value string, limit int) string {
 func (s *Service) replaceDay(ctx context.Context, c dueConnection, day time.Time, rows []Row) error {
 	merged := normalize(day, rows)
 	return s.store.Tx(ctx, func(tx pgx.Tx) error {
-		// Locking the connection serialises with Disconnect: once it is gone
-		// nothing may be written back.
+		// Hold the generation check through the cursor update so a backfill
+		// either takes effect afterwards or stops this run here.
 		var id int64
-		if err := tx.QueryRow(ctx, `select id from integration_connections where id=$1 for share`, c.id).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `select id from integration_connections where id=$1 and updated_at=$2 for update`, c.id, c.generation).Scan(&id); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -723,7 +732,8 @@ func (s *Service) recordFailure(ctx context.Context, c dueConnection, cause erro
 	}
 	now := s.now().UTC()
 	if kind == KindAuth {
-		_, err := s.store.Pool.Exec(ctx, `update integration_connections set status='reauth',last_error=$2,updated_at=$3 where id=$1`, c.id, message, now)
+		_, err := s.store.Pool.Exec(ctx, `update integration_connections set status='reauth',last_error=$2,
+			updated_at=greatest($3,updated_at+interval '1 microsecond') where id=$1 and updated_at=$4`, c.id, message, now, c.generation)
 		if err != nil {
 			slog.WarnContext(ctx, "record integration auth failure failed", "connection_id", c.id)
 		}
@@ -736,7 +746,8 @@ func (s *Service) recordFailure(ctx context.Context, c dueConnection, cause erro
 	}
 	delay = min(delay, maxBackoff)
 	slog.WarnContext(ctx, "integration sync failed", "connection_id", c.id, "provider", c.provider, "failures", failures, "reason", message)
-	if _, err := s.store.Pool.Exec(ctx, `update integration_connections set failure_count=$2,last_error=$3,next_attempt_at=$4,updated_at=$5 where id=$1`, c.id, failures, message, now.Add(delay), now); err != nil {
+	if _, err := s.store.Pool.Exec(ctx, `update integration_connections set failure_count=$2,last_error=$3,next_attempt_at=$4,
+		updated_at=greatest($5,updated_at+interval '1 microsecond') where id=$1 and updated_at=$6`, c.id, failures, message, now.Add(delay), now, c.generation); err != nil {
 		slog.WarnContext(ctx, "record integration failure failed", "connection_id", c.id)
 	}
 }

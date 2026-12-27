@@ -67,7 +67,7 @@ const dimensionColumns = "day:date value:string visitors:integer visits:integer 
 // schema update.
 func Tables() []Table {
 	t := []Table{{
-		File: "daily_totals.csv", Description: "Site totals per day, native rollups plus imported history before the first native day.",
+		File: "daily_totals.csv", Description: "Site totals per day. Days without live data use the newest completed import.",
 		Columns: cols("day:date visitors:integer visits:integer pageviews:integer bounces:integer visit_duration_s:integer"),
 	}}
 	for _, d := range dimensions[:4] {
@@ -80,7 +80,7 @@ func Tables() []Table {
 		t = append(t, Table{File: d.file, Description: "Per-day breakdown by " + strings.TrimSuffix(d.file, ".csv") + ".", Columns: cols(dimensionColumns)})
 	}
 	t = append(t, Table{
-		File: "custom_events.csv", Description: "Custom events per day, with properties and revenue.",
+		File: "custom_events.csv", Description: "Custom events per day. Imported rows contain only the day, event name and count.",
 		Columns: cols("day:date event:string page:string props:json events:integer revenue_micros:integer? revenue_currency:string?"),
 	})
 	return append(t, appTables()...)

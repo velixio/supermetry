@@ -2533,6 +2533,7 @@
   "mainLinks.pixelNote": "Clientes de e-mail distorcem as contagens. Trate as impressões como uma tendência.",
   "mainRevenue.title": "Receita por detalhamento",
   "mainRevenue.description": "Pedidos e receita por uma dimensão, com atribuição opcional.",
+  "mainRevenue.filterScope": "Os filtros se aplicam aos pedidos. A contagem inclui todos os visitantes diários do período. A atribuição por primeiro ou último clique pode associar pedidos a visitas que não correspondem aos filtros.",
   "mainRevenue.breakdown": "Detalhar por",
   "mainRevenue.attribution": "Atribuição",
   "mainRevenue.lookback": "Dias de retrospectiva",

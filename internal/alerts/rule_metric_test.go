@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/sites"
 	"supermetry/internal/spans"
 )
 
@@ -356,5 +357,48 @@ func TestListIncidentsPagesNewestFirst(t *testing.T) {
 	other.OrgID++
 	if _, err := f.service.ListIncidents(ctx, other, f.siteID, alert.ID, 10, 0); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("other org err = %v, want not found", err)
+	}
+}
+
+type pendingMetric struct {
+	RuleRepository
+	incident Incident
+}
+
+func (p *pendingMetric) OpenIncidents(context.Context, int64) ([]Incident, error) {
+	return []Incident{p.incident}, nil
+}
+
+func (p *pendingMetric) UpdateIncident(_ context.Context, i Incident) error {
+	p.incident = i
+	return nil
+}
+
+func TestFirstMetricNoticeUsesCurrentSeverity(t *testing.T) {
+	m := MetricTrigger{Name: MetricErrorCount, Op: "above", Warning: f64(8), Critical: 15, WindowMinutes: 30}
+	alert := Alert{Rule: &Rule{Trigger: Trigger{Type: TriggerMetric, Metric: &m}}}
+	p := &pendingMetric{incident: Incident{GroupKey: "site", Severity: severityWarning, Threshold: 8, LastValue: 12, PeakValue: 12}}
+	e := RuleEvaluator{rules: p, metrics: &fakeMetrics{errors: 20}, app: &fakeAppSource{}}
+	now := time.Now()
+	for i := range 3 {
+		cs, err := e.evalMetric(t.Context(), alert, sites.Site{}, now.Add(time.Duration(i)*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 { // still silenced
+			continue
+		}
+		if i == 2 {
+			if len(cs) != 0 {
+				t.Fatal("unexpected escalation after critical notice")
+			}
+			continue
+		}
+		if len(cs) != 1 || cs[0].Notification.Rule.Severity != severityCritical || cs[0].Notification.Threshold != 15 {
+			t.Fatalf("want one critical notice at 15, got %+v", cs)
+		}
+		if err := cs[0].Done(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

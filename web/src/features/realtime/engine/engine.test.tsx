@@ -14,7 +14,7 @@ globalThis.fetch = (...args) => server.fetch(...args)
 
 import { resetAfterLogin } from '@/lib/session-lifecycle'
 import { useLiveState, useLiveStream, type LiveScope } from '../liveConnection'
-import { liveSummaryKey } from '../liveSummaryKey'
+import { liveSummaryKey, pollSummary } from '../liveSummaryKey'
 import { realtimePageKey } from '../realtimePageKey'
 import { useLiveSummary } from '../useLiveSummary'
 import { useRealtimePage } from '../useRealtimePage'
@@ -77,6 +77,59 @@ describe('live stream in the dashboard', () => {
     expect(view.result.current.state).toBe('live')
     return view
   }
+
+  it.each([
+    ['frame', 1, 4],
+    ['frame', -1, 9],
+    ['summary', 1, 4],
+    ['summary', -1, 9],
+  ] as const)('uses server time when the %s arrives first and the frame is offset by %i ms', async (first, offset, expected) => {
+    const at = Date.now()
+    let answer = () => {}
+    get.mockImplementation((path: string) => path.endsWith('summary')
+      ? new Promise((resolve) => {
+        answer = () => resolve({
+          data: { active_visitors: 9, visitors_last_30m: 9 },
+          response: new Response(null, { headers: { 'X-Realtime-At': new Date(at).toISOString() } }),
+        })
+      })
+      : Promise.resolve({ data: page(), response: { status: 200 } }))
+    const { result, unmount } = setup()
+    await wait(10)
+    const frame = () => send('snapshot', snapshot(7, 4), new Date(at + offset).toISOString())
+    if (first === 'frame') await frame()
+    answer()
+    await wait(10)
+    if (first === 'summary') await frame()
+    expect(result.current.summary).toEqual({ active_visitors: expected, visitors_last_30m: expected })
+    unmount()
+  })
+
+  it('follows a server clock that was set back', async () => {
+    const at = Date.now()
+    const client = new QueryClient()
+    const answer = (ms: number, visitors: number) => pollSummary(client, 1, { active_visitors: visitors, visitors_last_30m: visitors },
+      new Response(null, { headers: { 'X-Realtime-At': new Date(ms).toISOString() } }), performance.now())
+    client.setQueryData(liveSummaryKey(1), answer(at, 9))
+    expect(answer(at - 1_000, 4).active_visitors).toBe(9)
+    expect(answer(at - 3_600_000, 4).active_visitors).toBe(4)
+  })
+
+  it('keeps the newer summary when the full page also supplies counts', async () => {
+    get.mockImplementation(async (path: string) => {
+      const summary = path.endsWith('summary')
+      const at = new Date(Date.now() - (summary ? 0 : 100)).toISOString()
+      if (!summary) await new Promise((resolve) => setTimeout(resolve, 5))
+      return {
+        data: summary ? { active_visitors: 9, visitors_last_30m: 12 } : page(),
+        response: new Response(null, { headers: { 'X-Realtime-At': at } }),
+      }
+    })
+    const { result, unmount } = setup()
+    await wait(10)
+    expect(result.current.summary).toEqual({ active_visitors: 9, visitors_last_30m: 12 })
+    unmount()
+  })
 
   it('shows a frame in both queries and stops their timers', async () => {
     const { result, unmount } = await live()

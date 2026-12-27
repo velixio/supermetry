@@ -278,7 +278,7 @@ func (w *Writer) convert(batch []Point) []Point {
 				if p.Sum != nil {
 					sum = *p.Sum
 				}
-				dc, ds, db, ok := w.delta.Histogram(key, p.Start, *p.Count, sum, p.Buckets)
+				dc, ds, db, ok := w.delta.Histogram(key, p.Start, p.TS, *p.Count, sum, p.Buckets)
 				if !ok {
 					continue
 				}
@@ -289,7 +289,7 @@ func (w *Writer) convert(batch []Point) []Point {
 				// Min and max describe the cumulative window, not the interval.
 				p.Min, p.Max = nil, nil
 			case p.Value != nil:
-				d, ok := w.delta.Counter(key, p.Start, *p.Value)
+				d, ok := w.delta.Counter(key, p.Start, p.TS, *p.Value)
 				if !ok {
 					continue
 				}

@@ -328,3 +328,38 @@ func TestSilenceServiceRules(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMaintenanceAcrossThreeLocalDates(t *testing.T) {
+	s := maintenance("Europe/Berlin", "23:30", 1440, 6)
+	if !s.ActiveAt(at(t, "2027-03-29T00:10:00+02:00")) || s.ActiveAt(at(t, "2027-03-29T00:30:00+02:00")) {
+		t.Fatal("Saturday's window should last until Monday 00:30 exclusive")
+	}
+}
+
+func TestSilencedWarningBecomesCritical(t *testing.T) {
+	f := newRuleFixture(t)
+	start := f.now.Add(time.Minute)
+	end := start.Add(10 * time.Minute)
+	if _, err := f.service.CreateSilence(t.Context(), f.principal, f.siteID, SilenceInput{Kind: SilenceKindSilence, StartsAt: &start, EndsAt: &end}); err != nil {
+		t.Fatal(err)
+	}
+	f.metricRule(t, MetricTrigger{Name: MetricErrorCount, Op: "above", Warning: f64(8), Critical: 15, WindowMinutes: 30})
+	src := &fakeMetrics{}
+	for _, minutes := range []int{1, 5, 10, 11} {
+		f.now = start.Add(time.Duration(minutes) * time.Minute)
+		src.errors = 20
+		if minutes == 1 {
+			src.errors = 12
+		}
+		if err := f.silenceEval(src).Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if minutes < 10 {
+			if f.deliverer.calls != 0 {
+				t.Fatal("sent during silence")
+			}
+		} else if len(f.deliverer.notifications) != 1 || f.lastRule(t).Severity != severityCritical || f.deliverer.notifications[0].Threshold != 15 {
+			t.Fatalf("minute %d: want only one critical notice at 15, got %+v", minutes, f.deliverer.notifications)
+		}
+	}
+}

@@ -16,6 +16,18 @@ Which files appear depends on the site kind: web sites get the daily totals,
 breakdown and custom-event files; app sites add the `app_*`, `metric_*` and
 `logs.csv` files and an `app_attachments/` directory of raw attachment bytes.
 
+### Imported history
+
+ZIP exports follow the same rules as reports. Live Supermetry data takes
+precedence for the whole day. For each day without live data, the most recently
+completed import covering that day supplies both totals and breakdowns.
+If that import lacks a breakdown, the export leaves it out for that day.
+
+`pages.csv` contains only pages. Imported custom events appear in
+`custom_events.csv` with the day, event name and count. Imports keep only
+daily counts by event name, so `page`, `revenue_micros` and
+`revenue_currency` are empty and `props` is `{}` for these rows.
+
 ### manifest.json
 
 The last entry of every archive is `manifest.json`:

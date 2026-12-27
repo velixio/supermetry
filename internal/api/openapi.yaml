@@ -1951,6 +1951,8 @@ paths:
         response envelope. Invalid origin or protocol headers, rate limits,
         and service availability use RFC 9457 problem details. JSON-RPC
         notifications and response-only messages are acknowledged with 202.
+        get_timeseries requests up to 366 daily rows. If a query has more
+        rows, an additional text item flags the omission.
       parameters:
         - name: MCP-Protocol-Version
           in: header
@@ -2361,6 +2363,8 @@ paths:
         '200':
           description: Realtime analytics
           headers:
+            X-Realtime-At:
+              $ref: '#/components/headers/RealtimeAt'
             RateLimit-Limit:
               $ref: '#/components/headers/RateLimitLimit'
             RateLimit-Remaining:
@@ -2391,6 +2395,8 @@ paths:
         '200':
           description: Live visitor summary
           headers:
+            X-Realtime-At:
+              $ref: '#/components/headers/RealtimeAt'
             RateLimit-Limit:
               $ref: '#/components/headers/RateLimitLimit'
             RateLimit-Remaining:
@@ -4932,9 +4938,11 @@ paths:
         a source or campaign never take credit, and an order with no qualifying visit is reported under the empty key (direct). Orders in more than one
         currency are refused. Computed from retained raw events and sessions, capped at 20,000 orders (`truncated`). Send `Accept: text/csv` to export,
         which needs the `data:export` scope. An export without `limit` has every row.
-        When the period has more than 20,000 orders, the export covers only the first 20,000 and has the header
+        Filters select orders before attribution and CSV export. Daily visitor counts and earlier visits used for click attribution are unfiltered.
+        When more than 20,000 orders match, the export covers only the first 20,000 and has the header
         `X-Supermetry-Order-Limit` with that number.
       parameters:
+        - $ref: '#/components/parameters/Filters'
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
         - { name: to, in: query, required: true, schema: { type: string, format: date } }
         - { name: breakdown, in: query, required: true, schema: { type: string, enum: [country, region, source, campaign, page, product] } }
@@ -4959,8 +4967,9 @@ paths:
     get:
       operationId: listRevenueCustomers
       summary: Identified customers by revenue
-      description: Available only in identified mode with profiles enabled and gated by the `profiles:read` scope, because external ids can be personal data.
+      description: Filters select orders before grouping by customer. Available only in identified mode with profiles enabled and gated by the `profiles:read` scope, because external ids can be personal data.
       parameters:
+        - $ref: '#/components/parameters/Filters'
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
         - { name: to, in: query, required: true, schema: { type: string, format: date } }
         - { name: search, in: query, schema: { type: string, maxLength: 100 } }
@@ -5458,7 +5467,7 @@ paths:
       summary: Re-import the last days in bounded windows
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/IntegrationBackfillRequest' } } } }
       responses:
-        '202': { description: Backfill scheduled. }
+        '202': { description: Backfill scheduled for the next sync even if a sync is in progress. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -5546,7 +5555,11 @@ paths:
         Stripe calls this URL; it is not meant for other clients. The body (at
         most 256 KiB) must carry a valid `Stripe-Signature` made with the
         site's signing secret. Unknown endpoints and bad signatures both
-        answer 400.
+        answer 400. Revenue deliveries also require a Stripe creation time
+        within the last 30 days, allowing up to five minutes of clock skew
+        into the future. Older deliveries cannot be checked for duplicates
+        and receive 400. Revenue and its delivery ID commit together before
+        acknowledgement.
       parameters:
         - { name: Stripe-Signature, in: header, required: true, schema: { type: string, maxLength: 4096 } }
       requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
@@ -5557,6 +5570,11 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '413': { description: Body larger than 256 KiB. }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '500':
+          description: Delivery processing failed. Stripe should retry.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '503': { description: The event writer is saturated; Stripe retries the delivery. }
   /api/public/v1/attribution:
     options:
@@ -5835,6 +5853,11 @@ components:
         type: string
         example: eyJ2IjoxLCJrIjpbNDJdfQ
   headers:
+    RealtimeAt:
+      description: Server time of the visitor counts, comparable with at in realtime stream frames.
+      schema:
+        type: string
+        format: date-time
     RateLimitLimit:
       description: Maximum tokens in this process-local API bucket; multi-process deployments enforce one bucket per process.
       schema:
@@ -10526,6 +10549,7 @@ components:
       required: [ingest_rate, drops_503, bots_filtered, queue_depth, close_lag_seconds, duplicates, late_drops, clock_skew_clamps, failed_profile_erasures, failed_app_user_erasures, rollup_backfill, site_drops, instance_scope, writer_problem]
       properties:
         ingest_rate:
+          description: Events accepted by this server in the last minute divided by 60, including during startup.
           type: number
           format: double
         drops_503:
@@ -10535,9 +10559,11 @@ components:
           type: integer
           format: int64
         queue_depth:
+          description: Event queue slots in use on this server, including reservations, writes in progress and retries.
           type: integer
           format: int64
         close_lag_seconds:
+          description: Seconds since the earliest outstanding day close was due on this server, or zero when caught up.
           type: number
           format: double
         duplicates:

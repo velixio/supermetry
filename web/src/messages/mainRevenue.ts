@@ -3,6 +3,7 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 export const mainRevenue = {
   title: 'Revenue by breakdown',
   description: 'Orders and revenue by one dimension, optionally attributed.',
+  filterScope: 'Filters apply to orders. The visitor count includes all daily visitors in the period. First and last click can credit visits outside the filters.',
   breakdown: 'Break down by',
   attribution: 'Attribution',
   lookback: 'Lookback days',

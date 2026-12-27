@@ -41,7 +41,9 @@ In React, an error boundary keeps the errors it catches to itself. To report the
 use `Sentry.ErrorBoundary`, or from React 19 on pass `Sentry.reactErrorHandler()` as
 `onCaughtError`, `onUncaughtError` and `onRecoverableError` to `createRoot`.
 
-**These SDKs send sessions only when `release` is set. Without it, and with an SDK that sends no sessions, crash-free rates fall back to error events.**
+**These SDKs send sessions only when `release` is set. Without it, and with an SDK that sends no sessions, the Releases page falls back to error events for crash-free rates.**
+
+For each session ID in a project, Supermetry keeps the first stored start time and the most severe status it receives. If a device clock runs fast, a later crash report still counts against the same session. Use a new ID for each session.
 
 The Releases page shows adoption, crash-free sessions and users and session counts per release. Click a release to see its daily crash-free sessions, the session status split (healthy, errored, abnormal, crashed) and handled versus unhandled errors. Abnormal sessions (ANR, app hang) are not counted as crashes. Releases without tracked sessions are marked "from error events".
 
@@ -511,11 +513,15 @@ App projects notify you through **alert rules** under Settings, Alerts. A rule i
 - **Metric**: error count, crash-free sessions, crash-free users, transaction count, transaction failure rate, or transaction duration p50, p75, p95 and p99 crosses a threshold, either a static value or a percent change against the same window a day or a week earlier. A warning level and a resolve level are optional. Crash-free and transaction metrics read whole closed hours (windows of 60 to 1,440 minutes in steps of 60) and need a minimum sample, so a quiet hour does not fire. A percent change with no baseline never fires.
 - **Cron monitor**: a monitor misses its check-in, reports an error or runs past its maximum runtime. See [Cron monitors](#cron-monitors).
 
+Crash-free session alerts count both individual sessions and the session totals sent by server SDKs. Crash-free user alerts count distinct installs from individual sessions only. Both alerts include abnormal sessions in the sample and count only sessions marked `crashed` as crashes. Without enough session data, they skip evaluation even when the Releases page shows a rate from error events.
+
 Metric and monitor rules open an **incident** when the condition starts and resolve it when it ends; the notice says which. Restarting the server never repeats a notice.
 
 ### Filters
 
 Environment, release, platform, level and issue kind (and, for issue and event triggers, tags and owner). A filter with no values matches everything.
+
+For cron monitors, a release filter checks the check-in that starts the outage. A missed run has no release, so it cannot match a specific release. If the rule reported the outage and recovery notices are enabled, it still reports recovery even if the release changes or is missing.
 
 ### Actions
 
@@ -538,7 +544,9 @@ Titles come from your app's events. Webhook bodies carry them unchanged, so esca
 
 ### Silences and maintenance windows
 
-Settings, Silences mutes rules, one rule or all of them, for a one-off period or on a weekly schedule in a time zone (for example Sundays 02:00 for two hours, Europe/Berlin; the window keeps its length across a clock change). A muted notice is recorded in the delivery history as **Suppressed** and is never sent later. An incident still open when a silence ends is announced once; one that opens and resolves inside a silence sends nothing.
+In Settings, Silences, mute one rule or all rules for a one-off period or on a weekly schedule in a time zone. A weekly window lasts the specified number of elapsed minutes. For example, in `Europe/Berlin`, a 1,440-minute window starting Saturday at 23:30 before the spring clock change ends Monday at 00:30.
+
+Muted notices appear in delivery history as **Suppressed**. A metric incident that still crosses a firing threshold when the silence ends is announced at its current severity and threshold. An incident that opens and resolves during the silence sends nothing. Muted cron failures are never sent later.
 
 ### Alert history
 
@@ -570,6 +578,8 @@ sentry_sdk.init(dsn="https://<key>@<your-host>/<project>")
 def nightly_export():
     ...
 ```
+
+In a crontab, either day of the month or day of the week can match when neither field starts with `*`. If either starts with `*`, both must match, including any steps. For example, `0 9 */2 * *` runs at 09:00 on odd days of the month. With `0 9 */2 * mon`, it runs only on Mondays that fall on odd dates.
 
 A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. When the database could not be used for a while, received check-ins are stored first, for up to two minutes, and only then missed ones are reported. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
 
@@ -819,6 +829,9 @@ A project's pages, its export and the suspect commits always use one release for
 In the dashboard:
 
 - **Releases** lists every release with adoption and crash-free rates. Click a release for its page: adoption and crash-free sessions per day, its deploys, the issues first seen in it and the issues that regressed in it, and its commit count. Tick two releases and choose **Compare selected** to see them side by side with the change in crash-free sessions and users (in percentage points) and the issues that appear only in the second.
+- On a release page, choose another release to open it or **All releases** to return to the list. Both choices keep the period and other filters.
+- **Regressed issues** counts an issue once per release where the activity history records that it reopened. Later events from another release and resolving the issue again leave that history in place.
+- With an environment selected, the rollout chart only shows days with sessions for that release in that environment. Clear the environment filter to include older daily totals that combine all environments.
 - **Deploy markers** appear as dashed lines on the overview chart and on a release's rollout chart, placed on the day of the deploy in the project's time zone. A deploy that names no project applies to the projects of its release.
 - An issue's page shows the release it was **introduced in** and, when that release has commits, up to three **suspect commits** that changed a file on the stack.
 

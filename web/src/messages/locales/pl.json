@@ -2533,6 +2533,7 @@
   "mainLinks.pixelNote": "Klienci poczty zniekształcają liczby. Traktuj wyświetlenia jako trend.",
   "mainRevenue.title": "Przychody według podziału",
   "mainRevenue.description": "Zamówienia i przychody według jednego wymiaru, opcjonalnie z atrybucją.",
+  "mainRevenue.filterScope": "Filtry dotyczą zamówień. Liczba odwiedzających obejmuje wszystkich odwiedzających z każdego dnia wybranego okresu. Przy pierwszym i ostatnim kliknięciu zamówienia można przypisać także do wizyt niespełniających warunków filtrów.",
   "mainRevenue.breakdown": "Podziel według",
   "mainRevenue.attribution": "Atrybucja",
   "mainRevenue.lookback": "Dni wstecz",

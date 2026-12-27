@@ -68,8 +68,9 @@ Version 4 of `sentry-cli` is the same program as the npm package `sentry`. Its n
 names are `sentry sourcemap inject ./dist` and
 `sentry sourcemap upload --release <release> ./dist`. The names above still work.
 
-Debug IDs match a frame to its map exactly. Without them, Supermetry falls back to
-the release and the file URL. Keep `release` in `Sentry.init` identical to the
+Supermetry first tries the debug IDs of images whose full URL matches the
+frame. If none yields a map, it tries images with the same path, then falls
+back to the release and file URL. Keep `release` in `Sentry.init` identical to the
 release you upload, and at most 200 characters long (200 bytes, so fewer with accents or non-Latin letters). A map helps only events that arrive
 after the upload.
 

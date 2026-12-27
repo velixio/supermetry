@@ -28,17 +28,23 @@ process.on("uncaughtException", async (err) => {
 });
 ```
 
-`captureCrash({ errorType, exitReason, signal, exitCode, frames, tags })` sends `kind: "crash"`, level `fatal`. `captureEvent(kind, fields)` sends `install_failed`, `incompatibility`, `operation_failed`, `hang` and the other kinds. `track(name, props?)` records a custom product event and `screen(name, props?)` a screen view, for the app's product analytics (active users, funnels, retention). Both need `installId`, queue and batch like every other report, never send a user id, and ignore a name the server would reject: event names are 1 to 64 characters of letters, digits and `_ . : $ - ` and space, and must not start with `$`; props are strings (up to 20 keys, values up to 200 bytes, no `$` keys). `setEnabled(bool)`, `flush(timeoutMs?)` and `shutdown()` finish the API. `createClient(options)` gives an independent instance.
+`captureCrash({ errorType, exitReason, signal, exitCode, frames, tags })` sends `kind: "crash"`, level `fatal`. `captureEvent(kind, fields)` sends `install_failed`, `incompatibility`, `operation_failed`, `hang` and the other kinds. `track(name, props?)` records a custom product event and `screen(name, props?)` a screen view, for the app's product analytics (active users, funnels, retention). Both need `installId`, queue and batch like every other report, never send a user id, and ignore a name the server would reject: event names are 1 to 64 characters of letters, digits and `_ . : $ - ` and space, and must not start with `$`; props are strings (up to 20 keys, values up to 200 bytes, no `$` keys). `setEnabled(bool)`, `flush(timeoutMs?)` and `shutdown(timeoutMs?)` finish the API. `createClient(options)` gives an independent instance.
 
 Options: `maxQueue` (100), `flushIntervalMs` (5000, `0` disables the timer), `maxAgeDays` (7, older events are discarded unsent), `inApp(path)` (first-party filter; the default drops `node_modules` and `node:` internals), `onDrop(events, reason)`, `osVersion`, `deviceClass`, `transport`, `storage`.
 
 ## Delivery
 
+Call `startSession()` after enabling tracking. Calls while disabled have no effect. The first enabled call queues one session report. Tags with NaN or infinite values are omitted.
+
+Both `flush` and `shutdown` take a total time budget in milliseconds (default 10 seconds), including any upload already in progress and retries. A slow request may finish after the call returns. Use storage to keep pending reports across process exits.
+
 Events queue in memory (oldest dropped first when full) and go out in batches of at most 20 events and 16 KB, with header `X-Supermetry-Key` and body `{"site": appId, "events": [...]}`. Each event has a random 32-hex `id`, reused on retry so the server can drop duplicates. Network errors, 429 and 5xx retry with exponential backoff (1 s, doubling, capped at 5 min, with jitter). 400 and 401 drop the batch and call `onDrop`. The User-Agent is `supermetry-js/<version>` where the runtime lets you set it.
 
 ## Surviving restarts (optional)
 
-Pass a `storage` adapter with `load()` and `save(events)`. Electron main-process example, using a JSON file in the user data folder:
+Pass a `storage` adapter with `load()` and `save(events)`. The client merges saved reports with startup captures before writing and runs asynchronous saves in order. Shutdown uses the remaining time to retry a failed periodic upload and send newly queued reports.
+
+Electron main-process example, using a JSON file in the user data folder:
 
 ```ts
 import { app } from "electron";

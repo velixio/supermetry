@@ -8,11 +8,25 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
+- Crash-free session and user alerts no longer count abnormal sessions as crashes. Existing alerts may fire less often.
 - App Monitoring: merging into an issue with a very large number of events takes about half the time.
 - Servers with many projects use less memory while idle, especially when projects share a time zone.
 
 ### Fixed
 
+- Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
+- The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
+- App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.
+- Release charts show only sessions from the selected environment.
+- Switching releases opens the selected release and keeps the period and filters. Choosing All releases returns to the list.
+- ZIP exports now use the newest completed import for each day without live data, just like reports.
+- ZIP exports now list imported custom events in `custom_events.csv` and keep them out of `pages.csv`.
+- Delayed counter and histogram readings no longer cause spikes in App Monitoring metrics.
+- A fast device clock no longer makes one crashed session count as two sessions.
+- JavaScript stack traces now use the exact bundle URL first when several debug images share a path.
+- Live reports now use the deepest scroll on each pageview, so hiding and reopening a tab no longer changes the average when the day closes.
+- Timed funnels now work with event property filters.
+- Revenue filters now apply to the breakdown, its CSV export and the customer list.
 - The general script `/js/script.js` works again with `data-manual`, `data-consent` and `data-before-send`. Before, it recorded nothing with these options; the script with your project's ID in its address was not affected. Calls made while the script loads its full version are kept.
 - Supermetry now starts with a tracker at the site root, such as `/tracker.js`, and serves project scripts there.
 - Installation examples now use your custom tracker and event paths for frameworks, server-side events and first-party proxies.
@@ -23,6 +37,28 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The System and System update pages now tell you when they cannot compare your build with the latest release.
 - If the setup check fails, you can retry with the same link.
 - New Docker installs with nginx or Caddy on the host now count visitors from different networks separately and use their own addresses for country lookup. Existing installs can follow the [reverse proxy guide](deploy/README.md#reverse-proxy).
+- Cron monitors honor steps such as `*/2` in day fields and skip incorrect due dates saved before the update.
+- Cron monitor rules respect release filters and still send recovery notices when the release changes.
+- The first metric alert after maintenance shows the current severity and threshold.
+- Full-day maintenance windows now last the full 24 hours when clocks move forward.
+
+- The Projects page counts each website visitor once per local day, even before the day ends.
+- The Docker backup instructions stop if the backup fails, so an old archive cannot pass for a new one.
+- The Helm chart and upgrade example now use Supermetry 0.2.2.
+- React Native now retries offline events automatically on launch and keeps them saved until delivery or permanent rejection.
+- The TypeScript kit preserves saved crashes during startup and retries failed background uploads during shutdown.
+- Python and TypeScript now count sessions started after consent and ignore invalid numeric tags without losing reports.
+- Python, TypeScript and Ruby now respect the time you give them to finish sending reports.
+- Recordings that continue past midnight now stay intact when the project exceeds its storage quota.
+- If cleanup stops after detaching an expired database partition, a later run can finish removing it.
+- Stripe retries no longer restore payments covered by a data purge, profile erasure or project deletion.
+- Stripe saves payments before confirming delivery, so a restart cannot lose an acknowledged payment. Revenue events older than 30 days are rejected to prevent double counting.
+- MCP returns up to 366 days of daily data and flags query results that leave out rows.
+- Search Console now honours backfill requests made during a sync.
+- Daily limits on distinct values now hold even when two projects are two calendar dates apart.
+- Data health shows the average number of events accepted per second over the last minute. It returns to zero after a minute without traffic.
+- Data health and `/metrics` now show queued events during retries and how late day closes are. Metrics also show how long the last successful event write and day close took.
+
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)

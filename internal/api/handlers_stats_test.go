@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -857,6 +858,11 @@ func TestRealtimeSummaryMatchesFullRealtimeWithoutDatabaseAccess(t *testing.T) {
 	if fullBody.ActiveVisitors != 1 || fullBody.VisitorsLast30m != 2 {
 		t.Fatalf("full realtime counters=%+v, want 1 active and 2 in 30m", fullBody)
 	}
+	for _, response := range []*httptest.ResponseRecorder{full, summary} {
+		if got := response.Header().Get("X-Realtime-At"); got != now.Format(time.RFC3339Nano) {
+			t.Errorf("X-Realtime-At = %q, want snapshot time %v", got, now)
+		}
+	}
 	if got := summary.Header().Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("Cache-Control=%q, want no-store", got)
 	}
@@ -1171,4 +1177,37 @@ func (queryFunc) Journey(context.Context, api.JourneyRequest) (api.JourneyRespon
 
 func (queryFunc) Retention(context.Context, api.RetentionRequest) (api.RetentionResponse, error) {
 	return api.RetentionResponse{}, nil
+}
+
+func TestDataHealthMinuteRate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		router := identifiedRouter(api.Deps{Config: config.Config{AdminAPIKey: "test-key"}, PrivateAuth: api.StaticKey("test-key")})
+		check := func(want float64) {
+			t.Helper()
+			req := httptest.NewRequest(http.MethodGet, "/api/private/health", nil)
+			req.Header.Set("Authorization", "Bearer test-key")
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+			var body api.DataHealthResponse
+			if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &body) != nil {
+				t.Fatal(res.Body.String())
+			}
+			if body.IngestRate != want {
+				t.Errorf("rate = %v, want %v", body.IngestRate, want)
+			}
+		}
+		before := health.IngestAccepted.Load()
+		health.IngestAccepted.Add(90)
+		check(1.5)
+		time.Sleep(59 * time.Second)
+		health.IngestAccepted.Add(30)
+		check(2)
+		time.Sleep(time.Second)
+		check(0.5)
+		time.Sleep(time.Minute)
+		check(0)
+		if health.IngestAccepted.Load() != before+120 {
+			t.Fatal("accepted total changed after expiry")
+		}
+	})
 }

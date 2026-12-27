@@ -2,7 +2,7 @@
   "$id": "https://supermetry.com/schemas/export/v1/daily_totals.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Site totals per day, native rollups plus imported history before the first native day.",
+  "description": "Site totals per day. Days without live data use the newest completed import.",
   "properties": {
     "bounces": {
       "type": "integer"

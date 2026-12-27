@@ -48,7 +48,7 @@ func (g *Gauge) Observe(value float64) { g.Store(value) }
 func (g *Gauge) Load() float64 { return math.Float64frombits(g.bits.Load()) }
 
 var (
-	IngestAccepted           Counter
+	IngestAccepted           acceptedCounter
 	WriterPoisonDropped      Counter
 	WriterQueueFullDropped   Counter
 	WriterShutdownAbandoned  Counter
@@ -109,9 +109,9 @@ var (
 	RealtimeFramesDropped Counter
 	RealtimeTickSeconds   Gauge
 
-	WriterQueueDepth               Gauge
+	WriterQueueDepth               queueDepth
 	CopySeconds                    Gauge
-	CloseLagSeconds                Gauge
+	CloseLagSeconds                closeLag
 	CloseDurationSeconds           Gauge
 	GeoIPUpdateLastSuccessUnix     Gauge
 	GeoIPUpdateFailures            Counter

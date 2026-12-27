@@ -61,9 +61,12 @@ retention).
 
 **Metrics** in the sidebar charts any metric your app sends: pick a metric, an
 aggregation, up to two group-by attributes and filters. Gauges, sums and
-histograms are supported. Cumulative counters and histograms are turned into
-deltas on arrival, so a restart of your app or of Supermetry never shows as a
-spike. Summaries and exponential histograms are counted and dropped.
+histograms are supported. For cumulative counters and histograms, Supermetry uses
+the first reading of each series as a baseline, including after a server restart.
+It records the change between readings and ignores readings older than the
+latest one it has seen for that series. A newer reading with a different start
+time or a lower counter or histogram count starts a new total.
+Summaries and exponential histograms are counted and dropped.
 
 ## Limits
 
@@ -88,9 +91,15 @@ quotas under **Settings, App**; `0` for a quota means unlimited.
 ## Retention
 
 Raw logs are kept 7 days by default (1 to 30, per project). Raw metric points
-are kept 14 days and hourly metric rollups 90 days. Data is removed by dropping
-whole daily partitions, and queries hide anything older than the project's own
+are kept 14 days and hourly metric rollups 90 days. Cleanup removes whole days of raw data and
+whole months of hourly rollups. Queries hide data older than the project's own
 retention even when the partition still exists.
+
+Before detaching an expired partition, Supermetry marks it with a table comment.
+If the database refuses the comment, the partition stays attached and cleanup
+reports an error. After an interruption, cleanup can remove a marked table that
+is still detached in the same schema and still within the expired range. It
+leaves unmarked tables in place and logs their names once per server process.
 
 ## What is scrubbed
 

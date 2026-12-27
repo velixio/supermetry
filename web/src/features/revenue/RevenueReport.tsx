@@ -211,7 +211,7 @@ export function RevenueReport(props: RevenueReportProps) {
       <Breakdown title={pagesReportRevenue.breakdown.channel} dimension="channel" query={channel} currency={props.currency} />
       <Breakdown title={pagesReportRevenue.breakdown.campaign} dimension="utm_campaign" query={campaign} currency={props.currency} />
     </div>
-    {props.orgId ? <RevenueBreakdown siteId={props.siteId} orgId={props.orgId} currency={props.currency} timezone={props.timezone} from={props.dateRange.from} to={props.dateRange.to} /> : null}
+    {props.orgId ? <RevenueBreakdown filters={props.filters} siteId={props.siteId} orgId={props.orgId} currency={props.currency} timezone={props.timezone} from={props.dateRange.from} to={props.dateRange.to} /> : null}
     </>}
   </PageContainer>
 }

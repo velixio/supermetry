@@ -2533,6 +2533,7 @@
   "mainLinks.pixelNote": "E-mailclients vertekenen de aantallen. Beschouw weergaven als een trend.",
   "mainRevenue.title": "Omzet per uitsplitsing",
   "mainRevenue.description": "Bestellingen en omzet per dimensie, eventueel toegeschreven.",
+  "mainRevenue.filterScope": "De filters gelden voor bestellingen. Het aantal bezoekers omvat alle dagelijkse bezoekers in de periode. Bij de eerste en laatste klik kunnen bestellingen worden toegeschreven aan bezoeken die buiten de filters vallen.",
   "mainRevenue.breakdown": "Uitsplitsen per",
   "mainRevenue.attribution": "Attributie",
   "mainRevenue.lookback": "Terugkijkdagen",

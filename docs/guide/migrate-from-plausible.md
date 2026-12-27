@@ -16,7 +16,7 @@ What is imported, per day: visitors, visits, pageviews, bounces and visit durati
 
 Good to know:
 
-- **No double counting.** On any day that already has live Supermetry data, live data wins. If two imports cover the same day, the newest wins. You can run the new script and the old one side by side, then import a fresh export afterwards.
+- **No double counting.** In reports and [ZIP exports](../export-format.md#imported-history), live Supermetry data wins for the whole day. If two imports cover the same day, the most recently completed import wins. You can run the new script and the old one side by side, then import a fresh export afterwards.
 - **Undo.** Each import in the history can be removed; live data is never touched.
 - **Limits.** 512 MB per upload, 2,000,000 distinct day and value keys per import.
 - **Not carried over:** custom event properties, revenue amounts, UTM medium and campaign breakdowns, and goal and funnel definitions. The source breakdown uses Plausible's source, falling back to `utm_source` and then the referrer.

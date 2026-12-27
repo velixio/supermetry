@@ -238,3 +238,41 @@ func TestSessionNotifiesAfterStorage(t *testing.T) {
 		t.Fatal("missing session or notification", stored)
 	}
 }
+
+func TestMergeSessionCrossesClockSkewBoundary(t *testing.T) {
+	init, crash := upd("ok", 0), upd("crashed", 1)
+	init.Init = true
+	crash.Started = init.Started.Add(10 * time.Minute)
+	got := merge([]Update{init, crash})
+	if len(got) != 1 || !got[0].Started.Equal(init.Started) || got[0].Status != "crashed" {
+		t.Fatalf("want one crashed session at %v, got %+v", init.Started, got)
+	}
+}
+
+func TestConcurrentWritersKeepOneSessionStart(t *testing.T) {
+	pool := fixture(t)
+	init, crash := upd("ok", 3), upd("crashed", 1)
+	crash.Started = init.Started.Add(10 * time.Minute)
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for _, u := range []Update{init, crash} {
+		w := NewWriter(pool, WriterConfig{}, nil)
+		defer w.Close()
+		if err := w.ensurePartitions(t.Context(), []Update{u}); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			<-start
+			done <- w.upsert(t.Context(), []Update{u})
+		}()
+	}
+	close(start)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if r := rows(t, pool); r.N != 1 || r.Status != "crashed" || r.Errors != 3 {
+		t.Fatalf("%+v", r)
+	}
+}

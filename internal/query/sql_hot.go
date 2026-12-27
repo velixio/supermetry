@@ -41,8 +41,9 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 		ctes = append(ctes, cutSessionsSQL(builder, siteArg, part))
 		from = "cut_sessions s"
 	}
-	pageAlias := ""
-	if pageDimension || len(pageFilters) > 0 {
+	byPage := pageDimension || len(pageFilters) > 0
+	scroll := containsMetric(req.Metrics, string(ScrollDepth))
+	if byPage || scroll {
 		conditions, err := filterConditions(builder, pageFilters, func(string) (string, *dict.Kind, error) {
 			return "pe.path_id", dictionaryKind(dict.Path), nil
 		})
@@ -55,44 +56,69 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 			selectPath = "pe.path_id, "
 			group += ", pe.path_id"
 		}
+		startArg, endArg := hotEventRangeArgs(builder, part)
+		source := "events pe where pe.site_id=" + siteArg + " and " + builder.inClasses("pe") + " and pe.ts>=" + startArg + " and pe.ts<" + endArg
+		pageFilter := " filter (where pe.kind=0)"
+		engagementFilter := " filter (where pe.kind=2)"
+		engagedFilter := "pe.kind=2 and pe.engagement_ms>0"
+		scrollSum, scrollN := "0::int8", "0::int8"
+		if scroll {
+			// Match the closer's page boundaries before filtering paths, including tied timestamps.
+			ctes = append(ctes, `page_reports as (
+  select pe.site_id, pe.session_id, pe.kind, pe.path_id, pe.engagement_ms, pe.scroll_pct,
+         count(*) filter (where pe.kind=0) over (
+           partition by pe.site_id, pe.session_id order by pe.ts, pe.kind, pe.path_id rows unbounded preceding
+         ) as page
+  from `+source+` and pe.kind in (0,2)
+), page_depths as (
+  select site_id, session_id, max(path_id) filter (where kind=0) as path_id,
+         sum(engagement_ms) filter (where kind=2) as engagement_ms,
+         max(scroll_pct) filter (where kind=2) as scroll_pct
+  from page_reports
+  where page>0
+  group by site_id, session_id, page
+)`)
+			source = "page_depths pe where true"
+			pageFilter = ""
+			engagementFilter = ""
+			engagedFilter = "pe.engagement_ms>0"
+			scrollSum = "coalesce(sum(pe.scroll_pct) filter (where pe.scroll_pct>0),0)::int8"
+			scrollN = "count(*) filter (where pe.scroll_pct>0)::int8"
+		}
 		engagement, engagedN := "0::int8", "0::int8"
 		if containsMetric(req.Metrics, string(EngagementTime)) || containsMetric(req.Metrics, string(TimeOnPage)) {
-			engagement = "coalesce(sum(pe.engagement_ms) filter (where pe.kind=2),0)::int8"
+			engagement = "coalesce(sum(pe.engagement_ms)" + engagementFilter + ",0)::int8"
 		}
 		if containsMetric(req.Metrics, string(TimeOnPage)) {
-			engagedN = "case when count(*) filter (where pe.kind=2 and pe.engagement_ms>0)>0 then 1 else 0 end::int8"
-		}
-		scrollSum, scrollN := "0::int8", "0::int8"
-		if containsMetric(req.Metrics, string(ScrollDepth)) {
-			scrollSum = "coalesce(sum(pe.scroll_pct) filter (where pe.kind=2 and pe.scroll_pct>0),0)::int8"
-			scrollN = "count(*) filter (where pe.kind=2 and pe.scroll_pct>0)::int8"
+			engagedN = "case when count(*) filter (where " + engagedFilter + ")>0 then 1 else 0 end::int8"
 		}
 		pathIDs := "null::int4[]"
-		if !pageDimension && containsMetric(req.Metrics, string(ExitRate)) {
-			pathIDs = "array_agg(distinct pe.path_id) filter (where pe.kind=0)"
+		if byPage && !pageDimension && containsMetric(req.Metrics, string(ExitRate)) {
+			pathIDs = "array_agg(distinct pe.path_id)" + pageFilter
 		}
-		startArg, endArg := hotEventRangeArgs(builder, part)
 		ctes = append(ctes, `page_event_stats as (
   select pe.site_id, pe.session_id, `+selectPath+`
-         count(*) filter (where pe.kind=0)::int8 as pageviews,
+         count(*)`+pageFilter+`::int8 as pageviews,
          `+engagement+` as engagement_ms,
          `+engagedN+` as engaged_n,
          `+scrollSum+` as scroll_sum,
          `+scrollN+` as scroll_n,
          `+pathIDs+` as path_ids
-  from events pe
-  where pe.site_id=`+siteArg+` and `+builder.inClasses("pe")+` and pe.ts>=`+startArg+` and pe.ts<`+endArg+andSQL(conditions)+`
+  from `+source+andSQL(conditions)+`
   group by `+group+`
-  having count(*) filter (where pe.kind=0)>0
+  having count(*)`+pageFilter+`>0
 )`)
-		from += " join page_event_stats pm on pm.site_id=s.site_id and pm.session_id=s.session_id"
-		pageAlias = "pm"
+		join := " join "
+		if !byPage {
+			join = " left join "
+		}
+		from += join + "page_event_stats pm on pm.site_id=s.site_id and pm.session_id=s.session_id"
 	}
 
 	resolver := func(dimension string) (string, *dict.Kind, error) {
 		switch dimension {
 		case "page", "path":
-			if pageAlias == "" {
+			if !byPage {
 				return "", nil, fmt.Errorf("page dimension requires event rows")
 			}
 			return "pm.path_id", dictionaryKind(dict.Path), nil
@@ -179,42 +205,35 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 	engagedN := "0::int8"
 	scrollSum := "0::int8"
 	scrollN := "0::int8"
-	if pageAlias == "" && (containsMetric(req.Metrics, string(TimeOnPage)) || containsMetric(req.Metrics, string(ScrollDepth))) {
+	if scroll {
+		scrollSum = "coalesce(pm.scroll_sum,0)"
+		scrollN = "coalesce(pm.scroll_n,0)"
+	}
+	if byPage || scroll {
+		engagedN = "coalesce(sum(pm.engaged_n),0)::int8"
+	} else if containsMetric(req.Metrics, string(TimeOnPage)) {
 		startArg, endArg := hotEventRangeArgs(builder, part)
-		engagedExpr, scrollSumExpr, scrollNExpr := "0::int8", "0::int8", "0::int8"
-		if containsMetric(req.Metrics, string(TimeOnPage)) {
-			engagedExpr = "case when count(*) filter (where es.kind=2 and es.engagement_ms>0)>0 then 1 else 0 end::int8"
-		}
-		if containsMetric(req.Metrics, string(ScrollDepth)) {
-			scrollSumExpr = "coalesce(sum(es.scroll_pct) filter (where es.kind=2 and es.scroll_pct>0),0)::int8"
-			scrollNExpr = "count(*) filter (where es.kind=2 and es.scroll_pct>0)::int8"
-		}
 		ctes = append(ctes, `event_session_stats as (
-  select es.site_id, es.session_id, `+engagedExpr+` as engaged_n,
-         `+scrollSumExpr+` as scroll_sum, `+scrollNExpr+` as scroll_n
+  select es.site_id, es.session_id,
+         case when count(*) filter (where es.engagement_ms>0)>0 then 1 else 0 end::int8 as engaged_n
   from events es
   where es.site_id=`+siteArg+` and `+builder.inClasses("es")+` and es.ts>=`+startArg+` and es.ts<`+endArg+` and es.kind=2
   group by es.site_id, es.session_id
 )`)
 		from += " left join event_session_stats es on es.site_id=s.site_id and es.session_id=s.session_id"
 		engagedN = "coalesce(sum(es.engaged_n),0)::int8"
-		scrollSum = "coalesce(es.scroll_sum,0)"
-		scrollN = "coalesce(es.scroll_n,0)"
 	}
-	if pageAlias != "" {
-		pageviews = pageAlias + ".pageviews"
-		engagement = pageAlias + ".engagement_ms"
-		exits = "count(*) filter (where s.exit_path=" + pageAlias + ".path_id)::int8"
+	if byPage {
+		pageviews = "pm.pageviews"
+		engagement = "pm.engagement_ms"
+		exits = "count(*) filter (where s.exit_path=pm.path_id)::int8"
 		if !pageDimension {
 			// No page grouping: a session exits "on the filtered pages" when its
 			// exit page is one of the pages that matched the filter.
-			exits = "count(*) filter (where s.exit_path=any(" + pageAlias + ".path_ids))::int8"
+			exits = "count(*) filter (where s.exit_path=any(pm.path_ids))::int8"
 		}
-		engagedN = "coalesce(sum(" + pageAlias + ".engaged_n),0)::int8"
-		scrollSum = pageAlias + ".scroll_sum"
-		scrollN = pageAlias + ".scroll_n"
 	}
-	if pageAlias == "" && containsAny(req.Dimensions, "entry") {
+	if !byPage && containsAny(req.Dimensions, "entry") {
 		exits = "count(*) filter (where s.exit_path=s.entry_path)::int8"
 	}
 	converted := "0::int8"
@@ -258,10 +277,9 @@ func hotEventRangeArgs(builder *sqlBuilder, part Part) (string, string) {
 	return builder.arg(start), builder.arg(end)
 }
 
-func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
-	builder := &sqlBuilder{classes: req.classes}
+func hotCustomResolver(builder *sqlBuilder, req Normalized) dimensionResolver {
 	baseResolver := customResolver("e", builder)
-	resolver := func(dimension string) (string, *dict.Kind, error) {
+	return func(dimension string) (string, *dict.Kind, error) {
 		switch dimension {
 		case "browser_version":
 			return "s.browser_ver_id", dictionaryKind(dict.BrowserVersion), nil
@@ -290,6 +308,19 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 			return baseResolver(dimension)
 		}
 	}
+}
+
+// hotCustomSessionJoin adds the visits to a query on "events e" that needs them.
+func hotCustomSessionJoin(builder *sqlBuilder, req Normalized) string {
+	if customQueryNeedsSession(req) {
+		return " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id and " + builder.inClasses("s")
+	}
+	return ""
+}
+
+func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
+	builder := &sqlBuilder{classes: req.classes}
+	resolver := hotCustomResolver(builder, req)
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)
 	if err != nil {
 		return "", nil, err
@@ -311,10 +342,7 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 		"least(coalesce(sum(e.revenue_micros),0),9223372036854775807)::int8",
 		"count(*) filter (where e.revenue_micros>0)::int8",
 	}
-	from := "events e"
-	if customQueryNeedsSession(req) {
-		from += " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id and " + builder.inClasses("s")
-	}
+	from := "events e" + hotCustomSessionJoin(builder, req)
 	if containsDimension(req.Dimensions, "goal") {
 		join, err := goalRowsJoin(builder, req, "e")
 		if err != nil {

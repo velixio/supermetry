@@ -2533,6 +2533,7 @@
   "mainLinks.pixelNote": "이메일 클라이언트는 집계를 왜곡합니다. 노출은 추세로만 보세요.",
   "mainRevenue.title": "세부 기준별 매출",
   "mainRevenue.description": "하나의 차원별 주문과 매출이며, 기여도를 선택할 수 있습니다.",
+  "mainRevenue.filterScope": "필터는 주문에 적용됩니다. 방문자 수에는 해당 기간의 일별 방문자가 모두 포함됩니다. 첫 클릭과 마지막 클릭 방식에서는 필터 조건에 맞지 않는 방문에도 주문이 귀속될 수 있습니다.",
   "mainRevenue.breakdown": "세부 기준",
   "mainRevenue.attribution": "기여도",
   "mainRevenue.lookback": "조회 기간(일)",

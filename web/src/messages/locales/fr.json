@@ -2533,6 +2533,7 @@
   "mainLinks.pixelNote": "Les clients de messagerie faussent les chiffres. Considérez les impressions comme une tendance.",
   "mainRevenue.title": "Revenus par répartition",
   "mainRevenue.description": "Commandes et revenus selon une dimension, avec attribution facultative.",
+  "mainRevenue.filterScope": "Les filtres s’appliquent aux commandes. Le décompte inclut tous les visiteurs quotidiens de la période. L’attribution au premier ou au dernier clic peut retenir des visites qui ne correspondent pas aux filtres.",
   "mainRevenue.breakdown": "Répartir par",
   "mainRevenue.attribution": "Attribution",
   "mainRevenue.lookback": "Jours de rétrospective",

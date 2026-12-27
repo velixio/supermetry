@@ -78,10 +78,10 @@ The id is valid for 24 hours and only on its site. It is `null` when the visitor
 |---|---|
 | `checkout.session.completed`, paid | `Stripe: Purchase` with the amount total |
 | `invoice.paid` for a renewal | `Stripe: Renewal` with the amount paid. The first invoice of a subscription is not counted again |
-| `charge.refunded` | Refund ledger, shown on the Stripe card (count and amount over 30 days) |
+| `charge.refunded` | Refund ledger, shown on the Stripe card under [Refunds](#refunds) |
 | `payment_intent.succeeded` | `Stripe: Payment`, only when enabled on the card and only for payments outside invoices |
 
-Revenue events are custom events with revenue, like `track("Purchase", {}, { revenue })`, so they appear in the revenue report, revenue goals, funnels and profiles. Each delivery is handled once: Stripe's retries and resends are recognised by event id.
+Revenue events are custom events with revenue, like `track("Purchase", {}, { revenue })`, so they appear in the revenue report, revenue goals, funnels and profiles. Supermetry saves the revenue and Stripe event ID together before acknowledging a payment. If the server stops during a delivery, Stripe can retry it without counting the payment twice. Supermetry keeps delivery IDs for 30 days and rejects revenue events created more than 30 days ago, even on first delivery.
 
 Amounts are converted from Stripe's minor units, including zero-decimal currencies (JPY, KRW and others: `500` is ¥500) and three-decimal currencies (KWD, BHD, JOD, OMR, TND).
 
@@ -89,9 +89,13 @@ Amounts are converted from Stripe's minor units, including zero-decimal currenci
 
 When a checkout is attributed, Supermetry remembers the source, medium, campaign, country and product for that Stripe customer (under a keyed hash of the customer id). Later renewals for the customer are recorded with the same channel, so subscription revenue keeps its original source. They count as revenue, not as new visits. The stored channel is deleted after 400 days without a payment, or when you disconnect.
 
+### Revenue filters
+
+In **Revenue**, filters select orders for the headline, trend, breakdown, CSV and customer list. For example, a Newsletter source filter includes only orders recorded with that source. First and last click can still credit a visit from another source. Revenue per visitor divides the filtered revenue by all daily visitors in the selected period.
+
 ### Refunds
 
-The revenue report shows gross revenue: refunds are not subtracted, because negative revenue would distort orders and average order value. The Stripe card lists refunds from the last 30 days.
+The revenue report shows gross revenue: refunds are not subtracted, because negative revenue would distort orders and average order value. The Stripe card counts charges whose latest recorded refund update falls within the last 30 days. It shows the cumulative amount refunded on those charges, including earlier partial refunds. For example, if you refunded €10 last month and another €5 today, the card shows €15 even when the first refund was more than 30 days ago.
 
 ### Payment intents
 
@@ -111,5 +115,5 @@ Select **Disconnect Stripe** on the card. Supermetry deletes the webhook endpoin
 
 - **"the site has no revenue currency"**: choose it in Settings → General.
 - **"payment in USD was not recorded: the site's revenue currency is EUR"**: Supermetry does not convert currencies.
-- **Stripe shows 400 responses**: the signing secret doesn't match the endpoint, or the server clock is off by more than 5 minutes.
+- **Stripe shows 400 responses**: check the signing secret and server clock. Revenue events also need a creation time no more than 30 days old or 5 minutes in the future.
 - **Purchases show as "Direct / none"**: the Checkout Session had no attribution id, the id was older than 24 hours, or the site doesn't keep profiles.

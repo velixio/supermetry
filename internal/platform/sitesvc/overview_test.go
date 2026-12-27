@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/db"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/session"
@@ -14,6 +16,18 @@ import (
 type overviewClock struct{ now time.Time }
 
 func (c overviewClock) Now() time.Time { return c.now }
+
+func insertOverviewVisits(t *testing.T, pool *pgxpool.Pool, site int32, class db.RetentionClass, at time.Time, n int64) {
+	t.Helper()
+	if err := db.EnsureClassPartitions(t.Context(), pool, class, at, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `
+insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,pageviews)
+select $1,$2,i,i,$3,$3,$4,1 from generate_series(1,$5::bigint) i`, site, class, at, at.Format(time.DateOnly), n); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestOverviewListsOnlyMembershipSitesWithTimezoneBucketsAndPagination(t *testing.T) {
 	pool, _ := testpg.New(t)
@@ -63,6 +77,14 @@ func TestOverviewListsOnlyMembershipSitesWithTimezoneBucketsAndPagination(t *tes
 	if _, err := pool.Exec(ctx, `insert into visitors_per_minute(site_id,minute,visitors,pageviews,events) values($1,$2,2,2,0),($1,$3,3,3,0),($4,$2,4,4,0),($5,$2,99,99,0)`, siteA, now.Add(-15*time.Minute), now.Add(-25*time.Hour), siteB, foreign); err != nil {
 		t.Fatal(err)
 	}
+	loc, err := time.LoadLocation("Asia/Kathmandu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertOverviewVisits(t, pool, siteA, db.Ret30, now.Add(-15*time.Minute).In(loc), 2)
+	insertOverviewVisits(t, pool, siteA, db.Ret30, now.Add(-25*time.Hour).In(loc), 3)
+	insertOverviewVisits(t, pool, siteB, db.Ret30, now.Add(-15*time.Minute), 4)
+	insertOverviewVisits(t, pool, foreign, db.Ret30, now.Add(-15*time.Minute), 99)
 	if _, err := pool.Exec(ctx, `insert into site_last_event(site_id,last_event_at) values($1,$2)`, siteA, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +158,7 @@ func TestOverviewAcceptsTimezoneNamesThePostgresBuildDoesNotKnow(t *testing.T) {
 	if _, err := pool.Exec(ctx, `insert into visitors_per_minute(site_id,minute,visitors,pageviews,events) values($1,$2,5,5,0)`, siteID, now.Add(-15*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
+	insertOverviewVisits(t, pool, siteID, db.Ret30, now.Add(-15*time.Minute), 5)
 	service := NewOverview(&store.Store{Pool: pool}, session.NewMemory(1, overviewClock{now}))
 	service.SetClock(func() time.Time { return now })
 

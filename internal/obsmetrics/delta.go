@@ -11,19 +11,20 @@ const (
 )
 
 type deltaEntry struct {
-	start   time.Time
-	seen    time.Time
-	value   float64
-	count   int64
-	sum     float64
-	buckets []int64
+	start    time.Time
+	observed time.Time
+	seen     time.Time
+	value    float64
+	count    int64
+	sum      float64
+	buckets  []int64
 }
 
 // DeltaCache remembers the last cumulative reading of each series so counters
 // and histograms can be stored as per-interval deltas. It is in memory only: a
 // first sighting (including the first after a server restart) is a baseline
 // and yields no delta, never the whole running total as a spike. Entries expire
-// after an hour without a point.
+// after an hour without an accepted point. Older observations are ignored.
 type DeltaCache struct {
 	mu      sync.Mutex
 	now     func() time.Time
@@ -72,15 +73,19 @@ func (c *DeltaCache) store(key []byte, e *deltaEntry, now time.Time) {
 
 // Counter converts a cumulative reading to a delta. A new start time or a
 // decrease is a reset: the delta is the new cumulative value.
-func (c *DeltaCache) Counter(key []byte, start time.Time, cumulative float64) (float64, bool) {
+func (c *DeltaCache) Counter(key []byte, start, observed time.Time, cumulative float64) (float64, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
 	prev := c.lookup(key, now)
 	if prev == nil {
-		c.store(key, &deltaEntry{start: start, seen: now, value: cumulative}, now)
+		c.store(key, &deltaEntry{start: start, observed: observed, seen: now, value: cumulative}, now)
 		return 0, false
 	}
+	if observed.Before(prev.observed) {
+		return 0, false
+	}
+	prev.observed = observed
 	delta := cumulative - prev.value
 	if !prev.start.Equal(start) || delta < 0 {
 		delta = cumulative
@@ -92,16 +97,20 @@ func (c *DeltaCache) Counter(key []byte, start time.Time, cumulative float64) (f
 // Histogram converts a cumulative histogram reading to a delta, with the same
 // first-sighting and reset rules as Counter. A change in bucket count is a
 // reset too.
-func (c *DeltaCache) Histogram(key []byte, start time.Time, count int64, sum float64, buckets []int64) (int64, float64, []int64, bool) {
+func (c *DeltaCache) Histogram(key []byte, start, observed time.Time, count int64, sum float64, buckets []int64) (int64, float64, []int64, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
 	prev := c.lookup(key, now)
-	keep := append([]int64(nil), buckets...)
-	if prev == nil {
-		c.store(key, &deltaEntry{start: start, seen: now, count: count, sum: sum, buckets: keep}, now)
+	if prev != nil && observed.Before(prev.observed) {
 		return 0, 0, nil, false
 	}
+	keep := append([]int64(nil), buckets...)
+	if prev == nil {
+		c.store(key, &deltaEntry{start: start, observed: observed, seen: now, count: count, sum: sum, buckets: keep}, now)
+		return 0, 0, nil, false
+	}
+	prev.observed = observed
 	reset := !prev.start.Equal(start) || count < prev.count || len(prev.buckets) != len(buckets)
 	if !reset {
 		for i := range buckets {

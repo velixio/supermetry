@@ -17,6 +17,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/csvsafe"
 	"supermetry/internal/dict"
+	"supermetry/internal/imports"
 	"supermetry/internal/privacy"
 )
 
@@ -84,7 +85,7 @@ type dimension struct {
 func kind(value dict.Kind) *dict.Kind { return &value }
 
 var dimensions = []dimension{
-	{file: "pages.csv", code: 1, kind: kind(dict.Path)},
+	{file: "pages.csv", code: imports.DimPage, kind: kind(dict.Path)},
 	{file: "entry_pages.csv", code: 7, kind: kind(dict.Path)},
 	{file: "exit_pages.csv", code: 8, kind: kind(dict.Path)},
 	{file: "sources.csv", code: 2, kind: kind(dict.Source)},
@@ -158,22 +159,16 @@ func (e *Exporter) finish(ctx context.Context, archive *archive, siteID int32, f
 	return archive.writeManifest(archive.manifest(e.clock(), site, from, to))
 }
 
+var chosenDaysSQL = imports.ChosenDaysSQL("$1", "$2", "$3", "true", "true")
+
 func (e *Exporter) writeDaily(ctx context.Context, archive *archive, siteID int32, from, to time.Time) error {
-	const query = `
-with first_native as (
-  select min(day) as first_day from (
-    select min(day) as day from day_close where site_id=$1 and status='done'
-    union all select min(day) from rollup_day where site_id=$1
-    union all select min(local_day) from sessions where site_id=$1
-    union all select min(local_day) from events where site_id=$1 and local_day is not null
-  ) native
-), combined as (
+	query := chosenDaysSQL + `, combined as (
   select day,visitors::bigint,visits::bigint,pageviews::bigint,bounces::bigint,(duration_ms/1000)::bigint duration_s
   from rollup_day where site_id=$1 and day between $2 and $3
   union all
   select day,visitors,visits,pageviews,bounces,visit_duration_s
-  from imported_day where site_id=$1 and day between $2 and $3
-    and day < coalesce((select first_day from first_native), 'infinity'::date)
+  from imported_day join chosen_import_days using(site_id,day,import_id)
+  where site_id=$1 and day between $2 and $3
 )
 select day::text,sum(visitors)::bigint,sum(visits)::bigint,sum(pageviews)::bigint,
        sum(bounces)::bigint,sum(duration_s)::bigint
@@ -192,29 +187,22 @@ else coalesce((select value from dict where kind=$5 and id=r.value_id),'') end`
 	if item.kind != nil {
 		kindID = int16(*item.kind)
 	}
-	query := fmt.Sprintf(`
-with first_native as (
-  select min(day) as first_day from (
-    select min(day) as day from day_close where site_id=$1 and status='done'
-    union all select min(day) from rollup_day where site_id=$1
-    union all select min(local_day) from sessions where site_id=$1
-    union all select min(local_day) from events where site_id=$1 and local_day is not null
-  ) native
-), combined as (
+	query := chosenDaysSQL + fmt.Sprintf(`, combined as (
  select r.day,%s value,r.visitors::bigint,r.visits::bigint,r.pageviews::bigint,r.bounces::bigint,
         (r.duration_ms/1000)::bigint duration_s,0::bigint events
  from rollup_day_dim r where r.site_id=$1 and r.day between $2 and $3 and r.dim=$4
  union all
  select i.day,i.value,i.visitors,i.visits,i.pageviews,i.bounces,i.visit_duration_s,i.events
- from imported_day_dim i where i.site_id=$1 and i.day between $2 and $3 and i.dim=$4
-   and i.day < coalesce((select first_day from first_native),'infinity'::date)
+ from imported_day_dim i join chosen_import_days using(site_id,day,import_id)
+ where i.site_id=$1 and i.day between $2 and $3 and i.dim=$4
+   and (i.dim<>$6 or left(i.value,char_length($7))<>$7)
 )
 select day::text,value,sum(visitors)::bigint,sum(visits)::bigint,sum(pageviews)::bigint,
        sum(bounces)::bigint,sum(duration_s)::bigint,sum(events)::bigint
 from combined group by day,value order by day,value`, value)
 	return e.writeRows(ctx, archive, item.file,
 		[]string{"day", "value", "visitors", "visits", "pageviews", "bounces", "visit_duration_s", "events"},
-		query, siteID, date(from), date(to), item.code, kindID)
+		query, siteID, date(from), date(to), item.code, kindID, imports.DimPage, imports.EventValuePrefix)
 }
 
 func (e *Exporter) writeAttribution(ctx context.Context, archive *archive, item attribution, siteID int32, from, to time.Time) error {
@@ -232,18 +220,22 @@ group by s.day,d.value order by s.day,d.value`, item.column, item.column)
 }
 
 func (e *Exporter) writeCustom(ctx context.Context, archive *archive, siteID int32, from, to time.Time) error {
-	const query = `
-select c.day::text,coalesce(n.value,''),coalesce(p.value,''),coalesce(c.props::text,'{}'),
+	query := chosenDaysSQL + `select c.day::text,coalesce(n.value,''),coalesce(p.value,''),coalesce(c.props::text,'{}'),
  count(*),least(sum(c.revenue_micros),9223372036854775807)::bigint,coalesce(c.revenue_currency::text,'')
 from custom_closed c
 left join dict n on n.kind=$4 and n.id=c.name_id
 left join dict p on p.kind=$5 and p.id=c.path_id
 where c.site_id=$1 and c.day between $2 and $3
 group by c.day,n.value,p.value,c.props,c.revenue_currency
-order by c.day,n.value,p.value,c.props::text`
+union all
+select i.day::text,substr(i.value,char_length($6)+1),'','{}',i.events,null,null
+from imported_day_dim i join chosen_import_days using(site_id,day,import_id)
+where i.site_id=$1 and i.day between $2 and $3 and i.dim=$7
+  and left(i.value,char_length($6))=$6
+order by 1,2,3,4`
 	return e.writeRows(ctx, archive, "custom_events.csv",
 		[]string{"day", "event", "page", "props", "events", "revenue_micros", "revenue_currency"}, query,
-		siteID, date(from), date(to), int16(dict.EventName), int16(dict.Path))
+		siteID, date(from), date(to), int16(dict.EventName), int16(dict.Path), imports.EventValuePrefix, imports.DimPage)
 }
 
 func (e *Exporter) writeRows(ctx context.Context, archive *archive, name string, header []string, query string, args ...any) error {

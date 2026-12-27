@@ -106,7 +106,7 @@ func TestIncompleteSiteExportBreaksOff(t *testing.T) {
 		} else {
 			var ended int
 			if err := pool.QueryRow(context.Background(), `select count(pg_terminate_backend(pid)) from pg_stat_activity
-				where datname=current_database() and pid<>pg_backend_pid() and state='active' and query like '%first_native%'`).Scan(&ended); err != nil || ended != 1 {
+				where datname=current_database() and pid<>pg_backend_pid() and state='active' and query like '%chosen_import_days%'`).Scan(&ended); err != nil || ended != 1 {
 				t.Fatalf("ended %d connections, error %v", ended, err)
 			}
 			rest, err := io.ReadAll(response.Body)

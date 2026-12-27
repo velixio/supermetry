@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
@@ -13,13 +13,14 @@ class LiveSummaryError extends Error {
   }
 }
 
-import { refusePoll, settlePoll, usePollingNeeded } from './liveConnection'
-import { liveSummaryKey } from './liveSummaryKey'
+import { refusePoll, usePollingNeeded } from './liveConnection'
+import { liveSummaryKey, pollSummary, type TimedSummary } from './liveSummaryKey'
 import { dataErrors } from '@/messages/dataErrors'
 
 export { liveSummaryKey }
 
 export function useLiveSummary(siteId: number) {
+  const client = useQueryClient()
   const polling = usePollingNeeded()
   const [visible, setVisible] = useState(() => !document.hidden)
 
@@ -29,7 +30,7 @@ export function useLiveSummary(siteId: number) {
     return () => document.removeEventListener('visibilitychange', onVisibilityChange)
   }, [])
 
-  return useQuery<LiveSummary, LiveSummaryError>({
+  return useQuery<TimedSummary, LiveSummaryError, LiveSummary>({
     queryKey: liveSummaryKey(siteId),
     queryFn: async () => {
       const requestedAt = performance.now()
@@ -44,8 +45,9 @@ export function useLiveSummary(siteId: number) {
       if (!result.data) {
         throw new LiveSummaryError(status, dataErrors.realtime.emptySummary)
       }
-      return settlePoll('summary', siteId, result.data, requestedAt)
+      return pollSummary(client, siteId, result.data, result.response, requestedAt)
     },
+    select: ({ active_visitors, visitors_last_30m }) => ({ active_visitors, visitors_last_30m }),
     staleTime: 15_000,
     refetchInterval: visible && polling ? 30_000 : false,
     refetchIntervalInBackground: false,

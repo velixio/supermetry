@@ -138,6 +138,7 @@ module Supermetry
     # Flushes queued events and stops the background thread. Later calls
     # are sent inline.
     def shutdown(timeout = 5)
+      deadline = timeout && monotonic + timeout
       drained = flush(timeout)
       worker = nil
       @mutex.synchronize do
@@ -146,7 +147,7 @@ module Supermetry
         @queue&.push(:stop) if worker&.alive?
         @worker = nil
       end
-      worker&.join(timeout)
+      worker&.join(deadline && [deadline - monotonic, 0].max)
       drained
     end
 

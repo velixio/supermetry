@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
+import { serializeFilters, type Filter } from '@/lib/search'
 import { readApiProblem } from '@/lib/apiProblem'
 
 export type RevenueReportData = components['schemas']['RevenueReport']
@@ -19,13 +20,14 @@ export type RevenueReportParams = {
   breakdown: RevenueBreakdownKey
   attribution: RevenueAttribution
   lookbackDays: number
+  filters?: Filter[]
   limit?: number
 }
 
 export const revenueReportKeys = {
   site: (siteId: number) => ['sites', siteId, 'revenue-report'] as const,
   report: (siteId: number, params: RevenueReportParams) => [...revenueReportKeys.site(siteId), 'report', params] as const,
-  customers: (siteId: number, from: string, to: string, search: string) => [...revenueReportKeys.site(siteId), 'customers', from, to, search] as const,
+  customers: (siteId: number, from: string, to: string, search: string, filters: Filter[]) => [...revenueReportKeys.site(siteId), 'customers', from, to, search, filters] as const,
 }
 
 export function clampLookback(value: number): number {
@@ -41,6 +43,7 @@ export function reportPath(siteId: number, params: RevenueReportParams): string 
     attribution: params.attribution,
     lookback_days: String(clampLookback(params.lookbackDays)),
   })
+  for (const filter of serializeFilters(params.filters ?? [])) search.append('filter', filter)
   if (params.limit) search.set('limit', String(params.limit))
   return `/api/private/sites/${siteId}/revenue/report?${search}`
 }
@@ -62,12 +65,13 @@ export function useRevenueBreakdown(siteId: number, orgId: number, params: Reven
   })
 }
 
-export function useRevenueCustomers(siteId: number, orgId: number, from: string, to: string, search: string, enabled: boolean) {
+export function useRevenueCustomers(siteId: number, orgId: number, from: string, to: string, search: string, enabled: boolean, filters: Filter[] = []) {
   const query = new URLSearchParams({ from, to, limit: '50' })
+  for (const filter of serializeFilters(filters)) query.append('filter', filter)
   if (search) query.set('search', search)
   return useQuery({
     enabled,
-    queryKey: revenueReportKeys.customers(siteId, from, to, search),
+    queryKey: revenueReportKeys.customers(siteId, from, to, search, filters),
     queryFn: async () => ((await (await revenueFetch(`/api/private/sites/${siteId}/revenue/customers?${query}`, orgId, 'application/json')).json()) as components['schemas']['RevenueCustomersResponse']).data,
     retry: false,
   })

@@ -49,7 +49,7 @@ ORDER BY child.relname`, table)
 		if bound == nil {
 			continue
 		}
-		from, to, err := parseRangeBound(*bound)
+		from, to, err := ParseRangeBound(*bound)
 		if err != nil {
 			return nil, fmt.Errorf("partition %s: %w", name, err)
 		}

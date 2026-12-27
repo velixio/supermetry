@@ -2533,6 +2533,7 @@
   "mainLinks.pixelNote": "Los clientes de correo sesgan el recuento. Tómalo como tendencia.",
   "mainRevenue.title": "Ingresos por desglose",
   "mainRevenue.description": "Pedidos e ingresos por una dimensión, con atribución opcional.",
+  "mainRevenue.filterScope": "Los filtros se aplican a los pedidos. El recuento incluye a todos los visitantes diarios del período. El primer y el último clic pueden atribuir pedidos a visitas que no coinciden con los filtros.",
   "mainRevenue.breakdown": "Desglosar por",
   "mainRevenue.attribution": "Atribución",
   "mainRevenue.lookback": "Días de retrospectiva",

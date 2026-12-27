@@ -16,6 +16,7 @@ Read your analytics, manage sites and send server-side events over HTTP.
 - **Filters:** `filter=dimension:operator:value1,value2`. Repeat the parameter for several filters (up to 10). A filter takes at most 50 values, and all `contains` and `starts_with` values in one request together are capped at 100. Requests over these limits get a 400 problem response. Operators are `is`, `is_not`, `contains` and `starts_with`. Use `GET /sites/{site_id}/suggestions` to find valid values.
 - **Dimensions:** `page`, `entry`, `exit`, `source`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `region`, `city`, `browser`, `os`, `device`, `event`, `goal`, `prop:<key>`, `weekday`, `hour_of_day`, plus `time` and `hour` for time series.
 - **Metrics:** `visitors`, `visits`, `pageviews`, `views_per_visit`, `bounce_rate`, `visit_duration`, `engagement_time`, `scroll_depth`, `events`, `conversions`, `conversion_rate`, `total_revenue`, `average_revenue`. The two revenue metrics work with every dimension above. By `goal`, they add up the events that reach each goal. They can be combined with other metrics when the query has no dimension, only the dimensions `time`, `source`, `channel` and `utm_campaign`, the dimension `event`, or an `event`, `goal` or `goal_id` filter, but never by `goal`. Other combinations get a 400 problem response. In anonymous tracking mode, the revenue metrics can be grouped only by `time` and `channel`.
+- `scroll_depth` averages the deepest scroll percentage reached on each pageview with a positive reading. If one view reports 50% and then 90%, it contributes 90% once. A second pageview of the same URL contributes its own maximum.
 - **Pagination:** list endpoints return a `cursor`. Pass it back to get the next page. Page sizes are capped (`limit` ≤ 1000 for queries).
 - **401 or 503:** a 401 means that the key is missing or not valid. When the server cannot check it, for example because the database does not answer, you get a 503 with `Retry-After`: the key may be fine, so try again.
 - **CSV:** stats and query endpoints return CSV with `Accept: text/csv` or `format=csv`. With `limit=all`, a file has at most 100,000 rows, and the header `X-Supermetry-Row-Limit` names that number. A file with exactly as many rows can lack the rest: use shorter date ranges or a filter.
@@ -75,7 +76,9 @@ Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0
 
 Journeys follow page views in time order within one site-local session; consecutive repeats of a page collapse, and a session that ends before `steps` pages adds an `exit` node. `start_path` anchors at the first visit to a page, `end_path` at the last (steps count backwards). Each step keeps the top `limit` pages and groups the rest as `other`, so node totals match at every step. `visitors` counts distinct visitors per day, not people across days. Ranges up to 366 days read closed days plus recent raw events (not limited to raw retention). Anonymous tracking mode answers `403`; `start_path` and `end_path` are at most 2048 bytes.
 
-Funnel steps are ordered within one site-local session. Page and custom-event values support `exact`, `prefix`, and anchored `wildcard` matching. In wildcard mode only `*` expands to any characters; `%` and `_` are literal. Exact and prefix modes also treat `*` literally. The wildcard grammar does not currently provide an escape for a literal `*`. Funnel `visitors` values count sessions completing each step, not durable people across sessions or days. Step property fields are reserved but are not yet applied by funnel queries.
+By default, funnel steps must occur in order within one session. Set `window` to `1h`, `24h` or `7d` to limit the time from the first step. With a timed window and `count_by=visitors`, steps can span sessions. Page and custom-event values support `exact`, `prefix`, and anchored `wildcard` matching. In wildcard mode only `*` expands to any characters; `%` and `_` are literal. Exact and prefix modes also treat `*` literally. The wildcard grammar does not currently provide an escape for a literal `*`. Each step’s `count` and `visitors` fields both report the number of sessions (default) or visitors selected by `count_by`.
+
+For an event step, set `prop_key` and `prop_value` together to require a property match in any window. Live queries check the individual event. After a day closes, the property match applies to the session. If a visitor signs up for Pro, visits `/pricing` and then signs up for Free, the closed funnel can count the second signup as a Pro conversion.
 
 ## Explore raw data
 
@@ -121,14 +124,16 @@ Dashboard session endpoints (not part of the public API-key surface):
 | GET | `/api/private/sites/{site}/revenue/report` | Orders, revenue, average order value, revenue per visitor and, in identified mode with profiles, unique customers and repeat-purchase rate, by `breakdown` = `country`, `region`, `source`, `campaign`, `page` or `product` |
 | GET | `/api/private/sites/{site}/revenue/customers` | Identified customers by revenue with search; needs `profiles:read` because external ids can be personal data |
 
-Parameters: `from`, `to` (site-local dates), `breakdown`, `attribution` (`event`, `first_click`, `last_click`), `lookback_days` (1 to 90, default 30), `limit` (1 to 500, default 50). Send `Accept: text/csv` to export, which needs the `data:export` scope. An export without `limit` has every row. When the period has more than 20,000 orders, the export covers only the first 20,000 and has the header `X-Supermetry-Order-Limit` with that number.
+Parameters: `from`, `to` (site-local dates), `breakdown`, `attribution` (`event`, `first_click`, `last_click`), `lookback_days` (1 to 90, default 30), `limit` (1 to 500, default 50). Send `Accept: text/csv` to export, which needs the `data:export` scope. An export without `limit` has every row. When more than 20,000 orders match, the export covers only the first 20,000 and has the header `X-Supermetry-Order-Limit` with that number.
+
+Both endpoints accept up to ten repeated `filter` parameters in the same format as the stats reports. For example, `filter=source:is:Newsletter` selects orders recorded with Newsletter as their source. Filters apply before attribution, the 20,000-order report limit and CSV export. Customer search and ranking use only matching orders, including for first and last order dates.
 
 How the numbers are computed:
 
 - **Orders** are events with a positive revenue amount; refunds and negative amounts are not modelled. Money is never added across currencies: a period with orders in more than one currency, or in a currency other than the site currency, returns `409`.
-- **Event attribution** credits the source or campaign stored on the order. **First click** and **last click** look for earlier visits by the same person within `lookback_days` before the order. Visits without a source or campaign never take credit; an order with no qualifying visit is reported under the empty (direct) key. Ties on the same start time go to the lower session id. The window is inclusive at both ends.
+- **Event attribution** credits the source or campaign stored on the order. **First click** and **last click** look for earlier visits by the same person within `lookback_days` before the order. Those visits can fall outside the filters, so another source may get credit. Visits without a source or campaign never take credit; an order with no qualifying visit is reported under the empty (direct) key. Ties on the same start time go to the lower session id. The window is inclusive at both ends.
 - **Cross-day links** exist only through customer profiles. Visitor ids are re-salted daily, so without a profile a visit can match an order only on the same day.
-- **Revenue per visitor** divides by daily visitors in the period (the same person on two days counts twice, as on the dashboard).
+- **Revenue per visitor** divides matching revenue by all daily visitors in the period (the same person on two days counts twice, as on the dashboard).
 - **Customers** and the repeat rate (customers with two or more orders in the group, as a percentage) appear only in identified mode with profiles enabled.
 - Orders come from raw events and sessions. A range that starts before the [first possible date](#explore-raw-data) returns `400` with `available_from`, also for the CSV export and `/revenue/customers`. Reports are capped at 20,000 orders (`truncated`).
 - For first and last click, `visits_available_from` is set when `lookback_days` reaches back further than raw data. Visits before that date can be gone, so an order they led to may be credited to a later visit or to direct. The CSV export gives the date in the response header `X-Supermetry-Visits-Available-From`; its rows and columns stay the same.
@@ -190,11 +195,13 @@ curl -X POST https://supermetry.com/api/public/v1/events \
 
 - `list_sites`
 - `get_summary`
-- `get_timeseries`
+- `get_timeseries` returns daily rows for the full range, up to 366 days.
 - `get_breakdown`
 - `get_realtime`
 - `list_goals`
 - `run_funnel`
+
+When a query has more rows than the tool returns, a second text item flags the omission. The totals still cover the full query.
 
 When a query by hour starts before the [raw data still kept](#explore-raw-data), the tool returns an error whose text names the first possible date; there is no separate field for it.
 
@@ -310,7 +317,7 @@ Connect a site to Google Search Console and read the imported queries and pages.
 | GET | `/api/private/sites/{site}/integrations` | Catalog of configured providers with each connection (owner, admin, editor). Never returns tokens |
 | POST | `/api/private/sites/{site}/integrations/{provider}/connect` | Body `property` (for example `sc-domain:supermetry.com`) and optional `backfill_days` (1 to 485, default 28). Returns `authorization_url` (owner or admin; audited; 10 per 10 minutes per user) |
 | GET | `/api/private/integrations/{provider}/callback` | OAuth redirect target; consumes the one-time `state` and answers `303` to `/sites/{site}/settings/integrations?integration=...&status=connected\|denied\|error` |
-| POST | `/api/private/sites/{site}/integrations/{provider}/backfill` | Body `days` (1 to 485); re-imports in bounded windows (owner or admin; audited; 5 per 10 minutes) |
+| POST | `/api/private/sites/{site}/integrations/{provider}/backfill` | Body `days` (1 to 485); re-imports in bounded windows starting on the next sync, even if a sync is already running (owner or admin; audited; 5 per 10 minutes) |
 | DELETE | `/api/private/sites/{site}/integrations/{provider}` | Disconnect: deletes the stored tokens and every imported row, revokes the grant (owner or admin; audited) |
 | GET | `/api/private/sites/{site}/search-console/top` | `dimension` = `query` or `page`, `from`..`to` (at most 366 days), `limit` (1 to 500, default 50): clicks, impressions, CTR and impression-weighted position, plus totals (any site member except share links) |
 
@@ -330,13 +337,13 @@ Record Stripe payments as revenue through a per-site webhook. Setup, attribution
 | POST | `/api/private/sites/{site}/integrations/stripe` | Enable: creates the webhook endpoint, idempotent (owner or admin; audited) |
 | PATCH | `/api/private/sites/{site}/integrations/stripe` | Body `signing_secret` (`whsec_…`, write-only) and/or `record_payment_intents` (owner or admin; audited) |
 | DELETE | `/api/private/sites/{site}/integrations/stripe` | Disconnect: deletes the endpoint, the sealed secret, customer channels, the refund ledger and handled event ids. Recorded revenue stays (owner or admin; audited) |
-| POST | `/api/public/v1/integrations/stripe/webhook/{endpoint}` | Stripe webhook target. Verifies `Stripe-Signature` (HMAC-SHA256, 5 minute tolerance), body at most 256 KiB, 20 requests per second per address. `200` when handled or ignored, `400` for an unknown endpoint or a bad signature, `413`, `503` when the event queue is full (Stripe retries) |
+| POST | `/api/public/v1/integrations/stripe/webhook/{endpoint}` | Stripe webhook target. Verifies `Stripe-Signature` (HMAC-SHA256, 5 minute tolerance), body at most 256 KiB, 20 requests per second per address. `200` when handled or ignored, `400` for an unknown endpoint, a bad signature or a revenue event outside the 30-day window (up to 5 minutes of future clock skew allowed), `413`, `500` on processing failure, `503` when the event queue is full (Stripe retries) |
 | POST | `/api/public/v1/attribution` | Browser call with `{"site": "<public id>"}`. Returns `{"id": "sm1_…"}`, a 24 hour attribution id for the visitor's current session, or `{"id": null}`. CORS for the site's allowed hosts, no cookies, 1 per second per address |
 
 Rules worth knowing:
 
 - Handled: `checkout.session.completed` (paid, `amount_total`) as `Stripe: Purchase`; `invoice.paid` renewals (`amount_paid`, not the first invoice) as `Stripe: Renewal`; `charge.refunded` into the refund ledger; `payment_intent.succeeded` as `Stripe: Payment` only when `record_payment_intents` is on. Other types are acknowledged and ignored.
-- Each Stripe event id is handled once per site. Test-mode events update the status only. Payments in a currency other than the site's revenue currency are skipped and reported in `last_error`.
+- Revenue and the Stripe event ID are committed together before acknowledgement. Delivery IDs are kept for 30 days per connection. Test-mode events update the status only. Payments in a currency other than the site's revenue currency are skipped and reported in `last_error`.
 - Attribution comes from `client_reference_id` or `metadata.supermetry_id`; `metadata.supermetry_user_id` sets the profile, `metadata.supermetry_product` the `product` property. Renewals reuse the channel stored for the Stripe customer. In anonymous mode or without profiles, payments are unattributed.
 - Storage keeps the top 5,000 rows per day, 490 days and 3,000,000 rows per site (oldest days are dropped first). Search queries are never shown through public share links.
 ## Imports (session endpoints, owner or admin)

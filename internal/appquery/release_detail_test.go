@@ -144,3 +144,69 @@ func TestReleaseDetailForeignOrg(t *testing.T) {
 		t.Fatalf("leaked foreign row: %+v", got)
 	}
 }
+
+func TestReleaseRegressionHistory(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := context.Background()
+	q, scope := detailQuerier(f)
+	filter := appquery.Filter{From: d("2026-11-10"), To: d("2026-11-15")}
+	id := f.Issues["I1"]
+	// A second regression in the same release still counts as one issue.
+	if _, err := f.Pool.Exec(ctx, `insert into app_issue_activity(site_id,issue_id,at,kind,data)
+values($1,$2,now(),'regressed','{"release":"1.10.0"}'), ($1,$2,now(),'status','{"release":"1.9.0"}')`, f.SiteID, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"regressed", "resolved"} {
+		if _, err := f.Pool.Exec(ctx, `update app_issues set last_release='1.9.0', status=$2 where id=$1`, id, status); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := q.Releases(ctx, scope, filter)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("releases = %+v, err = %v", rows, err)
+		}
+		for _, row := range rows {
+			want := int64(0)
+			if row.Release == "1.10.0" {
+				want = 1
+			}
+			got, err := q.ReleaseDetail(ctx, scope, filter, row.Release)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row.RegressedIssues != want || got.Health.RegressedIssues != want || int64(len(got.RegressedIssues)) != want {
+				t.Errorf("%s in %s: list count %d, health count %d, issues %+v", status, row.Release, row.RegressedIssues, got.Health.RegressedIssues, got.RegressedIssues)
+			}
+			if len(got.RegressedIssues) == 1 && got.RegressedIssues[0].ID != id {
+				t.Errorf("wrong issue for %s: %+v", row.Release, got.RegressedIssues)
+			}
+		}
+	}
+	filter.Environment = "unused"
+	got, err := q.ReleaseDetail(ctx, scope, filter, "1.10.0")
+	if err != nil || got.Health.RegressedIssues != 1 || len(got.RegressedIssues) != 1 {
+		t.Fatalf("release without matching events: %+v, err = %v", got, err)
+	}
+}
+
+func TestRolloutEnvironmentExcludesV1(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := context.Background()
+	seedDaily(t, f, "2026-11-11", "1.1", 20, 2, 0, 0, 0)
+	if _, err := f.Pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,sessions,crashed_sessions)
+values($1,'2026-11-11','1.1','linux',20,2), ($1,'2026-11-12','1.1','linux',30,1)`, f.SiteID); err != nil {
+		t.Fatal(err)
+	}
+	q, scope := detailQuerier(f)
+	for _, env := range []string{"staging", "production"} {
+		got, err := q.ReleaseDetail(ctx, scope, appquery.Filter{From: d("2026-11-11"), To: d("2026-11-12"), Environment: env}, "1.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env == "staging" && len(got.Rollout) != 0 {
+			t.Errorf("staging rollout = %+v", got.Rollout)
+		}
+		if env == "production" && (len(got.Rollout) != 1 || got.Rollout[0].Sessions != 20 || got.Rollout[0].Day != "2026-11-11") {
+			t.Errorf("production rollout = %+v", got.Rollout)
+		}
+	}
+}

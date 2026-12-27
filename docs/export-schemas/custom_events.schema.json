@@ -2,7 +2,7 @@
   "$id": "https://supermetry.com/schemas/export/v1/custom_events.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Custom events per day, with properties and revenue.",
+  "description": "Custom events per day. Imported rows contain only the day, event name and count.",
   "properties": {
     "day": {
       "format": "date",

@@ -216,13 +216,17 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 	if _, err := pool.Exec(ctx, "delete from app_monitor_events where at < $1", now.AddDate(0, 0, -30)); err != nil {
 		return nil, fmt.Errorf("delete old monitor events: %w", err)
 	}
+	pending, err := detachedPartitions(ctx, pool)
+	if err != nil {
+		return nil, fmt.Errorf("list detached partitions: %w", err)
+	}
 	var expired []db.Partition
 	for _, table := range []string{"events", "sessions"} {
 		partitions, err := db.ListPartitions(ctx, pool, table)
 		if err != nil {
 			return nil, fmt.Errorf("list %s retention partitions: %w", table, err)
 		}
-		for _, partition := range partitions {
+		for _, partition := range append(partitions, pending[table]...) {
 			if partition.Class == db.RetForever {
 				continue
 			}
@@ -231,91 +235,30 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 			}
 		}
 	}
-	heatmapPartitions, err := db.ListMonthlyPartitions(ctx, pool, "heatmap_cells")
+	cutoffs, err := appCutoffs(ctx, pool, now)
 	if err != nil {
-		return nil, fmt.Errorf("list heatmap retention partitions: %w", err)
+		return nil, err
 	}
 	utcNow := now.UTC()
-	heatmapStart := HeatmapStart(now)
-	for _, partition := range heatmapPartitions {
-		if !partition.To.After(heatmapStart) {
-			expired = append(expired, partition)
-		}
-	}
-	replayPartitions, err := db.ListMonthlyPartitions(ctx, pool, "replay_sessions")
-	if err != nil {
-		return nil, fmt.Errorf("list replay retention partitions: %w", err)
-	}
-	currentMonth := time.Date(utcNow.Year(), utcNow.Month(), 1, 0, 0, 0, 0, time.UTC)
-	for _, partition := range replayPartitions {
-		if partition.To.After(currentMonth) {
-			continue
-		}
-		var empty bool
-		query := fmt.Sprintf("select not exists(select 1 from %s limit 1)", pgx.Identifier{partition.Name}.Sanitize())
-		if err := pool.QueryRow(ctx, query).Scan(&empty); err != nil {
-			return nil, fmt.Errorf("check replay retention partition %s: %w", partition.Name, err)
-		}
-		if empty {
-			expired = append(expired, partition)
-		}
-	}
-	for _, table := range []string{"app_events", "app_sessions"} {
-		appPartitions, err := expiredAppEventPartitions(ctx, pool, table, now)
+	cutoffs["heatmap_cells"] = HeatmapStart(now)
+	cutoffs["replay_sessions"] = time.Date(utcNow.Year(), utcNow.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for table, cutoff := range cutoffs {
+		partitions, err := db.ListMonthlyPartitions(ctx, pool, table)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("list %s partitions: %w", table, err)
 		}
-		expired = append(expired, appPartitions...)
-	}
-	for _, table := range []string{"app_event_bodies", "app_event_attachments"} {
-		bodyPartitions, err := expiredAppEventBodyPartitions(ctx, pool, now, table, appEventBodyRetentionDays)
-		if err != nil {
-			return nil, err
+		for _, partition := range append(partitions, pending[table]...) {
+			if !partition.To.After(cutoff) {
+				expired = append(expired, partition)
+			}
 		}
-		expired = append(expired, bodyPartitions...)
 	}
-	checkinPartitions, err := expiredAppEventBodyPartitions(ctx, pool, now, "app_checkins", appCheckinRetentionDays)
-	if err != nil {
-		return nil, err
-	}
-	expired = append(expired, checkinPartitions...)
-	spanPartitions, err := expiredSpanPartitions(ctx, pool, now)
-	if err != nil {
-		return nil, err
-	}
-	expired = append(expired, spanPartitions...)
-	logPartitions, err := expiredLogPartitions(ctx, pool, now)
-	if err != nil {
-		return nil, err
-	}
-	expired = append(expired, logPartitions...)
-	metricPartitions, err := expiredMetricPartitions(ctx, pool, now)
-	if err != nil {
-		return nil, err
-	}
-	expired = append(expired, metricPartitions...)
-	hourlyPartitions, err := expiredMetricHourlyPartitions(ctx, pool, now)
-	if err != nil {
-		return nil, err
-	}
-	expired = append(expired, hourlyPartitions...)
 	expired, early := keepForFeedbackCopy(ctx, pool, expired, now)
 	sort.Slice(expired, func(i, j int) bool { return expired[i].Name < expired[j].Name })
 
-	dropped := make([]string, 0, len(expired))
-	for _, partition := range expired {
-		parent := partitionParent(partition.Name)
-		if _, err := pool.Exec(ctx, fmt.Sprintf(
-			"ALTER TABLE %s DETACH PARTITION %s CONCURRENTLY",
-			pgx.Identifier{parent}.Sanitize(),
-			pgx.Identifier{partition.Name}.Sanitize(),
-		)); err != nil {
-			return dropped, fmt.Errorf("detach expired partition %s: %w", partition.Name, err)
-		}
-		if _, err := pool.Exec(ctx, "DROP TABLE "+pgx.Identifier{partition.Name}.Sanitize()); err != nil {
-			return dropped, fmt.Errorf("drop expired partition %s: %w", partition.Name, err)
-		}
-		dropped = append(dropped, partition.Name)
+	dropped, err := removePartitions(ctx, pool, expired, pending)
+	if err != nil {
+		return dropped, err
 	}
 	if early > 0 {
 		slog.WarnContext(ctx, "expired app events were dropped before the users of stored feedback were copied", "partitions", early)
@@ -548,7 +491,11 @@ func deleteExpiredHourlyImpressions(ctx context.Context, pool *pgxpool.Pool, now
 }
 
 func partitionParent(name string) string {
-	return name[:strings.LastIndexByte(name, '_')]
+	i := strings.LastIndexByte(name, '_')
+	if i < 0 {
+		return ""
+	}
+	return name[:i]
 }
 
 func wait(ctx context.Context, pause time.Duration) error {
@@ -611,40 +558,6 @@ func deleteExpiredDropStats(ctx context.Context, pool *pgxpool.Pool, now time.Ti
 // appEventsDefaultRetentionDays applies when no app project exists.
 const appEventsDefaultRetentionDays = 365
 
-// expiredAppEventPartitions returns the monthly partitions of an app raw table
-// (app_events or app_sessions) that lie
-// wholly before the longest retention of any live app project, plus one day of
-// closing slack. A project that keeps data forever keeps every partition:
-// months are shared by all projects, so the longest retention decides.
-func expiredAppEventPartitions(ctx context.Context, pool *pgxpool.Pool, table string, now time.Time) ([]db.Partition, error) {
-	var apps int
-	var forever bool
-	var longest int
-	if err := pool.QueryRow(ctx, `
-		select count(*), coalesce(bool_or(retention_class = 0), false), coalesce(max(retention_class), 0)
-		from sites where kind = 'app' and deleted_at is null`).Scan(&apps, &forever, &longest); err != nil {
-		return nil, fmt.Errorf("read app retention classes: %w", err)
-	}
-	if forever {
-		return nil, nil
-	}
-	if apps == 0 {
-		longest = appEventsDefaultRetentionDays
-	}
-	partitions, err := db.ListMonthlyPartitions(ctx, pool, table)
-	if err != nil {
-		return nil, fmt.Errorf("list %s retention partitions: %w", table, err)
-	}
-	cutoff := now.AddDate(0, 0, -longest-1)
-	var expired []db.Partition
-	for _, partition := range partitions {
-		if !partition.To.After(cutoff) {
-			expired = append(expired, partition)
-		}
-	}
-	return expired, nil
-}
-
 // keepForFeedbackCopy takes the partitions of app events out of the list while the server
 // still copies from them, see feedbackcopy.Job. That takes minutes. If it is not done after
 // feedbackcopy.MaxWait, they go all the same: that expired details are deleted counts more
@@ -685,144 +598,37 @@ const appEventBodyRetentionDays = 30
 // appCheckinRetentionDays is the fixed life of cron check-ins.
 const appCheckinRetentionDays = 90
 
-// expiredAppEventBodyPartitions returns the monthly partitions of table
-// (app_event_bodies or app_event_attachments) that lie wholly before the body
-// retention, plus one day of slack.
-func expiredAppEventBodyPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time, table string, days int) ([]db.Partition, error) {
-	partitions, err := db.ListMonthlyPartitions(ctx, pool, table)
-	if err != nil {
-		return nil, fmt.Errorf("list %s partitions: %w", table, err)
-	}
-	cutoff := now.AddDate(0, 0, -days-1)
-	var expired []db.Partition
-	for _, partition := range partitions {
-		if !partition.To.After(cutoff) {
-			expired = append(expired, partition)
-		}
-	}
-	return expired, nil
-}
+const (
+	logDefaultRetentionDays   = 7
+	spanDefaultRetentionDays  = 14
+	metricPointRetentionDays  = 14
+	metricHourlyRetentionDays = 90
+)
 
-// logDefaultRetentionDays is the raw log life when no app project sets one.
-const logDefaultRetentionDays = 7
-
-// expiredLogPartitions returns the daily logs partitions that lie wholly
-// before the longest log_retention_days of any live app project (default 7),
-// plus one day of closing slack. Days are shared by all projects, so the
-// longest value decides; queries hide rows older than a site's own retention.
-func expiredLogPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]db.Partition, error) {
-	var exists bool
-	if err := pool.QueryRow(ctx, `select to_regclass('logs') is not null`).Scan(&exists); err != nil {
-		return nil, fmt.Errorf("check logs: %w", err)
-	}
-	if !exists {
-		return nil, nil
-	}
-	var longest int
+// Attached and detached tables use the same cutoffs. Shared tables follow the
+// longest retention of any live app, with one more day for closing.
+func appCutoffs(ctx context.Context, pool *pgxpool.Pool, now time.Time) (map[string]time.Time, error) {
+	var forever bool
+	var longest, logs, spans int
 	if err := pool.QueryRow(ctx, `
-		select coalesce(max(coalesce(nullif((settings->'app'->>'log_retention_days')::int, 0), $1)), $1)
-		from sites where kind = 'app' and deleted_at is null`, logDefaultRetentionDays).Scan(&longest); err != nil {
-		return nil, fmt.Errorf("read log retention: %w", err)
+		select coalesce(bool_or(retention_class = 0), false), coalesce(max(retention_class), $1::int),
+		       coalesce(max(coalesce(nullif((settings->'app'->>'log_retention_days')::int, 0), $2::int)), $2),
+		       coalesce(max(coalesce(nullif((settings->'app'->>'span_retention_days')::int, 0), $3::int)), $3)
+		from sites where kind = 'app' and deleted_at is null`, appEventsDefaultRetentionDays, logDefaultRetentionDays, spanDefaultRetentionDays).Scan(&forever, &longest, &logs, &spans); err != nil {
+		return nil, fmt.Errorf("read app retention classes: %w", err)
 	}
-	partitions, err := db.ListMonthlyPartitions(ctx, pool, "logs")
-	if err != nil {
-		return nil, fmt.Errorf("list log partitions: %w", err)
+	cutoff := func(days int) time.Time { return now.AddDate(0, 0, -days-1) }
+	cutoffs := map[string]time.Time{
+		"app_event_bodies":      cutoff(appEventBodyRetentionDays),
+		"app_event_attachments": cutoff(appEventBodyRetentionDays),
+		"app_checkins":          cutoff(appCheckinRetentionDays),
+		"logs":                  cutoff(logs),
+		"spans":                 cutoff(spans),
+		"metric_points":         cutoff(metricPointRetentionDays),
+		"metric_hourly":         cutoff(metricHourlyRetentionDays),
 	}
-	cutoff := now.AddDate(0, 0, -longest-1)
-	var expired []db.Partition
-	for _, partition := range partitions {
-		if !partition.To.After(cutoff) {
-			expired = append(expired, partition)
-		}
+	if !forever {
+		cutoffs["app_events"], cutoffs["app_sessions"] = cutoff(longest), cutoff(longest)
 	}
-	return expired, nil
-}
-
-// spanDefaultRetentionDays is the raw span life when no app project sets one.
-const spanDefaultRetentionDays = 14
-
-// expiredSpanPartitions returns the daily spans partitions that lie wholly
-// before the longest span_retention_days of any live app project (default 14),
-// plus one day of closing slack. Days are shared by all projects, so the
-// longest value decides.
-func expiredSpanPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]db.Partition, error) {
-	var exists bool
-	if err := pool.QueryRow(ctx, `select to_regclass('spans') is not null`).Scan(&exists); err != nil {
-		return nil, fmt.Errorf("check spans: %w", err)
-	}
-	if !exists {
-		return nil, nil
-	}
-	var longest int
-	if err := pool.QueryRow(ctx, `
-		select coalesce(max(coalesce(nullif((settings->'app'->>'span_retention_days')::int, 0), $1)), $1)
-		from sites where kind = 'app' and deleted_at is null`, spanDefaultRetentionDays).Scan(&longest); err != nil {
-		return nil, fmt.Errorf("read span retention: %w", err)
-	}
-	partitions, err := db.ListMonthlyPartitions(ctx, pool, "spans")
-	if err != nil {
-		return nil, fmt.Errorf("list span partitions: %w", err)
-	}
-	cutoff := now.AddDate(0, 0, -longest-1)
-	var expired []db.Partition
-	for _, partition := range partitions {
-		if !partition.To.After(cutoff) {
-			expired = append(expired, partition)
-		}
-	}
-	return expired, nil
-}
-
-// metricPointRetentionDays is the raw metric point life.
-const metricPointRetentionDays = 14
-
-// expiredMetricPartitions returns the daily metric_points partitions that lie
-// wholly before the 14-day retention, plus one day of closing slack.
-func expiredMetricPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]db.Partition, error) {
-	var exists bool
-	if err := pool.QueryRow(ctx, `select to_regclass('metric_points') is not null`).Scan(&exists); err != nil {
-		return nil, fmt.Errorf("check metric_points: %w", err)
-	}
-	if !exists {
-		return nil, nil
-	}
-	partitions, err := db.ListMonthlyPartitions(ctx, pool, "metric_points")
-	if err != nil {
-		return nil, fmt.Errorf("list metric partitions: %w", err)
-	}
-	cutoff := now.AddDate(0, 0, -metricPointRetentionDays-1)
-	var expired []db.Partition
-	for _, partition := range partitions {
-		if !partition.To.After(cutoff) {
-			expired = append(expired, partition)
-		}
-	}
-	return expired, nil
-}
-
-// metricHourlyRetentionDays is the life of hourly metric rollups.
-const metricHourlyRetentionDays = 90
-
-// expiredMetricHourlyPartitions returns the monthly metric_hourly partitions
-// that lie wholly before the 90-day retention, plus one day of closing slack.
-func expiredMetricHourlyPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]db.Partition, error) {
-	var exists bool
-	if err := pool.QueryRow(ctx, `select to_regclass('metric_hourly') is not null`).Scan(&exists); err != nil {
-		return nil, fmt.Errorf("check metric_hourly: %w", err)
-	}
-	if !exists {
-		return nil, nil
-	}
-	partitions, err := db.ListMonthlyPartitions(ctx, pool, "metric_hourly")
-	if err != nil {
-		return nil, fmt.Errorf("list metric hourly partitions: %w", err)
-	}
-	cutoff := now.AddDate(0, 0, -metricHourlyRetentionDays-1)
-	var expired []db.Partition
-	for _, partition := range partitions {
-		if !partition.To.After(cutoff) {
-			expired = append(expired, partition)
-		}
-	}
-	return expired, nil
+	return cutoffs, nil
 }

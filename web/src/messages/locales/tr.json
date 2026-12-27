@@ -2533,6 +2533,7 @@
   "mainLinks.pixelNote": "E-posta istemcileri sayıları çarpıtır. Gösterimleri bir eğilim olarak değerlendirin.",
   "mainRevenue.title": "Dökümüne göre gelir",
   "mainRevenue.description": "Tek bir boyuta göre siparişler ve gelir, isteğe bağlı olarak atfedilmiş.",
+  "mainRevenue.filterScope": "Filtreler siparişlere uygulanır. Ziyaretçi sayısına dönem boyunca her gün gelen tüm ziyaretçiler dahildir. İlk ve son tıklama modelleri siparişleri filtrelere uymayan ziyaretlerle de ilişkilendirebilir.",
   "mainRevenue.breakdown": "Şuna göre ayır",
   "mainRevenue.attribution": "Atıf",
   "mainRevenue.lookback": "Geriye bakış günleri",

@@ -2533,6 +2533,7 @@
   "mainLinks.pixelNote": "邮件客户端会使计数产生偏差。请将展示量视为一种趋势。",
   "mainRevenue.title": "按细分统计的收入",
   "mainRevenue.description": "按某一维度统计的订单和收入，可选择归因。",
+  "mainRevenue.filterScope": "筛选条件适用于订单。访客数包含所选时段内每天的所有访客。首次和末次点击归因可能会将订单归因于不符合筛选条件的访问。",
   "mainRevenue.breakdown": "细分依据",
   "mainRevenue.attribution": "归因",
   "mainRevenue.lookback": "回溯天数",

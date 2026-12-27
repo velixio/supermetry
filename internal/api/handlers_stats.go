@@ -642,6 +642,7 @@ func realtimeHandler(store session.Store, minutes realtime.MinuteSource, now fun
 		if now != nil {
 			current = now()
 		}
+		w.Header().Set("X-Realtime-At", current.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano))
 		writeJSON(w, r, http.StatusOK, realtimeResponse(r.Context(), store, minutes, dictionary, siteID, current))
 	}
 }
@@ -661,6 +662,7 @@ func realtimeSummaryHandler(store session.Store, now func() time.Time) http.Hand
 		if now != nil {
 			current = now()
 		}
+		w.Header().Set("X-Realtime-At", current.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano))
 		snapshot := realtime.RichSnapshot(store, siteID, current)
 		writeJSON(w, r, http.StatusOK, RealtimeSummary{
 			ActiveVisitors:  int64(snapshot.ActiveVisitors),
@@ -814,7 +816,7 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedProfil
 			ClockSkewClamps:       int64(snapshot["ingest_clock_skew_total"]),
 			Duplicates:            int64(snapshot["ingest_duplicates_total"]),
 			Drops503:              int64(snapshot["ingest_dropped_total"]),
-			IngestRate:            snapshot["ingest_accepted_total"],
+			IngestRate:            health.IngestAccepted.Rate(),
 			LateDrops:             int64(snapshot["ingest_late_dropped_total"]),
 			QueueDepth:            int64(snapshot["writer_queue_depth"]),
 			FailedProfileErasures: failedErasures[0],
