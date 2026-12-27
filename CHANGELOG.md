@@ -16,7 +16,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The general script `/js/script.js` works again with `data-manual`, `data-consent` and `data-before-send`. Before, it recorded nothing with these options; the script with your project's ID in its address was not affected. Calls made while the script loads its full version are kept.
 - Supermetry now starts with a tracker at the site root, such as `/tracker.js`, and serves project scripts there.
 - Installation examples now use your custom tracker and event paths for frameworks, server-side events and first-party proxies.
-- Manual pageviews, consent choices and custom events now reach the tracker even while the script loads its full version.
 - The script tag and JavaScript SDK now track downloads, outbound links and form submissions when you enable them individually.
 - A numeric project URL name now opens the right dashboard, settings and installation snippet even when it matches another project’s ID.
 - New projects keep the retention period you select while the instance settings load, as long as the instance allows it.
