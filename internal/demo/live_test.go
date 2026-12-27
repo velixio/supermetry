@@ -305,6 +305,40 @@ func TestTickDropsPendingVisitsForDeletedSite(t *testing.T) {
 	}
 }
 
+func TestBusyVisitsFillRealtimeOnce(t *testing.T) {
+	now := time.Date(2026, 10, 11, 0, 2, 37, 0, time.UTC)
+	const siteID = 7
+	sessions := session.NewMemory(2, nil)
+	service := New(Deps{Sessions: sessions})
+	t.Cleanup(service.Close)
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, Anchor: now})
+	target := synth.BusyTarget(now)
+	visits := service.busyVisits(siteID, model, now, true, target)
+	for _, visit := range visits {
+		for _, hit := range visit.Hits {
+			at := visit.Start.Add(hit.Offset)
+			if !at.After(now) && hit.Name != "Web Vitals" {
+				sessions.RecordActivity(session.Activity{SiteID: siteID, Timestamp: at, VisitorID: int64(visit.VisitorKey), Kind: hit.Kind})
+			}
+		}
+	}
+	snapshot := realtime.RichSnapshot(sessions, siteID, now)
+	if snapshot.ActiveVisitors != target || snapshot.VisitorsLast30m != len(visits) || len(visits) <= target {
+		t.Fatalf("live = %d, last 30 minutes = %d, want %d live among %d distinct visits", snapshot.ActiveVisitors, snapshot.VisitorsLast30m, target, len(visits))
+	}
+	for _, bucket := range snapshot.VisitorsPerMinute {
+		if bucket.Visitors == 0 {
+			t.Errorf("no visitors at %v", bucket.Minute)
+		}
+	}
+	if got := service.busyVisits(siteID, model, now, true, 0); len(got) != 0 {
+		t.Fatalf("watching again added %d visits", len(got))
+	}
+	if got := service.busySeq[siteID]; got != uint64(target) {
+		t.Fatalf("history advanced live sequence to %d, want %d", got, target)
+	}
+}
+
 func TestTickBusyWhileWatched(t *testing.T) {
 	tz, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {

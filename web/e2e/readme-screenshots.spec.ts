@@ -182,6 +182,10 @@ test('makes the pictures of the README', async ({ page, browser, owner }) => {
     await setTheme(page, theme)
     await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined)
     await page.waitForTimeout(2_500)
+    const pathname = new URL(page.url()).pathname
+    if (pathname === site || pathname.startsWith(`${site}/`)) {
+      await expect(page.locator('header output').getByText(/^[1-9]\d* live$/)).toBeVisible({ timeout: 120_000 })
+    }
     await frame(page, studio, name, height)
   }
   // Whole days up to yesterday: the visits of today are still under way.

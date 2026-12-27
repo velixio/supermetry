@@ -203,28 +203,47 @@ func (s *Service) writeBusy(ctx context.Context, site sites.Site, model *synth.D
 	}
 	active, _ := s.deps.Sessions.ActiveSince(site.ID, now.Add(-realtime.LiveWindow))
 	need := synth.BusyTarget(now.In(site.TZ)) - active
-	if need <= 0 {
-		s.busyWatching[site.ID] = true
+	visits := s.busyVisits(site.ID, model, now, warm, need)
+	s.busyWatching[site.ID] = true
+	if len(visits) == 0 {
 		return nil
 	}
-	visits := make([]synth.DemoVisit, 0, need)
-	for range need {
-		sequence := s.busySeq[site.ID]
-		s.busySeq[site.ID] = sequence + 1
-		visitKey := busyVisitKey(site.ID, sequence)
-		age := busyVisitAge(visitKey, warm)
+	return s.writePending(ctx, site, visits, now, s.busyPending)
+}
+
+func (s *Service) busyVisits(siteID int32, model *synth.Demo, now time.Time, warm bool, need int) []synth.DemoVisit {
+	var visits []synth.DemoVisit
+	if warm {
+		// Fill only missing minutes on a first or renewed watch. These visits
+		// finish before the live window and never consume a live visitor ID.
+		cutoff := now.Add(-realtime.LiveWindow)
+		for _, bucket := range realtime.RichSnapshot(s.deps.Sessions, siteID, now).VisitorsPerMinute {
+			if bucket.Visitors != 0 || !bucket.Minute.Before(cutoff.Truncate(time.Minute)) {
+				continue
+			}
+			key := busyVisitKey(siteID, 1<<63|uint64(bucket.Minute.Unix()/60))
+			start := bucket.Minute.Add(time.Duration(key%60) * time.Second)
+			visit := model.BusyVisit(start, key)
+			end := min(cutoff.Sub(start), time.Duration(4+key%7)*time.Minute)
+			n := sort.Search(len(visit.Hits), func(i int) bool { return visit.Hits[i].Offset >= end })
+			visit.Hits = visit.Hits[:n]
+			visit.Replay = false
+			visits = append(visits, visit)
+		}
+	}
+	for i := range need {
+		sequence := s.busySeq[siteID]
+		s.busySeq[siteID] = sequence + 1
+		visitKey := busyVisitKey(siteID, sequence)
+		age := busyVisitAge(visitKey, warm, i)
 		visit := model.BusyVisit(now.Add(-age), visitKey)
-		lastActivity := visit.Hits[len(visit.Hits)-1].Offset
-		if warm && age > lastActivity+realtime.LiveWindow-time.Second {
-			visit.Start = now.Add(-(lastActivity + realtime.LiveWindow - time.Second))
+		// The last hit can be an engagement beacon, which doesn't count as live.
+		if duration := visit.Hits[len(visit.Hits)-1].Offset; age > duration {
+			visit.Start = now.Add(-duration)
 		}
 		visits = append(visits, visit)
 	}
-	if err := s.writePending(ctx, site, visits, now, s.busyPending); err != nil {
-		return err
-	}
-	s.busyWatching[site.ID] = true
-	return nil
+	return visits
 }
 
 func busyVisitKey(siteID int32, sequence uint64) uint64 {
@@ -234,8 +253,11 @@ func busyVisitKey(siteID int32, sequence uint64) uint64 {
 	return x ^ (x >> 31)
 }
 
-func busyVisitAge(key uint64, warm bool) time.Duration {
+func busyVisitAge(key uint64, warm bool, index int) time.Duration {
 	if warm {
+		if age := time.Duration(index) * time.Minute; age <= realtime.LiveWindow {
+			return age
+		}
 		return time.Minute + time.Duration(key%841)*time.Second
 	}
 	return time.Duration(key%16) * time.Second
