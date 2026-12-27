@@ -168,6 +168,14 @@ func TestAdminEmailSettingsRoundTripHidesPassword(t *testing.T) {
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"password_set":true`) {
 		t.Fatalf("keep: %d %s", response.Code, response.Body.String())
 	}
+	response = emailRequest(handler, "admin", http.MethodPut, "/api/private/admin/email", `{"host":"smtp.example.test","port":587,"tls":"starttls","user":"mailer","clear_password":true,"from":"invalid"}`)
+	if response.Code != 400 {
+		t.Fatalf("invalid sender: %d", response.Code)
+	}
+	response = emailRequest(handler, "admin", http.MethodGet, "/api/private/admin/email", "")
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"password_set":true`) {
+		t.Fatal("rejected edit removed the password")
+	}
 	// A new host must not inherit the stored password.
 	body = `{"host":"smtp2.example.test","port":587,"tls":"starttls","user":"mailer","password":"","from":"supermetry@example.com"}`
 	response = emailRequest(handler, "admin", http.MethodPut, "/api/private/admin/email", body)

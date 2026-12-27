@@ -5,6 +5,7 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 export const pagesSiteReplay = {
   // Completes the sentence of the shared access-denied notice: "You don't have permission to <subject>."
   deniedSubject: 'watch replays',
+  hidden: 'Session replay is switched off in the dashboard.',
   list: {
     startedAt: fmt('Started {started}', (started: string) => ({ started })),
     minDurationPlaceholder: 'Min s',

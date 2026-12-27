@@ -74,8 +74,7 @@ func New(pool *pgxpool.Pool, now func() time.Time) *Tracker {
 func (t *Tracker) day() string { return t.now().UTC().Format(time.DateOnly) }
 
 // entry must be called with t.mu held.
-func (t *Tracker) entry(site int32, class string) *counts {
-	k := key{site, t.day(), class}
+func (t *Tracker) entry(k key) *counts {
 	c := t.m[k]
 	if c == nil {
 		c = &counts{}
@@ -128,34 +127,55 @@ func (t *Tracker) Prime(ctx context.Context) error {
 
 // Take reserves up to n units for the site and returns how many fit under
 // limit; limit 0 means unlimited. Units that did not fit count as rejected.
-func (t *Tracker) Take(siteID int32, class string, n int, limit int64) (granted int) {
+func (t *Tracker) Take(siteID int32, class string, n int, limit int64) int {
+	return t.Reserve(siteID, class, n, limit).Granted
+}
+
+type Reservation struct {
+	tracker *Tracker
+	key     key
+	Granted int
+}
+
+// Reserve retains the UTC day for any units the writer cannot accept.
+func (t *Tracker) Reserve(siteID int32, class string, n int, limit int64) Reservation {
 	if n <= 0 {
-		return 0
+		return Reservation{}
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	c := t.entry(siteID, class)
-	granted = n
+	k := key{siteID, t.day(), class}
+	c := t.entry(k)
+	granted := n
 	if limit > 0 {
 		granted = int(min(int64(n), max(limit-c.accepted, 0)))
 	}
 	c.accepted += int64(granted)
 	c.pending.accepted += int64(granted)
 	c.pending.rejected += int64(n - granted)
-	return granted
+	return Reservation{t, k, granted}
 }
 
-// Release gives back n granted units that were never stored (the queue was
-// full and the sender will retry).
-func (t *Tracker) Release(siteID int32, class string, n int) {
-	if n <= 0 {
+// Release returns units to the original day, even if a flush evicted it.
+func (r Reservation) Release(n int) { r.release(n, false) }
+
+// Reject also records a permanent drop. A queue refusal the sender retries
+// only releases the reservation.
+func (r Reservation) Reject(n int) { r.release(n, true) }
+
+func (r Reservation) release(n int, rejected bool) {
+	if n <= 0 || r.tracker == nil {
 		return
 	}
+	t := r.tracker
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	c := t.entry(siteID, class)
-	c.accepted -= int64(n)
+	c := t.entry(r.key)
+	c.accepted = max(0, c.accepted-int64(n))
 	c.pending.accepted -= int64(n)
+	if rejected {
+		c.pending.rejected += int64(n)
+	}
 }
 
 // Reject counts n units refused for a reason other than the quota (invalid,
@@ -166,7 +186,7 @@ func (t *Tracker) Reject(siteID int32, class string, n int) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.entry(siteID, class).pending.rejected += int64(n)
+	t.entry(key{siteID, t.day(), class}).pending.rejected += int64(n)
 }
 
 // AddBytes counts received payload bytes (decompressed) for the site.
@@ -176,7 +196,7 @@ func (t *Tracker) AddBytes(siteID int32, class string, n int) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.entry(siteID, class).pending.bytes += int64(n)
+	t.entry(key{siteID, t.day(), class}).pending.bytes += int64(n)
 }
 
 // Used reports the accepted units counted today.

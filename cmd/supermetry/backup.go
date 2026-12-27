@@ -10,7 +10,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 
 	"supermetry/internal/appbackup"
 	"supermetry/internal/db"
+	"supermetry/internal/pgclient"
 )
 
 const (
@@ -252,7 +252,7 @@ func validateRestoreDump(ctx context.Context, rt backupRuntime, pgRestore, dumpN
 		return fmt.Errorf("validate database dump: read pg_restore --list output: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("validate database dump: %w", postgresClientError("pg_restore --list", err, stderr.String()))
+		return fmt.Errorf("validate database dump: %w", postgresClientError("pg_restore --list", err, stderr.String(), pgEnv))
 	}
 	hasEntry := false
 	hasSchemaMigrations := false
@@ -273,7 +273,7 @@ func validateRestoreDump(ctx context.Context, rt backupRuntime, pgRestore, dumpN
 		return fmt.Errorf("validate database dump: read pg_restore --list output: %w", err)
 	}
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("validate database dump: %w", postgresClientError("pg_restore --list", err, stderr.String()))
+		return fmt.Errorf("validate database dump: %w", postgresClientError("pg_restore --list", err, stderr.String(), pgEnv))
 	}
 	if !hasEntry {
 		return errors.New("validate database dump: pg_restore --list contains no entries")
@@ -292,43 +292,13 @@ func dryRunRestoreDump(ctx context.Context, rt backupRuntime, pgRestore, dumpNam
 	var stderr limitedBuffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("validate complete database dump: %w", postgresClientError("pg_restore dry run", err, stderr.String()))
+		return fmt.Errorf("validate complete database dump: %w", postgresClientError("pg_restore dry run", err, stderr.String(), pgEnv))
 	}
 	return nil
 }
 
 func postgresEnvironment(dsn string) (map[string]string, error) {
-	u, err := url.Parse(dsn)
-	if err != nil {
-		return nil, errors.New("invalid PostgreSQL URL")
-	}
-	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
-		return nil, errors.New("URL scheme must be postgres or postgresql")
-	}
-	if u.Hostname() == "" || u.User == nil || u.User.Username() == "" {
-		return nil, errors.New("URL must include a host and user")
-	}
-	database, err := url.PathUnescape(strings.TrimPrefix(u.EscapedPath(), "/"))
-	if err != nil || database == "" || strings.Contains(database, "/") {
-		return nil, errors.New("URL must include one database name")
-	}
-	port := u.Port()
-	if port == "" {
-		port = "5432"
-	}
-	password, _ := u.User.Password()
-	sslmode := u.Query().Get("sslmode")
-	if sslmode == "" {
-		sslmode = "prefer"
-	}
-	return map[string]string{
-		"PGHOST":     u.Hostname(),
-		"PGPORT":     port,
-		"PGUSER":     u.User.Username(),
-		"PGPASSWORD": password,
-		"PGDATABASE": database,
-		"PGSSLMODE":  sslmode,
-	}, nil
+	return pgclient.Environment(dsn)
 }
 
 func postgresCommand(ctx context.Context, executable string, args []string, pgEnv map[string]string) *exec.Cmd {
@@ -337,17 +307,7 @@ func postgresCommand(ctx context.Context, executable string, args []string, pgEn
 
 func postgresCommandWithRuntime(ctx context.Context, rt backupRuntime, executable string, args []string, pgEnv map[string]string) *exec.Cmd {
 	cmd := rt.command(ctx, executable, args...)
-	env := make([]string, 0, len(os.Environ())+len(pgEnv))
-	for _, item := range os.Environ() {
-		key, _, _ := strings.Cut(item, "=")
-		if _, replaced := pgEnv[key]; !replaced {
-			env = append(env, item)
-		}
-	}
-	for _, key := range []string{"PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGSSLMODE"} {
-		env = append(env, key+"="+pgEnv[key])
-	}
-	cmd.Env = env
+	pgclient.Apply(cmd, pgEnv)
 	return cmd
 }
 
@@ -357,7 +317,7 @@ func postgresClientVersion(ctx context.Context, rt backupRuntime, executable str
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return "", postgresClientError("pg_dump --version", err, stderr.String())
+		return "", postgresClientError("pg_dump --version", err, stderr.String(), pgEnv)
 	}
 	result := strings.TrimSpace(stdout.String())
 	if result == "" {
@@ -531,10 +491,15 @@ func parseRestoreArgs(args []string) (archiveName string, confirmed, help bool, 
 	return archiveName, confirmed, false, nil
 }
 
-func postgresClientError(name string, runErr error, stderr string) error {
+func postgresClientError(name string, runErr error, stderr string, env map[string]string) error {
 	stderr = strings.TrimSpace(stderr)
 	if stderr == "" {
 		return fmt.Errorf("%s failed: %w", name, runErr)
+	}
+	for _, secret := range pgclient.Secrets("", env) {
+		if secret != "" {
+			stderr = strings.ReplaceAll(stderr, secret, "[redacted]")
+		}
 	}
 	return fmt.Errorf("%s failed: %s", name, stderr)
 }

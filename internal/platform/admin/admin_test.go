@@ -402,3 +402,36 @@ func TestGetOrganizationOmitsIndividuallyDeletedSites(t *testing.T) {
 		t.Fatalf("listed sites %d != site_count %d", len(detail.Sites), detail.SiteCount)
 	}
 }
+
+func TestAppLastEventOnBothAdminPages(t *testing.T) {
+	service, data, _, _ := newFixture(t)
+	ctx := context.Background()
+	var orgID int64
+	if err := data.Pool.QueryRow(ctx, `select id from orgs where slug='acme'`).Scan(&orgID); err != nil {
+		t.Fatal(err)
+	}
+	id := insertAdminTestSite(t, data, orgID, "appadmin0001", "App activity")
+	if _, err := data.Pool.Exec(ctx, `update sites set kind='app' where id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	latest := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+	if err := db.EnsureAppEventPartitions(ctx, data.Pool, latest.AddDate(0, -1, 0), latest.AddDate(0, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values ($1,$2,now(),'new','error'),($1,$3,now(),'old','error')`, id, latest, latest.AddDate(0, -1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	sites, err := service.ListSites(ctx, "App activity", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := service.GetOrganization(ctx, orgID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, items := range [][]Site{sites, org.Sites} {
+		if len(items) != 1 || items[0].LastEventAt == nil || !items[0].LastEventAt.Equal(latest) {
+			t.Fatalf("expected last event %v, got %+v", latest, items)
+		}
+	}
+}

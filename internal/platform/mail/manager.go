@@ -39,13 +39,14 @@ var (
 // Settings is the SMTP configuration shown in and saved from the admin screen.
 // TLS is "starttls", "implicit" or "none".
 type Settings struct {
-	Host  string `json:"host"`
-	Port  int    `json:"port"`
-	TLS   string `json:"tls"`
-	User  string `json:"user"`
-	Pass  string `json:"-"`
-	From  string `json:"from"`
-	Hello string `json:"helo"`
+	Host          string `json:"host"`
+	Port          int    `json:"port"`
+	TLS           string `json:"tls"`
+	User          string `json:"user"`
+	Pass          string `json:"-"`
+	ClearPassword bool   `json:"-"`
+	From          string `json:"from"`
+	Hello         string `json:"helo"`
 }
 
 // Status reports the effective settings without the password.
@@ -247,7 +248,7 @@ func settingsOf(cfg config.SMTP, hello string) Settings {
 }
 
 // Save validates and stores settings. An empty Pass keeps the stored password
-// (dropped when the username is cleared). It fails with ErrEnvironmentManaged
+// unless ClearPassword is set or the username is cleared. It fails with ErrEnvironmentManaged
 // while SUPERMETRY_SMTP_HOST is set.
 func (m *Manager) Save(ctx context.Context, s Settings) error {
 	if m.envManaged() {
@@ -265,7 +266,7 @@ func (m *Manager) Save(ctx context.Context, s Settings) error {
 	}
 	wire := storedSMTP{Host: s.Host, Port: s.Port, TLS: s.TLS, User: s.User, From: s.From, Hello: s.Hello}
 	switch {
-	case s.User == "":
+	case s.User == "" || s.ClearPassword:
 	case s.Pass != "":
 		sealed := m.box.Seal([]byte(s.Pass))
 		wire.Pass = base64.StdEncoding.EncodeToString(sealed)

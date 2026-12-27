@@ -149,6 +149,7 @@ export function useUpdateAdminSettings() {
     mutationFn: (patch: AdminSettingsPatch) => privateRequest<AdminSettings>('PATCH', `${base}/settings`, { body: patch }),
     onSuccess: (settings) => {
       client.setQueryData(adminKeys.settings, settings)
+      void client.invalidateQueries({ queryKey: ['me'] })
       void client.invalidateQueries({ queryKey: adminKeys.audit })
     },
   })

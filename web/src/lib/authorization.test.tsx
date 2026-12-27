@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthorizationProvider, hasCapability } from './authorization'
-import { visibleNavigation, organizationHref } from '@/components/Sidebar'
+import { replaysAvailable, visibleNavigation, organizationHref } from '@/components/Sidebar'
 
 const {
   useProfiles,
@@ -50,6 +50,17 @@ afterEach(() => {
 })
 
 describe('server capability UI boundaries', () => {
+  it('hides navigation and recording links even with a replay grant', () => {
+    const membership = { effective_capabilities: ['replay.read'], replay_visible: false }
+    expect(replaysAvailable(membership, { id: 7, name: 'Docs', kind: 'web' })).toBe(false)
+    const { container } = render(
+      <AuthorizationProvider membership={membership}>
+        <ReplayLink hasReplay org="acme" site="docs" sessionId="123" onOpen={vi.fn()} />
+      </AuthorizationProvider>,
+    )
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it('fails closed on missing, empty, or unknown effective capabilities', () => {
     expect(hasCapability(undefined, 'profiles.read')).toBe(false)
     expect(hasCapability({ effective_capabilities: [] }, 'replay.read')).toBe(

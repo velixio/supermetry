@@ -194,6 +194,21 @@ func TestMetricsSeriesLimitDropsAreRejected(t *testing.T) {
 	}
 }
 
+func TestSeriesDropsLeaveQuotaForOtherPoints(t *testing.T) {
+	r, ms := metricsRig(t, 3)
+	ms.drop = 2
+	r.post(pathMetrics42, javaAgent(3), nil)
+	site, _, _ := r.h.sites.ByDSNKey(testKey)
+	if used := r.h.metrics.quota.Used(site.ID, obsquota.ClassMetrics); used != 1 {
+		t.Fatalf("accepted %d, want 1", used)
+	}
+	ms.drop = 0
+	w := r.post(pathMetrics42, javaAgent(2), nil)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "daily quota reached") {
+		t.Fatalf("remaining quota: %d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestMetricsOriginRules(t *testing.T) {
 	site := testSite()
 	site.App.DSNKeys = []sites.DSNKey{{PublicKey: testKey, AllowedOrigins: []string{"https://ok.example"}}}

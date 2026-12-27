@@ -151,6 +151,11 @@ export function ContextPanelBody({ membership, onNavigate }: { membership?: Memb
     { id: 'recommended', title: t.sections.recommended, items: suggested },
     { id: 'recent', title: t.sections.recent, items: recent },
   ]
+  if (membership?.replay_visible === false) {
+    for (const section of sections) {
+      section.items = section.items.filter(({ href }) => !/^\/app\/[^/]+\/[^/]+\/(replays|settings\/replay)([/?#]|$)/.test(href))
+    }
+  }
   return (
     <div className="flex flex-col gap-3 p-2">
       {sections.filter((section) => section.items.length > 0).map((section) => (

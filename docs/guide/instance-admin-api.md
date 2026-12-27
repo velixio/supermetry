@@ -51,6 +51,15 @@ The owner can restore it, and an instance admin can too: `POST /api/private/admi
 
 `PATCH /api/private/admin/sites/{site_id}` with `{"retention_days": 30}` sets how long raw data is kept. Allowed values are `0`, `7`, `30`, `90` and `365`.
 
+## Project activity and replay visibility
+
+On the Projects page and in organization details, **Last event** for an App Monitoring
+project is the time of its latest retained app event. Pageviews count web traffic.
+
+`PATCH /api/private/admin/settings` with `{"replay_visible":false}` hides the Replays
+menu, recording links and project replay settings. Recording and API permissions
+stay the same. Each membership in `GET /api/private/me` reports `replay_visible`.
+
 ## Cap an organization's replay retention
 
 `GET`, `PUT` and `DELETE /api/private/admin/organizations/{org}/replay-retention-cap` read, set and remove an organization's cap on session replay retention, so each plan of a hosted deployment can have its own retention (for example 30 days on a free plan, 45 on a paid one). Instance admins only (a session or the admin key); organization owners get `403`.

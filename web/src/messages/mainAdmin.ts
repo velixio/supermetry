@@ -150,6 +150,7 @@ export const mainAdmin = {
   signupInvite: 'Invitation only',
   signupOpen: 'Open to anyone',
   replayVisible: 'Show session replay in the interface',
+  replayVisibleHelp: 'This only changes what the dashboard shows. Recording and API access stay the same.',
   policyTitle: 'Two-factor policy',
   policyScope: 'Who must use two-factor authentication',
   scopeOff: 'Nobody',

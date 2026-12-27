@@ -6344,6 +6344,8 @@ export interface components {
                 site_ids: number[] | null;
                 capabilities: string[];
                 billing_admin: boolean;
+                /** @description Show session replay in the dashboard. Does not change recording or API permissions. */
+                replay_visible?: boolean;
                 effective_capabilities: string[];
                 sites: components["schemas"]["Site"][];
             }[];

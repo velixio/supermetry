@@ -20,10 +20,11 @@ export function AdminSettingsPage() {
             </select>
           </label>
           <label className="flex max-sm:min-h-11 items-center gap-3 text-sm font-medium">
-            <input type="checkbox" className="size-5" checked={settings.data.replay_visible} disabled={update.isPending}
+            <input type="checkbox" className="size-5" aria-describedby="replay-visibility-help" checked={settings.data.replay_visible} disabled={update.isPending}
               onChange={(event) => update.mutate({ replay_visible: event.target.checked })} />
             {mainAdmin.replayVisible}
           </label>
+          <p id="replay-visibility-help" className="text-sm text-muted-foreground">{mainAdmin.replayVisibleHelp}</p>
           {update.isSuccess ? <p role="status" className="text-sm text-muted-foreground">{mainAdmin.saved}</p> : null}
         </div>
       ) : null}

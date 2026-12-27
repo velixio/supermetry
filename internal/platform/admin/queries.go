@@ -486,7 +486,9 @@ const getOrganizationSQL = `
 const listSitesHead = `
 	select s.id,s.org_id,o.name,s.public_id,s.name,s.retention_class,
 	       coalesce((select sum(r.pageviews) from rollup_day r where r.site_id=s.id),0),
-	       e.last_event_at,
+	       case when s.kind='app' then
+	           (select a.ts from app_events a where a.site_id=s.id order by a.ts desc limit 1)
+	       else e.last_event_at end as last_event_at,
 	       u.estimated_storage_bytes,u.database_bytes,u.replay_bytes,u.measured_at,u.measurement_version,
 	       u.hot_bytes,u.retained_bytes,u.auxiliary_bytes,u.replay_recording_bytes,u.replay_css_bytes`
 const listSitesTail = `
@@ -497,12 +499,7 @@ const listSitesTail = `
 	where s.deleted_at is null and o.deleted_at is null and ($2::bigint=0 or s.org_id=$2)
 	  and ($1='' or lower(s.name) like '%'||lower($1)||'%' or lower(s.public_id) like '%'||lower($1)||'%' or lower(o.name) like '%'||lower($1)||'%')`
 
-const getOrganizationSitesSQL = `
-	select s.id,s.org_id,o.name,s.public_id,s.name,s.retention_class,
-	       coalesce((select sum(r.pageviews) from rollup_day r where r.site_id=s.id),0),
-	       e.last_event_at,
-	       u.estimated_storage_bytes,u.database_bytes,u.replay_bytes,u.measured_at,u.measurement_version,
-	       u.hot_bytes,u.retained_bytes,u.auxiliary_bytes,u.replay_recording_bytes,u.replay_css_bytes
+const getOrganizationSitesSQL = listSitesHead + `
 	from sites s
 	join orgs o on o.id=s.org_id
 	left join site_last_event e on e.site_id=s.id
