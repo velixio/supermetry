@@ -5141,9 +5141,12 @@ type CurrentUserResponse struct {
 			Name string `json:"name"`
 			Slug string `json:"slug"`
 		} `json:"org"`
-		Role    CurrentUserResponseMembershipsRole `json:"role"`
-		SiteIds *[]int32                           `json:"site_ids"`
-		Sites   []Site                             `json:"sites"`
+
+		// ReplayVisible Show session replay in the dashboard. Does not change recording or API permissions.
+		ReplayVisible *bool                              `json:"replay_visible,omitempty"`
+		Role          CurrentUserResponseMembershipsRole `json:"role"`
+		SiteIds       *[]int32                           `json:"site_ids"`
+		Sites         []Site                             `json:"sites"`
 	} `json:"memberships"`
 	Preferences UserPreferences `json:"preferences"`
 	User        struct {

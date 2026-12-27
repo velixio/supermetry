@@ -350,14 +350,15 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 	done()
 
 	msg := ""
-	taken, quotaRejected := 0, 0
+	invalid := rejected
+	var reservation obsquota.Reservation
 	if n := len(points); n > 0 && m.quota != nil {
 		var limit int64
 		if site.App != nil {
 			limit = site.App.MetricDailyQuota
 		}
-		fit := m.quota.Take(site.ID, obsquota.ClassMetrics, n, limit)
-		taken, quotaRejected = fit, n-fit
+		reservation = m.quota.Reserve(site.ID, obsquota.ClassMetrics, n, limit)
+		fit := reservation.Granted
 		if fit < n {
 			if m.stats != nil {
 				m.stats.Add("metric_quota_rejected", n-fit)
@@ -372,14 +373,13 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 		dropped, ok := m.sink.Enqueue(points)
 		if !ok {
 			h.dedup.release(digest)
-			if m.quota != nil {
-				m.quota.Release(site.ID, obsquota.ClassMetrics, taken)
-			}
+			reservation.Release(reservation.Granted)
 			w.Header().Set("Retry-After", "5")
 			h.intake.Drop(site, now, dropstats.AppRequestBusy)
 			fail(w, http.StatusServiceUnavailable, "ingest queue full")
 			return
 		}
+		reservation.Reject(dropped)
 		rejected += dropped
 		if dropped > 0 && msg == "" {
 			msg = "some data points were rejected (series limit)"
@@ -388,9 +388,8 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 	if rejected > 0 && msg == "" {
 		msg = "some data points were rejected (invalid, unsupported or too old)"
 	}
-	if m.quota != nil && rejected > 0 {
-		// Quota rejections were counted by Take; count the others here.
-		m.quota.Reject(site.ID, obsquota.ClassMetrics, rejected-quotaRejected)
+	if m.quota != nil {
+		m.quota.Reject(site.ID, obsquota.ClassMetrics, invalid)
 	}
 	h.respondMetrics(w, ct, rejected, msg)
 }

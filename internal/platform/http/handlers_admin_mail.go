@@ -21,7 +21,6 @@ import (
 type EmailSettings interface {
 	Status(context.Context) (platformmail.Status, error)
 	Save(context.Context, platformmail.Settings) error
-	ClearPassword(context.Context) error
 	Clear(context.Context) error
 	SendTest(ctx context.Context, to string) error
 }
@@ -104,14 +103,9 @@ func (h *handler) adminPutEmail(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad request", "send either a password or clear_password, not both")
 		return
 	}
-	if request.ClearPassword {
-		if err := h.deps.Mail.ClearPassword(r.Context()); err != nil {
-			h.emailError(w, err)
-			return
-		}
-	}
 	err := h.deps.Mail.Save(r.Context(), platformmail.Settings{
-		Host: request.Host, Port: request.Port, TLS: request.TLS, User: request.User, Pass: request.Password, From: request.From, Hello: request.Helo,
+		Host: request.Host, Port: request.Port, TLS: request.TLS, User: request.User,
+		Pass: request.Password, ClearPassword: request.ClearPassword, From: request.From, Hello: request.Helo,
 	})
 	if err != nil {
 		h.emailError(w, err)

@@ -7281,6 +7281,9 @@ components:
                 type: array
                 items: { type: string }
               billing_admin: { type: boolean }
+              replay_visible:
+                type: boolean
+                description: Show session replay in the dashboard. Does not change recording or API permissions.
               effective_capabilities:
                 type: array
                 items: { type: string }

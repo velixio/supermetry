@@ -296,18 +296,21 @@ func TestFakePostgresClientsExerciseBackupAndRestore(t *testing.T) {
 	writeFakeClient(t, dir, "pg_dump", `
 if [ "$1" = "--version" ]; then echo 'pg_dump (PostgreSQL) 17.2'; exit 0; fi
 printf 'dump from fake client\n'
-printf 'dump argv=%s password=%s database=%s\n' "$*" "$PGPASSWORD" "$PGDATABASE" >> "$SUPERMETRY_CLIENT_LOG"
+[ "$PGSSLROOTCERT" = "/private/ca cert.pem" ] && [ "$PGSSLMODE" = verify-full ] && [ "$PGPASSWORD" = "s@fe password" ] || exit 9
+printf 'dump argv=%s database=%s\n' "$*" "$PGDATABASE" >> "$SUPERMETRY_CLIENT_LOG"
 `)
 	writeFakeClient(t, dir, "pg_restore", `
 if [ "$1" = "--list" ]; then printf '1; 1259 1 TABLE public schema_migrations owner\n'; exit 0; fi
 if [ "$#" -eq 1 ]; then echo 'pg_restore: error: one of -d/--dbname and -f/--file must be specified' >&2; exit 1; fi
 if [ "$1" = "--file" ] && [ "$2" = "-" ]; then exit 0; fi
 if [ "$1" = "--data-only" ]; then printf 'COPY public.schema_migrations (version) FROM stdin;\n1\n\\.\n'; fi
-printf 'restore argv=%s password=%s database=%s\n' "$*" "$PGPASSWORD" "$PGDATABASE" >> "$SUPERMETRY_CLIENT_LOG"
+[ "$PGSSLROOTCERT" = "/private/ca cert.pem" ] && [ "$PGSSLMODE" = verify-full ] || exit 9
+printf 'restore argv=%s database=%s\n' "$*" "$PGDATABASE" >> "$SUPERMETRY_CLIENT_LOG"
 `)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("SUPERMETRY_CLIENT_LOG", logFile)
-	dsn := "postgres://supermetry:s%40fe%20password@localhost/supermetry?sslmode=disable"
+	t.Setenv("PGSSLROOTCERT", "wrong")
+	dsn := "postgres://supermetry:s%40fe%20password@localhost/supermetry?sslmode=verify-full&sslrootcert=%2Fprivate%2Fca%20cert.pem"
 	getenv := func(key string) string {
 		if key == "SUPERMETRY_DATABASE_URL" {
 			return dsn
@@ -336,7 +339,7 @@ printf 'restore argv=%s password=%s database=%s\n' "$*" "$PGPASSWORD" "$PGDATABA
 		t.Fatal(err)
 	}
 	logText := string(logBytes)
-	if strings.Contains(logText, "s%40fe") || strings.Contains(logText, "postgres://") {
+	if strings.Contains(logText, "s@fe password") || strings.Contains(logText, "s%40fe") || strings.Contains(logText, "postgres://") {
 		t.Fatalf("connection URL leaked: %q", logText)
 	}
 	if !strings.Contains(logText, "restore argv=--data-only --schema public") || strings.Contains(logText, "--clean") || strings.Contains(logText, "--dbname") {
@@ -471,4 +474,15 @@ func mapKeys(m map[string][]byte) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+func TestPostgresClientErrorRedactsPasswords(t *testing.T) {
+	env, err := postgresEnvironment("postgres://user@host/db?password=first%40one&sslpassword=second%2Btwo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = postgresClientError("pg_restore", errors.New("failed"), "first@one second+two first%40one second%2Btwo", env)
+	if strings.Contains(err.Error(), "first") || strings.Contains(err.Error(), "second") {
+		t.Fatal("credentials in PostgreSQL client error")
+	}
 }

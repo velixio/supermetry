@@ -4,7 +4,7 @@ import { shell } from '@/messages/shell'
 
 export type Capability =
   'profiles.read' | 'replay.read' | 'data.export' | 'billing.manage'
-export type Authorization = { effective_capabilities?: readonly string[]; role?: string }
+export type Authorization = { replay_visible?: boolean; effective_capabilities?: readonly string[]; role?: string }
 
 // The server computes role defaults and additive grants. Missing policy data denies
 // access; the UI must never recreate role policy or grant itself a fallback.
@@ -12,6 +12,7 @@ export function hasCapability(
   membership: Authorization | undefined,
   capability: Capability,
 ): boolean {
+  if (capability === 'replay.read' && membership?.replay_visible === false) return false
   return membership?.effective_capabilities?.includes(capability) === true
 }
 

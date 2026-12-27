@@ -509,10 +509,10 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 	defer places.Release()
 
 	msg := warn
-	taken := 0
+	var reservation obsquota.Reservation
 	if n := len(records); n > 0 && f.quota != nil {
-		fit := f.quota.Take(site.ID, obsquota.ClassLogs, n, limit)
-		taken = fit
+		reservation = f.quota.Reserve(site.ID, obsquota.ClassLogs, n, limit)
+		fit := reservation.Granted
 		if fit < n {
 			f.count("log_quota_rejected", n-fit)
 			rejected += n - fit
@@ -524,9 +524,7 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 		accepted := f.sink.Enqueue(records)
 		if accepted == 0 {
 			h.dedup.release(digest)
-			if f.quota != nil {
-				f.quota.Release(site.ID, obsquota.ClassLogs, taken)
-			}
+			reservation.Release(reservation.Granted)
 			w.Header().Set("Retry-After", "5")
 			h.intake.Drop(site, now, dropstats.AppRequestBusy)
 			fail(w, http.StatusServiceUnavailable, "ingest queue full")
@@ -539,14 +537,10 @@ func (h *Handler) serveLogs(w http.ResponseWriter, r *http.Request, site sites.S
 				h.intake.Drop(site, now, dropstats.AppNotStored)
 			}
 			msg = "ingest queue full, some log records were dropped"
-			if f.quota != nil {
-				f.quota.Release(site.ID, obsquota.ClassLogs, short)
-				f.quota.Reject(site.ID, obsquota.ClassLogs, short)
-			}
+			reservation.Reject(short)
 		}
 	}
 	if f.quota != nil {
-		// Quota rejections were counted by Take, queue drops above.
 		f.quota.Reject(site.ID, obsquota.ClassLogs, invalid)
 	}
 	// Only on success: on the 503 path the client retries the whole

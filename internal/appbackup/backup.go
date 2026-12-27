@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"supermetry/internal/db"
+	"supermetry/internal/pgclient"
 )
 
 const (
@@ -120,10 +121,11 @@ func CreateWithRuntime(ctx context.Context, opts Options, rt Runtime) (result Re
 	if filepath.Base(opts.Filename) != opts.Filename || opts.Filename == "." || opts.Filename == ".." {
 		return Result{}, errors.New("backup filename must not contain a directory")
 	}
-	pgEnv, secrets, err := postgresEnvironment(opts.DatabaseURL)
+	pgEnv, err := pgclient.Environment(opts.DatabaseURL)
 	if err != nil {
 		return Result{}, fmt.Errorf("database configuration: %w", err)
 	}
+	secrets := pgclient.Secrets(opts.DatabaseURL, pgEnv)
 	schemaVersion, databaseSize, err := rt.InspectDatabase(ctx, opts.DatabaseURL)
 	if err != nil {
 		return Result{}, sanitizeError("inspect database", err, secrets)
@@ -291,46 +293,9 @@ func normalizedVersion(value string) string {
 	return value
 }
 
-func postgresEnvironment(dsn string) (map[string]string, []string, error) {
-	u, err := url.Parse(dsn)
-	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
-		return nil, nil, errors.New("invalid PostgreSQL URL")
-	}
-	if u.Hostname() == "" || u.User == nil || u.User.Username() == "" {
-		return nil, nil, errors.New("PostgreSQL URL must include a host and user")
-	}
-	database, err := url.PathUnescape(strings.TrimPrefix(u.EscapedPath(), "/"))
-	if err != nil || database == "" || strings.Contains(database, "/") {
-		return nil, nil, errors.New("PostgreSQL URL must include one database name")
-	}
-	port := u.Port()
-	if port == "" {
-		port = "5432"
-	}
-	password, _ := u.User.Password()
-	sslmode := u.Query().Get("sslmode")
-	if sslmode == "" {
-		sslmode = "prefer"
-	}
-	return map[string]string{
-		"PGHOST": u.Hostname(), "PGPORT": port, "PGUSER": u.User.Username(),
-		"PGPASSWORD": password, "PGDATABASE": database, "PGSSLMODE": sslmode,
-	}, []string{dsn, password, url.QueryEscape(password), url.PathEscape(password)}, nil
-}
-
 func postgresCommand(ctx context.Context, rt Runtime, executable string, args []string, pgEnv map[string]string) *exec.Cmd {
 	cmd := rt.Command(ctx, executable, args...)
-	env := make([]string, 0, len(os.Environ())+len(pgEnv))
-	for _, item := range os.Environ() {
-		key, _, _ := strings.Cut(item, "=")
-		if _, replaced := pgEnv[key]; !replaced {
-			env = append(env, item)
-		}
-	}
-	for _, key := range []string{"PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGSSLMODE"} {
-		env = append(env, key+"="+pgEnv[key])
-	}
-	cmd.Env = env
+	pgclient.Apply(cmd, pgEnv)
 	return cmd
 }
 
