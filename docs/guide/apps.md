@@ -994,6 +994,7 @@ journeys use their existing endpoints, which now also work for app projects.
 The MCP server adds `get_product_overview`, `get_active_users`, `get_retention`,
 `get_funnel`, `get_event_breakdown` and `get_user_journey`. They return counts only,
 never install ids, hashes or profile identifiers.
+In `get_event_breakdown` and `get_product_overview`, a top-level `names_grouped: true` means that counts for rare names are included under **Other** on days whose details were removed.
 
 ## Ask your AI assistant
 

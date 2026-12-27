@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -94,5 +95,47 @@ func TestMCPProductToolsRejectWebSiteAndForeignSite(t *testing.T) {
 	}
 	if body := call("get_active_users", `{"site":5,"period":"7d"}`).Body.String(); !strings.Contains(body, "site not found") && !strings.Contains(body, "not found") {
 		t.Errorf("other org site = %s", body)
+	}
+}
+
+type groupedProductQuery struct {
+	mcpQueryStub
+	grouped string
+}
+
+func (q *groupedProductQuery) Query(ctx context.Context, request QueryRequest) (QueryResponse, error) {
+	resp, err := q.mcpQueryStub.Query(ctx, request)
+	if q.grouped != "" {
+		resp.Meta.NamesGrouped = ptr((*request.Dimensions)[0] == q.grouped)
+	}
+	return resp, err
+}
+
+func TestMCPProductNamesGrouped(t *testing.T) {
+	for _, tc := range []struct {
+		tool, grouped string
+	}{
+		{"get_event_breakdown", ""},
+		{"get_event_breakdown", "event"},
+		{"get_product_overview", ""},
+		{"get_product_overview", "page"},
+		{"get_product_overview", "event"},
+	} {
+		t.Run(tc.tool+"/"+tc.grouped, func(t *testing.T) {
+			handler := NewMCPHandler(MCPDeps{
+				TrackingMode: privacy.Identified, AppProduct: productReaderStub{},
+				Query: &groupedProductQuery{grouped: tc.grouped}, Sessions: mcpSessionStub{},
+			})
+			response := callMCPApp(handler, tc.tool, `{"site":4,"period":"7d"}`)
+			var envelope struct{ Result mcpCallResult }
+			decodeMCPResponse(t, response, &envelope)
+			var out map[string]any
+			if envelope.Result.IsError || len(envelope.Result.Content) != 1 || json.Unmarshal([]byte(envelope.Result.Content[0].Text), &out) != nil {
+				t.Fatal(response.Body.String())
+			}
+			if flag, ok := out["names_grouped"]; ok != (tc.grouped != "") || ok && flag != true {
+				t.Errorf("names_grouped = %v for grouped dimension %q", flag, tc.grouped)
+			}
+		})
 	}
 }

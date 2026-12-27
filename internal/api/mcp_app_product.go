@@ -315,10 +315,14 @@ func (h *mcpHandler) productBreakdown(ctx context.Context, in mcpProductInput, f
 		return nil, err
 	}
 	out := map[string]any{"by": by, "columns": resp.Columns, "rows": resp.Rows}
+	markGrouped(out, resp)
+	return out, nil
+}
+
+func markGrouped(out map[string]any, resp QueryResponse) {
 	if grouped := resp.Meta.NamesGrouped; grouped != nil && *grouped {
 		out["names_grouped"] = true
 	}
-	return out, nil
 }
 
 func (h *mcpHandler) productOverview(ctx context.Context, scope appquery.Scope, f appquery.Filter, in mcpProductInput) (any, error) {
@@ -339,9 +343,11 @@ func (h *mcpHandler) productOverview(ctx context.Context, scope appquery.Scope, 
 	// screen names) leaves them out rather than failing the overview.
 	if resp, err := h.breakdown(ctx, in, f, "page", []Metric{Pageviews}, mcpProductTopN, nil); err == nil {
 		out["top_screens"] = resp.Rows
+		markGrouped(out, resp)
 	}
 	if resp, err := h.breakdown(ctx, in, f, "event", []Metric{Events}, mcpProductTopN, nil); err == nil {
 		out["top_events"] = resp.Rows
+		markGrouped(out, resp)
 	}
 	return out, nil
 }

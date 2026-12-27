@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math"
 	"net/http"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,8 +26,11 @@ import (
 
 // The first two of twelve days lose their single visits, so a report has them from the third.
 const (
-	firstDay  = "2026-10-01"
-	available = "2026-10-03"
+	sourceRevenue  = `{"site_id":{web},"date_range":{"from":"2026-10-01","to":"2026-10-12"},"metrics":["total_revenue"],"dimensions":["source"]}`
+	eventQuery     = `{"site_id":{web},"date_range":{"from":"2026-10-01","to":"2026-10-12"},"metrics":["events"],"dimensions":["event"]}`
+	eventBreakdown = "?site_id={web}&period=30d&dimension=event&metrics=events"
+	firstDay       = "2026-10-01"
+	available      = "2026-10-03"
 )
 
 // keptDays asks for days that keep their visits, with a cohort whose window reaches back to
@@ -41,12 +42,12 @@ const keptDays = "?site_id={web}&period=custom&date_from=2026-10-06&date_to=2026
 var asks = map[string][]string{
 	"GET /stats/summary":      {"?site_id={web}&period=30d", "?site_id={web}&period=30d&filter=event:is:Signup", "?site_id={web}&period=custom&date_from=2026-10-01&date_to=2026-10-12&filter=country:is:US", keptDays + "{busy}", keptDays + "{others}", keptDays + "{busy}&format=csv", keptDays + "{busy}&format=csv&limit=all"},
 	"GET /stats/timeseries":   {"?site_id={web}&period=30d", "?site_id={web}&period=custom&date_from=2026-10-01&date_to=2026-10-12&metrics=events", keptDays + "{busy}", keptDays + "{busy}&interval=week&metrics=visit_duration"},
-	"GET /stats/breakdown":    {"?site_id={web}&period=30d&dimension=page", "?site_id={web}&period=30d&dimension=channel", "?site_id={web}&period=30d&dimension=goal", "?site_id={web}&period=30d&dimension=event&metrics=events", "?site_id={web}&period=30d&dimension=weekday", keptDays + "{busy}&dimension=country"},
+	"GET /stats/breakdown":    {"?site_id={web}&period=30d&dimension=page", "?site_id={web}&period=30d&dimension=channel", "?site_id={web}&period=30d&dimension=goal", eventBreakdown, "?site_id={web}&period=30d&dimension=weekday", keptDays + "{busy}&dimension=country"},
 	"GET /sessions/{session}": {"?site_id={web}"},
 	"POST /query": {
 		`{"site_id":{web},"date_range":{"from":"2026-10-01","to":"2026-10-12"},"metrics":["visitors","visits","bounce_rate"]}`,
-		`{"site_id":{web},"date_range":{"from":"2026-10-01","to":"2026-10-12"},"metrics":["events"],"dimensions":["event"]}`,
-		`{"site_id":{web},"date_range":{"from":"2026-10-01","to":"2026-10-12"},"metrics":["total_revenue"],"dimensions":["source"]}`,
+		eventQuery,
+		sourceRevenue,
 		`{"site_id":{web},"date_range":{"from":"2026-10-01","to":"2026-10-12"},"metrics":["visitors"],"dimensions":["page","country"]}`,
 		`{"site_id":{web},"date_range":{"from":"2026-10-01","to":"2026-10-12"},"metrics":["visitors"],"dimensions":["hour_of_day"]}`,
 		`{"site_id":{web},"date_range":{"from":"2026-10-06","to":"2026-10-12"},"metrics":["visits"],"filters":[{"dimension":"cohort","operator":"is","values":["{busy}"]}]}`,
@@ -126,6 +127,7 @@ type sweep struct {
 	values   map[string]string
 	key      string
 	uses     int
+	grouping map[string]groupedReport
 }
 
 func newSweep(t *testing.T) *sweep {
@@ -457,10 +459,14 @@ func (s *sweep) tools(t *testing.T) (list []string) {
 			case "list_goals", "get_realtime", "get_issue_timeline", "get_issue_impact", "get_trace", "get_trace_logs", "search_logs":
 				arguments = strings.Replace(arguments, `,"period":"30d"`, ``, 1)
 			}
-			list = append(list, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool.Name+`","arguments":`+arguments+`}}`)
+			list = append(list, toolCall(tool.Name, arguments))
 		}
 	}
 	return list
+}
+
+func toolCall(name, arguments string) string {
+	return `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + name + `","arguments":` + arguments + `}}`
 }
 
 var sources = regexp.MustCompile(`"sources_used":\[[^]]*\]|\\"sources_used\\":\[[^]]*\]`)
@@ -508,83 +514,6 @@ func toolError(response testapi.Resp) bool {
 	return bytes.Contains(response.Body, []byte(`"error":{"code"`)) || bytes.Contains(response.Body, []byte(`"isError":true`))
 }
 
-// onlyGrouped is true when the later report says that it grouped rare names, and nothing else
-// is different: each name has at most what it had, "Other" has exactly the rest.
-func onlyGrouped(t *testing.T, before, after []byte) bool {
-	t.Helper()
-	type report struct {
-		Columns []string
-		Rows    []map[string]any
-		rest    map[string]any
-	}
-	read := func(body []byte) (r report, grouped bool) {
-		var all map[string]any
-		if json.Unmarshal(body, &all) != nil {
-			return r, false
-		}
-		if result, ok := all["result"].(map[string]any); ok { // a tool: its report is JSON in a text
-			content, _ := result["content"].([]any)
-			if len(content) != 1 {
-				return r, false
-			}
-			text, _ := content[0].(map[string]any)["text"].(string)
-			all = nil
-			if json.Unmarshal([]byte(text), &all) != nil {
-				return r, false
-			}
-			body = []byte(text)
-		}
-		if json.Unmarshal(body, &r) != nil || len(r.Columns) != 2 {
-			return r, false
-		}
-		from := all
-		if meta, ok := all["meta"].(map[string]any); ok {
-			from = meta
-			delete(meta, "sources_used")
-		}
-		grouped, _ = from["names_grouped"].(bool)
-		delete(from, "names_grouped")
-		delete(all, "rows")
-		r.rest = all
-		return r, grouped
-	}
-	was, groupedBefore := read(before)
-	now, grouped := read(after)
-	if groupedBefore || !grouped || !reflect.DeepEqual(was.rest, now.rest) {
-		return false
-	}
-	name, number := was.Columns[0], was.Columns[1]
-	left := map[string]float64{}
-	for _, row := range was.Rows {
-		value, ok := row[number].(float64)
-		label, isText := row[name].(string)
-		if !ok || !isText {
-			return false
-		}
-		left[label] += value
-	}
-	other := 0.0
-	for _, row := range now.Rows {
-		value, ok := row[number].(float64)
-		label, isText := row[name].(string)
-		if !ok || !isText {
-			return false
-		}
-		if label == "Other" {
-			other += value
-			continue
-		}
-		if value > left[label] {
-			return false
-		}
-		left[label] -= value
-	}
-	for _, value := range left {
-		other -= value
-	}
-	return math.Abs(other) < 0.005
-}
-
 // compare asks again after the first days have only totals, and returns how each route answered.
 // With rowsLeft their rows are still there: the visitors of a cohort can then be complete, although
 // the answer has the date.
@@ -598,9 +527,24 @@ func (s *sweep) compare(t *testing.T, questions []question, before map[string]te
 		}
 		was := before[q.route.Pattern+q.name()]
 		old, now := body(t, was), body(t, response)
+		want, checkGrouping := s.grouping[q.name()]
 		switch {
+		case checkGrouping:
+			if was.Status != http.StatusOK || response.Status != http.StatusOK || !onlyGrouped(was.Body, response.Body, want) {
+				t.Errorf("%s: expected losses %v\n before %s\n after %s", q.name(), want.loss, old, now)
+			}
+			switch {
+			case want.overview:
+				outcome[name] = append(outcome[name], "dated")
+			case len(want.loss) > 0:
+				outcome[name] = append(outcome[name], "grouped")
+			default:
+				outcome[name] = append(outcome[name], "same")
+			}
 		case was.Status == response.Status && old == now:
 			outcome[name] = append(outcome[name], "same")
+		case strings.Contains(now, `"names_grouped":true`) || strings.Contains(now, `\"names_grouped\":true`):
+			t.Errorf("%s: unexpected grouping", q.name())
 		case refusal(response) && strings.Contains(q.ask, available):
 			t.Errorf("%s: refused, although it starts on the first day that it names", q.name())
 		case refusal(response):
@@ -615,8 +559,6 @@ func (s *sweep) compare(t *testing.T, questions []question, before map[string]te
 			if (strings.Contains(q.ask, "{busy}") || strings.Contains(q.ask, "{others}")) && old == now && !rowsLeft {
 				t.Errorf("%s: the cohort is the same without the removed days, so this shows nothing", q.name())
 			}
-		case was.Status == http.StatusOK && response.Status == http.StatusOK && onlyGrouped(t, was.Body, response.Body):
-			outcome[name] = append(outcome[name], "grouped")
 		default:
 			t.Errorf("%s: a different answer that does not say so\n before %d %.600s\n after  %d %.600s", q.name(), was.Status, old, response.Status, now)
 		}
@@ -669,6 +611,11 @@ func TestEveryRouteSaysWhenVisitsAreMissing(t *testing.T) {
 		}
 	}
 
+	var retention int
+	if err := s.env.Pool.QueryRow(t.Context(), "select retention_class from sites where id=$1", s.web.ID).Scan(&retention); err != nil {
+		t.Fatal(err)
+	}
+	s.expectGrouping(t, retention)
 	gone := []time.Time{civil(firstDay), civil(firstDay).AddDate(0, 0, 1)}
 	s.env.RemoveDetails(t, s.web, gone...)
 	s.env.RemoveDetails(t, s.app, gone...)

@@ -16,7 +16,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
-- The MCP tool `get_event_breakdown` says with `names_grouped` when rare names are counted under **Other**.
+- The MCP tools `get_event_breakdown` and `get_product_overview` now return `names_grouped: true` when rare names are counted under **Other** on days whose details were removed.
 - The world map shows in clear colours where visitors come from. Before, it was almost grey.
 - The projects page wakes the demo project, so that it has live visitors there too. With more than 20 projects, reload the page to see the number.
 - Selected tabs have a clearer edge in both themes. The left and right arrow keys follow the layout in right-to-left languages.
