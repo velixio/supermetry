@@ -8758,7 +8758,7 @@ type StatsTimeseriesParams struct {
 
 	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
 	Filter  *Filters `form:"filter,omitempty" json:"filter,omitempty"`
-	Compare *Compare `form:"compare,omitempty" json:"compare,omitempty"`
+	Compare *string  `form:"compare,omitempty" json:"compare,omitempty"`
 	Format  *Format  `form:"format,omitempty" json:"format,omitempty"`
 
 	// IncludeImported Include imported analytics rows when available.

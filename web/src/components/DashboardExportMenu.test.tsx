@@ -72,3 +72,12 @@ it('cannot export without the selected dashboard layout', () => {
   view.rerender(<DashboardExportMenu dashboardId={2} query={query} />)
   expect(screen.queryByRole('button', { name: t.exportCsv })).toBeNull()
 })
+
+it('keeps the chart interval and metric for a previous-year time series export', async () => {
+  render(<DashboardExportMenu query={{ ...query, compare: 'previous_year' }} interval="month" metric="visits" />)
+  fireEvent.keyDown(screen.getByRole('button', { name: t.exportCsv }), { key: 'ArrowDown' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: t.options.time }))
+  await waitFor(() => expect(downloadStatsCSV).toHaveBeenCalledWith(expect.objectContaining({
+    dimensions: ['time'], metrics: ['visits'], compare: 'previous_year', interval: 'month',
+  })))
+})

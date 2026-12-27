@@ -167,8 +167,8 @@ export function useTimeseries(
   return useQuery<QueryResponse, ApiProblem>({ ...options, enabled, retry })
 }
 
-export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesInterval) {
-  const params = {
+export function timeseriesParams(query: StatsQuery, interval: TimeseriesInterval) {
+  return {
     site_id: query.siteId,
     period: 'custom' as const,
     date_from: query.dateRange.from,
@@ -180,6 +180,10 @@ export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesIn
     interval,
     include_imported: query.includeImported !== false,
   }
+}
+
+export function timeseriesQueryOptions(query: StatsQuery, interval: TimeseriesInterval) {
+  const params = timeseriesParams(query, interval)
   const current = includesToday(query)
   const queryKey = ['stats', query.siteId, 'timeseries', params, ...(query.trackingMode ? [query.trackingMode] : [])]
   return queryOptions<QueryResponse, ApiProblem>({

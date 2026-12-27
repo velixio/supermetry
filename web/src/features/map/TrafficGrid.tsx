@@ -72,6 +72,8 @@ function cellLabel(cell: TrafficCell, weekday: string, metric: TrafficMetric, lo
 export function TrafficGrid({ dateRange, rows, metric, timezone, locale = activeLocale(), isLoading = false, error, onRetry, onShorten, inspect }: TrafficGridProps) {
   const waiting = useContext(WaitingForEvent)
   const summaryId = useId()
+  const totalsId = useId()
+  const totalsDescription = metric === 'visitors' ? totalsId : undefined
   const inspectHintId = useId()
   const weekdays = useMemo(() => orderedWeekdays(locale), [locale])
   const cells = useMemo(() => trafficCells(rows, metric, locale), [rows, metric, locale])
@@ -163,7 +165,11 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
       <CardHeader className="gap-1">
         <CardTitle id="weekly-rhythm-title">{pagesReportMap.weekly.title}</CardTitle>
         <CardDescription>{en.map.trafficCaption.replace('{timezone}', timezoneLabel(timezone, locale))}</CardDescription>
-        <p className="sr-only" id={summaryId}>{dataSummary}</p>
+        {totalsDescription ? <CardDescription id={totalsId}>{pagesReportMap.weekly.visitorTotals}</CardDescription> : null}
+        <p className="sr-only" id={summaryId}>
+          {dataSummary}
+          {totalsDescription ? <span> {pagesReportMap.weekly.visitorTotals}</span> : null}
+        </p>
         {inspect ? <p className="sr-only" id={inspectHintId}>{ui.inspector.cellHint}</p> : null}
         {summary ? <p className="text-sm font-medium" aria-live="polite">{summary}</p> : null}
         {quietestName ? <p className="text-xs text-muted-foreground">{pagesReportMap.weekly.quietest(quietestName)}</p> : null}
@@ -236,7 +242,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
                       </button>
                     )
                   })}
-                  <span className="relative h-5 overflow-hidden rounded-sm bg-muted text-end text-xs leading-5 tabular-nums" role="gridcell">
+                  <span aria-describedby={totalsDescription} className="relative h-5 overflow-hidden rounded-sm bg-muted text-end text-xs leading-5 tabular-nums" role="gridcell">
                     <span aria-hidden="true" className="absolute inset-y-0 inset-s-0 bg-chart-1/50" style={{ width: `${maximum > 0 ? (totals.weekday[row] / Math.max(...totals.weekday)) * 100 : 0}%` }} />
                     {/* Not a label over the number: some languages write a word right after it, so the label would not contain what is shown. */}
                     <span className="sr-only">{pagesReportMap.weekly.total(weekday.name, pagesReportMap.count[metric](totals.weekday[row]))}</span>
@@ -247,7 +253,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
               <div className="mt-1 grid min-h-10 grid-cols-[2.75rem_repeat(24,minmax(0,1fr))_3rem] gap-px" role="row">
                 <span role="rowheader"><span className="sr-only">{pagesReportMap.weekly.hourlyTotals}</span></span>
                 {totals.hour.map((value, hour) => (
-                  <span key={hour} aria-label={pagesReportMap.weekly.total(hourLabel(hour, locale), pagesReportMap.count[metric](value))} className="relative min-h-10 rounded-sm bg-muted" role="gridcell">
+                  <span key={hour} aria-describedby={totalsDescription} aria-label={pagesReportMap.weekly.total(hourLabel(hour, locale), pagesReportMap.count[metric](value))} className="relative min-h-10 rounded-sm bg-muted" role="gridcell">
                     <span aria-hidden="true" className="absolute inset-x-0 bottom-0 rounded-sm bg-chart-1/50" style={{ height: `${Math.max(...totals.hour) > 0 ? (value / Math.max(...totals.hour)) * 100 : 0}%` }} />
                   </span>
                 ))}

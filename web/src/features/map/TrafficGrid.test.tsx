@@ -166,3 +166,15 @@ describe('TrafficGrid', () => {
     expect(cell).not.toHaveAttribute('aria-describedby')
   })
 })
+
+it('explains repeated visitors in the hourly sums visually and on daily totals', () => {
+  const rows = [9, 14].map((hour_of_day) => ({ weekday: 1, hour_of_day, visitors: 1 }))
+  const view = render(<TrafficGrid metric="visitors" rows={rows} timezone="UTC" locale="en-GB" />)
+  const explanation = 'Totals add up hourly visitor counts. The same person can count more than once.'
+  expect(screen.getByText(explanation, { selector: '[id]' })).toBeVisible()
+  expect(screen.getByRole('grid')).toHaveAccessibleDescription(/Totals add up hourly visitor counts/)
+  expect(screen.getByRole('gridcell', { name: 'Monday total: 2 visitors' })).toHaveAccessibleDescription(explanation)
+  view.rerender(<TrafficGrid metric="pageviews" rows={rows} timezone="UTC" />)
+  expect(screen.queryByText(explanation)).toBeNull()
+  view.unmount()
+})

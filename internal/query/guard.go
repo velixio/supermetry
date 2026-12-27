@@ -84,6 +84,8 @@ type Normalized struct {
 	// queries (notably totals) remove their displayed dimensions.
 	EventAttribution bool
 	RevenueCurrency  string
+	calendarSeries   bool
+	skipDay          time.Time
 	// classes are the retention classes to read (see Engine.rawClasses).
 	classes []int16
 	// cut ends the last day early, for a comparison (see comparisonCut).
@@ -95,6 +97,10 @@ type Normalized struct {
 // Normalize validates req and resolves its date range in the requested time
 // zone, defaulting to the site's time zone.
 func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized, *api.Problem) {
+	return normalizeQuery(req, site, now, time.Time{})
+}
+
+func normalizeQuery(req api.QueryRequest, site sites.Site, now time.Time, skipDay time.Time) (Normalized, *api.Problem) {
 	location, problem := queryLocation(req.Timezone, site.TZ)
 	if problem != nil {
 		return Normalized{}, problem
@@ -118,7 +124,11 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 	if from.After(to) {
 		return Normalized{}, badQuery("date_range.from must not be after date_range.to")
 	}
-	if daysInclusive(from, to) > maxRangeDays {
+	days := daysInclusive(from, to)
+	if !skipDay.IsZero() && !skipDay.Before(from) && !skipDay.After(to) {
+		days--
+	}
+	if days > maxRangeDays {
 		return Normalized{}, badQuery("date range must not exceed 366 days")
 	}
 
@@ -222,6 +232,7 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 
 	includeImported := req.IncludeImported == nil || *req.IncludeImported
 	return Normalized{
+		skipDay:          skipDay,
 		SiteID:           req.SiteId,
 		From:             from,
 		To:               to,

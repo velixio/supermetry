@@ -115,13 +115,25 @@ describe('MainChart', () => {
     useTimeseries.mockImplementation((asked: StatsQuery) => {
       if (asked.dateRange.from !== '2026-10-01') return { isError: true, error: { detail: 'refused', available_from: '2026-09-30' }, isLoading: false }
       const answer = result([{ time: '2026-10-01T00:00:00', visitors: 5 }])
-      return compare === 'previous_period' ? { ...answer, data: { ...answer.data, meta: { ...answer.data.meta, comparison_available_from: '2026-09-30' } } } : answer
+      return asked.compare === compare ? { ...answer, data: { ...answer.data, meta: { ...answer.data.meta, comparison_available_from: '2026-09-30' } } } : answer
     })
     render(<MainChart query={query} metric="visitors" compare={compare} interval="hour" />)
 
     expect(screen.getByRole('table')).toHaveTextContent('5')
     expect(screen.getAllByRole('columnheader')).toHaveLength(2)
     expect(screen.getByText('No comparison: hourly data starts on Sep 30, 2026')).toBeVisible()
+  })
+
+  it('matches previous-year comparisons by bucket label and leaves leap day blank', () => {
+    const dates = ['2024-02-28', '2024-02-29', '2024-03-01', '2024-03-02']
+    const answer = result(dates.map((time) => ({ time, visitors: 4 })))
+    useTimeseries.mockReturnValue({ ...answer, data: { ...answer.data, comparison: { rows: [
+      { time: dates[3], visitors: 12 }, { time: dates[1], visitors: null },
+      { time: dates[0], visitors: 0 }, { time: dates[2], visitors: 11 },
+    ] } } })
+    render(<MainChart query={{ ...query, dateRange: { from: dates[0], to: dates[3] } }} metric="visitors" compare="previous_year" interval="day" />)
+    expect(useTimeseries).toHaveBeenCalledWith(expect.objectContaining({ compare: 'previous_year' }), 'day', true)
+    expect(screen.getAllByRole('row').slice(1).map((row) => row.lastElementChild?.textContent)).toEqual(['0', '–', '11', '12'])
   })
 
   it('picks hourly interval for today and daily for 30d', () => {

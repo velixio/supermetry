@@ -2143,7 +2143,7 @@ paths:
     get:
       operationId: statsTimeseries
       summary: Get a metrics time series
-      description: Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket.
+      description: Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket. With compare=previous_year, comparison rows use the current bucket labels and include only matching calendar dates from last year. February 29 has null comparison values. CSV adds previous_year_<metric> columns with empty cells for missing comparisons.
       parameters:
         - $ref: '#/components/parameters/StatsLimit'
         - $ref: '#/components/parameters/SiteID'
@@ -2153,7 +2153,9 @@ paths:
         - $ref: '#/components/parameters/Timezone'
         - $ref: '#/components/parameters/Metrics'
         - $ref: '#/components/parameters/Filters'
-        - $ref: '#/components/parameters/Compare'
+        - name: compare
+          in: query
+          schema: { type: string, pattern: '^(previous_period|previous_year)$', example: previous_year }
         - $ref: '#/components/parameters/Format'
         - name: include_imported
           in: query
