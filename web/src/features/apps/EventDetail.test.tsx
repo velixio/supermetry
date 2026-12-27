@@ -161,3 +161,76 @@ describe('EventDetail', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('kept for 30 days')
   })
 })
+
+describe('ProGuard preview', () => {
+  const source = { siteId: 7, eventId: 'crash' }
+  const mapping = { kind: 'proguard', debug_id: '6a1b8c0e-3d5f-3e2a-9b47-0c1d2e3f4a5b' }
+  const stored = {
+    platform: 'java', symbolication: 'missing', missing_debug: [mapping],
+    exceptions: [{ type: 'f', frames: [{ module: 'a.b.c', function: 'd' }] }],
+  }
+
+  it('resolves only on request, keeps focus and switches traces locally', async () => {
+    let finish!: (value: unknown) => void
+    privateRequest.mockClear().mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const { rerender } = render(<EventBodyView body={stored} source={source} />)
+    const button = screen.getByRole('button', { name: 'Resolve stack trace' })
+    expect(privateRequest).not.toHaveBeenCalled()
+    button.focus()
+    expect(button).toBeInstanceOf(HTMLButtonElement)
+    expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true)
+    fireEvent.click(button, { detail: 0 })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText('Resolving stack trace…')).toHaveAttribute('role', 'status')
+    fireEvent.click(button)
+    expect(privateRequest).toHaveBeenCalledOnce()
+    expect(privateRequest).toHaveBeenCalledWith('GET', '/api/private/sites/7/app/events/crash?resolve=proguard', { signal: expect.any(AbortSignal) })
+    finish({ event_id: 'crash', preview: { outcome: 'resolved', exceptions: [{ type: 'PaymentException', frames: [{ filename: 'Checkout.kt', lineno: 42 }] }] } })
+    expect(await screen.findByText('Checkout.kt:42')).toBeInTheDocument()
+    expect(screen.getByText('Showing preview frames.')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('Issue groups and counts stay the same.')).toBeInTheDocument()
+    expect(screen.queryByText('a.b.c')).toBeNull()
+    expect(button).toHaveFocus()
+    expect(button).toHaveAccessibleName('Show stored trace')
+    fireEvent.click(button)
+    expect(screen.getByText('a.b.c')).toBeInTheDocument()
+    expect(button).toHaveFocus()
+    expect(button).toHaveAccessibleName('Show preview')
+    fireEvent.click(button)
+    expect(screen.getByText('Checkout.kt:42')).toBeInTheDocument()
+    expect(privateRequest).toHaveBeenCalledOnce()
+    rerender(<EventBodyView body={stored} source={{ ...source, eventId: 'other' }} />)
+    expect(screen.queryByText('Checkout.kt:42')).toBeNull()
+  })
+
+  it('keeps the stored frames and announces failures without retrying', async () => {
+    privateRequest.mockClear().mockResolvedValueOnce({ event_id: 'crash', preview: { outcome: 'missing' } })
+      .mockResolvedValueOnce({ event_id: 'crash', preview: { outcome: 'timeout' } }).mockRejectedValueOnce(new Error())
+    render(<EventBodyView body={stored} source={source} />)
+    const button = screen.getByRole('button', { name: 'Resolve stack trace' })
+    button.focus()
+    for (const message of ['The mapping is not available yet.', 'The mapping lookup timed out.', 'Could not resolve this stack trace.']) {
+      fireEvent.click(button)
+      expect(await screen.findByText(message)).toHaveAttribute('role', 'status')
+      expect(screen.getByText('a.b.c')).toBeInTheDocument()
+      expect(button).toHaveFocus()
+    }
+    expect(privateRequest).toHaveBeenCalledTimes(3)
+  })
+
+  it('hides the action for unsupported or ambiguous traces', () => {
+    for (const change of [
+      { unfinished: true }, { symbolication: 'partial' }, { symbolication: 'ok' }, { platform: 'javascript' }, { platform: 'native' },
+      { missing_debug: [] }, { missing_debug: [mapping, { ...mapping, debug_id: '11111111-2222-3333-4444-555555555555' }] }, { missing_debug: [{ ...mapping, kind: 'elf' }] },
+      { missing_debug: [{ ...mapping, debug_id: 'bad' }] }, { exceptions: [{ frames: [{}] }] },
+      { exceptions: [{ frames: [{ module: 'a', instruction_addr: '0x123' }] }] },
+      { exceptions: [{ frames: [{ module: 'a', abs_path: 'app.min.js' }] }] },
+      { exceptions: [{ frames: Array(257).fill({ module: 'a' }) }] },
+    ]) {
+      const view = render(<EventBodyView body={{ ...stored, ...change }} source={source} />)
+      expect(screen.queryByRole('button', { name: 'Resolve stack trace' })).toBeNull()
+      view.unmount()
+    }
+  })
+})

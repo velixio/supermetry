@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
@@ -6,6 +7,7 @@ import { InfoTip } from '@/components/InfoTip'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { OtherZone } from '@/components/TimesIn'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { privateRequest } from '@/features/settings/privateApi'
@@ -135,15 +137,97 @@ function KeyValues({ entries }: { entries: [string, unknown][] }) {
   )
 }
 
-export function EventBodyView({ body, timezone = 'UTC', source, settings }: { body: unknown; timezone?: string; source?: AttachmentSource; settings?: { org: string; site: string } }) {
+function canResolve(body: unknown, view: ReturnType<typeof readBody>) {
+  const stored = body as { platform?: string; missing_debug?: unknown[] } | null
+  const [mapping] = view.missingDebug
+  if ((stored?.platform !== 'java' && stored?.platform !== 'android') || view.symbolication !== 'missing' || view.unfinished ||
+      stored.missing_debug?.length !== 1 || mapping?.kind !== 'proguard' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(mapping.debug_id ?? '')) return false
+  const frames = view.exceptions.flatMap((exception) => exception.frames)
+  if (frames.length > 256 || !frames.some((frame) => frame?.module)) return false
+  return !frames.some((frame: BodyFrame & { abs_path?: string; instruction_addr?: string }) =>
+    frame?.abs_path || frame?.instruction_addr || frame?.trust)
+}
+
+type Preview = NonNullable<AppEventBody['preview']>
+
+function useTracePreview(source?: AttachmentSource, ts?: string) {
+  const request = useRef<AbortController | null>(null)
+  const [result, setResult] = useState<Preview>()
+  const [pending, setPending] = useState(false)
+  const [stored, setStored] = useState(false)
+  useEffect(() => () => request.current?.abort(), [])
+
+  async function toggle() {
+    if (!source || request.current) return
+    if (result?.outcome === 'resolved') {
+      setStored(!stored)
+      return
+    }
+    const controller = new AbortController()
+    request.current = controller
+    setPending(true)
+    try {
+      const event = await privateRequest<AppEventBody>('GET', `/api/private/sites/${source.siteId}/app/events/${encodeURIComponent(source.eventId)}?resolve=proguard`, { signal: controller.signal })
+      const preview = event.preview
+      if (event.event_id !== source.eventId || (ts && event.ts !== ts) || !preview || (preview.outcome === 'resolved' && !preview.exceptions?.length)) {
+        setResult({ outcome: 'unavailable' })
+      } else {
+        setResult(preview)
+      }
+    } catch {
+      setResult({ outcome: 'unavailable' })
+    } finally {
+      request.current = null
+      setPending(false)
+    }
+  }
+
+  const t = appsCore.event.preview
+  const resolved = result?.outcome === 'resolved'
+  const label = resolved ? (stored ? t.showPreview : t.showStored) : t.resolve
+  let status = ''
+  if (pending) status = t.pending
+  else if (resolved) status = stored ? t.stored : t.resolved
+  else if (result?.outcome === 'missing') status = t.missing
+  else if (result?.outcome === 'timeout') status = t.timeout
+  else if (result) status = t.failed
+  return { toggle, pending, label, status, exceptions: resolved && !stored ? readBody(result).exceptions : undefined }
+}
+
+type BodyProps = { body: unknown; timezone?: string; source?: AttachmentSource; settings?: { org: string; site: string }; ts?: string }
+
+export function EventBodyView(props: BodyProps) {
+  return <EventContent key={JSON.stringify([props.source?.siteId, props.source?.eventId, props.ts])} {...props} />
+}
+
+function EventContent({ body, timezone = 'UTC', source, settings, ts }: BodyProps) {
   const t = appsCore.event
   const view = readBody(body)
+  const eligible = source && canResolve(body, view)
+  const preview = useTracePreview(source, ts)
+  const exceptions = eligible && preview.exceptions ? preview.exceptions : view.exceptions
   const nothing = !view.message && view.exceptions.length === 0 && view.breadcrumbs.length === 0 && view.contexts.length === 0 && view.tags.length === 0
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <UnresolvedFramesBanner view={view} settings={settings} />
+      {eligible && preview.exceptions ? null : <UnresolvedFramesBanner view={view} settings={settings} />}
+      {eligible ? (
+        <div className="flex flex-col items-start gap-2 text-sm">
+          <Button
+            type="button"
+            className="h-auto max-w-full whitespace-normal wrap-anywhere"
+            aria-disabled={preview.pending}
+            onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault() }}
+            onClick={() => void preview.toggle()}
+          >
+            {preview.label}
+          </Button>
+          <p>{t.preview.unchanged}</p>
+          <p role="status" aria-atomic="true" className="font-medium">{preview.status}</p>
+        </div>
+      ) : null}
       {view.message ? <Card><CardHeader><CardTitle className="text-base">{t.message}</CardTitle></CardHeader><CardContent><p className="break-words text-sm">{view.message}</p></CardContent></Card> : null}
-      {view.exceptions.map((exception, i) => <ExceptionBlock key={i} exception={exception} index={i} total={view.exceptions.length} />)}
+      {exceptions.map((exception, i) => <ExceptionBlock key={i} exception={exception} index={i} total={exceptions.length} />)}
       {view.breadcrumbs.length > 0 ? (
         <Card>
           <CardHeader><CardTitle className="text-base">{t.breadcrumbs} <InfoTip label={t.aboutBreadcrumbs}>{t.breadcrumbsTip}</InfoTip></CardTitle></CardHeader>
@@ -206,7 +290,7 @@ export function EventDetail({ org, site, siteId, issueId, eventId, timezone }: {
           <Link className="text-sm font-medium underline" to="/app/$org/$site/obs/logs" params={{ org, site }} search={{ q: `trace:${event.data.trace_id}` }}>{t.viewLogs}</Link>
         </div>
       ) : null}
-      <EventBodyView body={event.data.body} timezone={timezone} source={{ siteId, eventId: event.data.event_id }} settings={{ org, site }} />
+      <EventBodyView ts={event.data.ts} body={event.data.body} timezone={timezone} source={{ siteId, eventId: event.data.event_id }} settings={{ org, site }} />
     </PageContainer>
   )
 }

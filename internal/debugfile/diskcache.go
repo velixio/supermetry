@@ -104,6 +104,11 @@ func (c *DiskCache) Open(ctx context.Context, key string, fetch func(context.Con
 	return nil, 0, fmt.Errorf("debugfile: cache entry %q kept disappearing", key)
 }
 
+// Cached opens the file for key only if it is already here. The caller closes it.
+func (c *DiskCache) Cached(key string) (*os.File, int64, bool) {
+	return c.openExisting(fileName(key))
+}
+
 func (c *DiskCache) peek(name string) (*list.Element, int64, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

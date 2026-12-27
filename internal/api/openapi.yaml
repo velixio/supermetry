@@ -3736,6 +3736,11 @@ paths:
       - { name: event_id, in: path, required: true, schema: { type: string, maxLength: 64 } }
     get:
       operationId: getAppEvent
+      parameters:
+        - name: resolve
+          in: query
+          description: Request a display-only preview for a missing Android mapping. Leaves the stored body, grouping and statistics unchanged.
+          schema: { type: string, enum: [proguard] }
       tags: [Apps]
       summary: The scrubbed body of one stored event
       description: |
@@ -3744,6 +3749,7 @@ paths:
         unknown event is a 404. Fields can be missing: clients must tolerate that.
       responses:
         '200': { description: Event body, content: { application/json: { schema: { $ref: '#/components/schemas/AppEventBody' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/QueryLimit' }
@@ -7917,6 +7923,16 @@ components:
         ts: { type: string, format: date-time }
         trace_id: { type: string, description: 'Trace of the event, 32 hex characters; present only when the event is linked to a trace.' }
         body: { type: object, additionalProperties: true, description: 'message, release, symbolication (empty, ok, missing or partial), unfinished (true when the server could not look for every source map or debug file; symbolication is empty then), exceptions, breadcrumbs, contexts, request, tags, attachments (name, type, content_type, size, stored), sdk; every field optional.' }
+        preview:
+          type: object
+          description: Only present for resolve=proguard. The stored trace remains available in body. Limited to 256 input and 512 output frames, 256 KiB of preview JSON and three seconds. Busy includes project rate limits.
+          required: [outcome]
+          properties:
+            outcome: { type: string, enum: [resolved, missing, ineligible, busy, timeout, too_large, unavailable] }
+            exceptions:
+              type: array
+              description: Present only on success, in the same order and format as body.exceptions.
+              items: { type: object, additionalProperties: true }
     AppIssueBreakdownMap:
       type: object
       description: Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`.

@@ -51,6 +51,7 @@ import (
 	"supermetry/internal/refusedhosts"
 	"supermetry/internal/replay"
 	"supermetry/internal/reqlog"
+	"supermetry/internal/sentryingest"
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/updatecheck"
 	"supermetry/internal/updatehelper"
@@ -189,7 +190,8 @@ type Deps struct {
 	Mail EmailSettings
 	// AppReads bounds the App Monitoring reads. The MCP tools must share it. Nil
 	// makes one with the default time limit.
-	AppReads *querylimit.Limiter
+	AppReads   *querylimit.Limiter
+	AppPreview *sentryingest.Previewer
 	// WebReads runs the larger reads of website data with a place and the time
 	// limit, as the query engine does. Nil makes one with the default time limit.
 	WebReads interface {

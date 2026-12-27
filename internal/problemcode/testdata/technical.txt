@@ -107,6 +107,7 @@ request body must be a valid JSON object
 request body must contain exactly one JSON object
 request body must contain one JSON value
 request body too large or unreadable
+resolve must be proguard
 retention identity must be anonymous or profile
 retention interval must be day, week, or month
 retention_days is required
