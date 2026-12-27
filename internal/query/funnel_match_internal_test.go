@@ -134,3 +134,15 @@ func TestFunnelPropertyMatchesArePreaggregatedAndJoined(t *testing.T) {
 		}
 	}
 }
+
+func TestTimedFunnelFiltersProjectedProperties(t *testing.T) {
+	day := testDate("2026-10-09")
+	sql, _ := buildFunnelSQL(1, day, day, day, []funnelMatcher{
+		{page: true, ids: []int32{1}},
+		{ids: []int32{2}, propKey: "plan", propValue: "pro"},
+	}, api.FunnelCountBySessions, api.FunnelWindow1h)
+	projection, predicate, found := strings.Cut(sql, "matched_events as (")
+	if !found || !strings.Contains(projection, "as property_match_2") || !strings.Contains(predicate, "e.property_match_2") {
+		t.Fatal("timed funnel must project property_match_2 before filtering matched events")
+	}
+}

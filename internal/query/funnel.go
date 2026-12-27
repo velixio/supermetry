@@ -386,11 +386,12 @@ where s.site_id=`+siteArg+` and `+builder.inClasses("s")+` and s.local_day betwe
 	ctes := append([]string{}, propertyCTEs...)
 	ctes = append(ctes, "funnel_events as ("+strings.Join(events, " union all ")+")")
 	matchedFrom, matchedColumns := funnelPropertyJoins("funnel_events e", []string{"e.*"}, propertyNames)
+	ctes = append(ctes, "projected_events as (select "+strings.Join(matchedColumns, ",")+" from "+matchedFrom+")")
 	matchAny := make([]string, len(matchers))
 	for i, matcher := range matchers {
 		matchAny[i] = funnelEventMatch(builder, "e", i, matcher, propertyNames)
 	}
-	ctes = append(ctes, "matched_events as (select "+strings.Join(matchedColumns, ",")+" from "+matchedFrom+" where "+strings.Join(matchAny, " or ")+")")
+	ctes = append(ctes, "matched_events as (select * from projected_events e where "+strings.Join(matchAny, " or ")+")")
 	ctes = append(ctes, "identified_events as (select *,"+funnelIdentity(app)+" as identity_key from matched_events)")
 	unit := "session_id::text"
 	if countBy == api.FunnelCountByVisitors {
