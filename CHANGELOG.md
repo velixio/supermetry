@@ -12,14 +12,13 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
-- Manual pageviews, consent choices and custom events now reach the tracker even while the script loads its full version.
+- The general script `/js/script.js` works again with `data-manual`, `data-consent` and `data-before-send`. Before, it recorded nothing with these options; the script with your project's ID in its address was not affected. Calls made while the script loads its full version are kept.
 - The script tag and JavaScript SDK now track downloads, outbound links and form submissions when you enable them individually.
 - A numeric project URL name now opens the right dashboard, settings and installation snippet even when it matches another project’s ID.
 - New projects keep the retention period you select while the instance settings load, as long as the instance allows it.
 - If the connection drops as you start an update, the dashboard checks for the running update automatically.
 - The System and System update pages now tell you when they cannot compare your build with the latest release.
 - If the setup check fails, you can retry with the same link.
-
 - New Docker installs with nginx or Caddy on the host now count visitors from different networks separately and use their own addresses for country lookup. Existing installs can follow the [reverse proxy guide](deploy/README.md#reverse-proxy).
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
