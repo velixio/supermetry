@@ -311,7 +311,8 @@ export function MainChart({
   const current = hoursFrom ? daily : wanted
   const comparisonFrom = current.data?.meta?.comparison_available_from
   const comparing = compare !== 'off' && !comparisonFrom
-  const comparisons = new Map(current.data?.comparison?.rows.map((row) => [timeValue(row), row[chartMetric]]))
+  // An earlier period can touch one more week or month. The rows after the last bucket keep their own dates.
+  const comparisons = new Map(current.data?.comparison?.rows.slice(0, current.data.rows.length).map((row) => [timeValue(row), row[chartMetric]]))
   const timezone = query.timezone ?? 'UTC'
   const points: ChartPoint[] = trimFutureBuckets(
     chronological(current.data?.rows ?? []).map((row) => {
