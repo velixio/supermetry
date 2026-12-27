@@ -81,7 +81,18 @@ screenWidth = null, maxQueueSize = 500, retryBaseDelayMs = 2000, maxRetryDelayMs
 flushOnBackground = true, connectTimeoutMs = 10000, readTimeoutMs = 10000, onError = null)`.
 
 `onError` receives `SupermetryError.InvalidEvent`, `Rejected(status)`, `Retrying(status, cause)`
-or `InvalidConfiguration` on the worker thread. Tracking never throws.
+or `InvalidConfiguration`. Delivery errors run on the queue thread. Configuration and
+profile ID validation errors can run on the calling thread.
+
+You can read `client.queuedCount()`, `client.profileId` and `client.isOptedOut` inside
+`onError` and `flush` callbacks. Keep callbacks short and avoid `flushBlocking()` there.
+A `flush` callback runs once, even if the client shuts down during delivery. A disabled
+or stopped client calls it immediately on the calling thread.
+
+Calling `Supermetry.init` again for the same site and storage directory lets the new
+client resume the saved queue in order. The previous client starts no more uploads.
+A request already in flight may finish, but its response cannot change the saved queue.
+The new client may resend that event with its original ID and timestamp.
 
 ## Notes
 

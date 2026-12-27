@@ -1,14 +1,159 @@
 package com.supermetry
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 class QueueDeliveryTest {
     private val config = SupermetryConfig("site_123", "https://stats.example.com", "https://app.example.com")
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun callbacksCanReadTheQueue() {
+        lateinit var client: SupermetryClient
+        val counts = ArrayList<Int>()
+        client = SupermetryClient(
+            config.copy(retryBaseDelayMs = 60_000, onError = { counts.add(client.queuedCount()) }),
+            transport = Transport { _, _, _ -> TransportResult(503) },
+        )
+        try {
+            client.track("Offline")
+            val done = CountDownLatch(1)
+            client.flush {
+                counts.add(client.queuedCount())
+                done.countDown()
+            }
+            assertTrue(done.await(2, TimeUnit.SECONDS))
+            assertTrue(counts.size >= 2)
+            assertTrue(counts.all { it == 1 })
+        } finally {
+            client.shutdown()
+        }
+    }
+
+    @Test fun replacementLoadsAfterQueuedWritesAndIgnoresLateSuccess() {
+        val file = tmp.newFile()
+        val started = CountDownLatch(1)
+        val releaseUpload = CountDownLatch(1)
+        val paused = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val oldSent = AtomicInteger()
+        val old = SupermetryClient(config.copy(onError = {
+            paused.countDown()
+            resume.await()
+        }), queueStore = FileQueueStore(file), transport = Transport { _, _, _ ->
+            oldSent.incrementAndGet()
+            started.countDown()
+            releaseUpload.await()
+            TransportResult(202)
+        })
+        val sent = ArrayList<String>()
+        val loaded = CountDownLatch(1)
+        val releaseNew = CountDownLatch(1)
+        var replacement: SupermetryClient? = null
+        try {
+            old.track("First")
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            old.track("")
+            assertTrue(paused.await(2, TimeUnit.SECONDS))
+            old.track("Second")
+            old.shutdown()
+            replacement = SupermetryClient(config, queueStore = FileQueueStore(file), transport = Transport { _, body, _ ->
+                sent.add(body)
+                loaded.countDown()
+                releaseNew.await()
+                TransportResult(202)
+            })
+            replacement.track("Third")
+            assertFalse(loaded.await(200, TimeUnit.MILLISECONDS))
+            resume.countDown()
+            assertTrue(loaded.await(2, TimeUnit.SECONDS))
+            assertEquals(3, replacement.queuedCount())
+            val saved = FileQueueStore(file).load()
+            assertEquals(3, saved.size)
+            releaseUpload.countDown()
+            assertTrue(old.uploaderForTest().awaitTermination(2, TimeUnit.SECONDS))
+            assertEquals(1, oldSent.get())
+            assertEquals(saved, FileQueueStore(file).load())
+            releaseNew.countDown()
+            assertTrue(replacement.flushBlocking(2000))
+            assertEquals(saved.map { it.body }, sent)
+        } finally {
+            resume.countDown()
+            releaseUpload.countDown()
+            releaseNew.countDown()
+            old.shutdown()
+            replacement?.shutdown()
+        }
+    }
+
+    @Test fun shutdownSavesAcceptedEventsWithoutStartingAnotherUpload() {
+        val paused = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val store = InMemoryQueueStore()
+        val sends = AtomicInteger()
+        val client = SupermetryClient(config.copy(onError = {
+            paused.countDown()
+            resume.await()
+        }), queueStore = store, transport = Transport { _, _, _ ->
+            sends.incrementAndGet()
+            TransportResult(202)
+        })
+        try {
+            client.track("")
+            assertTrue(paused.await(2, TimeUnit.SECONDS))
+            client.track("Pending")
+            val calls = AtomicInteger()
+            client.flush { calls.incrementAndGet() }
+            client.shutdown()
+            resume.countDown()
+            assertTrue(client.uploaderForTest().awaitTermination(2, TimeUnit.SECONDS))
+            assertEquals(1, calls.get())
+            assertEquals(0, sends.get())
+            assertTrue(store.load().single().body.contains("Pending"))
+        } finally {
+            resume.countDown()
+            client.shutdown()
+        }
+    }
+
+    private fun SupermetryClient.uploaderForTest(): ExecutorService =
+        SupermetryClient::class.java.getDeclaredField("uploader").apply { isAccessible = true }.get(this) as ExecutorService
+
+    @Test fun rejectedUploadCompletesFlushExactlyOnce() {
+        val retrying = CountDownLatch(1)
+        val client = SupermetryClient(
+            config.copy(retryBaseDelayMs = 60_000, onError = { retrying.countDown() }),
+            transport = Transport { _, _, _ -> TransportResult(503) },
+        )
+        val calls = AtomicInteger()
+        val done = CountDownLatch(1)
+        try {
+            client.track("First")
+            assertTrue(retrying.await(2, TimeUnit.SECONDS))
+            assertEquals(1, client.queuedCount())
+            // Force the rejection that occurs if shutdown wins the race with drain.
+            client.uploaderForTest().shutdown()
+            client.flush {
+                calls.incrementAndGet()
+                done.countDown()
+            }
+            assertTrue(done.await(2, TimeUnit.SECONDS))
+            assertEquals(1, client.queuedCount())
+            assertTrue(client.flushBlocking(2000))
+            assertEquals(1, calls.get())
+        } finally {
+            client.shutdown()
+        }
+    }
 
     @Test fun usesCallTimesAndPersistsInOrderDuringUpload() {
         val now = AtomicLong(86_395_000)
