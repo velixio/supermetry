@@ -640,6 +640,8 @@ func TestFailureThatCannotBeRecordedIsMailedOnce(t *testing.T) {
 		t.Fatalf("%d emails, %+v", len(r.mail.sent), got)
 	}
 	// The next failing streak has its own email.
+	exec(`insert into day_close(site_id,day,status)
+		select 7,d::date,'done' from generate_series('2026-10-01'::date,'2026-10-31','1 day') d on conflict do nothing`)
 	for _, fail := range []bool{false, true} {
 		r.s3.FailPut = fail
 		r.now = r.now.Add(48 * time.Hour)

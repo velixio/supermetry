@@ -655,7 +655,7 @@ func newTestRouterWithSites(registry sites.Registry) http.Handler {
 		Ingest: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusAccepted)
 		}),
-		RateLimiter: ingest.NewTokenBuckets(0, 30),
+		RateLimiter: ingest.NewTokenBuckets(0.001, 30),
 		Sites:       registry,
 	})
 }
