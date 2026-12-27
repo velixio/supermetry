@@ -100,6 +100,18 @@ own `--dir`, or `deploy` in a checkout). Leave out `sudo` if you installed witho
 sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
 ```
 
+On macOS:
+
+```sh
+docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1
+```
+
+On Windows, in PowerShell:
+
+```powershell
+docker compose logs --no-log-prefix supermetry | Select-String -SimpleMatch 'setup?token=' | Select-Object -Last 1
+```
+
 ## Docker Compose by hand
 
 Use this or the installer on one machine, not both. A checkout and an installer

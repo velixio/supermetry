@@ -82,20 +82,25 @@ type difResponse struct {
 	Dif           *difInfo `json:"dif,omitempty"`
 }
 
+// difProject finds the project of a debug file request. A project that the token may not
+// use gets the same answer as one that does not exist.
+func (h *Handler) difProject(next func(http.ResponseWriter, *http.Request, *call)) http.HandlerFunc {
+	return h.org(func(w http.ResponseWriter, r *http.Request, c *call) {
+		site, ok := h.findSite(c.orgID, r.PathValue("project"))
+		if !ok || !authz.Can(c.principal, authz.ActionReleasesWrite, site.ID) {
+			writeDetail(w, http.StatusNotFound, "project not found, or the token may not use it")
+			return
+		}
+		c.site = site.ID
+		next(w, r, c)
+	})
+}
+
 // difsAssemble answers sentry-cli's debug file upload poll. Per file it
 // reports the missing chunks, or queues assembly once all are present; a
 // repeated call returns the current state, which stays assembling or created
 // (never not_found) while the file is being converted.
 func (h *Handler) difsAssemble(w http.ResponseWriter, r *http.Request, c *call) {
-	site, ok := h.findSite(c.orgID, r.PathValue("project"))
-	if !ok {
-		writeDetail(w, http.StatusNotFound, "project not found")
-		return
-	}
-	if !authz.Can(c.principal, authz.ActionReleasesWrite, site.ID) {
-		writeDetail(w, http.StatusForbidden, "the token may not use this project")
-		return
-	}
 	var req map[string]difEntry
 	if !readJSON(w, r, &req) {
 		return
@@ -120,22 +125,26 @@ func (h *Handler) difsAssemble(w http.ResponseWriter, r *http.Request, c *call) 
 	}
 	out := make(map[string]difResponse, len(req))
 	for sum, e := range req {
-		resp, status := h.assembleDIF(w, r, c, site.ID, sum, e)
+		resp, status := h.assembleDIF(w, r, c, c.site, sum, e)
 		if status != 0 {
-			switch status {
-			case http.StatusNotFound:
-				notFound(w)
-			case http.StatusServiceUnavailable:
-				w.Header().Set("Retry-After", "30")
-				writeDetail(w, status, "assembly queue is full, retry shortly")
-			default:
-				writeDetail(w, http.StatusInternalServerError, "internal error") // logged where it happened
-			}
+			writeDIFError(w, status)
 			return
 		}
 		out[sum] = resp
 	}
 	writeJSON(w, r, http.StatusOK, out)
+}
+
+func writeDIFError(w http.ResponseWriter, status int) {
+	switch status {
+	case http.StatusNotFound:
+		notFound(w)
+	case http.StatusServiceUnavailable:
+		w.Header().Set("Retry-After", "30")
+		writeDetail(w, status, "assembly queue is full, retry shortly")
+	default:
+		writeDetail(w, http.StatusInternalServerError, "internal error") // logged where it happened
+	}
 }
 
 // assembleDIF handles one file of the request. A non-zero status aborts the

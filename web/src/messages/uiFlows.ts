@@ -92,6 +92,7 @@ export const uiFlows = {
     timezoneEmpty: 'No time zone matches.',
     timezoneChoose: 'Choose a time zone',
     advanced: 'Advanced options',
+    advancedSummary: fmt('Raw data · {period} · {currency, select, none {No revenue currency set} other {Revenue in {currency} (permanent)}}', (period: string, currency: string) => ({ period, currency })),
     retention: 'Raw data retention',
     retentionHint: 'Older raw events are deleted permanently. Daily totals stay.',
     days: fmt('{days} days', (days: number) => ({ days })),

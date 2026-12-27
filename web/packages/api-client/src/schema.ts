@@ -2431,7 +2431,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read an app project's tag allowlist, report age limit and environments */
+        /** Read app settings and recent Sentry omissions */
         get: operations["getAppSettings"];
         /** Replace an app project's settings; lists are lower-cased, deduped and sorted */
         put: operations["updateAppSettings"];
@@ -5104,6 +5104,21 @@ export interface components {
             warnings: string[];
         };
         AppSettings: {
+            /** @description Counts for today and the six preceding project-local days on GET. Server counts are items or attachments omitted from envelopes acknowledged with HTTP 200. SDK counts are quantities reported in discarded_events. Zero counts are omitted. */
+            readonly sentry_omissions?: {
+                /** Format: int64 */
+                unsupported_item?: number;
+                /** Format: int64 */
+                attachment_limit?: number;
+                /** Format: int64 */
+                attachment_content?: number;
+                /** Format: int64 */
+                attachment_no_event?: number;
+                /** Format: int64 */
+                attachment_symbolication?: number;
+                /** Format: int64 */
+                sdk_discarded?: number;
+            };
             tag_allowlist?: string[];
             /** @description 0 means the default of 7. */
             max_report_age_days?: number;

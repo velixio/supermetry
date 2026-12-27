@@ -73,11 +73,16 @@ it('retries the same setup link after a temporary outage without calling it inva
 })
 
 describe('setup help on the login page', () => {
-  it('replaces the form with both commands when the server has no account', async () => {
+  it('replaces the form with platform-specific commands when the server has no account', async () => {
     open('/login', { setup_required: true, managed: false })
     expect(await helpHeading()).toBeVisible()
     expect(screen.queryByLabelText(en.auth.password)).not.toBeInTheDocument()
-    for (const { name, command } of setupLinkCommands) {
+    expect(screen.getByRole('region', { name: 'Docker Compose on Windows (PowerShell)' }).querySelector('code')).toHaveTextContent(
+      /^docker compose logs --no-log-prefix supermetry \| Select-String -SimpleMatch 'setup\?token=' \| Select-Object -Last 1$/,
+    )
+    expect(screen.getByRole('region', { name: 'Docker Compose on Linux' })).toHaveTextContent("sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1")
+    expect(screen.getByRole('region', { name: 'Docker Compose on macOS' }).querySelector('code')).toHaveTextContent(/^docker compose/)
+    for (const { name, command } of setupLinkCommands()) {
       const block = screen.getByRole('region', { name })
       expect(within(block).getByText(command).closest('pre')).toHaveAttribute('dir', 'ltr')
       fireEvent.click(within(block).getByRole('button', { name: `Copy ${name}` }))

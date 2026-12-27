@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
+import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { AppSettingsPage } from './AppSettingsPage'
 
 function renderPage(role = 'owner', timezone = 'UTC') {
@@ -41,6 +42,34 @@ describe('AppSettingsPage', () => {
     })
   })
   afterEach(cleanup)
+
+  it('shows omitted files and items separately from SDK losses and keeps them after saving', async () => {
+    const sentry_omissions = {
+      unsupported_item: 12, attachment_limit: 13, attachment_content: 14, attachment_no_event: 15,
+      attachment_symbolication: 16, sdk_discarded: 17,
+    }
+    privateRequest.mockImplementation((method: string, path: string) => {
+      if (path.endsWith('/app-settings')) return Promise.resolve(method === 'GET' ? { ...base, sentry_omissions } : { ...base, tag_allowlist: ['saved'] })
+      if (path.endsWith('/app/rules')) return Promise.resolve({ ownership: [], grouping: [] })
+      return Promise.resolve({ keys: [], members: [] })
+    })
+    renderPage()
+    await screen.findByRole('region', { name: 'Sentry omissions in the last 7 days' })
+    expect(screen.getByText(/HTTP 200/)).toBeVisible()
+    for (const [key, count] of Object.entries(sentry_omissions)) {
+      const label = pagesSettingsApp.omissions.reasons[key as keyof typeof sentry_omissions]
+      expect(screen.getByText(label).nextElementSibling).toHaveTextContent(String(count))
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByDisplayValue('saved')
+    expect(screen.getByText(/Events the SDK reported discarding/)).toBeVisible()
+  })
+
+  it('hides the omissions section when there are no counts', async () => {
+    renderPage()
+    await screen.findByDisplayValue('a')
+    expect(screen.queryByText(/Sentry omissions/)).not.toBeInTheDocument()
+  })
 
   it('loads settings, saves parsed lists and shows the normalised response', async () => {
     renderPage()

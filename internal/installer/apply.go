@@ -139,7 +139,7 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	}
 
 	if linux {
-		printFinish(p.out, opts.BaseURL, plan.AdminExists, "sudo journalctl -u supermetry -o cat --no-pager")
+		printFinish(p.out, sys.GOOS, opts.BaseURL, plan.AdminExists, "sudo journalctl -u supermetry -o cat --no-pager")
 		fmt.Fprintln(p.out, "Manage the service:")
 		for _, action := range []string{"start", "stop", "restart", "enable", "disable"} {
 			fmt.Fprintf(p.out, "  sudo systemctl %s supermetry\n", action)
@@ -147,7 +147,7 @@ func applyBinary(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		fmt.Fprintln(p.out, "  "+binaryLogCommand)
 		return nil
 	}
-	printFinish(p.out, opts.BaseURL, plan.AdminExists, "")
+	printFinish(p.out, sys.GOOS, opts.BaseURL, plan.AdminExists, "")
 	fmt.Fprintf(p.out, "Start Supermetry with: supermetry (configuration: %s)\n", settings.path)
 	return nil
 }
@@ -299,7 +299,11 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		return err
 	}
 
-	command := "docker compose --project-directory " + shellQuote(opts.Dir)
+	dir := shellQuote(opts.Dir)
+	if sys.GOOS == "windows" {
+		dir = "'" + strings.ReplaceAll(opts.Dir, "'", "''") + "'"
+	}
+	command := "docker compose --project-directory " + dir
 	if sys.GOOS == "linux" && sys.IsRoot {
 		// Compose reads .env, which only root can open.
 		command = "sudo " + command
@@ -341,7 +345,7 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if err := finishProxy(ctx, opts, proxyFile, interactive, p, sys); err != nil {
 		return err
 	}
-	printFinish(p.out, opts.BaseURL, adminExists, command+" logs --no-log-prefix supermetry")
+	printFinish(p.out, sys.GOOS, opts.BaseURL, adminExists, command+" logs --no-log-prefix supermetry")
 	// "up" waits for PostgreSQL and reads changed settings; "restart" without a
 	// service name would stop PostgreSQL under the application.
 	fmt.Fprintln(p.out, "Manage the service (the first command starts it or applies a changed .env):")
