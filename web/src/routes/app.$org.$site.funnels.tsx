@@ -1,5 +1,5 @@
 import { resolveSite } from '@/lib/matchSite'
-import { createFileRoute, useMatch } from '@tanstack/react-router'
+import { createFileRoute, useMatch, useNavigate } from '@tanstack/react-router'
 
 import { DatePicker } from '@/components/DatePicker'
 import { FunnelsPage } from '@/features/funnels/FunnelsPage'
@@ -15,14 +15,14 @@ export const Route = createFileRoute('/app/$org/$site/funnels')({
 
 function FunnelsRoute() {
   const search = Route.useSearch()
-  const navigate = Route.useNavigate()
   const { org, site: siteSlug } = Route.useParams()
   const id = useMatch({ from: '/app/$org/$site/funnels/$id', shouldThrow: false })?.params.id
-  const funnelId = id === undefined || id === 'new' ? id : Number(id)
+  const navigate = useNavigate({ from: id === undefined ? Route.fullPath : '/app/$org/$site/funnels/$id' })
+  const funnelId = id === undefined || id === 'new' ? id : Number(id) || 0
   const me = useMe()
   const membership = me.data?.memberships.find((item) => item.org.slug === org)
   const site = resolveSite(membership?.sites, siteSlug)
-  if (!site || (typeof funnelId === 'number' && (!Number.isSafeInteger(funnelId) || funnelId < 1))) return null
+  if (!site) return null
 
   const timezone = site.timezone || 'UTC'
   const dateRange = resolveRange(search.period, timezone, new Date(), search.from, search.to)

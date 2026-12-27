@@ -131,15 +131,32 @@ func (s *Service) Close() {
 	if s == nil {
 		return
 	}
-	s.cancel()
-	s.Wait()
-	s.tickMu.Lock()
-	defer s.tickMu.Unlock()
-	now := s.deps.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// HTTP shutdown can use ten of the fifteen seconds allowed for jobs.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+	s.cancel()
+	ready := make(chan struct{})
+	go func() {
+		s.Wait()
+		s.tickMu.Lock()
+		select {
+		case ready <- struct{}{}:
+		case <-ctx.Done():
+			s.tickMu.Unlock()
+		}
+	}()
+	select {
+	case <-ctx.Done():
+		return
+	case <-ready:
+		defer s.tickMu.Unlock()
+	}
+	now := s.deps.Now()
 	for _, visits := range []map[int32][]pendingVisit{s.pending, s.busyPending} {
 		for siteID := range visits {
+			if ctx.Err() != nil {
+				return
+			}
 			if err := s.finishVisits(ctx, siteID, visits, now, nil); err != nil {
 				slog.Error("finish demo replays", "site_id", siteID, "error", err)
 			}

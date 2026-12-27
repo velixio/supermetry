@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"supermetry/internal/platform/authz"
@@ -759,6 +760,66 @@ func TestFallingBusyTargetLetsVisitorsAgeOut(t *testing.T) {
 	if got := realtime.RichSnapshot(sessions, site.ID, now.Add(realtime.LiveWindow)).ActiveVisitors; got != 0 {
 		t.Fatalf("still live after window = %d", got)
 	}
+}
+
+type failingReplayStore struct {
+	replay.BlobStore
+	keys []string
+}
+
+func (b *failingReplayStore) Append(ctx context.Context, key string, r io.Reader) (int64, error) {
+	b.keys = append(b.keys, key)
+	if len(b.keys) == 2 || b.BlobStore == nil {
+		return 0, io.ErrShortWrite
+	}
+	return b.BlobStore.Append(ctx, key, r)
+}
+
+func TestLiveReplayRetriesOnlyFailedRecording(t *testing.T) {
+	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
+	f := newLiveFixture(t, now)
+	site := mustDemoSite(t, f, f.create("UTC").ID)
+	store := &failingReplayStore{BlobStore: f.service.deps.Blobs}
+	f.service.deps.Blobs = store
+	before := eventCount(t, f, site.ID)
+	visit := synth.DemoVisit{Start: now, VisitorKey: 77, Replay: true, Host: "www.demo.example", Hits: []synth.DemoHit{{Path: "/"}}}
+	other := visit
+	other.VisitorKey++
+	if err := f.service.writeLive(t.Context(), site, []synth.DemoVisit{visit, other}, now); !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("write error = %v", err)
+	}
+	if err := f.service.writeLive(t.Context(), site, nil, now.Add(demoJobInterval)); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.keys) != 3 || store.keys[0] == store.keys[1] || store.keys[1] != store.keys[2] {
+		t.Fatalf("expected only the second recording to be retried, got %v", store.keys)
+	}
+	if len(f.service.pending[site.ID]) != 0 {
+		t.Fatal("completed visits still pending")
+	}
+	waitForEventCount(t, f, site.ID, before+2)
+}
+
+func TestCloseBoundsSeedWaitAndSkipsLateRecordings(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &failingReplayStore{}
+		s := New(Deps{Blobs: store, Index: replay.NewIndexWriter(nil, time.Second, nil)})
+		start := time.Now()
+		s.pending[1] = []pendingVisit{{
+			visit: synth.DemoVisit{Start: start, Replay: true, Hits: []synth.DemoHit{{Path: "/"}, {Offset: time.Hour}}},
+			next:  1, sessionID: 42, localDay: start,
+		}}
+		s.wg.Go(func() { time.Sleep(6 * time.Second) })
+		s.Close()
+		if elapsed := time.Since(start); elapsed >= 5*time.Second {
+			t.Errorf("Close took %s", elapsed)
+		}
+		s.Wait()
+		synctest.Wait()
+		if len(store.keys) != 0 {
+			t.Fatal("started a recording after the shutdown deadline")
+		}
+	})
 }
 
 func TestLiveReplayWaitsForLastHit(t *testing.T) {

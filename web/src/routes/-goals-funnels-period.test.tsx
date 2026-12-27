@@ -133,6 +133,27 @@ describe('period of goals and funnels', () => {
     expect(screen.queryByLabelText('Funnel name')).toBeNull()
   })
 
+  it.each(['new', '8'])('keeps the path, draft and focus when changing the period on funnels/%s', async (id) => {
+    const path = `/app/acme/example/funnels/${id}`
+    const router = await renderPath(`${path}?period=7d`)
+    if (id === '8') fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const name = screen.getByLabelText('Funnel name')
+    fireEvent.change(name, { target: { value: 'Trial' } })
+    fireEvent.click(screen.getByRole('button', { name: /Last 7 days/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /October 1, 2026/ }))
+    name.focus()
+    fireEvent.click(screen.getByRole('button', { name: /October 8, 2026/ }))
+    await waitFor(() => expect(router.state.location.search.period).toBe('custom'))
+    expect(router.state.location.pathname).toBe(path)
+    expect(name).toHaveValue('Trial')
+    expect(name).toHaveFocus()
+  })
+
+  it.each(['abc', '0'])('shows the missing funnel message on funnels/%s', async (id) => {
+    await renderPath(`/app/acme/example/funnels/${id}`)
+    expect(screen.getByText('This funnel no longer exists.')).toBeVisible()
+  })
+
   it('starts with 30 days and says so', async () => {
     await renderPath('/app/acme/example/goals')
     expect(screen.getByRole('button', { name: /Last 30 days/ })).toBeVisible()
