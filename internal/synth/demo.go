@@ -107,7 +107,6 @@ func (d *Demo) Visits(from, to time.Time) []DemoVisit {
 		}
 		day = day.AddDate(0, 0, 1)
 	}
-	slices.SortStableFunc(visits, func(a, b DemoVisit) int { return a.Start.Compare(b.Start) })
 	return visits
 }
 
@@ -115,6 +114,7 @@ func (d *Demo) dayVisits(day time.Time) []DemoVisit {
 	dayNumber := civilDay(day)
 	delta := dayNumber - d.anchorDay
 	n := d.visitCount(dayNumber)
+	launch, extra := d.launch(delta)
 	r := rng{key(uint64(d.cfg.Seed), demoTagDay, uint64(dayNumber), 0, 0)}
 	visits := make([]DemoVisit, 0, n)
 	returnCount := n * 30 / 100
@@ -128,7 +128,11 @@ func (d *Demo) dayVisits(day time.Time) []DemoVisit {
 			poolIndex = r.intn(poolBefore)
 		}
 		visitorKey := key(uint64(d.cfg.Seed), demoTagVisitorKey, uint64(poolIndex), 0, 0)
-		visit := d.makeVisit(day, dayNumber, delta, i, visitorKey, poolIndex, &r)
+		channel := launch
+		if i < n-extra {
+			channel = demoChannels[pickDemoWeighted(&r, len(demoChannels), func(i int) int64 { return demoChannels[i].weight })]
+		}
+		visit := d.makeVisit(day, dayNumber, delta, i, visitorKey, poolIndex, channel, &r)
 		visit.VisitorKey &^= uint64(1) << 62
 		visits = append(visits, visit)
 	}
@@ -145,7 +149,7 @@ func (d *Demo) BusyVisit(start time.Time, busyKey uint64) DemoVisit {
 	place := geo.places[r.intn(int64(len(geo.places)))]
 	device := demoDevices[pickDemoWeighted(&r, len(demoDevices), func(i int) int64 { return int64(demoDevices[i].weight) })]
 	channel := demoChannels[pickDemoWeighted(&r, len(demoChannels), func(i int) int64 { return demoChannels[i].weight })]
-	hits := demoBusyJourney(&r, device.screenW)
+	hits := demoBusyJourney(&r, device.screenW, channel)
 	return DemoVisit{
 		Start: start, VisitorKey: visitorKey, Host: hostForPath(hits[0].Path),
 		Referrer: channel.referrer, UTMSource: channel.source, UTMMedium: channel.medium,
@@ -167,12 +171,18 @@ func BusyTarget(local time.Time) int {
 	return 10 + int(math.Round(10*shape))
 }
 
-func demoBusyJourney(r *rng, screenW int) []DemoHit {
+func demoBusyJourney(r *rng, screenW int, channel demoChannel) []DemoHit {
 	duration := time.Duration(8*60+r.intn(17*60+1)) * time.Second
 	hits := make([]DemoHit, 0, int(duration/time.Minute)*2)
-	lastPath := "/"
+	paths := demoRoute(r, channel)
+	lastPath := ""
 	for offset := time.Duration(0); offset < duration; {
-		path := demoRandomPath(r)
+		var path string
+		if len(paths) > 0 {
+			path, paths = paths[0], paths[1:]
+		} else {
+			path = demoBusyNextPath(r, lastPath)
+		}
 		lastPath = path
 		page := DemoHit{Offset: offset, Kind: 0, Path: path}
 		if path == "/" || path == "/pricing" || strings.HasPrefix(path, "/features/") {
@@ -184,7 +194,7 @@ func demoBusyJourney(r *rng, screenW int) []DemoHit {
 		if strings.HasPrefix(path, "/blog/") {
 			scroll = int16(75 + r.intn(26))
 		}
-		hits = append(hits, DemoHit{Offset: engagementAt, Kind: 2, Path: path, EngagementMS: int32(8_000 + r.intn(70_000)), ScrollPct: scroll})
+		hits = append(hits, DemoHit{Offset: engagementAt, Kind: 2, Path: path, EngagementMS: int32((engagementAt - offset).Milliseconds()), ScrollPct: scroll})
 		if customAt := engagementAt + time.Second; customAt < duration {
 			if custom := demoBusyCustomHit(r, path, customAt); custom != nil {
 				hits = append(hits, *custom)
@@ -202,9 +212,6 @@ func demoBusyJourney(r *rng, screenW int) []DemoHit {
 func demoBusyCustomHit(r *rng, path string, offset time.Duration) *DemoHit {
 	var hit DemoHit
 	switch {
-	case r.chance(25_000):
-		plan := r.intn(int64(len(demoPlans)))
-		hit = DemoHit{Offset: offset, Kind: 1, Path: "/checkout/success", Name: demoEvents[demoPurchaseEvent], Props: map[string]string{"plan": demoPlans[plan]}, RevenueMicros: []int64{19, 49, 199}[plan] * 1_000_000}
 	case r.chance(80_000):
 		hit = DemoHit{Offset: offset, Kind: 1, Path: path, Name: demoEvents[demoVitalsEvent], Props: map[string]string{
 			"lcp": strconv.FormatInt(900+r.intn(4_500), 10), "cls": strconv.FormatInt(r.intn(450), 10), "inp": strconv.FormatInt(40+r.intn(700), 10),
@@ -213,7 +220,7 @@ func demoBusyCustomHit(r *rng, path string, offset time.Duration) *DemoHit {
 		hit = DemoHit{Offset: offset, Kind: 1, Path: path, Name: demoEvents[demoOutboundEvent], Props: map[string]string{"url": "https://github.com/demo/example"}}
 	case strings.HasPrefix(path, "/docs/") && r.chance(100_000):
 		hit = DemoHit{Offset: offset, Kind: 1, Path: path, Name: demoEvents[demoDownloadEvent], Props: map[string]string{"url": "/downloads/acme-cloud-guide.pdf"}}
-	case r.chance(60_000):
+	case path == "/pricing" && r.chance(60_000):
 		hit = DemoHit{Offset: offset, Kind: 1, Path: path, Name: demoEvents[demoFormEvent], Props: map[string]string{"form": "request-demo"}}
 	default:
 		return nil
@@ -221,17 +228,21 @@ func demoBusyCustomHit(r *rng, path string, offset time.Duration) *DemoHit {
 	return &hit
 }
 
-func demoRandomPath(r *rng) string {
-	switch roll := r.intn(100); {
-	case roll < 25:
-		return []string{"/", "/pricing", "/signup", "/account"}[r.intn(4)]
-	case roll < 55:
-		return demoBlogPages[r.intn(int64(len(demoBlogPages)))]
-	case roll < 78:
-		return demoDocPages[r.intn(int64(len(demoDocPages)))]
-	default:
-		return demoFeaturePages[r.intn(int64(len(demoFeaturePages)))]
+func demoBusyNextPath(r *rng, last string) string {
+	pages := demoFeaturePages
+	switch {
+	case strings.HasPrefix(last, "/docs/"):
+		pages = demoDocPages
+	case last == "/pricing" || r.chance(300_000):
+		pages = demoBlogPages
+	case strings.HasPrefix(last, "/features/") && r.chance(450_000):
+		return "/pricing"
 	}
+	index := int(r.intn(int64(len(pages))))
+	if pages[index] == last {
+		index = (index + 1) % len(pages)
+	}
+	return pages[index]
 }
 
 func (d *Demo) poolSizeBefore(dayNumber int) int64 {
@@ -268,34 +279,37 @@ func (d *Demo) poolOriginDay(poolIndex int64) int {
 	}
 }
 
+func (d *Demo) launch(delta int) (demoChannel, int) {
+	for i := range demoLaunches {
+		launch := &demoLaunches[i]
+		if day := delta + launch.daysAgo; day >= 0 && day < len(launch.lift) {
+			return launch.channel, int(d.cfg.Visitors*launch.lift[day] + .5)
+		}
+	}
+	return demoChannel{}, 0
+}
+
 func (d *Demo) visitCount(dayNumber int) int {
 	delta := dayNumber - d.anchorDay
 	progress := float64(delta+DemoWindowDays) / DemoWindowDays
 	progress = max(0, min(1, progress))
-	factor := 0.60 + 0.40*progress
+	factor := 0.36 + 0.60*progress
 	date := dateOf(dayNumber)
 	factor *= demoWeekly[date.Weekday()]
 	r := rng{key(uint64(d.cfg.Seed), demoTagDay, uint64(dayNumber), 1, 0)}
-	factor *= 0.94 + 0.12*r.f64()
-	if delta == -DemoCampaignDaysAgo || delta == -DemoCampaignDaysAgo+1 {
-		factor *= 3.2
-	}
+	factor *= 0.92 + 0.16*r.f64()
 	if delta == -DemoDipDaysAgo {
 		factor *= 0.45
 	}
-	return max(1, int(d.cfg.Visitors*factor+0.5))
+	_, extra := d.launch(delta)
+	return max(1, int(d.cfg.Visitors*factor+0.5)) + extra
 }
 
-func (d *Demo) makeVisit(day time.Time, dayNumber, delta, ordinal int, visitorKey uint64, poolIndex int64, r *rng) DemoVisit {
+func (d *Demo) makeVisit(day time.Time, dayNumber, delta, ordinal int, visitorKey uint64, poolIndex int64, channel demoChannel, r *rng) DemoVisit {
 	person := rng{key(uint64(d.cfg.Seed), demoTagPerson, visitorKey, 0, 0)}
 	geo := demoGeos[pickDemoWeighted(&person, len(demoGeos), func(i int) int64 { return demoGeos[i].weight })]
 	place := geo.places[person.intn(int64(len(geo.places)))]
 	device := demoDevices[pickDemoWeighted(&person, len(demoDevices), func(i int) int64 { return int64(demoDevices[i].weight) })]
-	channel := demoChannels[pickDemoWeighted(r, len(demoChannels), func(i int) int64 { return demoChannels[i].weight })]
-	if delta == -DemoCampaignDaysAgo || delta == -DemoCampaignDaysAgo+1 {
-		channel = demoChannel{source: "google", medium: "cpc", campaign: DemoCampaign, content: "launch-hero", term: "cloud analytics"}
-	}
-
 	hour := pickDemoWeighted(r, len(demoHourly), func(i int) int64 { return demoHourly[i] })
 	start := time.Date(day.Year(), day.Month(), day.Day(), hour, int(r.intn(60)), int(r.intn(60)), 0, d.cfg.TZ)
 	visit := DemoVisit{
@@ -312,7 +326,8 @@ func (d *Demo) makeVisit(day time.Time, dayNumber, delta, ordinal int, visitorKe
 	if signupNow {
 		signup = profile
 	}
-	visit.Hits = demoJourney(r, device.screenW, signup)
+	journey := rng{key(uint64(d.cfg.Seed), demoTagDay, uint64(dayNumber), 2, uint64(ordinal))}
+	visit.Hits = demoJourney(&journey, device.screenW, signup, channel)
 	visit.Host = hostForPath(visit.Hits[0].Path)
 	if profile != nil {
 		visit.Profile = profile
@@ -340,18 +355,24 @@ func (d *Demo) profileFor(visitorKey uint64, poolIndex int64, dayNumber int, cou
 	return profile, dayNumber == signupDay
 }
 
-func demoJourney(r *rng, screenW int, signup *DemoProfile) []DemoHit {
-	hits := make([]DemoHit, 0, 10)
+func demoJourney(r *rng, screenW int, signup *DemoProfile, channel demoChannel) []DemoHit {
+	hits := make([]DemoHit, 0, 6)
 	offset := time.Duration(0)
 	addPage := func(path string, scroll int16) {
 		page := DemoHit{Offset: offset, Kind: 0, Path: path}
-		if path == "/" || path == "/pricing" || strings.HasPrefix(path, "/features/") {
+		if (path == "/" || path == "/pricing" || strings.HasPrefix(path, "/features/")) && r.chance(550_000) {
 			page.Clicks = [][2]int{{max(1, screenW/2+int(r.intn(81))-40), 180 + int(r.intn(360))}}
 		}
 		hits = append(hits, page)
-		offset += time.Duration(18+r.intn(75)) * time.Second
-		hits = append(hits, DemoHit{Offset: offset, Kind: 2, Path: path, EngagementMS: int32(8_000 + r.intn(70_000)), ScrollPct: scroll})
-		offset += time.Duration(2+r.intn(20)) * time.Second
+		dwell := 18 + r.intn(55)
+		if strings.HasPrefix(path, "/blog/") || strings.HasPrefix(path, "/docs/") {
+			dwell += 25 + r.intn(70)
+		}
+		offset += time.Duration(dwell) * time.Second
+		if scroll > 0 {
+			hits = append(hits, DemoHit{Offset: offset, Kind: 2, Path: path, EngagementMS: int32(dwell * 800), ScrollPct: scroll})
+			offset += time.Duration(2+r.intn(10)) * time.Second
+		}
 	}
 	addCustom := func(path, name string, props map[string]string, revenue int64) {
 		hits = append(hits, DemoHit{Offset: offset, Kind: 1, Path: path, Name: name, Props: props, RevenueMicros: revenue})
@@ -359,7 +380,10 @@ func demoJourney(r *rng, screenW int, signup *DemoProfile) []DemoHit {
 	}
 
 	if signup != nil {
-		addPage("/", int16(45+r.intn(50)))
+		addPage("/", 0)
+		if r.chance(450_000) {
+			addPage(demoFeaturePages[r.intn(int64(len(demoFeaturePages)))], 0)
+		}
 		addPage("/pricing", int16(55+r.intn(41)))
 		addPage("/signup", int16(70+r.intn(26)))
 		addCustom("/signup", demoEvents[demoSignupEvent], map[string]string{
@@ -376,42 +400,77 @@ func demoJourney(r *rng, screenW int, signup *DemoProfile) []DemoHit {
 		return hits
 	}
 
-	switch roll := r.intn(100); {
-	case roll < 22:
-		addPage("/", int16(45+r.intn(50)))
-		if r.chance(400_000) {
-			addPage("/pricing", int16(55+r.intn(41)))
+	paths := demoRoute(r, channel)
+	for i, path := range paths {
+		last := i == len(paths)-1
+		var scroll int16
+		// Keep a final engagement beacon and measure article reads even when readers continue.
+		if last || strings.HasPrefix(path, "/blog/") {
+			scroll = int16(35 + r.intn(66))
 		}
-	case roll < 47:
-		path := demoBlogPages[r.intn(int64(len(demoBlogPages)))]
-		addPage(path, int16(75+r.intn(26)))
-		if r.chance(350_000) {
+		addPage(path, scroll)
+		switch {
+		case path == "/old-pricing":
+			addCustom(path, demoEvents[demoNotFoundEvent], map[string]string{"path": path}, 0)
+		case last && strings.HasPrefix(path, "/blog/") && r.chance(150_000):
 			addCustom(path, demoEvents[demoOutboundEvent], map[string]string{"url": "https://github.com/demo/example"}, 0)
-		}
-	case roll < 62:
-		path := demoDocPages[r.intn(int64(len(demoDocPages)))]
-		addPage(path, int16(50+r.intn(46)))
-		if r.chance(450_000) {
+		case last && strings.HasPrefix(path, "/docs/") && r.chance(180_000):
 			addCustom(path, demoEvents[demoDownloadEvent], map[string]string{"url": "/downloads/acme-cloud-guide.pdf"}, 0)
+		case last && path == "/pricing" && r.chance(120_000):
+			addCustom(path, demoEvents[demoFormEvent], map[string]string{"form": "request-demo"}, 0)
+		case i == 0 && r.chance(130_000):
+			addCustom(path, demoEvents[demoVitalsEvent], map[string]string{
+				"lcp": strconv.FormatInt(900+r.intn(4_500), 10), "cls": strconv.FormatInt(r.intn(450), 10), "inp": strconv.FormatInt(40+r.intn(700), 10),
+			}, 0)
 		}
-	case roll < 77:
-		path := demoFeaturePages[r.intn(int64(len(demoFeaturePages)))]
-		addPage(path, int16(55+r.intn(41)))
-		addCustom(path, demoEvents[demoFormEvent], map[string]string{"form": "request-demo"}, 0)
-	case roll < 90:
-		addPage("/pricing", int16(60+r.intn(36)))
-		addCustom("/pricing", demoEvents[demoVitalsEvent], map[string]string{
-			"lcp": strconv.FormatInt(900+r.intn(4_500), 10),
-			"cls": strconv.FormatInt(r.intn(450), 10),
-			"inp": strconv.FormatInt(40+r.intn(700), 10),
-		}, 0)
-	case roll < 96:
-		addPage("/old-pricing", int16(20+r.intn(40)))
-		addCustom("/old-pricing", demoEvents[demoNotFoundEvent], map[string]string{"path": "/old-pricing"}, 0)
-	default:
-		addPage("/account", int16(40+r.intn(50)))
 	}
 	return hits
+}
+
+func demoRoute(r *rng, channel demoChannel) []string {
+	feature := demoFeaturePages[r.intn(int64(len(demoFeaturePages)))]
+	blog := demoBlogPages[r.intn(int64(len(demoBlogPages)))]
+	doc := demoDocTopics[r.intn(int64(len(demoDocTopics)))]
+	roll := r.intn(100)
+	var paths []string
+	switch {
+	case channel.campaign == "docs-week":
+		paths = []string{"/docs/api", "/docs/custom-events", "/docs/revenue"}
+	case channel.referrer == "https://github.com/" || channel.referrer == "https://stackoverflow.com/":
+		paths = []string{"/docs/getting-started", "/docs/api", doc}
+	case channel.referrer == "https://news.ycombinator.com/":
+		paths = []string{"/blog/privacy-first-analytics", "/features/analytics", "/pricing"}
+	case channel.referrer == "https://www.producthunt.com/" || roll < 32:
+		paths = []string{"/", feature, "/pricing", "/signup"}
+		if r.chance(400_000) {
+			paths = []string{"/", "/pricing", feature, "/signup"}
+		}
+	case roll < 53:
+		paths = []string{blog, feature, "/pricing", "/signup"}
+	case roll < 72:
+		paths = []string{"/docs/getting-started", doc, "/docs/api"}
+		if r.chance(500_000) {
+			paths = []string{doc, "/docs/getting-started", "/docs/api"}
+		}
+	case roll < 87:
+		paths = []string{feature, "/pricing", "/signup"}
+	case roll < 97:
+		paths = []string{"/pricing", feature, "/signup"}
+	case roll < 98:
+		return []string{"/old-pricing", "/pricing"}
+	default:
+		return []string{"/account"}
+	}
+	if r.chance(510_000) {
+		return paths[:1]
+	}
+	if r.chance(190_000) {
+		return paths[:2]
+	}
+	if len(paths) == 4 && r.chance(420_000) {
+		return paths
+	}
+	return paths[:3]
 }
 
 func pickDemoWeighted(r *rng, length int, weight func(int) int64) int {

@@ -439,3 +439,138 @@ func assertRatioBetween(t *testing.T, name string, numerator, denominator int, l
 		t.Fatalf("%s = %.3f (%d/%d), want %.2f..%.2f", name, ratio, numerator, denominator, low, high)
 	}
 }
+
+func demoHistory() (*Demo, time.Time) {
+	anchor := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	return NewDemo(DemoConfig{Seed: 1, Anchor: anchor}), anchor
+}
+
+func TestDemoTrafficShape(t *testing.T) {
+	model, anchor := demoHistory()
+	visits := model.Visits(anchor.AddDate(0, 0, 1-DemoWindowDays), anchor.AddDate(0, 0, 1))
+	var months [3]int
+	var weekdays, weekends int
+	var hn, newsletter, product [90]int
+
+	for _, v := range visits {
+		age := civilDay(anchor) - civilDay(v.Start)
+		months[age/30]++
+		switch {
+		case v.Referrer == "https://news.ycombinator.com/":
+			hn[age]++
+		case v.UTMSource == "newsletter":
+			newsletter[age]++
+		case v.Referrer == "https://www.producthunt.com/":
+			product[age]++
+		}
+		if age >= 60 {
+			if v.Start.Weekday() == time.Saturday || v.Start.Weekday() == time.Sunday {
+				weekends++
+			} else {
+				weekdays++
+			}
+		}
+	}
+	if months[0]*10 < months[1]*11 || months[1]*10 < months[2]*11 || weekdays < 4*weekends {
+		t.Errorf("months newest first %v, early weekdays %d weekends %d", months, weekdays, weekends)
+	}
+	for _, launch := range []struct {
+		age    int
+		counts *[90]int
+	}{{54, &newsletter}, {DemoCampaignDaysAgo, &hn}, {8, &product}} {
+		a, c := launch.age, launch.counts
+		if c[a] < 80 || c[a] <= c[a-1] || c[a-1] <= c[a-2] || c[a-2] <= c[a-3] || c[a-3] <= c[a+1] {
+			t.Errorf("launch %d days ago, counts newest first %v", a, c[a-3:a+2])
+		}
+	}
+}
+
+func demoBounce(v DemoVisit) bool {
+	pages := 0
+	for _, hit := range v.Hits {
+		if hit.Kind == 0 {
+			pages++
+		}
+		if hit.Kind == 1 && hit.Name != "Web Vitals" {
+			return false
+		}
+	}
+	return pages == 1
+}
+
+func TestDemoEngagement(t *testing.T) {
+	model, anchor := demoHistory()
+	visits := model.Visits(anchor.AddDate(0, 0, 1-DemoWindowDays), anchor.AddDate(0, 0, 1))
+	var pages, bounces, hits int
+	exits, views := map[string]int{}, map[string]int{}
+	for _, v := range visits {
+		hits += len(v.Hits)
+		last := ""
+		for _, h := range v.Hits {
+			if h.Kind == 0 {
+				pages++
+				last = h.Path
+				views[last]++
+			}
+		}
+		if demoBounce(v) {
+			bounces++
+		}
+		exits[last]++
+	}
+	assertRatioBetween(t, "bounce", bounces, len(visits), .40, .50)
+	assertRatioBetween(t, "pages per visit", pages, len(visits), 2, 3)
+	if hits > 37000 {
+		t.Errorf("history has %d hits", hits)
+	}
+	for _, path := range []string{"/", "/pricing", "/features/analytics", "/docs/getting-started", "/blog/privacy-first-analytics"} {
+		assertRatioBetween(t, path+" exits", exits[path], views[path], .10, .85)
+	}
+}
+
+func TestBusyVisitsStayOnSiteAndRespectFunnel(t *testing.T) {
+	start := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	model := NewDemo(DemoConfig{Seed: 1, Anchor: start})
+	for key := uint64(0); key < 128; key++ {
+		visit := model.BusyVisit(start, key)
+		last := ""
+		for _, hit := range visit.Hits {
+			if hit.Kind == 0 {
+				if hit.Path == last || hostForPath(hit.Path) != visit.Host {
+					t.Errorf("busy visit %d on %s went from %s to %s", key, visit.Host, last, hit.Path)
+					break
+				}
+				last = hit.Path
+			}
+			if hit.Name == "Purchase" && last != "/checkout/success" {
+				t.Fatalf("busy visit %d purchased on %s", key, last)
+			}
+		}
+	}
+}
+
+func BenchmarkDemoHistory(b *testing.B) {
+	model, anchor := demoHistory()
+	var visits []DemoVisit
+	for b.Loop() {
+		visits = model.Visits(anchor.AddDate(0, 0, 1-DemoWindowDays), anchor.Add(17*time.Hour+40*time.Minute))
+	}
+	hits, pages, bounces, clicks := 0, 0, 0, 0
+	for _, v := range visits {
+		hits += len(v.Hits)
+		for _, h := range v.Hits {
+			if h.Kind == 0 {
+				pages++
+				clicks += len(h.Clicks)
+			}
+		}
+		if demoBounce(v) {
+			bounces++
+		}
+	}
+	b.ReportMetric(float64(len(visits)), "visits/op")
+	b.ReportMetric(float64(hits), "hits/op")
+	b.ReportMetric(float64(clicks), "clicks/op")
+	b.ReportMetric(float64(pages)/float64(len(visits)), "pages/visit")
+	b.ReportMetric(100*float64(bounces)/float64(len(visits)), "bounce%")
+}

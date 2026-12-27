@@ -27,7 +27,17 @@ type demoChannel struct {
 	weight                                            int64
 }
 
-var demoWeekly = [7]float64{0.82, 1.08, 1.12, 1.10, 1.06, 0.98, 0.84}
+var demoWeekly = [7]float64{0.62, 1.14, 1.29, 1.19, 1.09, 0.92, 0.55}
+
+var demoLaunches = []struct {
+	daysAgo int
+	channel demoChannel
+	lift    [5]float64
+}{
+	{54, demoChannel{source: "newsletter", medium: "email", campaign: "docs-week", content: "api-guide"}, [5]float64{.85, .49, .26, .13, .05}},
+	{DemoCampaignDaysAgo, demoChannel{referrer: "https://news.ycombinator.com/", campaign: DemoCampaign}, [5]float64{1.85, 1.12, .56, .27, .10}},
+	{8, demoChannel{referrer: "https://www.producthunt.com/", campaign: "product-hunt"}, [5]float64{1.24, .65, .34, .16, .06}},
+}
 
 var demoHourly = []int64{8, 5, 4, 3, 3, 5, 12, 28, 52, 72, 84, 90, 86, 82, 85, 89, 94, 91, 78, 64, 48, 34, 22, 13}
 
@@ -154,8 +164,10 @@ var demoBlogPages = []string{
 
 var demoFeaturePages = []string{"/features/analytics", "/features/replay", "/features/funnels", "/features/heatmaps", "/features/profiles", "/features/realtime"}
 
-var demoDocPages = []string{
-	"/docs/getting-started", "/docs/api", "/docs/tracker", "/docs/go-sdk", "/docs/javascript-sdk", "/docs/custom-events",
+var demoDocPages = append([]string{"/docs/getting-started", "/docs/api"}, demoDocTopics...)
+
+var demoDocTopics = []string{
+	"/docs/tracker", "/docs/go-sdk", "/docs/javascript-sdk", "/docs/custom-events",
 	"/docs/revenue", "/docs/session-replay", "/docs/heatmaps", "/docs/privacy", "/docs/self-hosting", "/docs/integrations",
 }
 
