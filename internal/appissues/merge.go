@@ -133,14 +133,12 @@ func (s *Service) MergeTx(ctx context.Context, tx pgx.Tx, siteID int32, targetID
 			return invalid("issue %d is already merged into another issue", id)
 		}
 	}
-	remainder, err := historyRemainder(ctx, tx, siteID, issues)
+	count, err := s.foldRollups(ctx, tx, siteID, targetID, srcs)
 	if err != nil {
 		return err
 	}
-	var history int64
 	first, last := target.firstSeen, target.lastSeen
 	for _, id := range all {
-		history += remainder[id]
 		if f := issues[id].firstSeen; f.Before(first) {
 			first = f
 		}
@@ -161,16 +159,9 @@ func (s *Service) MergeTx(ctx context.Context, tx pgx.Tx, siteID int32, targetID
 	if _, err := tx.Exec(ctx, `update app_events set issue_id = $2 where site_id = $1 and issue_id = any($3)`, siteID, targetID, srcs); err != nil {
 		return fmt.Errorf("move events: %w", err)
 	}
-	if err := s.foldRollups(ctx, tx, siteID, targetID, srcs); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `update app_issues set first_seen = $3, last_seen = $4,
-  event_count = coalesce((select sum(occurrences) from app_events where site_id = $1 and issue_id = $2 and kind <> 'session'), 0) + $5
-where id = $2`, siteID, targetID, first, last, history); err != nil {
+	if _, err := tx.Exec(ctx, `update app_issues set first_seen = $2, last_seen = $3, event_count = $4
+where id = $1`, targetID, first, last, count); err != nil {
 		return fmt.Errorf("recount target: %w", err)
-	}
-	if err := rebuildTags(ctx, tx, siteID, append([]int64{targetID}, srcs...)); err != nil {
-		return err
 	}
 	now := s.now()
 	if err := record(ctx, tx, siteID, targetID, now, actor.id(), KindMerged, map[string]any{"sources": srcs}); err != nil {
