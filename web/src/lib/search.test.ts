@@ -37,6 +37,12 @@ describe('search params', () => {
     },
   )
 
+  it('ignores custom dates left in a preset link', () => {
+    const search = dashboardSearch.parse({ period: 'today', from: '2026-08-01', to: '2026-08-15' })
+    expect(search.from).toBeUndefined()
+    expect(search.to).toBeUndefined()
+  })
+
   it('falls back and drops invalid filters', () => {
     const search = dashboardSearch.parse({
       period: 'bogus',
@@ -114,6 +120,13 @@ describe('time zones', () => {
     expect(
       resolveRange(period, 'UTC', new Date('2026-08-31T12:00:00Z')),
     ).toEqual(expected)
+  })
+
+  it.each([
+    ['6mo', '2024-08-31', '2024-03-01'],
+    ['12mo', '2024-02-29', '2023-03-01'],
+  ] as const)('clamps %s before adding the first included day for %s', (period, to, from) => {
+    expect(resolveRange(period, 'UTC', new Date(to))).toEqual({ from, to })
   })
 
   it('clamps the rolling 6-month boundary across leap day', () => {

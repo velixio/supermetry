@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton'
 import { rampStep } from '@/features/map/rampStep'
 import { fmt } from '@/lib/format'
-import { activeLocale } from '@/lib/i18n/intl'
+import { activeLocale, isRightToLeft } from '@/lib/i18n/intl'
 import { inspectTargetFor, sameInspect, type InspectControl } from '@/lib/inspect'
 import { cn } from '@/lib/utils'
 import { en } from '@/messages/en'
@@ -132,8 +132,10 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
     const row = Math.floor(index / 24)
     const hour = index % 24
     let next = index
-    if (key === 'ArrowLeft') next = row * 24 + Math.max(0, hour - 1)
-    if (key === 'ArrowRight') next = row * 24 + Math.min(23, hour + 1)
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const later = isRightToLeft() ? 'ArrowLeft' : 'ArrowRight'
+      next = row * 24 + (key === later ? Math.min(23, hour + 1) : Math.max(0, hour - 1))
+    }
     if (key === 'ArrowUp') next = Math.max(0, row - 1) * 24 + hour
     if (key === 'ArrowDown') next = Math.min(6, row + 1) * 24 + hour
     if (key === 'Home') next = row * 24

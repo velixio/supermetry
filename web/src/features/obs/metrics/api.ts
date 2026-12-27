@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 
 import { privateRequest } from '@/features/settings/privateApi'
 
@@ -19,10 +19,14 @@ export function useObsMetrics(siteId: number, enabled = true) {
 /** One metric query; idle while `query` is null. */
 export function useObsMetricQuery(siteId: number, query: ObsMetricQuery | null) {
   return useQuery({
-    queryKey: ['obs-metric-query', siteId, query],
+    queryKey: ['obs-metric-query', siteId, query] as const,
     queryFn: ({ signal }) => privateRequest<ObsMetricResult>('POST', `${base(siteId)}/query`, { body: query, signal }),
     enabled: query !== null,
-    placeholderData: keepPreviousData,
+    // Refreshing keeps the numbers on screen. Those of another metric would get the wrong name.
+    placeholderData: (data, previous) => {
+      const [, site, last] = previous?.queryKey ?? []
+      return site === siteId && last?.name === query?.name && last?.agg === query?.agg ? data : undefined
+    },
     staleTime: 30_000,
   })
 }

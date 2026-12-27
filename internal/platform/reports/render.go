@@ -41,8 +41,8 @@ func RenderWithBase(baseURL string, site sites.Site, current, previous Summary) 
 	name := site.PublicID
 	sources := namedValues(current.Sources, noSource(site))
 	var text strings.Builder
-	fmt.Fprintf(&text, "%d visitors (%s)\n", current.Visitors, percentChange(current.Visitors, previous.Visitors))
-	fmt.Fprintf(&text, "%d pageviews (%s)\n\n", current.Pageviews, percentChange(current.Pageviews, previous.Pageviews))
+	fmt.Fprintf(&text, "%d visitors (%s)\n", current.Visitors, changeLabel(current.Visitors, previous.Visitors))
+	fmt.Fprintf(&text, "%d pageviews (%s)\n\n", current.Pageviews, changeLabel(current.Pageviews, previous.Pageviews))
 	writeTextBreakdowns(&text, "Top pages", namedValues(current.Pages, unknownValue))
 	writeTextBreakdowns(&text, "Top sources", sources)
 
@@ -53,8 +53,8 @@ func RenderWithBase(baseURL string, site sites.Site, current, previous Summary) 
 		Heading:   name,
 		Sections: []mail.Section{
 			{Heading: "Overview", Rows: []mail.Row{
-				{Label: "Visitors", Value: fmt.Sprintf("%d (%s)", current.Visitors, percentChange(current.Visitors, previous.Visitors))},
-				{Label: "Pageviews", Value: fmt.Sprintf("%d (%s)", current.Pageviews, percentChange(current.Pageviews, previous.Pageviews))},
+				{Label: "Visitors", Value: fmt.Sprintf("%d (%s)", current.Visitors, changeLabel(current.Visitors, previous.Visitors))},
+				{Label: "Pageviews", Value: fmt.Sprintf("%d (%s)", current.Pageviews, changeLabel(current.Pageviews, previous.Pageviews))},
 			}},
 			breakdownSection("Top pages", namedValues(current.Pages, unknownValue)),
 			breakdownSection("Top sources", sources),
@@ -87,12 +87,9 @@ func breakdownSection(heading string, values []Breakdown) mail.Section {
 	return section
 }
 
-func percentChange(current, previous int64) string {
+func changeLabel(current, previous int64) string {
 	if previous == 0 {
-		if current == 0 {
-			return "0.0%"
-		}
-		return "+100.0%"
+		return "no previous data to compare"
 	}
 	change := float64(current-previous) / float64(previous) * 100
 	return fmt.Sprintf("%+.1f%%", change)

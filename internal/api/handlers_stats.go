@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
 	"supermetry/internal/httpjson"
+	"supermetry/internal/localday"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/salts"
@@ -384,13 +385,13 @@ func (h *handlers) parseStatsRange(r *http.Request, siteID int32, request *Query
 	case "last_month":
 		enginePeriod = LastMonth
 		thisMonth := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-		from = thisMonth.AddDate(0, -1, 0)
+		from = localday.MonthsBack(thisMonth, 1)
 		today = thisMonth.AddDate(0, 0, -1)
 	case "6mo":
-		from = today.AddDate(0, -6, 1)
+		from = localday.MonthsBack(today, 6).AddDate(0, 0, 1)
 		request.DateRange = &DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: today}}
 	case "12mo":
-		from = today.AddDate(-1, 0, 1)
+		from = localday.MonthsBack(today, 12).AddDate(0, 0, 1)
 	case "year":
 		from = time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	case "all":
@@ -626,8 +627,10 @@ func queryRangeLabels(r *http.Request, request QueryRequest, now time.Time) (str
 		from = today.AddDate(0, 0, -29)
 	case "month":
 		from = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	case "6mo":
+		from = localday.MonthsBack(today, 6).AddDate(0, 0, 1)
 	case "12mo":
-		from = today.AddDate(-1, 0, 1)
+		from = localday.MonthsBack(today, 12).AddDate(0, 0, 1)
 	case "year":
 		from = time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	default:

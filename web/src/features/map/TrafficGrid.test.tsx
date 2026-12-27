@@ -29,6 +29,22 @@ describe('TrafficGrid', () => {
     }
   })
 
+  it('moves left to later hours and right to earlier hours in Arabic', async () => {
+    await switchLocale('ar')
+    try {
+      render(<TrafficGrid metric="visitors" rows={[{ weekday: 1, hour_of_day: 1, visitors: 2 }]} timezone="UTC" />)
+      const cells = screen.getAllByRole('gridcell').filter((cell) => cell.tagName === 'BUTTON')
+      fireEvent.keyDown(cells[0], { key: 'ArrowLeft' })
+      expect(cells[1]).toHaveFocus()
+      fireEvent.keyDown(cells[1], { key: 'ArrowRight' })
+      expect(cells[0]).toHaveFocus()
+      fireEvent.keyDown(cells[0], { key: 'ArrowRight' })
+      expect(cells[0]).toHaveFocus()
+    } finally {
+      await switchLocale('en')
+    }
+  })
+
   it('renders all cells, readable margins, peak windows, weekday share, a legend, and a portalled tooltip', () => {
     render(<TrafficGrid dateRange={{ from: '2026-09-28', to: '2026-09-30' }} metric="visitors" rows={[
       { weekday: 1, hour_of_day: 13, visitors: 89 },
