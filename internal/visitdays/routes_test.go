@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -506,6 +508,83 @@ func toolError(response testapi.Resp) bool {
 	return bytes.Contains(response.Body, []byte(`"error":{"code"`)) || bytes.Contains(response.Body, []byte(`"isError":true`))
 }
 
+// onlyGrouped is true when the later report says that it grouped rare names, and nothing else
+// is different: each name has at most what it had, "Other" has exactly the rest.
+func onlyGrouped(t *testing.T, before, after []byte) bool {
+	t.Helper()
+	type report struct {
+		Columns []string
+		Rows    []map[string]any
+		rest    map[string]any
+	}
+	read := func(body []byte) (r report, grouped bool) {
+		var all map[string]any
+		if json.Unmarshal(body, &all) != nil {
+			return r, false
+		}
+		if result, ok := all["result"].(map[string]any); ok { // a tool: its report is JSON in a text
+			content, _ := result["content"].([]any)
+			if len(content) != 1 {
+				return r, false
+			}
+			text, _ := content[0].(map[string]any)["text"].(string)
+			all = nil
+			if json.Unmarshal([]byte(text), &all) != nil {
+				return r, false
+			}
+			body = []byte(text)
+		}
+		if json.Unmarshal(body, &r) != nil || len(r.Columns) != 2 {
+			return r, false
+		}
+		from := all
+		if meta, ok := all["meta"].(map[string]any); ok {
+			from = meta
+			delete(meta, "sources_used")
+		}
+		grouped, _ = from["names_grouped"].(bool)
+		delete(from, "names_grouped")
+		delete(all, "rows")
+		r.rest = all
+		return r, grouped
+	}
+	was, groupedBefore := read(before)
+	now, grouped := read(after)
+	if groupedBefore || !grouped || !reflect.DeepEqual(was.rest, now.rest) {
+		return false
+	}
+	name, number := was.Columns[0], was.Columns[1]
+	left := map[string]float64{}
+	for _, row := range was.Rows {
+		value, ok := row[number].(float64)
+		label, isText := row[name].(string)
+		if !ok || !isText {
+			return false
+		}
+		left[label] += value
+	}
+	other := 0.0
+	for _, row := range now.Rows {
+		value, ok := row[number].(float64)
+		label, isText := row[name].(string)
+		if !ok || !isText {
+			return false
+		}
+		if label == "Other" {
+			other += value
+			continue
+		}
+		if value > left[label] {
+			return false
+		}
+		left[label] -= value
+	}
+	for _, value := range left {
+		other -= value
+	}
+	return math.Abs(other) < 0.005
+}
+
 // compare asks again after the first days have only totals, and returns how each route answered.
 // With rowsLeft their rows are still there: the visitors of a cohort can then be complete, although
 // the answer has the date.
@@ -536,6 +615,8 @@ func (s *sweep) compare(t *testing.T, questions []question, before map[string]te
 			if (strings.Contains(q.ask, "{busy}") || strings.Contains(q.ask, "{others}")) && old == now && !rowsLeft {
 				t.Errorf("%s: the cohort is the same without the removed days, so this shows nothing", q.name())
 			}
+		case was.Status == http.StatusOK && response.Status == http.StatusOK && onlyGrouped(t, was.Body, response.Body):
+			outcome[name] = append(outcome[name], "grouped")
 		default:
 			t.Errorf("%s: a different answer that does not say so\n before %d %.600s\n after  %d %.600s", q.name(), was.Status, old, response.Status, now)
 		}

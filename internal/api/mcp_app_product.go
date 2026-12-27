@@ -314,7 +314,11 @@ func (h *mcpHandler) productBreakdown(ctx context.Context, in mcpProductInput, f
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"by": by, "columns": resp.Columns, "rows": resp.Rows}, nil
+	out := map[string]any{"by": by, "columns": resp.Columns, "rows": resp.Rows}
+	if grouped := resp.Meta.NamesGrouped; grouped != nil && *grouped {
+		out["names_grouped"] = true
+	}
+	return out, nil
 }
 
 func (h *mcpHandler) productOverview(ctx context.Context, scope appquery.Scope, f appquery.Filter, in mcpProductInput) (any, error) {

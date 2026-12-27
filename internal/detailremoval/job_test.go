@@ -106,6 +106,12 @@ func newFixture(t *testing.T) *fixture {
 	f.deps = depsOf(env, pool, f.removing)
 	// Verified pages, which the demo has none of.
 	f.exec(`update events set path_policy_id='policy', path_sanitizer_version=1 where kind=0 and path_id>0 and local_day<'2026-10-04'`)
+	// The first visitor of the second day comes again, which the demo has no example of.
+	const again = `select site_id, (array_agg(visitor_id order by ts, session_id))[1] as visitor_id, (array_agg(session_id order by ts desc, session_id))[1] as session_id
+		from events where local_day='2026-10-02' and session_id<>0 group by site_id`
+	f.exec(`with again as (` + again + `), visits as (
+			update sessions s set visitor_id=again.visitor_id from again where s.site_id=again.site_id and s.session_id=again.session_id and s.local_day='2026-10-02')
+		update events e set visitor_id=again.visitor_id from again where e.site_id=again.site_id and e.session_id=again.session_id and e.local_day='2026-10-02'`)
 	for n := range 3 {
 		if _, err := closer.CloseDay(t.Context(), env.Pool, []int32{f.removing.ID, f.other.ID}, day(n+1)); err != nil {
 			t.Fatal(err)

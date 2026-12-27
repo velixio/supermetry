@@ -543,12 +543,35 @@ func detachRawDay(t *testing.T, fixture workerFixture, day time.Time, half bool)
 		if _, err := reader.Exec(ctx, `select count(*) from `+partition); err != nil {
 			t.Fatal(err)
 		}
-		short, cancel := context.WithTimeout(ctx, time.Second)
-		_, err = fixture.pool.Exec(short, detach+` concurrently`)
-		cancel()
-		if err == nil {
+		// Stop it once it waits for the reader, and end the reader only when it has gone:
+		// a detaching that still runs would finish.
+		detaching, stop := context.WithCancel(ctx)
+		stopped := make(chan error, 1)
+		go func() {
+			_, err := fixture.pool.Exec(detaching, detach+` concurrently`)
+			stopped <- err
+		}()
+		until := func(what, sql string, args ...any) {
+			t.Helper()
+			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				var reached bool
+				if err := fixture.pool.QueryRow(ctx, sql, args...).Scan(&reached); err != nil {
+					t.Fatal(err)
+				}
+				if reached {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s: not after 30 seconds", what)
+				}
+			}
+		}
+		until("half detached", `select inhdetachpending from pg_inherits where inhrelid=$1::text::regclass`, partition)
+		stop()
+		if err := <-stopped; err == nil {
 			t.Fatal("the detaching was not held up")
 		}
+		until("the detaching has gone", `select not exists(select from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and state='active' and query=$1)`, detach+` concurrently`)
 		if err := reader.Rollback(ctx); err != nil {
 			t.Fatal(err)
 		}
