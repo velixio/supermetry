@@ -439,6 +439,8 @@ Use the new binary for these checks before starting any older server, even by ha
 2. If it names even one day that cannot be unmarked, the only way back is to restore a database backup
    from before the marks. **Everything recorded after that backup is then missing.** Restore it into a
    new, empty database and keep the present one, as described below under **For other versions**.
+   A backup made with 0.3.0 can only be restored with the program or image of 0.3.0; start the older
+   version on that database afterwards.
    Supermetry backups never include recordings.
 3. Even without marks, finish any storage move and check **Replay storage**. Resolve outstanding
    deletions and make sure no copies still need cleanup in previous storages. Version 0.2.4 and
