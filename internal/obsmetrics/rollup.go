@@ -77,6 +77,7 @@ from pts left join buckets using (series_id)`
 // (a wall-clock timestamp, see spanrollup.Wall) in one transaction: delete,
 // then insert from the raw points. Running it again changes nothing, and it
 // picks up late points. An hour without complete raw coverage keeps its totals.
+// A local hour that does not exist (a spring-forward gap) just clears.
 func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Location, hour time.Time) error {
 	hour = spanrollup.Wall(hour)
 	if loc == nil {
@@ -91,7 +92,8 @@ func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *t
 			return fmt.Errorf("lock metric rollups: %w", err)
 		}
 		if len(bounds) == 0 {
-			return nil
+			_, err := tx.Exec(ctx, `delete from metric_hourly where site_id = $1 and hour = $2`, siteID, hour)
+			return err
 		}
 		lo, hi := bounds[0][0], bounds[len(bounds)-1][1]
 		complete, err := rawcoverage.Complete(ctx, tx, "metric_points", lo)

@@ -274,6 +274,8 @@ func detachExpired(ctx context.Context, conn *pgxpool.Conn, table, parentSQL, ch
 	}
 	switch table {
 	case "spans", "metric_points", "events", "app_events", "app_sessions":
+		// This has to be stored before the rows can disappear. If detaching then fails, the
+		// partition is past its period all the same, and the next run removes it.
 		if err := rawcoverage.Expire(ctx, tx, table, p.To); err != nil {
 			// Keep this partition for the next run. Other tables, including
 			// event attachments, can expire without writing instance settings.

@@ -288,3 +288,38 @@ func TestFirstKathmanduAppDay(t *testing.T) {
 		}
 	}
 }
+
+// Part of a local day can be older than the mark. Its whole UTC hours after the mark have all
+// their raw rows, and the tags of an issue come from the raw rows that are left.
+func TestHoursAfterTheMarkStayOpen(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := t.Context()
+	d := day("2026-11-01")
+	event := func(id string, at time.Time, release string) {
+		t.Helper()
+		f.Insert(t, appfixture.Event{ID: id, At: at, Kind: "crash", Issue: "I1", Release: release, Platform: "linux"})
+		if err := approllup.RecomputeDay(ctx, f.Pool, f.SiteID, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	event("before", d.Add(-time.Hour), "1")
+	event("after", d.Add(time.Hour), "1")
+	if err := pgx.BeginFunc(ctx, f.Pool, func(tx pgx.Tx) error {
+		return rawcoverage.Expire(ctx, tx, "app_events", d)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Pool.Exec(ctx, "drop table app_events_202610"); err != nil {
+		t.Fatal(err)
+	}
+	event("late", d.Add(75*time.Minute), "2")
+	for q, want := range map[string][]string{
+		"select events from app_issue_hourly order by hour":                                      {"1", "2"},
+		"select events from app_issue_daily":                                                     {"2"},
+		"select value, events from app_issue_tags where key = 'release' and value in ('1', '2')": {"1 1", "2 1"},
+	} {
+		if got := dump(t, f, q); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, want %v", q, got, want)
+		}
+	}
+}

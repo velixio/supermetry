@@ -187,11 +187,16 @@ func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 			keepActive = !complete
 		}
 		var events, sessions bool
+		var kept time.Time // raw app events from here on are all there
 		if health {
 			var err error
-			events, err = rawcoverage.Complete(ctx, tx, "app_events", hourFrom)
+			kept, err = rawcoverage.Start(ctx, tx, "app_events")
 			if err != nil {
 				return err
+			}
+			events = !hourFrom.Before(kept)
+			if events {
+				kept = hourFrom
 			}
 			// Session totals use both session rows and aggregate event pings.
 			if events {
@@ -282,8 +287,8 @@ select $1, $2::date, coalesce(s.release, a.release), coalesce(s.environment, a.e
        coalesce(s.users, 0), coalesce(s.crashed_users, 0), coalesce(s.errored_users, 0)
 from s full join a on a.release = s.release and a.environment = s.environment and a.platform = s.platform`, []any{siteID, date, start, end}},
 		}
-		ofHours := []statement{
-			{"clear issue hourly", `delete from app_issue_hourly where site_id = $1 and hour >= $2 and hour < $3`, []any{siteID, hourFrom, hourTo}},
+		ofIssueRows := []statement{
+			{"clear issue hourly", `delete from app_issue_hourly where site_id = $1 and hour >= $2 and hour < $3`, []any{siteID, kept, hourTo}},
 			{"insert issue hourly", `
 insert into app_issue_hourly (site_id, issue_id, hour, events)
 select * from (
@@ -292,10 +297,8 @@ select * from (
   where site_id = $1 and ts >= $2 and ts < $3 and issue_id is not null and kind <> 'session'
   group by site_id, issue_id, 3
 ) totals
-where $4 or not exists (
-  select from app_issue_hourly h where h.site_id = $1 and h.hour = totals.hour)`, []any{siteID, hourFrom, hourTo, events}},
-		}
-		ofTags := []statement{
+where totals.hour >= $4 or not exists (
+  select from app_issue_hourly h where h.site_id = $1 and h.hour = totals.hour)`, []any{siteID, hourFrom, hourTo, kept}},
 			// Tags are keyed by issue, not by day: every issue that had events
 			// today gets its rows rebuilt from all its retained events.
 			{"clear issue tags", `
@@ -336,13 +339,7 @@ on conflict (issue_id, key, value) do update set events = excluded.events, last_
 				}
 				statements = append(statements, daily.steps...)
 			}
-			if events {
-				statements = append(statements, ofHours...)
-				statements = append(statements, ofTags...)
-			} else {
-				// Neighbouring days can already have filled some UTC hours.
-				statements = append(statements, ofHours[1])
-			}
+			statements = append(statements, ofIssueRows...)
 		}
 		for _, s := range statements {
 			if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {

@@ -781,11 +781,24 @@ func TestDirtySpanHourInClockGapFinishes(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, `insert into span_hour_state(site_id,local_hour,status) values (7,$1,'dirty')`, h); err != nil {
 		t.Fatal(err)
 	}
+	// Totals from before the project changed its time zone.
+	at := e.hour("2026-11-18T12:00")
+	e.write(t, nil, mk(at, 100, "items", "http.server", "", "ok", true))
+	if err := spanrollup.RecomputeHour(ctx, e.pool, 7, e.loc, spanrollup.Wall(at.In(e.loc))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `update span_hourly set local_hour = $1`, h); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.job()(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if open, err := spanrollup.OpenHours(ctx, e.pool, 7, h, h.Add(time.Hour)); err != nil || len(open) != 0 {
 		t.Fatalf("open hours %v: %v", open, err)
+	}
+	var left int
+	if err := e.pool.QueryRow(ctx, `select count(*) from span_hourly where local_hour = $1`, h).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d totals of an hour that does not exist: %v", left, err)
 	}
 }
 

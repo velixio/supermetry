@@ -117,16 +117,18 @@ where $3::boolean or span_hour_state.status = 'dirty'`, siteID, hour, force)
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
-		// Leave the hour done so queries use the saved totals and the job
-		// does not keep retrying a bucket that can never be rebuilt.
+		// The hour can have totals from before the project changed its time zone.
 		if !exists {
-			return nil
+			_, err := tx.Exec(ctx, `delete from span_hourly where site_id = $1 and local_hour = $2`, siteID, hour)
+			return err
 		}
 		complete, err := rawcoverage.Complete(ctx, tx, "spans", bounds[0][0])
 		if err != nil {
 			return err
 		}
 		if !complete {
+			// The hour is done all the same: queries use the saved totals, and
+			// the job does not retry what can never be rebuilt.
 			var saved bool
 			if err := tx.QueryRow(ctx, `select exists(select from span_hourly where site_id = $1 and local_hour = $2)`, siteID, hour).Scan(&saved); err != nil || saved {
 				return err
