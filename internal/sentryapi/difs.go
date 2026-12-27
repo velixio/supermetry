@@ -22,6 +22,7 @@ import (
 )
 
 const (
+	missingMappingID = "invalid debug file: a ProGuard mapping needs a UUID in its name or a debug_id"
 	// maxDIFRequestFiles bounds one difs/assemble request.
 	maxDIFRequestFiles = 1000
 	// maxDIFRequestChunks bounds the chunk lookups one request may cause.
@@ -216,7 +217,12 @@ func (h *Handler) difState(w http.ResponseWriter, r *http.Request, c *call, site
 	var id int64
 	var sites []int32
 	var retry bool
-	err = tx.QueryRow(ctx, `select id, state, detail, site_ids, state='error' and created_at < now()-interval '1 minute' from app_dif_uploads where org_id=$1 and checksum=$2 for update`, c.orgID, sum).Scan(&id, &state, &detail, &sites, &retry)
+	var original difEntry
+	var kind string
+	err = tx.QueryRow(ctx, `select id, state, detail, site_ids, name, coalesce(declared_debug_id,''),
+		state='error' and created_at < now()-interval '1 minute'
+		from app_dif_uploads where org_id=$1 and checksum=$2 for update`, c.orgID, sum).
+		Scan(&id, &state, &detail, &sites, &original.Name, &original.DebugID, &retry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, false, 0
 	}
@@ -229,6 +235,19 @@ func (h *Handler) difState(w http.ResponseWriter, r *http.Request, c *call, site
 	if retry && !chunksReady {
 		return "", nil, false, 0
 	}
+	mappingID := e.mappingID()
+	if state == "ok" {
+		if err := tx.QueryRow(ctx, `select coalesce((select kind from app_debug_files where upload_id=$1 limit 1),'')`, id).Scan(&kind); err != nil {
+			return "", nil, false, failure(w, r, err)
+		}
+		if kind == "proguard" && mappingID == "" {
+			return "error", nullable(missingMappingID), true, 0
+		}
+	} else if !retry && (state == "error" || mappingID != original.mappingID()) {
+		// Until detection, site_ids all receive the same UUID. A different
+		// request joins on its next poll once it can have its own row.
+		return state, detail, true, 0
+	}
 	if retry {
 		// Reserve a queue slot before replacing the error. A full queue leaves it intact.
 		h.difSend.Lock()
@@ -236,8 +255,11 @@ func (h *Handler) difState(w http.ResponseWriter, r *http.Request, c *call, site
 		if len(h.difQueue) == cap(h.difQueue) {
 			return "", nil, false, http.StatusServiceUnavailable
 		}
+		if len(sites) > 0 && mappingID != original.mappingID() {
+			sites = []int32{siteID}
+		}
 		if _, err := tx.Exec(ctx, `update app_dif_uploads set state='created', detail=null, created_at=now(),
-			name=$2, declared_debug_id=$3, chunks=$4 where id=$1`, id, clipString(e.Name, maxNameLen), nullable(debugfile.NormalizeDebugID(e.DebugID)), e.Chunks); err != nil {
+			name=$2, declared_debug_id=$3, chunks=$4, site_ids=$5 where id=$1`, id, clipString(e.Name, maxNameLen), nullable(debugfile.NormalizeDebugID(e.DebugID)), e.Chunks, sites); err != nil {
 			return "", nil, false, failure(w, r, err)
 		}
 		if _, err := tx.Exec(ctx, `delete from app_debug_files where upload_id=$1`, id); err != nil {
@@ -247,12 +269,14 @@ func (h *Handler) difState(w http.ResponseWriter, r *http.Request, c *call, site
 	}
 	added := len(sites) > 0 && !slices.Contains(sites, siteID)
 	if added {
-		if _, err := tx.Exec(ctx, `update app_dif_uploads set site_ids = array_append(site_ids, $2) where id=$1`, id, siteID); err != nil {
+		sites = append(sites, siteID)
+		slices.Sort(sites)
+		if _, err := tx.Exec(ctx, `update app_dif_uploads set site_ids=$2 where id=$1`, id, sites); err != nil {
 			return "", nil, false, failure(w, r, err)
 		}
 	}
-	if added || state == "ok" {
-		if err := ensureDIFRows(ctx, tx, id, siteID, len(sites) == 0, e.mappingID()); err != nil {
+	if state == "ok" {
+		if err := ensureDIFRows(ctx, tx, id, siteID, len(sites) == 0, kind, mappingID); err != nil {
 			return "", nil, false, failure(w, r, err)
 		}
 	}
@@ -270,49 +294,37 @@ func (h *Handler) difState(w http.ResponseWriter, r *http.Request, c *call, site
 
 const difColumns = `code_id, kind, arch, object_name, features, cache_state, cache_version, cache_key, cache_size, detail`
 
-func ensureDIFRows(ctx context.Context, tx pgx.Tx, id int64, siteID int32, orgWide bool, mappingID string) error {
-	var changed, copied bool
+func ensureDIFRows(ctx context.Context, tx pgx.Tx, id int64, siteID int32, orgWide bool, kind, mappingID string) error {
+	var target *int32
 	if !orgWide {
-		// Older deletions left the project in site_ids. Check its rows, and
-		// prefer a living source because an erase can have removed some slices.
+		target = &siteID
+	}
+	if kind == "proguard" {
+		// The cache belongs to the bytes, the UUID to this request.
 		tag, err := tx.Exec(ctx, `
 			insert into app_debug_files(upload_id, org_id, site_id, debug_id, `+difColumns+`)
-			select upload_id, org_id, $2, debug_id, `+difColumns+`
-			from app_debug_files where upload_id=$1
-				and not exists (select 1 from app_debug_files where upload_id=$1 and site_id=$2)
-				and site_id=(
-					select f.site_id from app_debug_files f join sites s on s.id=f.site_id where f.upload_id=$1
-					order by s.erased_at is not null or s.erasure_started_at is not null, s.id limit 1)`, id, siteID)
-		if err != nil {
+			select upload_id, org_id, $2, $3, `+difColumns+`
+			from app_debug_files where upload_id=$1 and kind='proguard'
+				and not exists (select 1 from app_debug_files where upload_id=$1
+					and site_id is not distinct from $2 and debug_id=$3)
+			order by id limit 1`, id, target, mappingID)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		copied = tag.RowsAffected() > 0
-		changed = copied
-	}
-	if mappingID != "" {
-		// ProGuard indexes depend only on the mapping bytes. Keep the UUIDs
-		// separately deletable while sharing the raw file and cache.
+	} else if !orgWide {
+		// Different projects may have kept different slices.
 		tag, err := tx.Exec(ctx, `
 			insert into app_debug_files(upload_id, org_id, site_id, debug_id, `+difColumns+`)
-			select upload_id, org_id, site_id, $3, `+difColumns+`
-			from app_debug_files where upload_id=$1 and (site_id=$2 or site_id is null) and kind='proguard'
-				and not exists (select 1 from app_debug_files where upload_id=$1 and (site_id=$2 or site_id is null)
-					and kind='proguard' and debug_id=$3)
-			order by id limit 1`, id, siteID, mappingID)
-		if err != nil {
+			select distinct on (debug_id, kind, arch) upload_id, org_id, $2, debug_id, `+difColumns+`
+			from app_debug_files f where upload_id=$1
+				and exists (select 1 from sites s where s.id=f.site_id and s.erased_at is null and s.erasure_started_at is null)
+				and not exists (select 1 from app_debug_files t where t.upload_id=$1 and t.site_id=$2
+					and (t.debug_id,t.kind,t.arch)=(f.debug_id,f.kind,f.arch))
+			order by debug_id, kind, arch, cache_state='ok' desc, id`, id, siteID)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		changed = changed || tag.RowsAffected() > 0
-	}
-	if copied && mappingID != "" {
-		// The other UUIDs belong to the project that asked for them. Here they
-		// could take the place of another mapping.
-		if _, err := tx.Exec(ctx, `
-			delete from app_debug_files where upload_id=$1 and site_id=$2 and kind='proguard' and debug_id<>$3`, id, siteID, mappingID); err != nil {
-			return err
-		}
-	}
-	if !changed {
+	} else {
 		return nil
 	}
 	_, err := tx.Exec(ctx, `delete from app_missing_debug_files m using app_debug_files f
@@ -331,7 +343,7 @@ func (h *Handler) difReply(ctx context.Context, orgID int64, siteID int32, sum, 
 		select f.id::text, f.debug_id, f.code_id, f.object_name, f.arch, f.kind, f.features, u.size, u.created_at
 		from app_debug_files f join app_dif_uploads u on u.id = f.upload_id
 		where u.org_id=$1 and u.checksum=$2 and (f.site_id=$3 or f.site_id is null)
-		order by (f.kind='proguard' and f.debug_id=$4) desc, f.id limit 1`, orgID, sum, siteID, mappingID).Scan(&info.ID, &info.DebugID, &info.CodeID, &info.ObjectName, &info.CPUName, &info.SymbolType, &info.Data.Features, &info.Size, &info.DateCreated)
+		and (f.kind<>'proguard' or f.debug_id=$4) order by f.id limit 1`, orgID, sum, siteID, mappingID).Scan(&info.ID, &info.DebugID, &info.CodeID, &info.ObjectName, &info.CPUName, &info.SymbolType, &info.Data.Features, &info.Size, &info.DateCreated)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			slog.Error("sentryapi: load debug file", "err", err)
@@ -364,7 +376,7 @@ func nullable(s string) *string {
 
 func (h *Handler) failDIF(ctx context.Context, id int64, detail string) {
 	detail = clipString(detail, 300)
-	if _, err := h.deps.Pool.Exec(ctx, `update app_dif_uploads set state='error', detail=$2, created_at=now() where id=$1`, id, detail); err != nil {
+	if _, err := h.deps.Pool.Exec(ctx, `update app_dif_uploads set state='error', detail=$2, created_at=now() where id=$1 and state='assembling'`, id, detail); err != nil {
 		slog.Error("sentryapi: record debug file failure", "upload", id, "err", err)
 	}
 }
@@ -409,7 +421,7 @@ func (h *Handler) processDIF(ctx context.Context, id int64) {
 }
 
 func (h *Handler) assembleDIFUpload(ctx context.Context, u difUpload) {
-	if _, err := h.deps.Pool.Exec(ctx, `update app_dif_uploads set state='assembling' where id=$1`, u.id); err != nil {
+	if tag, err := h.deps.Pool.Exec(ctx, `update app_dif_uploads set state='assembling' where id=$1 and state in ('created','assembling')`, u.id); err != nil || tag.RowsAffected() == 0 {
 		return
 	}
 	max := h.difMax()
@@ -448,11 +460,11 @@ func (h *Handler) assembleDIFUpload(ctx context.Context, u difUpload) {
 		return
 	}
 	for i := range objs {
-		if objs[i].DebugID == "" && u.declared != nil {
+		if u.declared != nil && (objs[i].DebugID == "" || objs[i].Kind == "proguard") {
 			objs[i].DebugID = *u.declared
 		}
 		if objs[i].DebugID == "" && objs[i].Kind == "proguard" {
-			h.failDIF(ctx, u.id, "invalid debug file: a ProGuard mapping needs a UUID in its name or a debug_id")
+			h.failDIF(ctx, u.id, missingMappingID)
 			return
 		}
 	}
@@ -465,7 +477,9 @@ func (h *Handler) assembleDIFUpload(ctx context.Context, u difUpload) {
 		h.failDIF(ctx, u.id, "storage unavailable")
 		return
 	}
-	if err := h.insertObjects(ctx, u.id, u.orgID, blobKey, size, objs); err != nil {
+	if err := h.insertObjects(ctx, u.id, u.orgID, blobKey, size, objs); errors.Is(err, pgx.ErrNoRows) {
+		return
+	} else if err != nil {
 		slog.Error("sentryapi: record debug objects", "upload", u.id, "err", err)
 		h.failDIF(ctx, u.id, "storage unavailable")
 		return
@@ -478,13 +492,13 @@ func (h *Handler) assembleDIFUpload(ctx context.Context, u difUpload) {
 		h.failDIF(ctx, u.id, "could not read the debug file: "+lastErr)
 		return
 	}
-	if _, err := h.deps.Pool.Exec(ctx, `update app_dif_uploads set state='ok', detail=null where id=$1`, u.id); err != nil {
+	if _, err := h.deps.Pool.Exec(ctx, `update app_dif_uploads set state='ok', detail=null where id=$1 and state='assembling'`, u.id); err != nil {
 		slog.Error("sentryapi: finish debug file", "upload", u.id, "err", err)
 	}
 }
 
-// insertObjects replaces the upload's object rows, one per object and target
-// project, and records the raw blob.
+// insertObjects publishes the initial rows once. Recovery can resume building
+// their caches, even if another server has since accepted more UUIDs.
 func (h *Handler) insertObjects(ctx context.Context, id, orgID int64, blobKey string, size int64, objs []debugfile.Object) error {
 	tx, err := h.deps.Pool.Begin(ctx)
 	if err != nil {
@@ -492,10 +506,20 @@ func (h *Handler) insertObjects(ctx context.Context, id, orgID int64, blobKey st
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var siteIDs []int32
-	if err := tx.QueryRow(ctx, `select site_ids from app_dif_uploads where id=$1 for update`, id).Scan(&siteIDs); err != nil {
+	var state string
+	var original difEntry
+	if err := tx.QueryRow(ctx, `select site_ids, state, name, coalesce(declared_debug_id,'')
+		from app_dif_uploads where id=$1 for update`, id).Scan(&siteIDs, &state, &original.Name, &original.DebugID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from app_debug_files where upload_id=$1`, id); err != nil {
+	if state != "assembling" {
+		return pgx.ErrNoRows
+	}
+	if len(objs) == 1 && objs[0].Kind == "proguard" && objs[0].DebugID != original.mappingID() {
+		return pgx.ErrNoRows // a retry with another UUID superseded this worker
+	}
+	var published bool
+	if err := tx.QueryRow(ctx, `select exists(select 1 from app_debug_files where upload_id=$1)`, id).Scan(&published); err != nil || published {
 		return err
 	}
 	targets := []*int32{nil}
@@ -552,7 +576,9 @@ func (h *Handler) buildCaches(ctx context.Context, orgID, uploadID int64, checks
 			}
 			failed++
 			lastErr = clipString(shownFileError(ctx, uploadID, err), 200)
-			_, _ = h.deps.Pool.Exec(ctx, `update app_debug_files set cache_state='error', detail=$5 where upload_id=$1 and (debug_id=$2 or kind='proguard') and kind=$3 and arch=$4`, uploadID, o.DebugID, o.Kind, o.Arch, lastErr)
+			_, _ = h.deps.Pool.Exec(ctx, `update app_debug_files set cache_state='error', detail=$5
+				where upload_id=$1 and (debug_id=$2 or kind='proguard') and kind=$3 and arch=$4
+				and (cache_state<>'ok' or cache_version<$6)`, uploadID, o.DebugID, o.Kind, o.Arch, lastErr, b.Version)
 			continue
 		}
 		built++
@@ -704,7 +730,7 @@ func (h *Handler) rebuildDIF(ctx context.Context, u difUpload) {
 		return
 	}
 	for i := range objs {
-		if objs[i].DebugID == "" && u.declared != nil {
+		if u.declared != nil && (objs[i].DebugID == "" || objs[i].Kind == "proguard") {
 			objs[i].DebugID = *u.declared
 		}
 	}
