@@ -34,6 +34,9 @@ const (
 	// recheckFor is how far back the check after a start looks. Older versions
 	// went over an hour a second time for as long.
 	recheckFor = 6 * time.Hour
+	// recheckAfter is when it looks again: an older server can still have
+	// written while this one started. By then its last hour is over.
+	recheckAfter = time.Hour + 2*closeSlack
 )
 
 // Job returns the scheduler job that rolls closed local hours of every app
@@ -41,7 +44,7 @@ const (
 // within the raw retention, plus closed dirty hours of any age.
 func Job(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time) scheduler.Job {
 	r := &runner{
-		pool: pool, now: now, checked: map[int32]bool{},
+		pool: pool, now: now, checked: map[int32]*recheck{},
 		discovered: map[int32]time.Time{}, rolled: map[siteHour]time.Time{},
 	}
 	return scheduler.Job{Name: "span-rollups", Every: Every, Run: func(ctx context.Context) error {
@@ -64,9 +67,15 @@ type runner struct {
 	now  func() time.Time
 
 	mu         sync.Mutex
-	checked    map[int32]bool
+	checked    map[int32]*recheck
 	discovered map[int32]time.Time    // last raw scan for sites without state
 	rolled     map[siteHour]time.Time // last rebuild of hours that closed a short time ago
+}
+
+// recheck says when the first check of a site was, and whether the second is done.
+type recheck struct {
+	first time.Time
+	again bool
 }
 
 type siteHour struct {
@@ -102,14 +111,18 @@ func (r *runner) site(ctx context.Context, siteID int32, loc *time.Location) err
 	}
 	now := r.now()
 	r.mu.Lock()
-	checked := r.checked[siteID]
+	seen := r.checked[siteID]
 	r.mu.Unlock()
-	if !checked {
+	if seen == nil || !seen.again && now.Sub(seen.first) >= recheckAfter {
 		if err := r.checkRecent(ctx, siteID, loc, now); err != nil {
 			return err
 		}
+		next := &recheck{first: now}
+		if seen != nil {
+			next = &recheck{first: seen.first, again: true}
+		}
 		r.mu.Lock()
-		r.checked[siteID] = true
+		r.checked[siteID] = next
 		r.mu.Unlock()
 	}
 	due, err := r.due(ctx, siteID, loc, now)
@@ -132,7 +145,7 @@ func (r *runner) site(ctx context.Context, siteID int32, loc *time.Location) err
 }
 
 // Older writers left the previous hour done until a final pass, and rolled a
-// dirty hour before it had ended. Check the last few hours once, under the
+// dirty hour before it had ended. Check the last few hours, under the
 // rebuild lock so another server sees any repair already made. Each app start
 // contributes a second histogram row.
 func (r *runner) checkRecent(ctx context.Context, siteID int32, loc *time.Location, now time.Time) error {
@@ -143,7 +156,7 @@ func (r *runner) checkRecent(ctx context.Context, siteID int32, loc *time.Locati
 		rows, err := tx.Query(ctx, `
 select local_hour from span_hour_state
 where site_id = $1 and status = 'done' and local_hour between $2 and $3`,
-			siteID, Wall(now.Add(-recheckFor).In(loc)), Wall(now.In(loc)))
+			siteID, Wall(now.In(loc)).Add(-recheckFor), Wall(now.In(loc)))
 		if err != nil {
 			return err
 		}

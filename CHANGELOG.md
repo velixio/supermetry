@@ -75,7 +75,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The daily chart of crash-free sessions works with an environment chosen for older kits too.
 - A debug file that failed to upload can be sent again after a minute.
 - Uploading a deleted debug file again brings it back, also when another project has the same file.
-- The same ProGuard mapping in several projects gives each project only the UUIDs that it uploaded.
 - After a restart, all waiting uploads go on, not only the first ones.
 - The same ProGuard mapping works with several UUIDs, and the same source maps work for several releases.
 - The message about full upload storage names steps that free space.
