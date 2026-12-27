@@ -401,6 +401,8 @@ export const en = {
     goalRate: 'Rate',
     funnel: 'Funnel',
     funnelMissing: 'Funnel deleted or unavailable.',
+    kpiPageMetrics: 'KPI strips cannot show exit rate or time on page.',
+    funnelFilters: 'Filters do not apply to this funnel.',
     funnelShort: 'This funnel needs at least two steps.',
     retention: 'Retention',
     retentionEmpty: 'No returning visitors in this range yet.',

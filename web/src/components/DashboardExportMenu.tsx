@@ -13,6 +13,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useDashboards } from '@/features/dashboards/api'
+import { dashboardFilters } from '@/features/dashboards/layout'
 import { downloadStatsCSV } from '@/lib/csv'
 import { fmt } from '@/lib/format'
 import type { StatsQuery } from '@/lib/stats'
@@ -40,7 +42,20 @@ const exportOptions: ExportOption[] = [
   { dimension: 'event', metric: 'events' },
 ]
 
-export function DashboardExportMenu({ query, anonymous = false }: { query: StatsQuery; anonymous?: boolean }) {
+type ExportProps = { query: StatsQuery; anonymous?: boolean }
+
+export function DashboardExportMenu({ dashboardId, ...props }: ExportProps & { dashboardId?: number }) {
+  return dashboardId === undefined ? <ExportMenu {...props} /> : <SavedDashboardExport {...props} dashboardId={dashboardId} />
+}
+
+function SavedDashboardExport({ dashboardId, query, anonymous }: ExportProps & { dashboardId: number }) {
+  const dashboards = useDashboards(query.siteId)
+  const layout = dashboards.data?.find((item) => item.id === dashboardId)?.layout
+  if (!layout || dashboards.isError) return null
+  return <ExportMenu anonymous={anonymous} query={{ ...query, filters: dashboardFilters(layout, query.filters) }} />
+}
+
+function ExportMenu({ query, anonymous = false }: ExportProps) {
   const canExport = useCapability('data.export')
   const [exporting, setExporting] = useState(false)
   // The notice about the last file, which the next export removes.

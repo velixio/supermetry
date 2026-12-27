@@ -35,9 +35,13 @@ export type ViewerContext = {
   now?: Date
 }
 
-/** Filters that apply to one widget: dashboard, URL, then the widget's own. */
-export function widgetFilters(layout: DashboardLayout, urlFilters: Filter[], widget: DashboardWidget): Filter[] {
-  return [...(layout.filters ?? []), ...urlFilters, ...(widget.filters ?? [])]
+// The query API requires a page breakdown for these two metrics.
+export function isKpiMetric(metric: StatsQuery['metrics'][number]) {
+  return metric !== 'exit_rate' && metric !== 'time_on_page'
+}
+
+export function dashboardFilters(layout: DashboardLayout, urlFilters: Filter[]): Filter[] {
+  return [...(layout.filters ?? []), ...urlFilters]
 }
 
 /** The stats query for a widget, honouring its period override and extra filters. */
@@ -53,7 +57,7 @@ export function widgetQuery(
   return {
     ...context.base,
     dateRange: resolveRange(period, context.timezone, now, custom ? context.from : undefined, custom ? context.to : undefined),
-    filters: widgetFilters(layout, urlFilters, widget),
+    filters: [...dashboardFilters(layout, urlFilters), ...(widget.filters ?? [])],
     compare: context.compare ?? context.base.compare,
   }
 }

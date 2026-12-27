@@ -22,6 +22,7 @@ vi.mock('../widgets', () => ({
   WidgetBoundary: ({ children }: { children: ReactNode }) => <>{children}</>,
   WidgetBody: ({ widget }: { widget: { id: string } }) => <p>preview {widget.id}</p>,
 }))
+vi.mock('@/features/obs/metrics/api', () => ({ useObsMetrics: () => ({}) }))
 vi.mock('@/features/funnels/api', () => ({ useFunnels: () => ({ data: [{ id: 5, name: 'Signup' }] }) }))
 vi.mock('@/components/AddFilterPicker', () => ({ AddFilterPicker: () => <button type="button">Add filter</button> }))
 vi.mock('./editorApi', async (original) => {
@@ -39,6 +40,7 @@ vi.mock('./editorApi', async (original) => {
 
 import { DashboardEditor, type DashboardEditorProps } from './DashboardEditor'
 import { conflictKind } from './editorApi'
+import { WidgetDialog } from './WidgetDialog'
 
 const dashboard: Dashboard = {
   id: 9, site_id: 3, name: 'Marketing', is_default: false, builtin: false, version: 4,
@@ -160,4 +162,13 @@ describe('conflictKind', () => {
     expect(conflictKind(problem('dashboard_limit'))).toBe('limit')
     expect(conflictKind({ type: 't', title: 'Bad', status: 400 })).toBeUndefined()
   })
+})
+
+it('offers only metrics that work without a page breakdown for KPI strips', () => {
+  render(<WidgetDialog siteId={3} mode="add" onSubmit={vi.fn()} onClose={vi.fn()}
+    widget={{ id: 'k', kind: 'kpi_strip', w: 12, h: 2, x: 0, y: 0, config: { metrics: ['visitors'] } }} />)
+  expect(screen.getByRole('checkbox', { name: 'Events' })).toBeEnabled()
+  expect(screen.getByRole('checkbox', { name: 'Total revenue' })).toBeEnabled()
+  expect(screen.queryByRole('checkbox', { name: 'Exit rate' })).toBeNull()
+  expect(screen.queryByRole('checkbox', { name: 'Time on page' })).toBeNull()
 })
