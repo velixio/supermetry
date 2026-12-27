@@ -53,7 +53,7 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
   }
 
   return (
-    <form className="flex flex-col gap-4 rounded-lg bg-card p-4" onSubmit={submit}>
+    <form className="flex max-w-2xl flex-col gap-4 rounded-lg bg-card p-4" onSubmit={submit}>
       <h2 className="font-medium">{goal ? pagesReportGoals.editor.editTitle : pagesReportGoals.editor.createTitle}</h2>
       <FieldGroup>
         <Field data-invalid={error !== '' && !input.name.trim()}>

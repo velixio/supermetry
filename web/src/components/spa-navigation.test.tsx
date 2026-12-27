@@ -231,7 +231,7 @@ describe('SPA navigation', () => {
       ['Realtime', `${site}/realtime`],
       ['Replays', `${site}/replays?${base}`],
       ['Journeys', `${site}/journeys?${base}&direction=start&path=&steps=3`],
-      ['Retention', `${site}/retention?${base}&interval=day`],
+      ['Retention', `${site}/retention?${base}`],
       ['Profiles', `${site}/profiles`],
       ['Cohorts', `${site}/cohorts?${base}`],
       ['Heatmaps', `${site}/heatmaps?${base}&path=&device=desktop`],

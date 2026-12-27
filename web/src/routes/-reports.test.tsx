@@ -91,6 +91,11 @@ describe('report routes', () => {
     expect(requests[0][1].body).toMatchObject({ identity, fallback_to_anonymous: fallback })
   })
 
+  it.each([['2026-10-28', 'week'], ['2026-10-27', 'day']])('groups retention up to %s by %s without a choice', async (to, interval) => {
+    renderPath(`/app/acme/example/retention?period=custom&from=2026-10-01&to=${to}`)
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/private/retention/query', expect.objectContaining({ body: expect.objectContaining({ interval }) })))
+  })
+
   it('passes the dashboard state and interval to retention', async () => {
     renderPath('/app/acme/example/retention?period=custom&from=2026-10-01&to=2026-10-08&f=device%3Ais%3Adesktop&interval=week')
     expect(await screen.findByRole('heading', { name: 'Retention' })).toBeVisible()
