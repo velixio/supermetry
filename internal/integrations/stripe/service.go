@@ -484,7 +484,11 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 	}
 
 	eventTime := now
-	if envelope.Created > 0 && now.Sub(created) <= MaxEventAge && created.Sub(now) <= 5*time.Minute {
+	if action.Kind == ActionRefund && created.Before(now.Add(-EventRetention)) {
+		// After the receipt expires a resend must not reopen the refund window.
+		return http.StatusOK
+	}
+	if envelope.Created > 0 && (action.Kind == ActionRefund || now.Sub(created) <= MaxEventAge) && created.Sub(now) <= 5*time.Minute {
 		eventTime = created
 	}
 	identity := s.identityAllowed(site)
@@ -493,12 +497,12 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 	var channel *customerChannel
 	if action.Kind == ActionRevenue || action.Kind == ActionCustomer {
 		attribution, attributed := Attribution{}, false
-		if action.Token != "" && s.tokens != nil {
+		if identity && action.Token != "" && s.tokens != nil {
 			if a, err := s.tokens.Open(action.Token, site.ID, now); err == nil {
 				attribution, attributed = a, true
 			}
 		}
-		if attributed && identity && action.Customer != "" {
+		if attributed && action.Customer != "" {
 			values, err := s.dimensionValues(ctx, attribution)
 			if err != nil {
 				s.logger.Error("stripe attribution lookup failed", "error", err)
@@ -554,14 +558,23 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 		if channel != nil && (stored || action.Kind == ActionCustomer) {
 			if _, err := tx.Exec(ctx, `insert into stripe_customers(site_id,customer_key,source,utm_source,medium,campaign,country,product,last_seen_at)
 				values($1,$2,$3,$4,$5,$6,$7,$8,$9)
-				on conflict (site_id,customer_key) do update set source=excluded.source,utm_source=excluded.utm_source,medium=excluded.medium,
-				campaign=excluded.campaign,country=excluded.country,product=case when excluded.product<>'' then excluded.product else stripe_customers.product end,
+				on conflict (site_id,customer_key) do update set
+				(source,utm_source,medium,campaign,country)=(
+					select case when known then stripe_customers.source else excluded.source end,
+						   case when known then stripe_customers.utm_source else excluded.utm_source end,
+						   case when known then stripe_customers.medium else excluded.medium end,
+						   case when known then stripe_customers.campaign else excluded.campaign end,
+						   case when known then stripe_customers.country else excluded.country end
+					from (select exists(select 1 from unnest(array[stripe_customers.source,stripe_customers.utm_source,
+						stripe_customers.medium,stripe_customers.campaign]) as v
+						where lower(trim(v)) not in ('','unknown','(unknown)')) as known) as channel),
+				product=case when excluded.product<>'' then excluded.product else stripe_customers.product end,
 				last_seen_at=excluded.last_seen_at`,
 				site.ID, keyedHash(c.hashKey, "customer", action.Customer), channel.source, channel.utmSource, channel.medium,
 				channel.campaign, channel.country, channel.product, now); err != nil {
 				return err
 			}
-		} else if stored && action.Customer != "" {
+		} else if stored && identity && action.Customer != "" {
 			if _, err := tx.Exec(ctx, `update stripe_customers set last_seen_at=$3 where site_id=$1 and customer_key=$2`,
 				site.ID, keyedHash(c.hashKey, "customer", action.Customer), now); err != nil {
 				return err
@@ -570,7 +583,7 @@ func (s *Service) process(ctx context.Context, c connection, site sites.Site, en
 		if action.Kind == ActionRefund {
 			if _, err := tx.Exec(ctx, `insert into stripe_refunds(site_id,charge_key,amount_micros,currency,refunded_at) values($1,$2,$3,$4,$5)
 				on conflict (site_id,charge_key) do update set amount_micros=greatest(stripe_refunds.amount_micros,excluded.amount_micros),
-				currency=excluded.currency,refunded_at=excluded.refunded_at`,
+				currency=excluded.currency,refunded_at=greatest(stripe_refunds.refunded_at,excluded.refunded_at)`,
 				site.ID, keyedHash(c.hashKey, "charge", action.ObjectID), micros, currency, eventTime); err != nil {
 				return err
 			}

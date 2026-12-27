@@ -68,7 +68,7 @@ export const mainIntegrations = {
   rowsShown: fmt('Showing {shown} of {total} rows', (shown: number, total: number) => ({ shown, total })),
   stripe: {
     title: 'Stripe revenue',
-    intro: 'Record Stripe purchases, renewals and refunds as revenue, attributed to the visit. Signed webhooks; no API key needed.',
+    intro: 'Stripe purchases and renewals count as revenue. Refunds are shown separately. Signed webhooks require no API key.',
     statusOff: 'Not enabled',
     statusPending: 'Waiting for signing secret',
     statusActive: 'Receiving events',
@@ -81,7 +81,7 @@ export const mainIntegrations = {
     copied: 'Copied',
     copyFailed: 'Copy the URL manually.',
     step2: 'Select these events:',
-    optionalEvents: 'Only if you take payments without Checkout:',
+    optionalEvents: 'Only for payments outside Checkout and invoices',
     step3: 'Copy the endpoint signing secret from Stripe and paste it here:',
     secretLabel: 'Signing secret',
     secretHint: 'Starts with whsec_. Stored encrypted, never shown again.',

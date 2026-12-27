@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -176,6 +177,9 @@ func TestServiceConnectionLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	status := f.status(t)
+	if !slices.Equal(status.Events, HandledEvents) || !slices.Equal(status.OptionalEvents, OptionalEvents) {
+		t.Fatal("dashboard webhook lists differ from the handled events")
+	}
 	if status.Enabled || status.RevenueCurrency != "EUR" || len(status.Events) == 0 {
 		t.Fatalf("initial status %+v", status)
 	}
@@ -583,12 +587,18 @@ func TestRestrictedPaymentsAddNoTextAboutTheVisit(t *testing.T) {
 				values($1,$2,'zzsource','zzsource','zzmedium','zzcampaign','DE','Pro',$3)`, site.ID, keyedHash(c.hashKey, "customer", "cus_1"), f.now); err != nil {
 				t.Fatal(err)
 			}
+			before := f.now
+			f.now = f.now.Add(time.Hour)
 			renewal := stripeEvent("evt_renewal", "invoice.paid", f.now, map[string]any{
 				"id": "in_2", "object": "invoice", "customer": "cus_1", "amount_paid": 4900, "currency": "eur", "billing_reason": "subscription_cycle",
 				"parent": map[string]any{"subscription_details": map[string]any{"subscription": "sub_1"}},
 			})
 			if code := f.deliver(t, endpoint, renewal); code != http.StatusOK || len(f.sink.events) != 1 {
 				t.Fatalf("renewal: %d events=%d", code, len(f.sink.events))
+			}
+			var seen time.Time
+			if err := f.pool.QueryRow(ctx, "select last_seen_at from stripe_customers where site_id=$1", site.ID).Scan(&seen); err != nil || (!tc.want && !seen.Equal(before)) || (tc.want && !seen.Equal(f.now)) {
+				t.Fatalf("last seen %v, err %v", seen, err)
 			}
 			var texts int
 			if err := f.pool.QueryRow(ctx, `select count(*) from dict where value like 'zz%'`).Scan(&texts); err != nil {
@@ -764,5 +774,73 @@ func TestWebhookReplayAfterReceiptExpires(t *testing.T) {
 	}
 	if code := f.deliver(t, endpoint, body); code != http.StatusBadRequest || len(f.sink.events) != 1 || f.status(t).RevenueEvents != 1 {
 		t.Fatalf("expired replay: %d, events=%d", code, len(f.sink.events))
+	}
+}
+
+func TestWebhookFirstKnownChannel(t *testing.T) {
+	f := newServiceFixture(t)
+	endpoint := f.connect(t)
+	newsletter := f.dictID(t, dict.Source, "newsletter")
+	google := f.dictID(t, dict.Source, "google")
+	for i, a := range []Attribution{
+		{Country: "FR"},
+		{Source: f.dictID(t, dict.Source, "unknown")},
+		{Source: newsletter, UTMSource: newsletter, Medium: f.dictID(t, dict.Medium, "email"), Campaign: f.dictID(t, dict.Campaign, "launch"), Country: "DE"},
+		{Source: google, Country: "US"},
+	} {
+		a.SiteID, a.SessionID, a.VisitorID, a.IssuedAt = f.site.ID, 99, 123, f.now
+		checkout := stripeEvent(fmt.Sprintf("evt_%d", i), "checkout.session.completed", f.now, map[string]any{
+			"id": fmt.Sprintf("cs_%d", i), "payment_status": "paid", "amount_total": 100, "currency": "eur", "customer": "cus_1", "client_reference_id": f.svc.tokens.Seal(a),
+		})
+		if code := f.deliver(t, endpoint, checkout); code != http.StatusOK || len(f.sink.events) != i+1 || f.sink.events[i].Source != a.Source {
+			t.Fatalf("checkout %d: %d", i, code)
+		}
+	}
+	renewal := stripeEvent("evt_renew", "invoice.paid", f.now, map[string]any{
+		"id": "in_1", "customer": "cus_1", "amount_paid": 100, "currency": "eur", "subscription": "sub_1", "billing_reason": "subscription_cycle",
+	})
+	if code := f.deliver(t, endpoint, renewal); code != http.StatusOK || len(f.sink.events) != 5 {
+		t.Fatalf("renewal: %d", code)
+	}
+	first, got := f.sink.events[2], f.sink.events[4]
+	if got.Source != newsletter || got.UTMSource != newsletter || got.Medium != first.Medium || got.Campaign != first.Campaign || got.Country != "DE" {
+		t.Error("renewal lost the first known channel")
+	}
+}
+
+func TestRefundLatestUpdateAndReplay(t *testing.T) {
+	f := newServiceFixture(t)
+	endpoint := f.connect(t)
+	latest := f.now
+	for _, event := range []struct {
+		id     string
+		at     time.Time
+		amount int
+	}{
+		{"evt_second", latest, 2500}, {"evt_first", latest.Add(-6 * time.Hour), 1000}, {"evt_second", latest, 2500},
+	} {
+		refund := stripeEvent(event.id, "charge.refunded", event.at, map[string]any{"id": "ch_1", "amount_refunded": event.amount, "currency": "eur"})
+		if code := f.deliver(t, endpoint, refund); code != http.StatusOK {
+			t.Fatal(code)
+		}
+		f.now = f.now.Add(time.Hour)
+	}
+	late := stripeEvent("evt_late", "charge.refunded", latest.Add(-48*time.Hour), map[string]any{"id": "ch_1", "amount_refunded": 500, "currency": "eur"})
+	if code := f.deliver(t, endpoint, late); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	f.now = latest.Add(statusLookback - time.Hour)
+	if got := f.status(t); got.Refunds30d != 1 || got.RefundedMicros30d != 25_000_000 || got.EventsReceived != 3 {
+		t.Fatalf("refund status %+v", got)
+	}
+	f.now = latest.Add(statusLookback + 4*time.Hour)
+	if err := f.svc.Retention(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code := f.deliver(t, endpoint, late); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if got := f.status(t); got.Refunds30d != 0 || got.EventsReceived != 3 {
+		t.Fatal("replay extended refund window")
 	}
 }

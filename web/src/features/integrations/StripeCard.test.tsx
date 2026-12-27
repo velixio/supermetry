@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { renderAuthorized as render } from '@/test/authorization'
 import '@testing-library/jest-dom/vitest'
 
@@ -27,7 +28,7 @@ const pending: StripeIntegration = {
   ...off,
   enabled: true,
   webhook_url: '/api/public/v1/integrations/stripe/webhook/we_abc123',
-  events: ['checkout.session.completed', 'invoice.paid', 'charge.refunded'],
+  events: ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'invoice.paid', 'charge.refunded'],
   optional_events: ['payment_intent.succeeded'],
   revenue_currency: 'EUR',
   created_at: '2026-11-01T00:00:00Z',
@@ -118,6 +119,11 @@ describe('stripe card', () => {
     expect(url).toHaveValue(`${window.location.origin}/api/public/v1/integrations/stripe/webhook/we_abc123`)
     expect(within(card()).getByText('checkout.session.completed')).toBeInTheDocument()
     expect(within(card()).getByText('payment_intent.succeeded')).toBeInTheDocument()
+    expect(within(card()).getByText(/Refunds are shown separately/)).toBeVisible()
+    expect(within(card()).getByText(/Only for payments outside Checkout and invoices/)).toBeVisible()
+    const guide = readFileSync('../docs/guide/stripe.md', 'utf8')
+    const events = Array.from(guide.matchAll(/^   - `([^`]+)`/gm), (match) => match[1])
+    expect(Array.from(card().querySelectorAll('ul > li'), (item) => item.textContent)).toEqual(events)
     expect(within(card()).getByText(s.statusPending)).toBeInTheDocument()
   })
 
