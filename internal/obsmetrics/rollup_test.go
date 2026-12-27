@@ -526,3 +526,36 @@ func TestRefusedHourDoesNotHoldUpRecovery(t *testing.T) {
 		t.Fatalf("older hour: rows %d sum %v, want 1 and 2", rows, sum)
 	}
 }
+
+func TestLateMetricKeepsHourAcrossExpiredDay(t *testing.T) {
+	pool := rollFixture(t)
+	ctx := t.Context()
+	loc, err := time.LoadLocation("Asia/Kathmandu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := addSeries(t, pool, 8, "temp", "gauge", "{}", nil)
+	h := wallHour(2026, 11, 18, 5)
+	cut := wallHour(2026, 11, 18, 0)
+	addValue(t, pool, 8, id, cut.Add(-time.Minute), 10)
+	addValue(t, pool, 8, id, cut, 2)
+	if err := RecomputeHour(ctx, pool, 8, loc, h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "drop table metric_points_20261117"); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRollup(pool, func() time.Time { return testNow })
+	for i := 1; i <= 2; i++ {
+		at := cut.Add(time.Duration(i) * time.Minute)
+		addValue(t, pool, 8, id, at, 1)
+		r.NoteLate([]Point{{SiteID: 8, TS: at}})
+	}
+	reg := fakeRegistry{list: []sites.Site{{ID: 8, Kind: sites.KindApp, TZ: loc}}}
+	if err := r.Run(ctx, reg); err != nil {
+		t.Fatal(err)
+	}
+	if rows, sum := hourlyRows(t, pool, id); rows != 1 || sum != 12 || r.size != 0 {
+		t.Fatalf("rows %d sum %v pending %d, want 1, 12, 0", rows, sum, r.size)
+	}
+}

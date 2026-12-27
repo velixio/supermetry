@@ -195,3 +195,40 @@ func TestRecomputeAllRebuildsEveryAppDay(t *testing.T) {
 		t.Fatalf("issue daily rows = %v", got)
 	}
 }
+
+func TestRecomputeDayKeepsTotalsAcrossExpiredMonth(t *testing.T) {
+	for _, table := range []string{"app_sessions", "app_events"} {
+		t.Run(table, func(t *testing.T) {
+			f := appfixture.New(t)
+			ctx := t.Context()
+			d := day("2026-11-01")
+			for i, at := range []time.Time{d.Add(-time.Hour), d} {
+				id := fmt.Sprint("boundary", i)
+				f.Insert(t, appfixture.Event{ID: id, Kind: "crash", Release: "1", Platform: "linux", At: at, Issue: "I1"})
+				insertSessions(t, f, "1", []sess{{id, "A", "crashed", at}})
+			}
+			if err := approllup.RecomputeDay(ctx, f.Pool, f.SiteID, d); err != nil {
+				t.Fatal(err)
+			}
+			queries := []string{sessionDaily, releaseDaily, "select * from app_issue_daily", "select * from app_issue_hourly"}
+			before := make([][]string, len(queries))
+			for i, q := range queries {
+				before[i] = dump(t, f, q)
+				if len(before[i]) == 0 {
+					t.Fatalf("no rows for %s", q)
+				}
+			}
+			if _, err := f.Pool.Exec(ctx, "drop table "+table+"_202610"); err != nil {
+				t.Fatal(err)
+			}
+			if err := approllup.RecomputeDay(ctx, f.Pool, f.SiteID, d); err != nil {
+				t.Fatal(err)
+			}
+			for i, q := range queries {
+				if got := dump(t, f, q); !reflect.DeepEqual(got, before[i]) {
+					t.Errorf("%s changed from %v to %v", q, before[i], got)
+				}
+			}
+		})
+	}
+}

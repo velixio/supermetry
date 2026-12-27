@@ -200,7 +200,7 @@ func BeforeExpiry(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *ti
 		return err
 	}
 	for _, h := range sorted(set) {
-		if b := LocalHourBounds(h, loc); len(b) != 0 && b[0][0].Before(cutoff) {
+		if b := LocalHourBounds(h, loc); len(b) == 0 || b[0][0].Before(cutoff) {
 			if err := recomputeHour(ctx, pool, siteID, loc, h, false); err != nil {
 				return err
 			}
@@ -242,7 +242,7 @@ func (r *runner) due(ctx context.Context, siteID int32, loc *time.Location, now 
 	}
 
 	for h := range set {
-		if end, ok := hourEnd(h, loc); !ok || now.Before(end.Add(closeSlack)) || r.justRolled(siteID, h, end, now) {
+		if end, ok := hourEnd(h, loc); ok && (now.Before(end.Add(closeSlack)) || r.justRolled(siteID, h, end, now)) {
 			delete(set, h)
 		}
 	}

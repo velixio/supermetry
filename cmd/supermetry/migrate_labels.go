@@ -244,7 +244,7 @@ func migrateChannels(ctx context.Context, tx pgx.Tx, boxes labelBoxes) (int, err
 
 func migrateReplayS3(ctx context.Context, tx pgx.Tx, boxes labelBoxes) (int, error) {
 	var raw []byte
-	if err := tx.QueryRow(ctx, `select settings from instance_settings`).Scan(&raw); err != nil {
+	if err := tx.QueryRow(ctx, `select settings from instance_settings for update`).Scan(&raw); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, nil
 		}
