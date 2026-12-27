@@ -1,7 +1,9 @@
 package replay
 
 import (
+	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -423,14 +425,56 @@ func (h *Handler) Chunk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	budgetReserved = false
+	var captured time.Duration
+	if !state.hasPage {
+		captured = capturedDuration(body, now)
+	}
 	state.hasPage = true
 	state.nextSequence = sequence + 1
 	health.ReplayBytes.Add(uint64(written))
 	h.deps.Index.Add(IndexUpdate{
-		SiteID: site.ID, SessionID: visit.SessionID, Day: day, At: now,
+		SiteID: site.ID, SessionID: visit.SessionID, Day: day, At: now, Captured: captured,
 		Bytes: written, Page: newPage, Trigger: trigger,
 	})
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// Use the span of the first batch, anchored at receipt so that upload delays
+// and the client's clock cannot move the end of a recording.
+func capturedDuration(body []byte, now time.Time) time.Duration {
+	reader := partReaders.Get().(*gzip.Reader)
+	defer partReaders.Put(reader)
+	if err := reader.Reset(bytes.NewReader(body)); err != nil {
+		return 0
+	}
+	// Skip large snapshot lines without buffering a whole unpacked page.
+	lines := bufio.NewReaderSize(io.LimitReader(reader, maxPartBytes), 64<<10)
+	earliest, latest := now.Add(-session.IdleTimeout).UnixMilli(), now.UnixMilli()
+	first, last := latest, earliest
+	skipping := false
+	for {
+		line, more, err := lines.ReadLine()
+		if err == io.EOF {
+			return time.Duration(max(0, last-first)) * time.Millisecond
+		}
+		if err != nil {
+			return 0
+		}
+		if more || skipping {
+			skipping = more
+			continue
+		}
+		if !bytes.Contains(line, []byte(`"timestamp"`)) {
+			continue
+		}
+		var event struct {
+			Timestamp int64 `json:"timestamp"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Timestamp >= earliest && event.Timestamp <= latest {
+			first = min(first, event.Timestamp)
+			last = max(last, event.Timestamp)
+		}
+	}
 }
 
 func (h *Handler) site(publicID string) (sites.Site, bool) {

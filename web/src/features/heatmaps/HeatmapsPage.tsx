@@ -139,7 +139,12 @@ function Preview({
   }
 
   return (
-    <div className="overflow-x-auto rounded-md bg-muted/40 p-3">
+    <div
+      role="region"
+      aria-label={pagesReportHeatmaps.preview}
+      tabIndex={0}
+      className="overflow-x-auto rounded-md bg-muted/40 p-3 focus-visible:ring-2 focus-visible:ring-ring"
+    >
       <div className="mx-auto" style={{ width: `${width}px`, maxWidth: '100%' }}>
         {frameState === 'blocked' || source === '' ? (
           <div className="mb-3 rounded-md bg-muted/50 px-3 py-2 text-sm">
@@ -152,7 +157,7 @@ function Preview({
         <div
           aria-label={frameState === 'blocked' || source === '' ? pagesReportHeatmaps.pageOutline : undefined}
           className="relative overflow-hidden rounded-lg bg-background"
-          style={{ height: `${height}px` }}
+          style={{ width: `${width}px`, height: `${height}px` }}
         >
           {frameState !== 'blocked' && source !== '' ? (
             <iframe
@@ -221,6 +226,7 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
     )
   }
 
+  const query = selectedPath === '' ? pages : report
   const cells = report.data?.cells ?? []
   const scrollBands = report.data?.scroll_bands ?? []
   const totalClicks = report.data?.totals.clicks ?? 0
@@ -256,6 +262,7 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
             <select
               id="heatmap-page"
               className="h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              disabled={selectedPath === ''}
               value={selectedPath}
               onChange={(event) => onChange({ device, path: event.target.value })}
             >
@@ -273,11 +280,11 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
         </CardContent>
       </Card>
       {report.data?.clicks_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportHeatmaps.clicksFrom(fmt.date(report.data.clicks_available_from, 'UTC'))}</p> : null}
-      {report.isError ? (
-        <ErrorState level="page" detail={report.error?.detail} onRetry={() => void report.refetch()} />
-      ) : report.isPending || report.isLoading ? (
+      {query.isError ? (
+        <ErrorState level="page" detail={query.error?.detail} onRetry={() => void query.refetch()} />
+      ) : query.isPending || query.isLoading ? (
         <Skeleton aria-label={pagesReportHeatmaps.loadingReport} className="h-96 w-full" />
-      ) : totalClicks === 0 && pageviews === 0 ? (
+      ) : selectedPath === '' || (totalClicks === 0 && pageviews === 0) ? (
         <Empty>
           <EmptyHeader>
             <EmptyTitle>{pagesReportHeatmaps.emptyTitle}</EmptyTitle>

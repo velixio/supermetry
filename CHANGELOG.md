@@ -14,6 +14,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Short session recordings now show their duration and match duration filters even with a single upload.
+- Heatmaps show an empty state or a retry button when no pages are available or the page list fails to load.
+- Heatmap hotspots stay aligned with the page when the preview is wider than the dashboard.
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.
