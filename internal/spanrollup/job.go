@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/scheduler"
@@ -36,7 +37,10 @@ const (
 // project: hours that ended at least five minutes ago and have no done state
 // within the raw retention, plus closed dirty hours of any age.
 func Job(pool *pgxpool.Pool, registry sites.Registry, now func() time.Time) scheduler.Job {
-	r := &runner{pool: pool, now: now, discovered: map[int32]time.Time{}, rolled: map[siteHour]time.Time{}}
+	r := &runner{
+		pool: pool, now: now, checked: map[int32]bool{},
+		discovered: map[int32]time.Time{}, rolled: map[siteHour]time.Time{},
+	}
 	return scheduler.Job{Name: "span-rollups", Every: Every, Run: func(ctx context.Context) error {
 		var errs []error
 		for _, s := range registry.All() {
@@ -57,6 +61,7 @@ type runner struct {
 	now  func() time.Time
 
 	mu         sync.Mutex
+	checked    map[int32]bool
 	discovered map[int32]time.Time    // last raw scan for sites without state
 	rolled     map[siteHour]time.Time // last rebuild of hours that closed a short time ago
 }
@@ -92,7 +97,19 @@ func (r *runner) site(ctx context.Context, siteID int32, loc *time.Location) err
 	if loc == nil {
 		loc = time.UTC
 	}
-	due, err := r.due(ctx, siteID, loc, r.now())
+	now := r.now()
+	r.mu.Lock()
+	checked := r.checked[siteID]
+	r.mu.Unlock()
+	if !checked {
+		if err := r.checkRecent(ctx, siteID, loc, now); err != nil {
+			return err
+		}
+		r.mu.Lock()
+		r.checked[siteID] = true
+		r.mu.Unlock()
+	}
+	due, err := r.due(ctx, siteID, loc, now)
 	if err != nil {
 		return err
 	}
@@ -109,6 +126,43 @@ func (r *runner) site(ctx context.Context, siteID int32, loc *time.Location) err
 		r.noteRolled(siteID, h, r.now())
 	}
 	return nil
+}
+
+// Older writers left the previous hour done until a final pass. Check the
+// last few hours once, under the rebuild lock so another server sees any
+// repair already made. Each app start contributes a second histogram row.
+func (r *runner) checkRecent(ctx context.Context, siteID int32, loc *time.Location, now time.Time) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(lockClass), siteID); err != nil {
+			return fmt.Errorf("lock span rollups: %w", err)
+		}
+		rows, err := tx.Query(ctx, `
+select local_hour from span_hour_state
+where site_id = $1 and status = 'done' and local_hour between $2 and $3`,
+			siteID, Wall(now.Add(-3*time.Hour).In(loc)), Wall(now.In(loc)))
+		if err != nil {
+			return err
+		}
+		hours, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+		if err != nil {
+			return err
+		}
+		for _, h := range hours {
+			if end, ok := hourEnd(h, loc); !ok || now.Before(end.Add(closeSlack)) {
+				continue
+			}
+			args, _ := RecomputeArgs(siteID, h, loc)
+			if _, err := tx.Exec(ctx, `
+update span_hour_state set status = 'dirty', updated_at = now()
+where site_id = $1 and local_hour = $6 and status = 'done'
+  and (select count(*) + count(*) filter (where is_segment and app_start_type is not null and app_start_bucket is not null)
+       from spans where `+rangeFilter+`) >
+      (select coalesce(sum(count), 0) from span_hourly where site_id = $1 and local_hour = $6)`, args...); err != nil {
+				return fmt.Errorf("check recent span hour: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // BeforeExpiry finishes pending hours before a span partition can be
@@ -206,7 +260,7 @@ func (r *runner) due(ctx context.Context, siteID int32, loc *time.Location, now 
 		if !ok && h.After(localNow) {
 			break
 		}
-		if ok {
+		if ok && !r.justRolled(siteID, h, end, now) {
 			set[h] = struct{}{}
 		}
 	}

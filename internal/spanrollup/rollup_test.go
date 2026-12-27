@@ -539,3 +539,68 @@ func TestStragglersRebuildAnHourSeldom(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradeRepairsDoneHourOnce(t *testing.T) {
+	e := setup(t, "UTC")
+	ctx := t.Context()
+	h := e.hour("2026-11-18T09:00")
+	e.now = h.Add(65 * time.Minute)
+	e.write(t, nil, mk(h, 1000, "items", "http.server", "", "ok", true))
+	if err := e.job()(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.now = h.Add(80 * time.Minute)
+	e.write(t, nil, mk(h.Add(45*time.Minute), 2000, "items", "http.server", "", "ok", true))
+	// Reproduce the old writer's state and count replacements across servers.
+	if _, err := e.pool.Exec(ctx, `
+update span_hour_state set status='done' where site_id=7;
+create table rebuilt (hour timestamp);
+create function record_rebuild() returns trigger language plpgsql as $$
+begin insert into rebuilt values (old.local_hour); return old; end $$;
+create trigger rebuilt after delete on span_hourly for each row execute function record_rebuild()`); err != nil {
+		t.Fatal(err)
+	}
+	run := e.job()
+	errs := make(chan error, 2)
+	for _, job := range []func(context.Context) error{run, e.job()} {
+		go func() { errs <- job(ctx) }()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, ok := e.row(t, "2026-11-18T09:00", true, "items", "http.server"); !ok || got.count != 2 {
+		t.Fatalf("after upgrade: %+v, want 2", got)
+	}
+	if err := run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := e.pool.QueryRow(ctx, `select count(*) from rebuilt where hour=$1`, h).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("replaced hour %d times, want once: %v", n, err)
+	}
+}
+
+func TestStragglersAfterAnEarlierDoneHour(t *testing.T) {
+	e := setup(t, "UTC")
+	ctx, run := t.Context(), e.job()
+	h := e.hour("2026-11-18T09:00")
+	if err := spanrollup.RecomputeHour(ctx, e.pool, 7, time.UTC, h.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for minute := 65; minute <= 75; minute++ {
+		e.now = h.Add(time.Duration(minute) * time.Minute)
+		e.write(t, nil, mk(h, 1000, "items", "http.server", "", "ok", true))
+		if err := run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want := int64(1)
+		if minute == 75 {
+			want = 11
+		}
+		if got, ok := e.row(t, "2026-11-18T09:00", true, "items", "http.server"); !ok || got.count != want {
+			t.Fatalf("minute %d: %+v, want %d", minute, got, want)
+		}
+	}
+}
