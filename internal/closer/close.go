@@ -29,6 +29,14 @@ type Stats struct {
 	Duration time.Duration
 }
 
+// DueAt is the end of a site-local day plus the session-idle grace period.
+func DueAt(day time.Time, location *time.Location) time.Time {
+	if location == nil {
+		location = time.UTC
+	}
+	return localday.Start(day.AddDate(0, 0, 1), location).Add(closeDelay)
+}
+
 // Due returns every missing retained day through each site's most recently
 // ended local day once the session-idle grace period has passed.
 func Due(now time.Time, reg sites.Registry, closed func(site int32, day time.Time) bool, starts ...func(int32) time.Time) map[time.Time][]int32 {

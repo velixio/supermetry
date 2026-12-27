@@ -7,7 +7,7 @@ import (
 )
 
 func TestValueCapFoldsAfterLimitPerSiteAndDay(t *testing.T) {
-	c := newValueCap(200)
+	c := newValueCap(200, 1)
 	day1 := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
 	day2 := day1.AddDate(0, 0, 1)
 	for i := 1; i <= 200; i++ {
@@ -41,7 +41,7 @@ func TestValueCapFoldsAfterLimitPerSiteAndDay(t *testing.T) {
 }
 
 func TestValueCapRetainsOnlyCurrentAndPreviousDays(t *testing.T) {
-	c := newValueCap(200)
+	c := newValueCap(200, 1)
 	day1 := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
 	day2 := day1.AddDate(0, 0, 1)
 	day3 := day2.AddDate(0, 0, 1)
@@ -58,5 +58,42 @@ func TestValueCapRetainsOnlyCurrentAndPreviousDays(t *testing.T) {
 	}
 	if len(c.seen) != 2 {
 		t.Fatalf("retained %d cap sets, want current and previous days only", len(c.seen))
+	}
+}
+
+func TestDailyLimitAcrossDateLine(t *testing.T) {
+	now := time.Date(2026, 12, 26, 10, 30, 0, 0, time.UTC)
+	local := func(zone string) time.Time {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return now.In(loc)
+	}
+	limit := NewDailyLimit(0)
+	east, west := local("Pacific/Kiritimati"), local("Pacific/Pago_Pago")
+	limit.Admit(1, east, BrowserVersion, "1")
+	for i := 1; i <= 200; i++ {
+		value := fmt.Sprint(i)
+		if got := limit.Admit(2, west, BrowserVersion, value); got != value {
+			t.Fatalf("version %d became %q", i, got)
+		}
+	}
+	if got := limit.Admit(2, west, BrowserVersion, "201"); got != OtherValue {
+		t.Fatalf("201st version = %q", got)
+	}
+}
+
+func TestDailyLimitEvictsDatesOutsideTimeZoneSpread(t *testing.T) {
+	limit := NewDailyLimit(1)
+	start := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	for i := range 4 {
+		limit.Admit(1, start.AddDate(0, 0, i), City, "one")
+	}
+	if got := len(limit.values.seen); got != 3 {
+		t.Fatalf("retained %d dates, want 3", got)
+	}
+	if got := limit.Admit(1, start.AddDate(0, 0, 1), City, "two"); got != OtherValue {
+		t.Fatalf("oldest current date lost its limit: %q", got)
 	}
 }

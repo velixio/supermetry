@@ -248,6 +248,7 @@ func (w *Writer) ReserveEvent() (*EventReservation, bool) {
 	}
 	select {
 	case w.slots <- struct{}{}:
+		health.WriterQueueDepth.Add(1)
 		w.inflight.Add(1)
 		return &EventReservation{w: w}, true
 	default:
@@ -326,7 +327,7 @@ func (r *EventReservation) Cancel() {
 		return
 	}
 	r.once.Do(func() {
-		<-r.w.slots
+		r.w.freeSlots(1)
 		r.w.inflight.Done()
 	})
 }
@@ -691,6 +692,7 @@ func (w *Writer) finishEvents(ctx context.Context, write func(context.Context, [
 // wait for a day close or a partition.
 func (w *Writer) abandonEvents(count int, err error) error {
 	abandoned := count + len(w.late) + len(w.eventRows.held)
+	health.WriterQueueDepth.Add(-int64(abandoned))
 	ShutdownAbandoned.Add(int64(abandoned))
 	health.WriterShutdownAbandoned.Add(uint64(abandoned))
 	slog.Error("writer abandoned queued rows during shutdown", "count", abandoned, "error", err)
@@ -713,6 +715,7 @@ func (w *Writer) release(count int) {
 }
 
 func (w *Writer) freeSlots(count int) {
+	health.WriterQueueDepth.Add(-int64(count))
 	for range count {
 		<-w.slots
 	}
@@ -736,7 +739,12 @@ func (w *Writer) retryEvents(waitCtx, attemptCtx context.Context, batch []Event,
 func (w *Writer) checked(write func(context.Context, []Event) error) func(context.Context, []Event) error {
 	return func(ctx context.Context, rows []Event) error {
 		w.suppressRestrictedIdentity(rows)
-		return write(ctx, rows)
+		started := time.Now()
+		err := write(ctx, rows)
+		if err == nil && len(rows) > 0 {
+			health.CopySeconds.Observe(time.Since(started).Seconds())
+		}
+		return err
 	}
 }
 
