@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 
@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { countryName } from '@/lib/country'
 import { fmt } from '@/lib/format'
-import { resolveRange, type Period } from '@/lib/search'
+import type { Period } from '@/lib/search'
+import { useProjectRange } from '@/lib/useProjectRange'
 import { mainLinks } from '@/messages/mainLinks'
 
 import { useLink, useLinkStats } from './api'
@@ -30,7 +31,7 @@ type Props = { org: string; siteSlug: string; siteId: number; linkId: number; ti
 
 export function LinkStatsPage({ org, siteSlug, siteId, linkId, timezone }: Props) {
   const [period, setPeriod] = useState<Period>('30d')
-  const range = useMemo(() => resolveRange(period, timezone, new Date()), [period, timezone])
+  const range = useProjectRange(period, timezone)
   const link = useLink(siteId, linkId)
   const stats = useLinkStats(linkId, range)
 

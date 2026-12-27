@@ -312,7 +312,7 @@ export function removeFilter(
   return { ...search, f: search.f.filter((_, current) => current !== index) }
 }
 
-function siteDate(timeZone: string, now: Date): string {
+export function siteDate(timeZone: string, now: Date): string {
   let formatter: Intl.DateTimeFormat
   try {
     formatter = new Intl.DateTimeFormat(activeLocale(), {
@@ -385,7 +385,10 @@ export function resolveRange(
   from?: string,
   to?: string,
 ): { from: string; to: string } {
-  const today = siteDate(timeZone, now)
+  return rangeForDay(period, siteDate(timeZone, now), from, to)
+}
+
+export function rangeForDay(period: Period, today: string, from?: string, to?: string): { from: string; to: string } {
   switch (period) {
     case 'today':
       return { from: today, to: today }

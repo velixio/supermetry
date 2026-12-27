@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -34,6 +34,26 @@ describe('daily bars', () => {
     expect(screen.getByRole('table', { name: 'Clicks per day' })).toHaveTextContent('2026-10-12')
   })
 
+  it('keeps the first date, tooltip and keyboard position on the left in Arabic', () => {
+    render(<div dir="rtl" lang="ar"><DailyBars daily={[{ day: '2026-10-10', count: 3 }]} from="2026-10-10" title="Clicks per day" to="2026-10-16" unit="Clicks" /></div>)
+    const chart = screen.getByRole('img')
+    const axis = screen.getAllByText('2026-10-10').find((node) => node.closest('[aria-hidden]'))!
+    expect(axis.closest('[dir]')).toHaveAttribute('dir', 'ltr')
+    expect(axis.nextElementSibling).toHaveTextContent('2026-10-16')
+    const first = chart.querySelector('rect')!
+    expect(first).toHaveAttribute('x', '0.11')
+    expect(first.querySelector('title')).toHaveTextContent('2026-10-10: 3 Clicks')
+    fireEvent.focus(chart)
+    expect(screen.getByRole('status')).toHaveTextContent('2026-10-10: 3 Clicks')
+    fireEvent.keyDown(chart, { key: 'ArrowRight' })
+    expect(screen.getByRole('status')).toHaveTextContent('2026-10-11: 0 Clicks')
+    fireEvent.mouseEnter(first)
+    expect(screen.getByRole('status')).toHaveTextContent('2026-10-10: 3 Clicks')
+    fireEvent.keyDown(chart, { key: 'ArrowRight' })
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    expect(screen.getByRole('status')).toHaveTextContent('2026-10-10: 3 Clicks')
+  })
+
   it('says so when there is nothing to chart', () => {
     render(<DailyBars daily={[]} from="2026-10-10" title="Clicks per day" to="2026-10-12" unit="Clicks" />)
     expect(screen.getByText('No clicks in this period.')).toBeInTheDocument()
@@ -60,6 +80,22 @@ describe('LinkStatsPage', () => {
     })
   })
   afterEach(() => cleanup())
+
+  it('advances the link range on focus after project midnight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-10-10T18:14:59Z'))
+      wrap(<LinkStatsPage linkId={5} org="acme" siteId={7} siteSlug="main" timezone="Asia/Kathmandu" />)
+      await screen.findByText('news.example')
+      const query = () => get.mock.calls.filter(([path]) => path.endsWith('/stats')).at(-1)![1].params.query
+      expect(query()).toEqual({ from: '2026-09-11', to: '2026-10-10' })
+      vi.setSystemTime(new Date('2026-10-10T18:15:00Z'))
+      fireEvent.focus(window)
+      expect(query()).toEqual({ from: '2026-09-12', to: '2026-10-11' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it('shows totals, breakdowns and refetches when the period changes', async () => {
     wrap(<LinkStatsPage linkId={5} org="acme" siteId={7} siteSlug="main" timezone="Asia/Kathmandu" />)
@@ -177,6 +213,43 @@ describe('PixelStatsSection', () => {
     }))
   })
   afterEach(() => cleanup())
+
+  it('moves Today across project midnight and catches up when the tab returns', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      vi.setSystemTime(new Date('2026-10-10T18:14:59Z'))
+      render(<QueryClientProvider client={new QueryClient()}>
+        <PixelStatsSection siteId={7} tag="spring" timezone="Asia/Kathmandu" />
+      </QueryClientProvider>)
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'today' } })
+      const query = () => get.mock.lastCall![1].params.query
+      expect(query()).toMatchObject({ from: '2026-10-10', to: '2026-10-10' })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      expect(query()).toMatchObject({ from: '2026-10-11', to: '2026-10-11' })
+      vi.setSystemTime(new Date('2026-10-12T18:16:00Z'))
+      fireEvent(document, new Event('visibilitychange'))
+      expect(query()).toMatchObject({ from: '2026-10-13', to: '2026-10-13' })
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
+  it('names impressions and the selected grouping in the summary and table', async () => {
+    wrap(<PixelStatsSection siteId={7} tag="spring" timezone="UTC" />)
+    const group = await screen.findByLabelText('Group by')
+    for (const value of ['day', 'week', 'month', 'hour']) {
+      fireEvent.change(group, { target: { value } })
+      expect(await screen.findByRole('img', { name: new RegExp('3 impressions .*Busiest ' + value) })).toBeInTheDocument()
+      expect(screen.getByRole('columnheader', { name: new RegExp('^' + value + '$', 'i') })).toBeInTheDocument()
+    }
+  })
+
+  it('names impressions when a pixel has no data', async () => {
+    get.mockResolvedValueOnce({ data: { from: '2026-10-10', to: '2026-10-12', summary: { today: 0, last_7: 0, last_30: 0, total: 0 }, total: 0, daily: [], sources: [], countries: [], cities: [] }, response: { status: 200 } })
+    wrap(<PixelStatsSection siteId={7} tag="spring" timezone="UTC" />)
+    expect(await screen.findByText('No impressions in this period.')).toBeInTheDocument()
+  })
 
   it('lets By hour be picked from a long period by narrowing it to seven days', async () => {
     wrap(<PixelStatsSection siteId={7} tag="spring" timezone="UTC" />)
