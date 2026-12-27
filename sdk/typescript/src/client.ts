@@ -1,6 +1,6 @@
 import { buildFrames, parseV8Stack, scrubFrames } from "./frames.js";
 import { detectPlatform } from "./platform.js";
-import type { CaptureOptions, CrashFields, EventFields, Kind, Options, TagValue, Transport, WireEvent } from "./types.js";
+import type { CaptureOptions, CrashFields, EventFields, Kind, Options, TagValue, TransportRequest, WireEvent } from "./types.js";
 
 export const VERSION = "0.1.0";
 const MAX_BATCH_EVENTS = 20;
@@ -10,8 +10,10 @@ const BACKOFF_CAP_MS = 5 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const enc = new TextEncoder();
 
-const defaultTransport: Transport = async (req) => {
-  const res = await fetch(req.url, { method: "POST", headers: req.headers, body: req.body });
+const defaultTransport = async (req: TransportRequest, timeout: number) => {
+  // Browsers before 2022 have no AbortSignal.timeout; there only the caller stops waiting.
+  const signal = globalThis.AbortSignal?.timeout?.(Math.ceil(timeout));
+  const res = await fetch(req.url, { method: "POST", headers: req.headers, body: req.body, signal });
   let body: string | undefined;
   try {
     body = await res.text();
@@ -43,7 +45,7 @@ function cleanTags(tags: Record<string, TagValue> | undefined): Record<string, T
       let s = v;
       while (enc.encode(s).length > 200) s = s.slice(0, s.length - 1);
       out[clip(k, 64)] = s;
-    } else if (typeof v === "number" || typeof v === "boolean") out[clip(k, 64)] = v;
+    } else if (Number.isFinite(v) || typeof v === "boolean") out[clip(k, 64)] = v;
     else continue;
     n++;
   }
@@ -83,7 +85,9 @@ export class Client {
   private ready: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setInterval> | undefined;
   private platform = detectPlatform();
-  private transport: Transport;
+  private loading = false;
+  private saving?: Promise<void>;
+  private dirty = false;
   private now: () => number;
   private random: () => number;
   private sleep: (ms: number) => Promise<void>;
@@ -91,17 +95,11 @@ export class Client {
   constructor(options: Options) {
     this.opts = { maxQueue: 100, flushIntervalMs: 5000, maxAgeDays: 7, ...options };
     this.enabled = options.enabled ?? true;
-    this.transport = options.transport ?? defaultTransport;
     this.now = options.now ?? Date.now;
     this.random = options.random ?? Math.random;
     this.sleep = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     if (options.storage && this.enabled) {
-      this.ready = Promise.resolve(options.storage.load())
-        .then((events) => {
-          const valid = (events ?? []).filter((e) => e && typeof e.id === "string" && typeof e.ts === "number");
-          this.queue = valid.concat(this.queue).slice(-this.opts.maxQueue);
-        })
-        .catch(() => {});
+      this.ready = this.restore();
     }
     if (this.opts.flushIntervalMs > 0) {
       this.timer = setInterval(() => void this.tick(), this.opts.flushIntervalMs);
@@ -112,13 +110,14 @@ export class Client {
   setEnabled(on: boolean): void {
     this.enabled = on;
     if (!on) {
+      this.loading = false;
       this.queue = [];
       this.persist();
     }
   }
 
   startSession(): void {
-    if (this.sessionId) return;
+    if (!this.enabled || this.closed || this.sessionId) return;
     this.sessionId = hex32();
     this.enqueue("session", {});
   }
@@ -165,26 +164,39 @@ export class Client {
   }
 
   async flush(timeoutMs = 10_000): Promise<void> {
-    await this.ready;
-    if (!this.enabled) return;
-    if (!this.inflight) {
-      const deadline = Date.now() + timeoutMs;
-      this.inflight = this.drain(deadline, true).finally(() => (this.inflight = null));
+    if (!this.enabled || this.closed || timeoutMs <= 0) return;
+    const deadline = performance.now() + timeoutMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    try {
+      await Promise.race([this.flushUntil(deadline), timeout]);
+    } finally {
+      clearTimeout(timer);
     }
-    await this.inflight;
+  }
+
+  private async flushUntil(deadline: number): Promise<void> {
+    await this.ready;
+    while (this.inflight && performance.now() < deadline) await this.inflight;
+    if (this.enabled && !this.closed && this.queue.length && performance.now() < deadline) {
+      this.inflight = this.drain(deadline, true).finally(() => (this.inflight = null));
+      await this.inflight;
+    }
+    while (this.saving && performance.now() < deadline) await this.saving;
   }
 
   async shutdown(timeoutMs = 10_000): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
     await this.flush(timeoutMs);
     this.closed = true;
-    if (this.timer) clearInterval(this.timer);
-    this.queue = [];
   }
 
   private async tick(): Promise<void> {
-    if (this.inflight || !this.enabled || this.closed || !this.queue.length || this.now() < this.nextAttemptAt) return;
     await this.ready;
-    this.inflight = this.drain(Date.now(), false).finally(() => (this.inflight = null));
+    if (this.inflight || !this.enabled || this.closed || !this.queue.length || this.now() < this.nextAttemptAt) return;
+    this.inflight = this.drain(performance.now() + 10_000, false).finally(() => (this.inflight = null));
     await this.inflight;
   }
 
@@ -243,9 +255,39 @@ export class Client {
     }
   }
 
-  private persist(): void {
+  private async restore(): Promise<void> {
+    this.loading = true;
     try {
-      void Promise.resolve(this.opts.storage?.save(this.queue.slice())).catch(() => {});
+      const result = this.opts.storage!.load();
+      const events = Array.isArray(result) ? result : await result;
+      if (!this.loading) return; // Disabled while loading.
+      const valid = (events ?? [])
+        .filter((e) => e && typeof e.id === "string" && typeof e.ts === "number")
+        .map((e) => e.tags ? { ...e, tags: cleanTags(e.tags) } : e);
+      this.queue = valid.concat(this.queue).slice(-this.opts.maxQueue);
+    } catch {
+      /* storage is best effort */
+    } finally {
+      this.loading = false;
+      if (this.dirty) this.persist();
+    }
+  }
+
+  private persist(): void {
+    if (!this.opts.storage) return;
+    if (this.loading || this.saving) {
+      this.dirty = true;
+      return;
+    }
+    this.dirty = false;
+    try {
+      const saved = this.opts.storage.save(this.queue.slice());
+      if (saved) {
+        this.saving = saved.catch(() => {}).finally(() => {
+          this.saving = undefined;
+          if (this.dirty) this.persist();
+        });
+      }
     } catch {
       /* storage is best effort */
     }
@@ -265,6 +307,7 @@ export class Client {
         if (!events.length) {
           this.queue.shift();
           this.drop([e], "too_large");
+          this.persist();
           return this.nextBatch();
         }
         break;
@@ -283,7 +326,7 @@ export class Client {
   }
 
   private async drain(deadline: number, wait: boolean): Promise<void> {
-    while (this.enabled && this.queue.length) {
+    while (this.enabled && !this.closed && this.queue.length && performance.now() < deadline) {
       const cutoff = this.now() - this.opts.maxAgeDays * DAY_MS;
       const old = this.queue.filter((e) => e.ts < cutoff);
       if (old.length) {
@@ -301,7 +344,7 @@ export class Client {
       let status = 0;
       let reply: string | undefined;
       try {
-        const res = await this.transport({
+        const req = {
           url: this.opts.host.replace(/\/+$/, "") + "/api/public/v1/app-events",
           headers: {
             "Content-Type": "application/json",
@@ -309,12 +352,16 @@ export class Client {
             "User-Agent": `supermetry-js/${VERSION}`,
           },
           body: batch.body,
-        });
+        };
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) return;
+        const res = this.opts.transport ? await this.opts.transport(req) : await defaultTransport(req, remaining);
         status = res.status;
         reply = res.body;
       } catch {
         status = 0;
       }
+      if (this.closed) return; // A replacement client may already own the storage.
       if (status >= 200 && status < 300) {
         this.failures = 0;
         remove();
@@ -326,7 +373,7 @@ export class Client {
         this.failures++;
         const delay = this.backoffMs();
         this.nextAttemptAt = this.now() + delay;
-        if (!wait || Date.now() + delay > deadline) return;
+        if (!wait || performance.now() + delay > deadline) return;
         await this.sleep(delay);
       }
     }

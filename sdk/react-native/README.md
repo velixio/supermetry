@@ -60,7 +60,7 @@ function CheckoutButton() {
 
 - **User-Agent**: a browser-shaped UA built from `Platform` so the server detects OS and device, e.g. `Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Supermetry-ReactNative/0.2.0` or `Mozilla/5.0 (Linux; Android 14; Pixel 8) Supermetry-ReactNative/0.2.0`.
 - `screen_width` comes from `Dimensions.get("window").width`.
-- **Delivery**: events go to an in-memory queue and are sent in order. Network errors, 429 and 5xx are retried with exponential backoff (honouring `Retry-After`) and the same `id`/`ts`, so the server deduplicates; `400` drops the event. When the app goes to the background the queue is flushed and anything undelivered is written to `storage`, then restored on the next launch. Events older than 24 h are discarded.
+- **Delivery**: events go to an in-memory queue and are sent in order. Network errors, 429 and 5xx are retried with exponential backoff (honouring `Retry-After`) and the same `id`/`ts`, so the server deduplicates; `400` drops the event. With `storage`, the client saves pending events as they arrive and retries them automatically on launch. `ready` resolves once storage loads. An event stays saved while delivery is pending, even across another restart. Successful delivery, permanent rejection, retry or queue limits, expiry and opt-out remove it. Backgrounding triggers an immediate flush. Events older than 24 h are discarded.
 - Props are capped at 30 string/number/boolean values; invalid traits are dropped locally; traits are only ever sent on `identify`.
 - Tracking never throws; problems go to `onError`.
 
