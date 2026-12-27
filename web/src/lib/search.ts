@@ -167,11 +167,10 @@ function searchDash(value: unknown): string | undefined {
  */
 export function parseDashboardSearch(value: unknown): DashboardSearch {
   const search = searchRecord(value)
-  const period = searchEnum(search.period, periodValues, '30d')
-  const from = period === 'custom' ? optionalSearchString(search.from) : undefined
-  const to = period === 'custom' ? optionalSearchString(search.to) : undefined
+  const from = optionalSearchString(search.from)
+  const to = optionalSearchString(search.to)
   return {
-    period,
+    period: searchEnum(search.period, periodValues, '30d'),
     from: from && validDate(from) ? from : undefined,
     to: to && validDate(to) ? to : undefined,
     compare: searchEnum(search.compare, compareValues, 'off'),

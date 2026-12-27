@@ -101,6 +101,7 @@ describe('DatePicker', () => {
       fireEvent.click(screen.getByRole('combobox', { name: 'Preset' }))
       fireEvent.click(screen.getByRole('option', { name: 'Today' }))
       expect(onChange).toHaveBeenLastCalledWith({ ...search, period: 'today', from: undefined, to: undefined })
+      // The old dates can still be in the address.
       rerender(<DatePicker {...props} search={{ ...search, period: 'today' }} />)
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
       fireEvent.click(button)

@@ -37,12 +37,6 @@ describe('search params', () => {
     },
   )
 
-  it('ignores custom dates left in a preset link', () => {
-    const search = dashboardSearch.parse({ period: 'today', from: '2026-08-01', to: '2026-08-15' })
-    expect(search.from).toBeUndefined()
-    expect(search.to).toBeUndefined()
-  })
-
   it('falls back and drops invalid filters', () => {
     const search = dashboardSearch.parse({
       period: 'bogus',
