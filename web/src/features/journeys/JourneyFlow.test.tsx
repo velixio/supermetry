@@ -27,10 +27,24 @@ describe('JourneyFlow', () => {
     )
 
     expect(screen.getByRole('group', { name: 'User journey path flow' })).toBeVisible()
+    const summary = screen.getByText('Journey links')
+    expect(summary).toBeVisible()
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+    fireEvent.click(summary)
     const table = screen.getByRole('table', { name: 'Journey links' })
+    expect(table).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: 'Step' })).toBeVisible()
+    expect(screen.getByRole('row', { name: '1 → 2 / → /pricing 6' })).toBeVisible()
     expect(table).toHaveTextContent('/ → /pricing')
     expect(table).toHaveTextContent('/ → Other')
     expect(table).toHaveTextContent('/ → Exit')
+  })
+
+  it('distinguishes the same path and count at different steps', () => {
+    render(<JourneyFlow nodes={[1, 3].map((step) => ({ step, path: '/shop', visitors: 6 }))} links={[]} />)
+    for (const step of [1, 3]) {
+      expect(screen.getByRole('group', { name: `Step ${step}, /shop: 6 visitors` })).toBeVisible()
+    }
   })
 
   it('separates branches in page order and highlights both sides of the focused page', () => {
@@ -58,6 +72,7 @@ describe('JourneyFlow', () => {
     expect(startY(shop)).toBeLessThan(startY(leave))
     expect(Number(shop.getAttribute('stroke-width'))).toBeGreaterThan(Number(leave.getAttribute('stroke-width')))
     expect(opacity(shop)).toBeGreaterThan(opacity(leave))
+    expect(opacity(leave)).toBeCloseTo((0.18 + 0.72 * (10 / 90)) * 0.4)
     expect(shop).toHaveClass('stroke-chart-1')
     expect(leave).toHaveClass('stroke-muted-foreground')
 

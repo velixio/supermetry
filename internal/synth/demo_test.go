@@ -271,6 +271,9 @@ func TestBusyVisitShape(t *testing.T) {
 	start := time.Date(2026, 10, 11, 15, 4, 5, 0, tz)
 	model := NewDemo(DemoConfig{Seed: 17, TZ: tz, Visitors: 150, Anchor: start})
 	visit := model.BusyVisit(start, 77)
+	if model.BusyVisit(start.Add(time.Second), 77).VisitorKey == visit.VisitorKey {
+		t.Fatal("restarting the live sequence at a later time reused a visitor")
+	}
 	if got := model.BusyVisit(start, 77); !reflect.DeepEqual(got, visit) {
 		t.Fatal("BusyVisit is not deterministic for the same seed and key")
 	}

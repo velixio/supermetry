@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { fmt } from '@/lib/format'
 import { mainJourneys } from '@/messages/mainJourneys'
+import { pagesReportFunnels } from '@/messages/pagesReportFunnels'
 
 import type { JourneyLink, JourneyNode } from './types'
 
@@ -53,7 +54,7 @@ function positionedNodes(nodes: JourneyNode[]): PositionedNode[] {
       const positioned = {
         ...node,
         key: nodeKey(node.step, node.path),
-        label: `${displayPath(node.path)}: ${t.visitors(node.visitors, fmt.number(node.visitors))}`,
+        label: `${pagesReportFunnels.builder.step(node.step)}, ${displayPath(node.path)}: ${t.visitors(node.visitors, fmt.number(node.visitors))}`,
         exit: node.path.toLowerCase() === 'exit',
         x: steps.length === 1 ? (width - nodeWidth) / 2 : 24 + stepIndex * ((width - nodeWidth - 48) / (steps.length - 1)),
         y,
@@ -103,77 +104,88 @@ export function JourneyFlow({ nodes, links }: { nodes: JourneyNode[]; links: Jou
   const height = flowHeight(nodes)
 
   return (
-    // dir="ltr": the diagram runs left to right in every language, Arabic included. Without it, right-to-left pages
-    // start the scroll at the far end, anchor labels on the wrong side of each node and show paths as "pricing/".
-    <section aria-label={t.results} dir="ltr" className="min-w-0 overflow-x-auto rounded-lg bg-card p-4 focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>
-      <svg
-        aria-label={t.diagram}
-        className="min-w-[60rem]"
-        role="group"
-        viewBox={`0 0 ${width} ${height}`}
-      >
-        {positionedLinks(positioned, links).map(({ from, to, fromY, toY, width, share }, index) => {
-          const fromX = from.x + nodeWidth
-          const curve = (to.x - fromX) / 2
-          const connected = active === from.key || active === to.key
-          const exit = from.exit || to.exit
-          const opacity = (0.18 + 0.72 * share) * (exit ? 0.3 : 1)
-          return (
-            <path
-              className={exit ? 'fill-none stroke-muted-foreground' : 'fill-none stroke-chart-1'}
-              d={`M ${fromX} ${fromY} C ${fromX + curve} ${fromY}, ${to.x - curve} ${toY}, ${to.x} ${toY}`}
-              key={`${from.key}:${to.key}:${index}`}
-              strokeOpacity={active ? (connected ? 1 : 0.06) : opacity}
-              strokeWidth={connected ? Math.max(2, width) : width}
-            />
-          )
-        })}
-        {positioned.map((node) => (
-          <g
-            key={node.key}
-            aria-label={node.label}
-            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
-            role="group"
-            tabIndex={0}
-            onFocus={() => {
-              setHovered(undefined)
-              setFocused(node.key)
-            }}
-            onBlur={() => setFocused(undefined)}
-            onMouseEnter={() => setHovered(node.key)}
-            onMouseLeave={() => setHovered(undefined)}
-          >
-            <title>{node.label}</title>
-            <rect
-              className={node.exit ? 'fill-muted stroke-muted-foreground' : 'fill-chart-1/10 stroke-chart-1'}
-              strokeWidth={active === node.key ? 3 : 1.5}
-              height={node.height}
-              rx="8"
-              width={nodeWidth}
-              x={node.x}
-              y={node.y}
-            />
-            <text className="fill-foreground text-xs font-medium" x={node.x + 10} y={node.y + 17}>
-              {displayPath(node.path).length > 18 ? `${displayPath(node.path).slice(0, 17)}…` : displayPath(node.path)}
-            </text>
-            <text className="fill-foreground text-xs" x={node.x + 10} y={node.y + 32}>
-              {t.visitors(node.visitors, fmt.number(node.visitors))}
-            </text>
-          </g>
-        ))}
-      </svg>
-      <div className="sr-only"><table aria-label={t.links}>
-        <thead><tr><th>{t.path}</th><th>{t.visitorsHeading}</th></tr></thead>
-        <tbody>
-          {links.map((link, index) => (
-            <tr key={`${link.from_step}:table:${link.from_path}:${link.to_path}:${index}`}>
-              <th>{displayPath(link.from_path)} → {displayPath(link.to_path)}</th>
-              <td>{link.visitors}</td>
-            </tr>
+    <section aria-label={t.results} className="min-w-0 rounded-lg bg-card p-4 text-card-foreground">
+      {/* Keep the first step at the left and paths in reading order on RTL pages. */}
+      <div dir="ltr" className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>
+        <svg
+          aria-label={t.diagram}
+          className="min-w-[60rem]"
+          role="group"
+          viewBox={`0 0 ${width} ${height}`}
+        >
+          {positionedLinks(positioned, links).map(({ from, to, fromY, toY, width, share }, index) => {
+            const fromX = from.x + nodeWidth
+            const curve = (to.x - fromX) / 2
+            const connected = active === from.key || active === to.key
+            const exit = from.exit || to.exit
+            const opacity = (0.18 + 0.72 * share) * (exit ? 0.4 : 1)
+            return (
+              <path
+                className={exit ? 'fill-none stroke-muted-foreground' : 'fill-none stroke-chart-1'}
+                d={`M ${fromX} ${fromY} C ${fromX + curve} ${fromY}, ${to.x - curve} ${toY}, ${to.x} ${toY}`}
+                key={`${from.key}:${to.key}:${index}`}
+                strokeOpacity={active ? (connected ? 1 : 0.06) : opacity}
+                strokeWidth={connected ? Math.max(2, width) : width}
+              />
+            )
+          })}
+          {positioned.map((node) => (
+            <g
+              key={node.key}
+              aria-label={node.label}
+              className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+              role="group"
+              tabIndex={0}
+              onFocus={() => {
+                setHovered(undefined)
+                setFocused(node.key)
+              }}
+              onBlur={() => setFocused(undefined)}
+              onMouseEnter={() => setHovered(node.key)}
+              onMouseLeave={() => setHovered(undefined)}
+            >
+              <title>{node.label}</title>
+              <rect
+                className={node.exit ? 'fill-muted stroke-muted-foreground' : 'fill-chart-1/10 stroke-chart-1'}
+                strokeWidth={active === node.key ? 3 : 1.5}
+                height={node.height}
+                rx="8"
+                width={nodeWidth}
+                x={node.x}
+                y={node.y}
+              />
+              <text className="fill-foreground text-xs font-medium" x={node.x + 10} y={node.y + 17}>
+                {displayPath(node.path).length > 18 ? `${displayPath(node.path).slice(0, 17)}…` : displayPath(node.path)}
+              </text>
+              <text className="fill-foreground text-xs" x={node.x + 10} y={node.y + 32}>
+                {t.visitors(node.visitors, fmt.number(node.visitors))}
+              </text>
+            </g>
           ))}
-        </tbody>
-      </table></div>
+        </svg>
+      </div>
       <p className="mt-2 text-xs text-muted-foreground lg:hidden">{t.scrollHint}</p>
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer rounded-sm py-2 font-medium focus-visible:ring-2 focus-visible:ring-ring">{t.links}</summary>
+        <table aria-label={t.links} className="w-full table-fixed text-start [overflow-wrap:anywhere]">
+          <thead>
+            <tr>
+              <th scope="col" className="w-1/4 py-2 text-start">{pagesReportFunnels.chart.step}</th>
+              <th scope="col" className="text-start">{t.path}</th>
+              <th scope="col" className="w-1/4 text-end">{t.visitorsHeading}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {links.map((link, index) => (
+              <tr className="border-t align-top" key={`${link.from_step}:table:${link.from_path}:${link.to_path}:${index}`}>
+                <td className="py-2 tabular-nums"><bdi dir="ltr">{link.from_step} → {link.from_step + 1}</bdi></td>
+                <th scope="row" className="py-2 text-start font-medium"><bdi dir="ltr">{displayPath(link.from_path)} → {displayPath(link.to_path)}</bdi></th>
+                <td className="py-2 text-end tabular-nums">{link.visitors}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
     </section>
   )
 }

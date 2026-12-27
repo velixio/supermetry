@@ -117,13 +117,14 @@ describe('RealtimePage', () => {
     )
     // What the server sends for a visit without a source, whatever the reason.
     beforeEach(() => useRealtimePage.mockReturnValue({
-      data: { ...response, top_sources: [], recent_activity: [{ ...response.recent_activity[1], source: '' }] }, isPending: false, isError: false,
+      data: { ...response, top_sources: [{ source: '', visitors: 9 }], recent_activity: [{ ...response.recent_activity[1], source: '' }] }, isPending: false, isError: false,
     }))
 
     it('says Direct with profiles on', () => {
       open(site('identified', true))
       expect(screen.getByRole('listitem', { name: 'Recent activity item' })).toHaveTextContent('Firefox on Desktop · Direct')
       expect(screen.getByText('Sources')).toBeVisible()
+      expect(screen.getByText('Direct').closest('li')).toHaveTextContent('Direct9')
     })
 
     it.each([

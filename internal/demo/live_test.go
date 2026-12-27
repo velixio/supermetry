@@ -262,7 +262,7 @@ func TestLiveVisitsUseVisitBoundariesForSessions(t *testing.T) {
 	site := f.create("UTC")
 	ctx := context.Background()
 	visits := []synth.DemoVisit{
-		{Start: start, VisitorKey: 77, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/"}}},
+		{Start: start, VisitorKey: 77, Replay: true, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/"}}},
 		{Start: start.Add(5 * time.Minute), VisitorKey: 77, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/pricing"}}},
 	}
 	before := eventCount(t, f, site.ID)
@@ -276,11 +276,19 @@ func TestLiveVisitsUseVisitBoundariesForSessions(t *testing.T) {
 		if err := f.data.Pool.QueryRow(ctx, `select count(distinct session_id) from events where site_id=$1 and ts >= $2`, site.ID, start).Scan(&sessions); err != nil {
 			t.Fatal(err)
 		}
-		if sessions == len(visits) {
+		var rows, replays int
+		if err := f.data.Pool.QueryRow(ctx, `
+			select count(distinct s.session_id), count(distinct r.session_id)
+			from events e join sessions s using(site_id, session_id)
+			left join replay_sessions r using(site_id, session_id)
+			where e.site_id=$1 and e.ts >= $2`, site.ID, start).Scan(&rows, &replays); err != nil {
+			t.Fatal(err)
+		}
+		if sessions == len(visits) && rows == len(visits) && replays == 1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("live sessions = %d, want %d", sessions, len(visits))
+			t.Fatalf("live sessions = %d, rows = %d, want %d of each and one replay, got %d replays", sessions, rows, len(visits), replays)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -306,12 +314,12 @@ func TestTickDropsPendingVisitsForDeletedSite(t *testing.T) {
 }
 
 func TestBusyVisitsFillRealtimeOnce(t *testing.T) {
-	now := time.Date(2026, 10, 11, 0, 2, 37, 0, time.UTC)
+	now := time.Date(2026, 10, 11, 0, 2, 37, 0, time.UTC).In(time.FixedZone("project", -4*3600))
 	const siteID = 7
 	sessions := session.NewMemory(2, nil)
 	service := New(Deps{Sessions: sessions})
 	t.Cleanup(service.Close)
-	model := synth.NewDemo(synth.DemoConfig{Seed: 123, Anchor: now})
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, TZ: now.Location(), Anchor: now})
 	target := synth.BusyTarget(now)
 	visits := service.busyVisits(siteID, model, now, true, target)
 	for _, visit := range visits {
@@ -587,5 +595,104 @@ func TestLiveWebVitalsDoNotCountAsActivity(t *testing.T) {
 	got := f.sessions.RealtimeSnapshot(site.ID, start.Add(2*time.Minute))
 	if got.Pageviews != 1 || len(got.Events) != 0 {
 		t.Fatalf("live demo activity: %+v", got)
+	}
+}
+
+func TestTickPreservesUnrelatedSessions(t *testing.T) {
+	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
+	f := newLiveFixture(t, now)
+	site := f.create("UTC")
+	real := site.ID + 1
+	hit := session.Hit{SiteID: real, VisitorID: 77, PathID: 1, LocalDay: localMidnight(now, time.UTC), TS: now.Add(-20 * time.Minute)}
+	first := f.sessions.Touch(hit)
+	f.sessions.RecordActivity(session.Activity{SiteID: real, Timestamp: hit.TS, VisitorID: hit.VisitorID})
+	f.service.Heartbeat(site.ID)
+	if err := f.service.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := realtime.RichSnapshot(f.sessions, real, now).VisitorsLast30m; got != 1 {
+		t.Fatalf("real visitors after demo tick = %d, want 1", got)
+	}
+	hit.TS = now
+	if next := f.sessions.Touch(hit); next.SessionID != first.SessionID {
+		t.Fatalf("demo tick split session %d into %d", first.SessionID, next.SessionID)
+	}
+}
+
+func TestBusyVisitsStayInLocalDay(t *testing.T) {
+	tz := time.FixedZone("project", 5*3600+45*60)
+	midnight := time.Date(2026, 10, 11, 0, 0, 0, 0, tz)
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, TZ: tz, Anchor: midnight})
+	s := New(Deps{Sessions: session.NewMemory(2, nil)})
+	t.Cleanup(s.Close)
+	for _, elapsed := range []time.Duration{0, 3 * time.Second, 10 * time.Minute} {
+		now := midnight.Add(elapsed)
+		for _, warm := range []bool{true, false} {
+			visits := s.busyVisits(7, model, now, warm, synth.BusyTarget(now))
+			if len(visits) < synth.BusyTarget(now) {
+				t.Fatal("missing live visits")
+			}
+			for _, v := range visits {
+				if v.Start.Before(midnight) || v.Start.After(now) {
+					t.Fatalf("visit at %v outside [%v, %v]", v.Start, midnight, now)
+				}
+			}
+		}
+	}
+}
+
+func TestRenewedWatchFillsRecentMinutesWithinLimit(t *testing.T) {
+	now := time.Date(2026, 10, 11, 12, 0, 37, 0, time.UTC)
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, Anchor: now})
+	target := synth.BusyTarget(now)
+	for extra := 0; extra <= 2; extra++ {
+		sessions := session.NewMemory(2, nil)
+		s := New(Deps{Sessions: sessions})
+		t.Cleanup(s.Close)
+		for i := range target + extra {
+			sessions.RecordActivity(session.Activity{SiteID: 7, VisitorID: int64(i + 1), Timestamp: now.Add(-4 * time.Minute)})
+		}
+		for _, v := range s.busyVisits(7, model, now, true, -extra) {
+			for _, h := range v.Hits {
+				at := v.Start.Add(h.Offset)
+				if !at.After(now) && h.Name != "Web Vitals" {
+					sessions.RecordActivity(session.Activity{SiteID: 7, VisitorID: int64(v.VisitorKey), Kind: h.Kind, Timestamp: at})
+				}
+			}
+		}
+		snapshot := realtime.RichSnapshot(sessions, 7, now)
+		if snapshot.ActiveVisitors > target+2 {
+			t.Fatalf("live visitors = %d, target %d", snapshot.ActiveVisitors, target)
+		}
+		if extra < 2 {
+			for _, bucket := range snapshot.VisitorsPerMinute {
+				if bucket.Visitors == 0 {
+					t.Errorf("target + %d: missing minute %v", extra, bucket.Minute)
+				}
+			}
+		}
+	}
+}
+
+func TestBusyVisitorsAfterRestartAndRenewal(t *testing.T) {
+	now := time.Date(2026, 10, 11, 0, 0, 1, 0, time.UTC)
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, Anchor: now})
+	seen := make(map[uint64]bool)
+	for range 2 {
+		s := New(Deps{Sessions: session.NewMemory(2, nil)})
+		t.Cleanup(s.Close)
+		for range 2 {
+			visits := s.busyVisits(7, model, now, true, 10)
+			if len(visits) != 10 {
+				t.Fatalf("got %d visits at midnight, want 10", len(visits))
+			}
+			for _, visit := range visits {
+				if seen[visit.VisitorKey] {
+					t.Fatal("reused a live visitor after restarting or renewing the watch")
+				}
+				seen[visit.VisitorKey] = true
+			}
+			now = now.Add(time.Second)
+		}
 	}
 }

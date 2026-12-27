@@ -268,7 +268,7 @@ func newDetailCounts() *detailCounts {
 
 func (c *detailCounts) add(s *memorySession) {
 	incrementID(c.entries, s.entry)
-	incrementID(c.sources, s.source)
+	c.sources[s.source]++ // Source zero is direct traffic.
 	if s.region != 0 {
 		c.regions[locationKey{s.region, decodeCountry(s.country)}]++
 	}

@@ -234,3 +234,19 @@ func TestRollingVisitorsSurviveMinuteCollision(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectSourcesCountFirstTouches(t *testing.T) {
+	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
+	store := session.NewMemory(2, nil)
+	for i, source := range []int32{0, 0, 21, 21} {
+		store.Touch(session.Hit{SiteID: 1, VisitorID: int64(i%3 + 1), PathID: 1, Source: source, TS: now.Add(time.Duration(i-3) * time.Minute), LocalDay: now})
+	}
+	_, _, sources := realtime.Snapshot(store, 1, now)
+	if len(sources) != 2 || sources[0].Value != "0" || sources[0].Visitors != 2 || sources[1].Value != "21" || sources[1].Visitors != 1 {
+		t.Fatalf("sources = %+v", sources)
+	}
+	ranked := realtime.RichSnapshot(store, 1, now).Sources
+	if len(ranked) != 2 || ranked[0].ID != 0 || ranked[0].Visitors != 2 || ranked[1].ID != 21 || ranked[1].Visitors != 1 {
+		t.Fatalf("ranked = %+v", ranked)
+	}
+}

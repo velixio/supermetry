@@ -59,7 +59,15 @@ test('journeys page renders the API flow without errors across viewports and the
   const box = await diagram.boundingBox()
   expect(box!.width).toBeGreaterThan(0)
   await expect(diagram.locator('title').first()).toHaveText(/\d visitors?$/)
+  const summary = page.locator('summary').filter({ hasText: 'Journey links' })
+  const table = page.getByRole('table', { name: 'Journey links' })
+  await expect(summary).toBeVisible()
+  await expect(table).toBeHidden()
+  await summary.press('Enter')
   await expect(page.getByRole('table', { name: 'Journey links' })).toHaveCount(1)
+  await expect(table).toBeVisible()
+  await expect(table.locator('tbody tr')).toHaveCount(api.links.length)
+  await summary.press('Enter')
 
   // Controls drive the request: steps and the start page reach the API.
   const stepped = page.waitForRequest((candidate) => candidate.url().endsWith('/journeys/query') && candidate.postDataJSON().steps === 4)
@@ -101,5 +109,10 @@ test('journeys page renders the API flow without errors across viewports and the
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow, `horizontal page overflow at ${width}`).toBeLessThanOrEqual(0)
   }
+  await page.setViewportSize({ width: 320, height: 900 })
+  await summary.click()
+  await expect(table).toBeVisible()
+  expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
   expect(problems).toEqual([])
 })

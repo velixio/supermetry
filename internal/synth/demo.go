@@ -145,7 +145,7 @@ func (d *Demo) dayVisits(day time.Time) []DemoVisit {
 // BusyVisit returns one deterministic long-running session for watched demos.
 func (d *Demo) BusyVisit(start time.Time, busyKey uint64) DemoVisit {
 	r := rng{key(uint64(d.cfg.Seed), demoTagBusyVisit, busyKey, 0, 0)}
-	visitorKey := key(uint64(d.cfg.Seed), demoTagBusyVisit, busyKey, 1, demoIdentityVersion)
+	visitorKey := key(uint64(d.cfg.Seed), demoTagBusyVisit, busyKey, uint64(start.UnixNano()), demoIdentityVersion)
 	visitorKey = visitorKey&^((uint64(1)<<63)|(uint64(1)<<62)) | (uint64(1) << 62)
 	geo := demoGeos[pickDemoWeighted(&r, len(demoGeos), func(i int) int64 { return demoGeos[i].weight })]
 	place := geo.places[r.intn(int64(len(geo.places)))]

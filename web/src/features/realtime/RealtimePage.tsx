@@ -316,7 +316,7 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
         <BreakdownCard className="xl:col-span-2" title={pagesReportRealtime.cards.topPages}><RankedList items={data.top_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
         <BreakdownCard title={pagesReportRealtime.cards.entryPages}><RankedList items={data.top_entry_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
         {/* Without sources the card would say "No activity yet" for ever. */}
-        {sourcesAreKept ? <BreakdownCard title={pagesReportRealtime.cards.sources}><RankedList items={data.top_sources.map((item) => ({ label: item.source, value: item.visitors }))} /></BreakdownCard> : null}
+        {sourcesAreKept ? <BreakdownCard title={pagesReportRealtime.cards.sources}><RankedList items={data.top_sources.map((item) => ({ label: item.source || pagesReportRealtime.activity.directSource, value: item.visitors }))} /></BreakdownCard> : null}
         <BreakdownCard title={pagesReportRealtime.cards.countries}><RankedList items={data.countries.map((item) => ({ label: countryName(item.country_code), countryCode: item.country_code, value: item.visitors }))} /></BreakdownCard>
         <BreakdownCard className={sourcesAreKept ? undefined : 'xl:col-span-2'} title={pagesReportRealtime.cards.locations}>
           <div className="grid gap-5 sm:grid-cols-2">

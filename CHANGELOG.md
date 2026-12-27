@@ -8,7 +8,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
-- Journeys show busier paths with thicker lines. Hover over a page or focus it with the keyboard to highlight its connections.
+- Journeys show busier paths with thicker lines. Hover over a page or focus it with the keyboard to highlight its connections. Open Journey links below the diagram to see the steps, paths and visitor counts in a table.
 - New demo visits without a source or medium now appear under Direct instead of Other, including in revenue reports.
 - The cards of the overview have clear edges and line up without holes, and phones show less empty space. Tabs wrap onto more lines when space is tight. The card **Location** opens on the cities where they are available, because the map shows the countries.
 - Well-known sources such as Google, Reddit and GitHub have their own icon.
@@ -20,6 +20,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 - The MCP tools `get_event_breakdown` and `get_product_overview` now return `names_grouped: true` when rare names are counted under **Other** on days whose details were removed.
 - The Realtime chart fills its card, and the demo shows a full 30 minutes of traffic when live visits start.
+- Visits to real projects could be split in two while someone watched a demo project on the same server.
+- The Realtime chart fills its card. Opening a demo fills gaps in the last 30 minutes of traffic, starting at midnight if the day just began. New live visitors get fresh IDs after a restart.
+- Realtime now includes Direct visits in the Sources list.
 - The world map shows in clear colours where visitors come from. Before, it was almost grey.
 - The projects page wakes the demo project, so that it has live visitors there too. With more than 20 projects, reload the page to see the number.
 - Selected tabs have a clearer edge in both themes. The left and right arrow keys follow the layout in right-to-left languages.

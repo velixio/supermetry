@@ -74,6 +74,10 @@ type demoReplay struct {
 	pathID    int32
 }
 
+func demoVisitorID(visit synth.DemoVisit) int64 {
+	return int64(visit.VisitorKey &^ (uint64(1) << 63))
+}
+
 func (s *Service) enqueueVisits(
 	ctx context.Context,
 	site sites.Site,
@@ -90,7 +94,7 @@ func (s *Service) enqueueVisits(
 	}
 	defer retryTimer.Stop()
 	for visitIndex, visit := range visits {
-		visitorID := int64(visit.VisitorKey &^ (uint64(1) << 63))
+		visitorID := demoVisitorID(visit)
 		var replaySessionID int64
 		var replayDay time.Time
 		var replayPathID int32
@@ -165,7 +169,7 @@ func (s *Service) enqueueVisits(
 		}
 		// DemoVisit is the session boundary even when the deterministic model
 		// selects the same returning visitor twice within the idle timeout.
-		sessions.Expire(visit.Start.Add(session.IdleTimeout + time.Nanosecond))
+		sessions.FinishVisit(site.ID, visitorID, replaySessionID)
 		if s.deps.SeedVisit != nil {
 			s.deps.SeedVisit(visitIndex+1, len(visits))
 		}

@@ -340,9 +340,7 @@ func (m *Memory) ActiveBreakdownsSince(siteID int32, since time.Time) (int, []Ac
 			if s.exit != 0 {
 				pathCounts[s.exit]++
 			}
-			if s.source != 0 {
-				sourceCounts[s.source]++
-			}
+			sourceCounts[s.source]++
 		}
 		sh.mu.Unlock()
 	}
@@ -394,6 +392,17 @@ func (m *Memory) Restore(snapshots []Snapshot) {
 			m.markDirty(sh, s)
 		}
 		sh.mu.Unlock()
+	}
+}
+
+// FinishVisit ends one synthetic visit, leaving its dirty row for the writer.
+func (m *Memory) FinishVisit(siteID int32, visitorID, sessionID int64) {
+	sh := &m.shards[m.shardIndex(visitorID)]
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	key := sessionKey{siteID: siteID, visitorID: visitorID}
+	if s := sh.sessions[key]; s != nil && s.sessionID == sessionID {
+		m.deactivate(sh, key, s)
 	}
 }
 

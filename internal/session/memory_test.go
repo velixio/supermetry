@@ -537,3 +537,25 @@ func TestRestoreQueuesOlderVisitWithoutReplacingNewerVisit(t *testing.T) {
 		t.Fatalf("active visit: %+v", got)
 	}
 }
+
+func TestFinishVisitKeepsDirtyRowAndOtherSessions(t *testing.T) {
+	m := session.NewMemory(2, nil)
+	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
+	hit := session.Hit{SiteID: 1, VisitorID: 77, PathID: 1, TS: now, LocalDay: now}
+	first := m.Touch(hit)
+	other := hit
+	other.VisitorID++
+	second := m.Touch(other)
+	m.FinishVisit(hit.SiteID, hit.VisitorID, first.SessionID)
+	if rows := m.Dirty(10); len(rows) != 2 {
+		t.Fatalf("dirty rows = %d, want 2", len(rows))
+	}
+	next := m.Touch(hit)
+	if next.SessionID == first.SessionID {
+		t.Fatal("finished visit continued")
+	}
+	m.FinishVisit(hit.SiteID, hit.VisitorID, first.SessionID)
+	if m.Touch(hit).SessionID != next.SessionID || m.Touch(other).SessionID != second.SessionID {
+		t.Fatal("ended a different session")
+	}
+}
