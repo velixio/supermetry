@@ -7,11 +7,10 @@ import (
 )
 
 // Histogram definition, shared by Go and SQL. Durations are microseconds;
-// bucket b = clamp(floor(ln(max(d,1)) / ln(1.1)), 0, 230); the estimate for
+// bucket b = floor(ln(max(d,1)) / ln(1.1)); the estimate for
 // bucket b is 1.1^(b+0.5) µs, so the relative error is at most sqrt(1.1)-1.
 const (
 	histBase      = 1.1
-	maxBucket     = 230
 	histLogFactor = 0.09531017980432487 // ln(1.1)
 )
 
@@ -21,12 +20,6 @@ func Bucket(durationUS int64) int16 {
 		return 0
 	}
 	b := int(math.Floor(math.Log(float64(durationUS)) / histLogFactor))
-	if b > maxBucket {
-		b = maxBucket
-	}
-	if b < 0 {
-		b = 0
-	}
 	return int16(b)
 }
 

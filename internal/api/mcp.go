@@ -16,6 +16,7 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
@@ -681,9 +682,9 @@ func mcpPeriodRange(period Period, location *time.Location, now time.Time) (time
 		return time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC), today, nil
 	case LastMonth:
 		start := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-		return start.AddDate(0, -1, 0), start.AddDate(0, 0, -1), nil
+		return localday.MonthsBack(start, 1), start.AddDate(0, 0, -1), nil
 	case N12mo:
-		return today.AddDate(-1, 0, 1), today, nil
+		return localday.MonthsBack(today, 12).AddDate(0, 0, 1), today, nil
 	case Year:
 		return time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC), today, nil
 	default:

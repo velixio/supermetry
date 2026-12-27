@@ -277,6 +277,27 @@ func (g goalLookup) Goals(siteID int32) []platformgoals.Goal {
 }
 
 func setupGoalFixture(t *testing.T) (*pgxpool.Pool, *query.Engine, map[string]int64) {
+	return goalFixture(t, false)
+}
+
+func TestNavigationReportsStayOnTheirPage(t *testing.T) {
+	_, engine, ids := goalFixture(t, true)
+	for _, route := range []query.Route{query.RouteHot, query.RouteClosed} {
+		e := engine.WithForcedRoute(route)
+		goal := mustGoalQuery(t, e, goalFilterRequest(ids["blog_scroll"]))
+		if goal.Totals["conversions"] != float64(1) {
+			t.Errorf("%s goal: %v", route, goal.Totals)
+		}
+		req := pageMetricRequest([]api.Filter{filter("page", api.Is, "/blog/a")})
+		req.Metrics = []api.Metric{api.ScrollDepth, api.Metric(query.TimeOnPage)}
+		got := mustQuery(t, e, req)
+		if len(got.Rows) != 1 || got.Rows[0]["scroll_depth"] != float64(90) || got.Rows[0]["time_on_page"] != float64(12) {
+			t.Errorf("%s page: %v", route, got.Rows)
+		}
+	}
+}
+
+func goalFixture(t *testing.T, tied bool) (*pgxpool.Pool, *query.Engine, map[string]int64) {
 	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
@@ -370,6 +391,13 @@ values
 		{key: "completed_wildcard", siteID: siteID, kind: "event", match: "wildcard", value: "*Completed"},
 		{key: "qualified_pro", siteID: siteID, kind: "event", match: "exact", value: "Qualified"},
 		{key: "other_site", siteID: otherSiteID, kind: "page", match: "exact", value: "/pricing"},
+	}
+	if tied {
+		definitions[0].value = "/blog/a"
+		definitions[0].match = "exact"
+		if _, err := pool.Exec(ctx, `update events set ts='2026-10-09 10:02Z', engagement_ms=12000 where session_id=1 and kind=2 and path_id=101`); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ids := make(map[string]int64, len(definitions))
 	lookup := make(goalLookup)

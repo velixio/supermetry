@@ -279,6 +279,9 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
           <p className="text-sm tabular-nums text-muted-foreground">{pagesReportHeatmaps.totals(totalClicks, pageviews)}</p>
         </CardContent>
       </Card>
+      {cells.reduce((sum, cell) => sum + cell.clicks, 0) < totalClicks ? (
+        <p className="rounded-md bg-muted px-3 py-2 text-sm" role="status">{pagesReportHeatmaps.busiestOnly}</p>
+      ) : null}
       {report.data?.clicks_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportHeatmaps.clicksFrom(fmt.date(report.data.clicks_available_from, 'UTC'))}</p> : null}
       {query.isError ? (
         <ErrorState level="page" detail={query.error?.detail} onRetry={() => void query.refetch()} />

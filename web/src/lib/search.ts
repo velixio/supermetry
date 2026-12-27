@@ -312,7 +312,7 @@ export function removeFilter(
   return { ...search, f: search.f.filter((_, current) => current !== index) }
 }
 
-function siteDate(timeZone: string, now: Date): string {
+export function siteDate(timeZone: string, now: Date): string {
   let formatter: Intl.DateTimeFormat
   try {
     formatter = new Intl.DateTimeFormat(activeLocale(), {
@@ -368,12 +368,6 @@ function shiftMonths(value: string, months: number): string {
   return dateString(date)
 }
 
-function shiftYears(value: string, years: number): string {
-  const date = civilDate(value)
-  date.setUTCFullYear(date.getUTCFullYear() + years)
-  return dateString(date)
-}
-
 function fallbackRange(today: string): { from: string; to: string } {
   return { from: shiftDays(today, -29), to: today }
 }
@@ -385,7 +379,10 @@ export function resolveRange(
   from?: string,
   to?: string,
 ): { from: string; to: string } {
-  const today = siteDate(timeZone, now)
+  return rangeForDay(period, siteDate(timeZone, now), from, to)
+}
+
+export function rangeForDay(period: Period, today: string, from?: string, to?: string): { from: string; to: string } {
   switch (period) {
     case 'today':
       return { from: today, to: today }
@@ -404,7 +401,7 @@ export function resolveRange(
     case '6mo':
       return { from: shiftDays(shiftMonths(today, -6), 1), to: today }
     case '12mo':
-      return { from: shiftDays(shiftYears(today, -1), 1), to: today }
+      return { from: shiftDays(shiftMonths(today, -12), 1), to: today }
     case 'month':
       return { from: monthStart(today), to: today }
     case 'last_month': {

@@ -88,6 +88,30 @@ describe('DatePicker', () => {
     }
   })
 
+  it('reopens on today after leaving a custom range in another month', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T03:00:00Z'), toFake: ['Date'] })
+    try {
+      const onChange = vi.fn()
+      const search = dashboardSearch.parse({ period: 'custom', from: '2026-08-01', to: '2026-08-15' })
+      const props = { timezone: 'America/New_York', labels, onChange }
+      const { rerender } = render(<DatePicker {...props} search={search} />)
+      const button = screen.getByRole('button', { name: /date range/i })
+      fireEvent.click(button)
+      expect(screen.getByRole('button', { name: 'Choose August 1, 2026' })).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.click(screen.getByRole('combobox', { name: 'Preset' }))
+      fireEvent.click(screen.getByRole('option', { name: 'Today' }))
+      expect(onChange).toHaveBeenLastCalledWith({ ...search, period: 'today', from: undefined, to: undefined })
+      // The old dates can still be in the address.
+      rerender(<DatePicker {...props} search={{ ...search, period: 'today' }} />)
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      fireEvent.click(button)
+      expect(screen.getByRole('button', { name: 'Choose December 23, 2026' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.queryByRole('button', { name: 'Choose August 1, 2026' })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('starts a custom range from the days on the page', () => {
     vi.useFakeTimers({ now: new Date('2026-12-24T12:00:00Z'), toFake: ['Date'] })
     try {

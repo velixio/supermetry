@@ -138,21 +138,32 @@ func (w *Writer) count(name string, n int) {
 // full or closed nothing is queued, metric_queue_full is counted and ok is
 // false. The writer takes ownership of batch.
 func (w *Writer) Enqueue(batch []Point) (dropped int, ok bool) {
-	if len(batch) == 0 {
-		return 0, true
+	_, dropped, ok = w.EnqueueLimited(batch, len(batch))
+	return dropped, ok
+}
+
+// EnqueueLimited queues up to limit points that pass the series cap. It
+// counts series drops even after the last available slot.
+func (w *Writer) EnqueueLimited(batch []Point, limit int) (accepted, dropped int, ok bool) {
+	limit = min(limit, len(batch))
+	if limit <= 0 {
+		return 0, 0, true
 	}
 	w.mu.Lock()
-	full := w.closed || w.queued+len(batch) > w.cfg.QueuePoints || w.queuedBytes >= w.cfg.QueueBytes
+	full := w.closed || w.queued+limit > w.cfg.QueuePoints || w.queuedBytes >= w.cfg.QueueBytes
 	w.mu.Unlock()
 	if full {
-		w.count("metric_queue_full", len(batch))
-		return 0, false
+		w.count("metric_queue_full", limit)
+		return 0, 0, false
 	}
 	kept := batch[:0]
 	size := 0
 	for i := range batch {
-		if !w.reg.Admit(batch[i].SiteID, batch[i].Hash) {
+		if !w.reg.admit(batch[i].SiteID, batch[i].Hash, len(kept) < limit) {
 			dropped++
+			continue
+		}
+		if len(kept) == limit {
 			continue
 		}
 		size += batch[i].size()
@@ -161,13 +172,13 @@ func (w *Writer) Enqueue(batch []Point) (dropped int, ok bool) {
 	clear(batch[len(kept):]) // the queue keeps the array
 	w.count("metric_series_limit", dropped)
 	if len(kept) == 0 {
-		return dropped, true
+		return 0, dropped, true
 	}
 	w.mu.Lock()
 	if w.closed || w.queued+len(kept) > w.cfg.QueuePoints || w.queuedBytes+size > w.cfg.QueueBytes {
 		w.mu.Unlock()
 		w.count("metric_queue_full", len(kept))
-		return 0, false
+		return 0, 0, false
 	}
 	w.queue = append(w.queue, kept)
 	w.queued += len(kept)
@@ -180,7 +191,7 @@ func (w *Writer) Enqueue(batch []Point) (dropped int, ok bool) {
 		default:
 		}
 	}
-	return dropped, true
+	return len(kept), dropped, true
 }
 
 func (w *Writer) take() []Point {
@@ -272,6 +283,7 @@ func (w *Writer) convert(batch []Point) []Point {
 		p := batch[i]
 		if p.Cumulative {
 			key := append([]byte{byte(p.SiteID >> 24), byte(p.SiteID >> 16), byte(p.SiteID >> 8), byte(p.SiteID)}, p.Hash...)
+			key = append(key, p.sender...)
 			switch {
 			case p.Count != nil:
 				var sum float64

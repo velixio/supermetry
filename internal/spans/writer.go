@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/dropstats"
 	"supermetry/internal/outage"
 	"supermetry/internal/rowbatch"
+	"supermetry/internal/spanrollup"
 )
 
 const (
@@ -361,6 +362,9 @@ func (w *Writer) copy(ctx, work context.Context, batch []Span) error {
 		_, err := tx.CopyFrom(ctx, pgx.Identifier{"spans"}, columns, pgx.CopyFromSlice(len(batch), func(i int) ([]any, error) {
 			return row(&batch[i])
 		}))
+		if err == nil {
+			err = w.markHours(ctx, tx, batch)
+		}
 		one := &batch[0]
 		return &dbretry.Sample{SQL: `select exists(select 1 from spans where site_id=$1 and trace_id=$2 and span_id=$3 and start_ts=$4)`,
 			Args: []any{one.SiteID, one.TraceID[:], one.SpanID[:], one.Start}}, err
@@ -370,6 +374,42 @@ func (w *Writer) copy(ctx, work context.Context, batch []Span) error {
 		return err
 	}
 	return nil
+}
+
+// Mark each hour once in the COPY transaction, including open hours: the
+// server may be offline past the discovery window when they close. Take
+// row locks in the same order on every writer.
+func (w *Writer) markHours(ctx context.Context, tx pgx.Tx, batch []Span) error {
+	type key struct {
+		site int32
+		hour time.Time
+	}
+	seen := map[key]struct{}{}
+	var ids []int32
+	var hours []time.Time
+	for i := range batch {
+		s := &batch[i]
+		loc := time.UTC
+		if w.cfg.Location != nil {
+			if l := w.cfg.Location(s.SiteID); l != nil {
+				loc = l
+			}
+		}
+		k := key{s.SiteID, spanrollup.Wall(s.Start.In(loc))}
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		ids = append(ids, k.site)
+		hours = append(hours, k.hour)
+	}
+	_, err := tx.Exec(ctx, `
+insert into span_hour_state (site_id,local_hour,status)
+select site_id, local_hour, 'dirty' from unnest($1::int[], $2::timestamp[]) as h(site_id,local_hour)
+order by site_id, local_hour
+on conflict (site_id,local_hour) do update set status = 'dirty', updated_at = now()
+where span_hour_state.status = 'done'`, ids, hours)
+	return err
 }
 
 // existingSites drops spans of deleted sites so one gone site cannot fail

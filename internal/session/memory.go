@@ -134,6 +134,10 @@ func NewMemory(shards int, clk Clock) *Memory {
 // still-active session to the current visitor's shard while preserving the
 // original visitor ID, session ID, local day, and first-hit dimensions.
 func (m *Memory) Touch(h Hit) Result {
+	// Web Vitals need the visit ID for the raw row, without extending the visit.
+	if h.Kind == 1 && h.JoinOnly {
+		return m.Join(h)
+	}
 	if h.TS.IsZero() && m.clock != nil {
 		h.TS = m.clock.Now()
 	}
@@ -360,8 +364,8 @@ func rankActiveValues(counts map[int32]int) []ActiveValue {
 	return ranked
 }
 
-// Restore installs persisted open-session state without marking it dirty. If
-// more than one snapshot addresses a visitor, the newest state wins.
+// Restore installs the newest snapshot for each visitor. Only visits with
+// a recovered entry need another write.
 func (m *Memory) Restore(snapshots []Snapshot) {
 	for _, snapshot := range snapshots {
 		index := m.shardIndex(snapshot.VisitorID)
@@ -381,6 +385,9 @@ func (m *Memory) Restore(snapshots []Snapshot) {
 		m.setUTMContent(sh, s, snapshot.UTMContent)
 		m.setUTMTerm(sh, s, snapshot.UTMTerm)
 		m.setCounts(sh, s, snapshot.Pageviews, snapshot.Events)
+		if snapshot.FlushEntry {
+			m.markDirty(sh, s)
+		}
 		sh.mu.Unlock()
 	}
 }
@@ -541,12 +548,11 @@ func (m *Memory) apply(sh *memoryShard, s *memorySession, h Hit) {
 	// timestamp but must not move the session row to a different key.
 	switch h.Kind {
 	case 0:
-		pageviews, _ := m.counts(sh, s)
 		m.incrementPageviews(sh, s)
-		if inOrder {
-			if pageviews == 0 {
-				s.entry = h.PathID
-			}
+		if s.entry == 0 {
+			s.entry = h.PathID
+		}
+		if inOrder || s.exit == 0 {
 			s.exit = h.PathID
 		}
 	case 2:

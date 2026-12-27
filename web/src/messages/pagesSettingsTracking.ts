@@ -87,7 +87,7 @@ export const pagesSettingsTracking = {
     controls: {
       outbound: { label: 'Track outbound links', help: 'Records clicks that leave your site.' },
       downloads: { label: 'Track file downloads', help: 'Records clicks on common downloadable file types.' },
-      forms: { label: 'Track form submissions', help: 'Records successful form submissions as custom events.' },
+      forms: { label: 'Track form submissions', help: 'Records attempts to submit a form as custom events.' },
       vitals: { label: 'Track Web Vitals', help: 'Measures LCP, CLS, and INP when a visitor leaves.' },
       not_found: { label: 'Track 404 pages', help: 'Records visits to pages marked with the Supermetry 404 tag.' },
       hash: { label: 'Track hash routes', help: 'Treats URL hash changes as navigation in hash-based apps.' },

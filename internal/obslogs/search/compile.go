@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -53,6 +54,13 @@ func Compile(q Query, argOffset int) (where string, args []any, err error) {
 				return "", nil, merr
 			}
 			expr = "l.attributes @> " + ph(string(doc)) + "::jsonb"
+			if typedScalar(t.Value) {
+				doc, err := json.Marshal(map[string]json.RawMessage{t.Key: json.RawMessage(t.Value)})
+				if err != nil {
+					return "", nil, err
+				}
+				expr += " OR l.attributes @> " + ph(string(doc)) + "::jsonb"
+			}
 		default:
 			return "", nil, fmt.Errorf("unknown term kind %q", t.Kind)
 		}
@@ -62,6 +70,25 @@ func Compile(q Query, argOffset int) (where string, args []any, err error) {
 		parts = append(parts, "("+expr+")")
 	}
 	return strings.Join(parts, " AND "), args, nil
+}
+
+func typedScalar(s string) bool {
+	if s == "true" || s == "false" {
+		return true
+	}
+	if !json.Valid([]byte(s)) {
+		return false
+	}
+	// Bound exponents before sending the original digits to jsonb. Converting
+	// through float64 would round large integer attributes.
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		exp, err := strconv.Atoi(s[i+1:])
+		if err != nil || exp < -1000 || exp > 1000 {
+			return false
+		}
+	}
+	_, err := strconv.ParseFloat(s, 64)
+	return err == nil
 }
 
 // severityExpr uses fixed integer bounds: each level owns a band of four OTLP

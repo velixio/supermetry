@@ -300,7 +300,7 @@ function WebDashboardStateRoute() {
         includeImported={search.include_imported}
         onIncludeImportedChange={(include_imported) => updateSearch({ ...search, include_imported })}
       />}
-      {edit ? null : <DashboardExportMenu dashboardId={dashboardId} query={query} anonymous={anonymous} />}
+      {edit ? null : <DashboardExportMenu dashboardId={dashboardId} query={query} anonymous={anonymous} interval={search.granularity ?? rememberedInterval(site.id)} metric={search.metric} />}
     </>
   )
 
@@ -452,6 +452,7 @@ function WebDashboardStateRoute() {
                 />}
               />
               <DashboardChart
+                revenueCurrency={site.revenue_currency}
                 embedded
                 controls={<CompareSelect
                   className="min-w-0"

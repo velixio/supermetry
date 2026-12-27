@@ -32,8 +32,11 @@ function renderPage(overrides: Partial<ComponentProps<typeof EventsPage>> = {}) 
     onPropertyChange: vi.fn(),
     ...overrides,
   }
-  render(<QueryClientProvider client={client}><EventsPage {...props} /></QueryClientProvider>)
-  return props
+  const page = (filters: typeof props.filters) => (
+    <QueryClientProvider client={client}><EventsPage {...props} filters={filters} /></QueryClientProvider>
+  )
+  const view = render(page(props.filters))
+  return { ...props, changeFilters: (filters: typeof props.filters) => view.rerender(page(filters)) }
 }
 
 describe('EventsPage', () => {
@@ -102,6 +105,22 @@ describe('EventsPage', () => {
     expect(await screen.findByRole('button', { name: 'Property plan, 2 events' })).toBeVisible()
     expect(await screen.findByText('pro')).toBeVisible()
     expect(screen.getByText('2 events')).toBeVisible()
+  })
+
+  it('reloads both property panels when only the filters change', async () => {
+    const page = renderPage({ name: 'signup', propertyKey: 'plan' })
+    expect(await screen.findByText('pro')).toBeVisible()
+    get.mockClear()
+    page.changeFilters([{ dimension: 'country', operator: 'is', values: ['DE'] }])
+    await waitFor(() => {
+      for (const suffix of ['properties', 'properties/plan/values']) {
+        expect(get).toHaveBeenCalledWith(`/api/private/sites/7/${suffix}`, {
+          params: expect.objectContaining({
+            query: expect.objectContaining({ event: 'signup', filter: ['country:is:DE'] }),
+          }),
+        })
+      }
+    })
   })
 
   it('shows API failures and retries', async () => {

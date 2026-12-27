@@ -251,3 +251,80 @@ func TestListMetrics(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestRateAcrossDST(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		wall    string
+		step    time.Duration
+		seconds int64
+	}{
+		{"2026-11-01 00", 24 * time.Hour, 90000},
+		{"2026-03-08 00", 24 * time.Hour, 82800},
+		{"2026-11-01 01", time.Hour, 7200},
+		{"2026-03-08 01", time.Hour, 3600},
+	} {
+		b, err := time.Parse("2006-01-02 15", tc.wall)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{"counter", "histogram"} {
+			p := &partial{count: tc.seconds, hasCount: true, vsum: float64(tc.seconds), hasSum: true}
+			out := assemble(MetricQuery{Agg: "rate"}, kind, plan{step: tc.step, loc: loc}, []*group{{buckets: map[time.Time]*partial{b: p}}})
+			if got := total(out[0]); got != 1 {
+				t.Errorf("%s %s rate = %v", kind, tc.wall, got)
+			}
+		}
+	}
+}
+
+func TestPercentileByLayout(t *testing.T) {
+	g := &group{buckets: map[time.Time]*partial{}}
+	add := func(bound float64, n int64, low float64) {
+		g.add(testNow, &partial{layouts: map[string]*histogram{
+			fmt.Sprint(bound): {bounds: []float64{bound}, buckets: []int64{n, 0}, count: n, min: &low},
+		}})
+	}
+	add(10, 4, 0)
+	add(20, 3, 6)
+	add(20, 2, 4)
+	p := g.buckets[testNow]
+	if got := p.value("histogram", "p50", time.Hour); got == nil || *got != 12 {
+		t.Fatalf("expected p50 of 12, got %v", got)
+	}
+	add(10, 1, 0)
+	if p.value("histogram", "p50", time.Hour) != nil {
+		t.Fatal("tied layouts produced a percentile")
+	}
+}
+
+func TestQueryHistogramBoundsChange(t *testing.T) {
+	pool := rollFixture(t)
+	old := addSeries(t, pool, 7, "lat", "histogram", `{}`, []float64{10, 50, 100})
+	next := addSeries(t, pool, 7, "lat", "histogram", `{}`, []float64{20, 100, 200})
+	h := testNow.Add(-3 * time.Hour)
+	for i, n := range []int64{5, 2, 0} {
+		at := h.Add(time.Duration(i) * time.Hour)
+		if n > 0 {
+			addHist(t, pool, 7, old, at, n, 30*float64(n), []int64{0, n, 0, 0})
+		}
+		addHist(t, pool, 7, next, at, 3, 180, []int64{0, 3, 0, 0})
+	}
+	roll(t, pool, 7, time.UTC, h, 3)
+	for _, interval := range []string{"5m", "1h"} {
+		q := MetricQuery{Name: "lat", Agg: "p50", From: h, To: testNow, Interval: interval}
+		out, err := Query(context.Background(), pool, 7, time.UTC, q)
+		if err != nil || len(out) != 1 || len(out[0].Points) != 3 {
+			t.Fatalf("%s: %v %+v", interval, err, out)
+		}
+		for i, want := range []float64{30, 60, 60} {
+			got := out[0].Points[i].Value
+			if got == nil || *got != want {
+				t.Fatalf("%s bucket %d: got %v, want %v", interval, i, got, want)
+			}
+		}
+	}
+}

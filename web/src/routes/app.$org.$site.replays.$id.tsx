@@ -1,5 +1,6 @@
 import { ReplayRecordingNotice } from '@/components/replay/ReplayRecordingNotice'
 import { hasCapability, AccessDenied } from '@/lib/authorization'
+import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 import { createFileRoute } from '@tanstack/react-router'
 
 import { ReplayPlayerPage } from '@/components/replay/ReplayPlayerPage'
@@ -15,6 +16,7 @@ function ReplayRoute() {
   const allowed = hasCapability(membership, 'replay.read')
   const replay = useReplayAvailability(allowed ? site?.id : undefined)
   if (!site) return null
+  if (membership?.replay_visible === false) return <p role="status">{pagesSiteReplay.hidden}</p>
   if (!allowed) return <AccessDenied subject={routePagesSite.replays.accessSubject} />
   return <div className="flex min-w-0 flex-col gap-4">
     <ReplayRecordingNotice settings={replay.data} pending={replay.isPending} error={replay.isError ? replay.error : null} onRetry={() => void replay.refetch()} org={org} site={siteSlug} />

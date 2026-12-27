@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/realtime"
 	"supermetry/internal/rehydrate"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
@@ -246,5 +247,88 @@ func TestVeryLongTimeOnPageSurvivesRestart(t *testing.T) {
 	memory.Touch(session.Hit{SiteID: 1, Retention: db.Ret30, TS: now, LocalDay: salts.LocalDay(now, time.UTC), VisitorID: 77, Kind: 2, JoinOnly: true, EngagementMS: 9000})
 	if got := findSnapshot(t, memory.Dirty(10), 500).EngagementMS; got != math.MaxInt32 {
 		t.Fatalf("engagement %d ms, want %d", got, math.MaxInt32)
+	}
+}
+
+func TestRestartRestoresRollingVisitorsAndIgnoresVitalsInVisit(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Minute).Add(10 * time.Second)
+	pool := migratedPool(t, now)
+	start := now.Add(-29*time.Minute - 20*time.Second)
+	insertEvents(t, pool, 1, 77, 500, start, start.Add(time.Second))
+	insertEvents(t, pool, 1, 78, 501, now.Add(-5*time.Second), now.Add(2*time.Minute))
+	if _, err := pool.Exec(t.Context(), `
+		insert into dict(kind,id,value) values(7,45,'Web Vitals');
+		update events set kind=1,name_id=45,engagement_ms=1000 where path_id=2`); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(2, nil)
+	if n, err := rehydrate.Run(t.Context(), pool, m, now); err != nil || n != 2 {
+		t.Fatalf("restored %d: %v", n, err)
+	}
+	s, ok := m.JoinSnapshot(session.Hit{SiteID: 1, VisitorID: 77, TS: now})
+	if !ok || !s.Bounce || s.Events != 0 || s.EngagementMS != 0 || !s.Last.Equal(start) {
+		t.Fatalf("visit after restart: %+v", s)
+	}
+	poll := realtime.RichSnapshot(m, 1, now)
+	stream := m.LiveSnapshots([]session.LiveQuery{{SiteID: 1}}, realtime.LiveWindow, now)[0]
+	if len(poll.RecentActivity) != 2 || len(stream.Recent) != 2 || poll.VisitorsLast30m != 2 || stream.VisitorsLast30m != 2 || len(poll.VisitorsPerMinute) != 30 || len(stream.VisitorsPerMinute) != 30 || poll.VisitorsPerMinute[29].Visitors != 1 || stream.VisitorsPerMinute[29].Visitors != 1 {
+		t.Fatalf("after restart poll=%+v stream=%+v", poll, stream)
+	}
+}
+
+func TestRestartIgnoresSessionlessRenewals(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	pool := migratedPool(t, now)
+	for visitor := int64(1); visitor <= 3; visitor++ {
+		insertEvents(t, pool, 1, visitor, 0, now.Add(-time.Minute))
+	}
+	if _, err := pool.Exec(t.Context(), `insert into dict(kind,id,value) values(7,46,'Stripe: Renewal');
+		update events set kind=1,name_id=46,revenue_micros=1000000,revenue_currency='USD'`); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(2, nil)
+	if n, err := rehydrate.Run(t.Context(), pool, m, now); err != nil || n != 0 {
+		t.Fatalf("restored %d sessions: %v", n, err)
+	}
+	if got := realtime.RichSnapshot(m, 1, now); got.ActiveVisitors != 0 || got.VisitorsLast30m != 0 || len(got.RecentActivity) != 0 {
+		t.Fatalf("renewals created activity: %+v", got)
+	}
+}
+
+func TestRestartPreservesStoredEntryAndVisitKey(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	pool := migratedPool(t, now)
+	start := now.Add(-time.Minute)
+	insertEvents(t, pool, 1, 91, 900, start.Add(-time.Second), start)
+	insertSessionRow(t, pool, 1, 91, 900, start, 2)
+	if _, err := pool.Exec(t.Context(), "update sessions set entry_path=2"); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(4, realClock{})
+	if _, err := rehydrate.Run(t.Context(), pool, m, now); err != nil {
+		t.Fatal(err)
+	}
+	touch(m, 91, now)
+	if got := findSnapshot(t, m.Dirty(10), 900); got.Entry != 2 || !got.Start.Equal(start) {
+		t.Fatalf("visit: %+v", got)
+	}
+}
+
+func TestRestartQueuesAnEntryRecoveredFromEvents(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	pool := migratedPool(t, now)
+	start := now.Add(-time.Minute)
+	insertEvents(t, pool, 1, 91, 900, start, now)
+	insertSessionRow(t, pool, 1, 91, 900, start, 0)
+	if _, err := pool.Exec(t.Context(), `update sessions set entry_path=0,exit_path=0,events=1;
+ update events set kind=1 where path_id=1`); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(4, realClock{})
+	if _, err := rehydrate.Run(t.Context(), pool, m, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := findSnapshot(t, m.Dirty(10), 900); got.Entry != 2 || got.Pageviews != 1 {
+		t.Fatalf("visit: %+v", got)
 	}
 }

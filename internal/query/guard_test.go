@@ -623,3 +623,24 @@ func mustDay(value string) time.Time {
 	}
 	return day
 }
+
+func TestNormalizeRollingMonthEnds(t *testing.T) {
+	for _, tt := range []struct {
+		period     api.Period
+		end, start string
+	}{
+		{api.N6mo, "2026-08-31", "2026-03-01"},
+		{api.N6mo, "2024-08-31", "2024-03-01"},
+		{api.N6mo, "2024-02-29", "2023-08-30"},
+		{api.N12mo, "2024-02-29", "2023-03-01"},
+	} {
+		now, err := time.Parse(time.DateOnly, tt.end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, problem := query.Normalize(requestPeriod(tt.period), sites.Site{ID: 1, TZ: time.UTC}, now)
+		if problem != nil || got.From.Format(time.DateOnly) != tt.start || !got.To.Equal(now) {
+			t.Errorf("%s ending %s: got %v to %v, problem = %v", tt.period, tt.end, got.From, got.To, problem)
+		}
+	}
+}

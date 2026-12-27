@@ -14,10 +14,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useDashboards } from '@/features/dashboards/api'
-import { dashboardFilters } from '@/features/dashboards/layout'
+import { dashboardCompare, dashboardFilters } from '@/features/dashboards/layout'
+import { isNonPageMetric } from '@/lib/chart'
 import { downloadStatsCSV } from '@/lib/csv'
 import { fmt } from '@/lib/format'
-import type { StatsQuery } from '@/lib/stats'
+import type { StatsQuery, TimeseriesInterval } from '@/lib/stats'
 import { en } from '@/messages/en'
 import { shellDashboard } from '@/messages/shellDashboard'
 
@@ -42,20 +43,20 @@ const exportOptions: ExportOption[] = [
   { dimension: 'event', metric: 'events' },
 ]
 
-type ExportProps = { query: StatsQuery; anonymous?: boolean }
+type ExportProps = { query: StatsQuery; anonymous?: boolean; interval?: TimeseriesInterval; metric?: ExportOption['metric'] }
 
 export function DashboardExportMenu({ dashboardId, ...props }: ExportProps & { dashboardId?: number }) {
   return dashboardId === undefined ? <ExportMenu {...props} /> : <SavedDashboardExport {...props} dashboardId={dashboardId} />
 }
 
-function SavedDashboardExport({ dashboardId, query, anonymous }: ExportProps & { dashboardId: number }) {
+function SavedDashboardExport({ dashboardId, query, ...props }: ExportProps & { dashboardId: number }) {
   const dashboards = useDashboards(query.siteId)
   const layout = dashboards.data?.find((item) => item.id === dashboardId)?.layout
   if (!layout || dashboards.isError) return null
-  return <ExportMenu anonymous={anonymous} query={{ ...query, filters: dashboardFilters(layout, query.filters) }} />
+  return <ExportMenu {...props} query={{ ...query, compare: dashboardCompare(layout, query.compare), filters: dashboardFilters(layout, query.filters) }} />
 }
 
-function ExportMenu({ query, anonymous = false }: ExportProps) {
+function ExportMenu({ query, interval, metric, anonymous = false }: ExportProps) {
   const canExport = useCapability('data.export')
   const [exporting, setExporting] = useState(false)
   // The notice about the last file, which the next export removes.
@@ -70,10 +71,12 @@ function ExportMenu({ query, anonymous = false }: ExportProps) {
     if (notice.current !== undefined) toast.dismiss(notice.current)
     notice.current = undefined
     try {
+      const calendar = option.dimension === 'time' && query.compare === 'previous_year'
       const limit = await downloadStatsCSV({
         ...query,
         dimensions: [option.dimension],
-        metrics: [option.metric],
+        metrics: [calendar && metric && isNonPageMetric(metric) ? metric : option.metric],
+        ...(calendar ? { interval } : {}),
         ...(anonymous && option.dimension === 'page' ? { includeImported: false } : {}),
       })
       if (limit) {

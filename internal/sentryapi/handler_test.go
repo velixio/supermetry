@@ -455,6 +455,9 @@ func TestAssembleErrors(t *testing.T) {
 		token := e.svc(t, e.owner, []string{Scope}, nil)
 		e.upload(t, token, "file", sha(b), b)
 		resp := e.waitState(t, token, map[string]any{"checksum": sha(b), "chunks": []string{sha(b)}})
+		if detail := resp["detail"].(string); !strings.Contains(detail, "Settings > Symbols") || strings.Contains(detail, "delete old releases") {
+			t.Fatal(detail)
+		}
 		if resp["state"] != "error" || !strings.Contains(resp["detail"].(string), "storage limit reached") {
 			t.Fatalf("resp = %v", resp)
 		}

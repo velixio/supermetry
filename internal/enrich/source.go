@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // UTM contains campaign attribution parsed from a page URL.
@@ -18,11 +20,12 @@ type UTM struct {
 }
 
 type sourceRule struct {
-	Name     string   `json:"name"`
-	Medium   string   `json:"medium"`
-	Category string   `json:"category"`
-	Domains  []string `json:"domains"`
-	Aliases  []string `json:"aliases"`
+	Name          string   `json:"name"`
+	Medium        string   `json:"medium"`
+	Category      string   `json:"category"`
+	CountryDomain string   `json:"country_domain"`
+	Domains       []string `json:"domains"`
+	Aliases       []string `json:"aliases"`
 }
 
 type mediumRule struct {
@@ -163,8 +166,11 @@ func (c *SourceClassifier) CanonicalSource(value string) (source, medium string,
 	}
 	host := normalizeHost(value)
 	for _, rule := range c.sources {
+		if rule.CountryDomain != "" && matchesCountryDomain(host, rule.CountryDomain) {
+			return rule.Name, rule.Medium, true
+		}
 		for _, domain := range rule.Domains {
-			if hostMatches(host, domain) {
+			if hostHasSuffix(host, domain) {
 				return rule.Name, rule.Medium, true
 			}
 		}
@@ -202,12 +208,11 @@ func normalizeToken(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
 }
 
-func hostMatches(host, pattern string) bool {
-	if strings.HasSuffix(pattern, ".*") {
-		name := strings.TrimSuffix(pattern, ".*")
-		return strings.HasPrefix(host, name+".") || strings.Contains(host, "."+name+".")
-	}
-	return hostHasSuffix(host, pattern)
+func matchesCountryDomain(host, name string) bool {
+	suffix, icann := publicsuffix.PublicSuffix(host)
+	// Country suffixes can have several labels, as in google.co.nz.
+	country := suffix[strings.LastIndexByte(suffix, '.')+1:]
+	return icann && len(country) == 2 && hostHasSuffix(host, name+"."+suffix)
 }
 
 func hostHasSuffix(host, suffix string) bool {

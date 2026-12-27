@@ -123,7 +123,11 @@ func (d *restoreDB) state() string {
 // a CHECK constraint: the brackets around AND.
 func (d *restoreDB) schemaDump() string {
 	d.t.Helper()
-	out, err := exec.CommandContext(d.t.Context(), "pg_dump", "--schema-only", "--schema", d.schema, strings.Replace(d.getenv("SUPERMETRY_DATABASE_URL"), "search_path=", "application_name=", 1)).Output()
+	env, err := postgresEnvironment(d.getenv("SUPERMETRY_DATABASE_URL"))
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	out, err := postgresCommand(d.t.Context(), "pg_dump", []string{"--schema-only", "--schema", d.schema}, env).Output()
 	if err != nil {
 		d.t.Fatal(err)
 	}

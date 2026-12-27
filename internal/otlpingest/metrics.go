@@ -22,10 +22,10 @@ import (
 )
 
 // MetricSink takes normalised metric points; obsmetrics.Writer implements it.
-// Enqueue reports how many points it dropped (series cap) and false when the
-// queue is full, in which case nothing was queued.
+// EnqueueLimited applies the series cap before the quota and reports series
+// drops. A full queue accepts nothing and returns false.
 type MetricSink interface {
-	Enqueue(batch []obsmetrics.Point) (dropped int, ok bool)
+	EnqueueLimited(batch []obsmetrics.Point, limit int) (accepted, dropped int, ok bool)
 }
 
 type metricsFront struct {
@@ -350,47 +350,46 @@ func (h *Handler) serveMetrics(w http.ResponseWriter, r *http.Request, site site
 	done()
 
 	msg := ""
-	taken, quotaRejected := 0, 0
-	if n := len(points); n > 0 && m.quota != nil {
+	invalid := rejected
+	var reservation obsquota.Reservation
+	fit := len(points)
+	if fit > 0 && m.quota != nil {
 		var limit int64
 		if site.App != nil {
 			limit = site.App.MetricDailyQuota
 		}
-		fit := m.quota.Take(site.ID, obsquota.ClassMetrics, n, limit)
-		taken, quotaRejected = fit, n-fit
-		if fit < n {
-			if m.stats != nil {
-				m.stats.Add("metric_quota_rejected", n-fit)
-			}
-			rejected += n - fit
-			clear(points[fit:]) // the queue keeps the array
-			points = points[:fit]
-			msg = "daily quota reached"
-		}
+		reservation = m.quota.Reserve(site.ID, obsquota.ClassMetrics, fit, limit)
+		fit = reservation.Granted
 	}
-	if len(points) > 0 {
-		dropped, ok := m.sink.Enqueue(points)
+	var accepted, dropped int
+	if fit > 0 {
+		accepted, dropped, ok = m.sink.EnqueueLimited(points, fit)
 		if !ok {
 			h.dedup.release(digest)
-			if m.quota != nil {
-				m.quota.Release(site.ID, obsquota.ClassMetrics, taken)
-			}
+			reservation.Release(reservation.Granted)
 			w.Header().Set("Retry-After", "5")
 			h.intake.Drop(site, now, dropstats.AppRequestBusy)
 			fail(w, http.StatusServiceUnavailable, "ingest queue full")
 			return
 		}
-		rejected += dropped
-		if dropped > 0 && msg == "" {
-			msg = "some data points were rejected (series limit)"
+	}
+	// Reserve already counted len(points)-fit rejections. Only return
+	// slots that could not be filled by another eligible point.
+	reservation.Reject(fit - accepted)
+	rejected += len(points) - accepted
+	if over := len(points) - dropped - accepted; over > 0 {
+		if m.stats != nil {
+			m.stats.Add("metric_quota_rejected", over)
 		}
+		msg = "daily quota reached"
+	} else if dropped > 0 {
+		msg = "some data points were rejected (series limit)"
 	}
 	if rejected > 0 && msg == "" {
 		msg = "some data points were rejected (invalid, unsupported or too old)"
 	}
-	if m.quota != nil && rejected > 0 {
-		// Quota rejections were counted by Take; count the others here.
-		m.quota.Reject(site.ID, obsquota.ClassMetrics, rejected-quotaRejected)
+	if m.quota != nil {
+		m.quota.Reject(site.ID, obsquota.ClassMetrics, invalid)
 	}
 	h.respondMetrics(w, ct, rejected, msg)
 }

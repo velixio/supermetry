@@ -35,6 +35,7 @@ export type Membership = {
   site_ids?: number[] | null
   capabilities?: string[]
   billing_admin?: boolean
+  replay_visible?: boolean
   effective_capabilities?: string[]
   sites: Site[]
 }

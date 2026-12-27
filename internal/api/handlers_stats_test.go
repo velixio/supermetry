@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -1273,4 +1274,119 @@ func TestStatsTimeseriesCSVLimitAll(t *testing.T) {
 			t.Errorf("%s limit=all CSV differs from regular export", interval)
 		}
 	}
+}
+
+func TestStatsTimeseriesPreviousYearCalendar(t *testing.T) {
+	router := statsTestRouter(queryFunc{query: func(request api.QueryRequest) (api.QueryResponse, error) {
+		if request.Compare == nil || *request.Compare != api.PreviousYear {
+			t.Fatal("missing previous-year comparison")
+		}
+		return api.QueryResponse{Columns: []string{"time", "visitors"}, Comparison: &api.ComparisonResult{
+			DateRange: dateRangeForTest("2023-02-28", "2023-03-06"),
+			Rows: []map[string]any{
+				{"time": "2023-02-28", "visitors": 2.0},
+				{"time": "2023-03-01", "visitors": 3.0},
+				{"time": "2023-03-02", "visitors": 5.0},
+				{"time": "2023-03-04", "visitors": 7.0},
+			},
+		}}, nil
+	}}, nil)
+	const params = "period=custom&date_from=2024-02-28&date_to=2024-03-06&metrics=visitors&compare=previous_year&interval="
+	for interval, want := range map[string]string{
+		"day":   "2024-02-28,0,2\r\n2024-02-29,0,\r\n2024-03-01,0,3\r\n2024-03-02,0,5\r\n2024-03-03,0,0\r\n2024-03-04,0,7\r\n2024-03-05,0,0\r\n2024-03-06,0,0\r\n",
+		"week":  "2024-02-26,0,10\r\n2024-03-04,0,7\r\n",
+		"month": "2024-02-01,0,2\r\n2024-03-01,0,15\r\n",
+	} {
+		got := statsSeriesCSV(t, router, params+interval+"&limit=all").Body.String()
+		if got != "time,visitors,previous_year_visitors\r\n"+want {
+			t.Errorf("%s: %q", interval, got)
+		}
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/public/v1/stats/timeseries?site_id=1&"+params+"day", nil)
+	request.Header.Set("Authorization", "Bearer test-key")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	var answer api.QueryResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil || answer.Comparison == nil {
+		t.Fatalf("response %s", response.Body.String())
+	}
+	rows := answer.Comparison.Rows
+	if len(rows) != 8 || rows[1]["time"] != "2024-02-29" || rows[1]["visitors"] != nil || rows[2]["visitors"] != 3.0 || rows[3]["visitors"] != 5.0 {
+		t.Fatalf("comparison %v", rows)
+	}
+}
+
+func TestStatsTimeseriesPreviousYearWeightedWeek(t *testing.T) {
+	pool, router := trafficStatsTestRouter(t)
+	ctx := context.Background()
+	from := time.Date(2024, 2, 27, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, from, from.AddDate(0, 0, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,country,pageviews)
+values (1,0,2,102,'2024-02-28 18:20Z','2024-02-28 18:20Z','2024-02-28','US',2),
+       (1,0,3,103,'2024-02-29 18:20Z','2024-02-29 18:20Z','2024-02-29','US',90),
+       (1,0,4,104,'2024-03-01 18:20Z','2024-03-01 18:20Z','2024-03-01','US',4),
+       (1,0,5,105,'2024-03-01 19:20Z','2024-03-01 19:20Z','2024-03-01','US',6)`); err != nil {
+		t.Fatal(err)
+	}
+	checkPreviousYearWeek(t, router)
+}
+
+func checkPreviousYearWeek(t *testing.T, router http.Handler) {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, "/api/private/stats/timeseries?site_id=1&period=custom&date_from=2025-02-28&date_to=2025-03-02&metrics=views_per_visit&interval=week&compare=previous_year", nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	var answer api.QueryResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil || answer.Comparison == nil || len(answer.Comparison.Rows) != 1 || answer.Comparison.Rows[0]["views_per_visit"] != 4.0 {
+		t.Fatalf("week %s", response.Body.String())
+	}
+}
+
+func TestStatsTimeseriesPreviousYearImportedWeek(t *testing.T) {
+	pool, router := trafficStatsTestRouter(t)
+	if _, err := pool.Exec(context.Background(), `
+insert into orgs(id,name,slug) overriding system value values (7,'Calendar','calendar');
+insert into sites(id,org_id,public_id,name,timezone,retention_class) overriding system value
+values (1,7,'calendartest','Calendar','America/New_York',0);
+with imported as (
+  insert into imports(site_id,source,status,file_name) values (1,'plausible','completed','calendar.zip') returning id
+)
+insert into imported_day(site_id,import_id,day,visits,pageviews)
+select 1,id,day,visits,pageviews from imported cross join
+(values ('2024-02-28'::date,1,2),('2024-02-29'::date,1,90),('2024-03-01'::date,2,10)) as days(day,visits,pageviews)`); err != nil {
+		t.Fatal(err)
+	}
+	checkPreviousYearWeek(t, router)
+}
+
+func TestStatsTimeseriesPreviousYearHours(t *testing.T) {
+	router := statsTestRouter(queryFunc{query: func(request api.QueryRequest) (api.QueryResponse, error) {
+		return api.QueryResponse{Columns: []string{"hour", "visitors"}, Comparison: &api.ComparisonResult{
+			DateRange: dateRangeForTest("2023-03-01", "2023-03-01"),
+			Rows:      []map[string]any{{"hour": "2023-03-01T09:00:00", "visitors": 6.0}},
+		}}, nil
+	}}, nil)
+	got := statsSeriesCSV(t, router, "period=custom&date_from=2024-02-29&date_to=2024-03-01&metrics=visitors&compare=previous_year&interval=hour").Body.String()
+	if !strings.Contains(got, "2024-02-29T09:00:00,0,\r\n") || !strings.Contains(got, "2024-03-01T09:00:00,0,6\r\n") {
+		t.Fatalf("hour CSV %q", got)
+	}
+}
+
+func TestSummaryComparisonGuide(t *testing.T) {
+	guide, err := os.ReadFile("../../docs/api.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(guide), "\n") {
+		if strings.Contains(line, "`/stats/summary?") {
+			if !strings.Contains(line, "compare=previous_period") || !strings.Contains(line, "/stats/timeseries") || !strings.Contains(line, "compare=previous_year") {
+				t.Fatalf("summary comparison guidance: %s", line)
+			}
+			return
+		}
+	}
+	t.Fatal("summary endpoint missing from guide")
 }

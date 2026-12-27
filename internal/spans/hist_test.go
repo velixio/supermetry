@@ -9,7 +9,7 @@ func TestBucket(t *testing.T) {
 	for _, c := range []struct {
 		us   int64
 		want int16
-	}{{1, 0}, {0, 0}, {-5, 0}, {50_000, 113}, {3_600_000_000, 230}, {1_000_000_000_000, 230}} {
+	}{{1, 0}, {0, 0}, {-5, 0}, {50_000, 113}, {3_600_000_000, 230}, {1_000_000_000_000, 289}} {
 		if got := Bucket(c.us); got != c.want {
 			t.Errorf("Bucket(%d) = %d, want %d", c.us, got, c.want)
 		}
@@ -50,5 +50,18 @@ func TestGroupHash(t *testing.T) {
 	}
 	if GroupHash("db", "x") == GroupHash("dbx", "") {
 		t.Fatal("separator not applied")
+	}
+}
+
+func TestLongPercentiles(t *testing.T) {
+	for _, us := range []int64{7_200_000_000, 86_400_000_000, 604_800_000_000} {
+		for _, got := range Percentiles(map[int16]int64{Bucket(us): 1}, 0.5, 0.95) {
+			if math.Abs(got/float64(us)-1) > 0.04881 {
+				t.Fatalf("duration %d estimated as %v", us, got)
+			}
+		}
+	}
+	if got := Percentiles(map[int16]int64{230: 1, Bucket(7_200_000_000): 1}, 0.5)[0]; got != Estimate(230) {
+		t.Fatalf("old bucket estimate changed: %v", got)
 	}
 }

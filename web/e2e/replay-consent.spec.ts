@@ -86,7 +86,12 @@ test('nothing is recorded any more when consent is set to never', async ({ conte
   const open = async (body?: string) => {
     const page = await context.newPage()
     const requests: string[] = []
-    page.on('request', (request) => requests.push(new URL(request.url()).pathname))
+    const scripts: string[] = []
+    page.on('request', (request) => {
+      const { pathname, search } = new URL(request.url())
+      requests.push(pathname)
+      if (pathname.startsWith('/js/')) scripts.push(pathname + search)
+    })
     await page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }))
     await page.clock.install()
     if (body) await page.route(script, (route) => route.fulfill({ contentType: 'application/javascript', body }))
@@ -95,7 +100,7 @@ test('nothing is recorded any more when consent is set to never', async ({ conte
       body: `<!doctype html><title>Shop</title><p id="text">Shop</p><input aria-label="Name"><script src="/js/${site}.js" data-site="${site}" data-allow-localhost></script>`,
     }))
     await page.goto(`${server}/shop`)
-    return { page, requests, asked: (what: RegExp) => requests.filter((pathname) => what.test(pathname)).length }
+    return { page, scripts, asked: (what: RegExp) => requests.filter((pathname) => what.test(pathname)).length }
   }
   const show = (page: Page, text: string) => page.locator('#text').evaluate((node, value) => { node.textContent = value }, text)
   const stay = async (page: Page, text: string) => {
@@ -133,7 +138,9 @@ test('nothing is recorded any more when consent is set to never', async ({ conte
     // A page that loads now does not even fetch the recorder.
     const next = await open()
     await stay(next.page, 'shown-on-a-new-page')
-    expect([next.asked(/\/js\//), next.asked(recorder), next.asked(begins), next.asked(parts)]).toEqual([1, 0, 0, 0])
+    // The second script measures Web Vitals only.
+    expect(next.scripts).toEqual([`/js/${site}.js`, `/js/${site}.js?m=v`])
+    expect([next.asked(recorder), next.asked(begins), next.asked(parts)]).toEqual([0, 0, 0])
     // One that still has the script from before asks, and gets no.
     const old = await open(before)
     await stay(old.page, 'shown-with-the-old-script')

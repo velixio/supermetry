@@ -59,6 +59,7 @@ function siteRouteAvailable(pattern: string, membership: Membership, site: Site)
   if (pattern === SITE_ROOT) return true
   if (site.kind === 'pixel' || site.kind === 'app') return false
   const section = pattern.slice(SITE_ROOT.length + 1).split('/')[0] ?? ''
+  if (pattern.endsWith('/settings/replay') && membership.replay_visible === false) return false
   if (section === 'settings' && membership.role === 'viewer') return false
   if (isAnonymousTracking(site) && anonymousRouteRestricted(fill(pattern, membership.org.slug, siteSlug(site)))) return false
   if ((section === 'profiles' || section === 'cohorts') && !hasCapability(membership, 'profiles.read')) return false

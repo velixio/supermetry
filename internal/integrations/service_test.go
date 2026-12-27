@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -754,5 +755,90 @@ func TestBackfillDuringSync(t *testing.T) {
 	}
 	if len(f.fake.fetched) == 0 || f.fake.fetched[0] != testNow.AddDate(0, 0, -60).Format(time.DateOnly) {
 		t.Fatalf("expected immediate backfill from 60 days ago, fetched %v", f.fake.fetched)
+	}
+}
+
+func TestReconnectHistory(t *testing.T) {
+	for _, days := range []int{28, 14, 180} {
+		t.Run(fmt.Sprint(days), func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			const property = "sc-domain:example.test"
+			f.connect(t, property, 28)
+			f.fake.rows["2026-10-09"] = []Row{{Query: "kept", Impressions: 1}}
+			for range 7 {
+				if err := f.svc.Sync(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.fake.fetched = nil
+			f.exec(t, "update integration_connections set status='reauth' where site_id=$1", f.siteID)
+			f.fake.exchanged.Expiry = testNow
+			f.connect(t, property, days)
+			var through *time.Time
+			var from time.Time
+			if err := f.pool.QueryRow(ctx, "select backfill_from,synced_through from integration_connections where site_id=$1", f.siteID).Scan(&from, &through); err != nil {
+				t.Fatal(err)
+			}
+			if !from.Equal(dateOnly(testNow).AddDate(0, 0, -days)) || (through == nil) != (days > 28) {
+				t.Fatalf("start %v cursor %v", from, through)
+			}
+			if days <= 28 {
+				if !through.Equal(day("2026-10-10")) {
+					t.Fatalf("cursor moved to %v", through)
+				}
+				if days < 28 {
+					f.connect(t, property, 28)
+					if err := f.svc.Sync(ctx); err != nil {
+						t.Fatal(err)
+					}
+					if len(f.fake.fetched) > 0 {
+						t.Fatalf("repeated dates %v", f.fake.fetched)
+					}
+				}
+				f.connect(t, property, 180)
+				from = dateOnly(testNow).AddDate(0, 0, -180)
+			}
+			for range 23 {
+				if err := f.svc.Sync(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(f.fake.fetched) != 180-28 {
+				t.Fatalf("extension fetched %d dates", len(f.fake.fetched))
+			}
+			for i, got := range f.fake.fetched {
+				if want := from.AddDate(0, 0, i).Format(time.DateOnly); got != want {
+					t.Fatalf("date %d: %s, want %s", i, got, want)
+				}
+			}
+			if f.rowCount(t) != 1 {
+				t.Fatal("previous rows were lost")
+			}
+			if err := f.pool.QueryRow(ctx, "select synced_through from integration_connections where site_id=$1", f.siteID).Scan(&through); err != nil || through == nil || !through.Equal(day("2026-10-10")) {
+				t.Fatalf("cursor %v, err %v", through, err)
+			}
+		})
+	}
+}
+
+func TestSyncDaysAcrossImportedRanges(t *testing.T) {
+	c := dueConnection{backfillFrom: day("2026-10-01")}
+	ranges := []importedRange{{day("2026-10-03"), day("2026-10-05")}, {day("2026-10-13"), day("2026-10-17")}}
+	target := day("2026-10-18")
+	var got []string
+	for range 2 {
+		days, end := c.syncDays(target, ranges)
+		for _, d := range days {
+			got = append(got, d.Format("02"))
+		}
+		c.syncedThrough = &end
+	}
+	if strings.Join(got, ",") != "01,02,06,07,08,09,10,11,12,18" || !c.syncedThrough.Equal(target) {
+		t.Fatalf("dates %v cursor %v", got, c.syncedThrough)
+	}
+	days, _ := c.syncDays(target, ranges)
+	if len(days) != RefetchDays || !days[0].Equal(day("2026-10-16")) {
+		t.Fatalf("recent refresh %v", days)
 	}
 }

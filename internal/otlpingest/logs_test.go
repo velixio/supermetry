@@ -235,13 +235,17 @@ func TestLogTimestamps(t *testing.T) {
 }
 
 type logSink struct {
-	mu   sync.Mutex
-	got  []obslogs.Record
-	full bool
-	cap  int // accept at most this many per call when > 0
+	onEnqueue func()
+	mu        sync.Mutex
+	got       []obslogs.Record
+	full      bool
+	cap       int // accept at most this many per call when > 0
 }
 
 func (s *logSink) Enqueue(rs []obslogs.Record) int {
+	if s.onEnqueue != nil {
+		s.onEnqueue()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.full {
@@ -623,5 +627,19 @@ func TestLogUserHashOfLongID(t *testing.T) {
 	recs, _, _ := NormaliseLogs(logsReq(nil, rec), SiteContext{ID: 42, HashSecret: logSecret}, testNow)
 	if len(recs) != 1 || !bytes.Equal(recs[0].UserHash, sentryingest.HashUser(logSecret, strings.Repeat("a", 127))) {
 		t.Fatalf("records %+v", recs)
+	}
+}
+
+func TestQueueFullAtMidnight(t *testing.T) {
+	r := newLogRig(t, 1000)
+	*r.now = time.Date(testNow.Year(), testNow.Month(), testNow.Day(), 23, 59, 59, 0, time.UTC)
+	r.sink.full = true
+	r.sink.onEnqueue = func() { *r.now = r.now.Add(time.Second) }
+	if w := r.post(marshalLogs(t, nRecords(100, "full")), ctProto, nil); w.Code != 503 {
+		t.Fatalf("queue full: %d", w.Code)
+	}
+	r.sink.full = false
+	if w := r.post(marshalLogs(t, nRecords(1100, "next")), ctProto, nil); w.Code != 200 || r.sink.count() != 1000 {
+		t.Fatalf("new day: %d, queued %d", w.Code, r.sink.count())
 	}
 }

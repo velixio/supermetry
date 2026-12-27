@@ -1,6 +1,7 @@
 package obsmetrics
 
 import (
+	"crypto/sha256"
 	"math"
 	"regexp"
 	"time"
@@ -81,7 +82,8 @@ func Normalise(rms []*metricspb.ResourceMetrics, siteID int32, now time.Time, st
 		}
 	}
 	for _, rm := range rms {
-		res := resourceAttrs(rm.GetResource().GetAttributes())
+		res, sender := resourceAttrs(rm.GetResource().GetAttributes())
+		first := len(out)
 		for _, sm := range rm.GetScopeMetrics() {
 			for _, m := range sm.GetMetrics() {
 				name := m.GetName()
@@ -143,9 +145,12 @@ func Normalise(rms []*metricspb.ResourceMetrics, siteID int32, now time.Time, st
 				}
 			}
 		}
-	}
-	for i := range out {
-		out[i].Hash = out[i].SeriesKey.Hash()
+		for i := first; i < len(out); i++ {
+			out[i].Hash = out[i].SeriesKey.Hash()
+			if out[i].Cumulative {
+				out[i].sender = sender
+			}
+		}
 	}
 	return out, dropped
 }
@@ -262,9 +267,15 @@ func histogramPoint(siteID int32, mk func(string, []float64, []*commonpb.KeyValu
 	return p, true
 }
 
-func resourceAttrs(kvs []*commonpb.KeyValue) map[string]string {
-	var out map[string]string
+func resourceAttrs(kvs []*commonpb.KeyValue) (out map[string]string, sender []byte) {
 	for _, kv := range kvs {
+		if kv.GetKey() == "service.instance.id" {
+			if id := kv.GetValue().GetStringValue(); id != "" {
+				digest := sha256.Sum256([]byte(id))
+				sender = digest[:]
+			}
+			continue
+		}
 		if _, ok := resourceKeys[kv.GetKey()]; !ok {
 			continue
 		}
@@ -278,7 +289,7 @@ func resourceAttrs(kvs []*commonpb.KeyValue) map[string]string {
 			out[kv.GetKey()] = v
 		}
 	}
-	return out
+	return out, sender
 }
 
 // mergeAttrs applies the shared key rules and caps to point attributes, adds

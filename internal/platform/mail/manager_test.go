@@ -76,6 +76,11 @@ func TestManagerEmptyPasswordKeepsExistingAndClearDropsIt(t *testing.T) {
 	}
 	second := first
 	second.Pass = ""
+	invalid := second
+	invalid.From, invalid.ClearPassword = "invalid", true
+	if err := manager.Save(ctx, invalid); !errors.Is(err, ErrInvalidSettings) {
+		t.Fatalf("invalid sender: %v", err)
+	}
 	second.Port = 2587
 	if err := manager.Save(ctx, second); err != nil {
 		t.Fatal(err)

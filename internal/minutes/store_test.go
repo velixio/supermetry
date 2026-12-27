@@ -26,8 +26,12 @@ func TestStore_RecomputeCountsActivityAndIsIdempotent(t *testing.T) {
 		{siteID: 2, at: start.Add(40 * time.Second), visitorID: 10, kind: 0},
 		{siteID: 1, at: start.Add(time.Minute), visitorID: 10, kind: 0},
 		{siteID: 1, at: start.Add(time.Minute + time.Second), visitorID: 10, kind: 0},
+		{siteID: 1, at: start, visitorID: 40, kind: 1},
 	}
 	insertEvents(t, pool, events...)
+	if _, err := pool.Exec(ctx, `update events set session_id=0 where visitor_id=40`); err != nil {
+		t.Fatal(err)
+	}
 
 	store := NewStore(pool)
 	for run := 0; run < 2; run++ {
@@ -293,5 +297,23 @@ func TestStore_JobKeepsStoredMinutesWhoseRawEventsExpired(t *testing.T) {
 	}
 	if recentRows != 1 {
 		t.Fatalf("recent minute rows = %d, want 1", recentRows)
+	}
+}
+
+func TestRecomputeIgnoresWebVitals(t *testing.T) {
+	pool := newTestStore(t)
+	start := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
+	end := start.Add(time.Minute)
+	ensureEventPartitions(t, pool, start, end)
+	insertEvents(t, pool, testEvent{siteID: 1, at: start, visitorID: 10, kind: 1})
+	if _, err := pool.Exec(t.Context(), `insert into dict(kind,id,value) values(7,45,'Web Vitals'); update events set name_id=45`); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(pool)
+	if err := store.Recompute(t.Context(), start, end); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := store.Minutes(t.Context(), 1, start, end); err != nil || len(rows) != 0 {
+		t.Fatalf("measurement minute: %v, %v", rows, err)
 	}
 }

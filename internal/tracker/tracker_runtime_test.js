@@ -58,6 +58,7 @@ function loadTracker({full = false, dataset = {}, withExtensions = false, prelud
     scriptAttributes.push({name: "data-site", value: "site-1"});
   }
   const currentScript = {
+    nonce: "test", crossOrigin: "anonymous",
     src: "https://analytics.example/js/site-1.js?cache=1",
     dataset: {...(includeSite ? {site: "site-1"} : {}), ...dataset},
     attributes: scriptAttributes,
@@ -67,7 +68,7 @@ function loadTracker({full = false, dataset = {}, withExtensions = false, prelud
     cloneNode() {
       const attributes = this.attributes.map((attribute) => ({...attribute}));
       return {
-        src: this.src,
+        alreadyStarted: true, src: this.src,
         dataset: {...this.dataset},
         attributes,
         hasAttribute(name) {
@@ -113,6 +114,7 @@ function loadTracker({full = false, dataset = {}, withExtensions = false, prelud
     head: {
       appendChild(child) {
         if (injectionError) throw new Error("script injection blocked");
+        if (child.alreadyStarted) return;
         loadedScripts.push(child);
       },
     },
@@ -944,3 +946,44 @@ for (const [name, build] of Object.entries({
     });
   }
 }
+
+if (process.env.MODULE_LOADER) test("generated modules execute with the site settings", () => {
+  const {context, loadedScripts} = loadTracker({full: true, dataset: {api: "/collect"}});
+  vm.runInNewContext(process.env.MODULE_LOADER, context);
+  assert.equal(loadedScripts.length, 1);
+  const [script] = loadedScripts;
+  assert.deepEqual(script.dataset, context.document.currentScript.dataset);
+  assert.equal(script.nonce, "test");
+  assert.equal(script.crossOrigin, "anonymous");
+  assert.equal(String(script.src), "https://analytics.example/js/site-1.js?cache=1&m=v%2Ch");
+});
+
+for (const full of [false, true]) test(`long reads report only on visible activity (full=${full})`, () => {
+  const {context, events, payloads} = loadTracker({full});
+  const minute = 60000;
+  let now = 1100;
+  context.Date.now = () => now;
+  const scroll = events.get("window:scroll");
+  context.scrollY = 500;
+  now += 9 * minute;
+  scroll();
+  now += minute;
+  assert.equal(payloads.length, 1);
+  scroll();
+  scroll();
+  assert.equal(payloads.length, 2);
+  assert.equal(payloads[1].scroll_pct, 100);
+  context.scrollY = 0;
+  now += 11 * minute;
+  scroll();
+  now += 10 * minute;
+  events.get("window:pagehide")();
+  events.get("window:pagehide")();
+  assert.deepEqual(payloads.slice(1).map(p => p.engagement_ms), [10 * minute, 11 * minute, 10 * minute]);
+
+  const idle = loadTracker({full});
+  idle.setNow(31 * minute);
+  idle.context.document.hidden = true;
+  idle.events.get("window:scroll")();
+  assert.equal(idle.payloads.length, 1);
+});

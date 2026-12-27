@@ -341,3 +341,15 @@ func TestGroupsAreStoredInOneOrder(t *testing.T) {
 		t.Errorf("30 rows in one order: %t, %v", sorted, err)
 	}
 }
+
+func TestCopyRollsBackWhenHourCannotBeMarked(t *testing.T) {
+	pool := fixture(t, "UTC")
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `alter table span_hour_state add constraint refuse_dirty check (status <> 'dirty')`); err != nil {
+		t.Fatal(err)
+	}
+	w := newTestWriter(pool, WriterConfig{}, &countStats{}, nil)
+	if err := w.copy(ctx, ctx, []Span{mkSpan(1, testNow.Add(-time.Hour))}); err == nil || count(t, pool) != 0 {
+		t.Fatalf("copy with rejected hour: %v, stored %d spans", err, count(t, pool))
+	}
+}

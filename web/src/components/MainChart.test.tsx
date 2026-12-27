@@ -115,13 +115,36 @@ describe('MainChart', () => {
     useTimeseries.mockImplementation((asked: StatsQuery) => {
       if (asked.dateRange.from !== '2026-10-01') return { isError: true, error: { detail: 'refused', available_from: '2026-09-30' }, isLoading: false }
       const answer = result([{ time: '2026-10-01T00:00:00', visitors: 5 }])
-      return compare === 'previous_period' ? { ...answer, data: { ...answer.data, meta: { ...answer.data.meta, comparison_available_from: '2026-09-30' } } } : answer
+      return asked.compare === compare ? { ...answer, data: { ...answer.data, meta: { ...answer.data.meta, comparison_available_from: '2026-09-30' } } } : answer
     })
     render(<MainChart query={query} metric="visitors" compare={compare} interval="hour" />)
 
     expect(screen.getByRole('table')).toHaveTextContent('5')
     expect(screen.getAllByRole('columnheader')).toHaveLength(2)
     expect(screen.getByText('No comparison: hourly data starts on Sep 30, 2026')).toBeVisible()
+  })
+
+  it('does not let an extra earlier week replace the first comparison', () => {
+    const answer = result([{ time: '2026-10-05', visitors: 5 }, { time: '2026-10-12', visitors: 6 }])
+    useTimeseries.mockReturnValue({ ...answer, data: { ...answer.data, comparison: { rows: [
+      { time: '2026-10-05', visitors: 41 }, { time: '2026-10-12', visitors: 42 }, { time: '2026-10-05', visitors: 43 },
+    ] } } })
+    render(<MainChart query={{ ...query, dateRange: { from: '2026-10-08', to: '2026-10-18' } }} now={new Date('2026-11-01T12:00:00Z')} metric="visitors" interval="week" compare="previous_period" />)
+    const rows = screen.getAllByRole('row')
+    expect(rows[1]).toHaveTextContent('41')
+    expect(rows[2]).toHaveTextContent('42')
+  })
+
+  it('matches previous-year comparisons by bucket label and leaves leap day blank', () => {
+    const dates = ['2024-02-28', '2024-02-29', '2024-03-01', '2024-03-02']
+    const answer = result(dates.map((time) => ({ time, visitors: 4 })))
+    useTimeseries.mockReturnValue({ ...answer, data: { ...answer.data, comparison: { rows: [
+      { time: dates[3], visitors: 12 }, { time: dates[1], visitors: null },
+      { time: dates[0], visitors: 0 }, { time: dates[2], visitors: 11 },
+    ] } } })
+    render(<MainChart query={{ ...query, dateRange: { from: dates[0], to: dates[3] } }} metric="visitors" compare="previous_year" interval="day" />)
+    expect(useTimeseries).toHaveBeenCalledWith(expect.objectContaining({ compare: 'previous_year' }), 'day', true)
+    expect(screen.getAllByRole('row').slice(1).map((row) => row.lastElementChild?.textContent)).toEqual(['0', '–', '11', '12'])
   })
 
   it('picks hourly interval for today and daily for 30d', () => {
@@ -271,6 +294,56 @@ describe('MainChart', () => {
     const rows = await screen.findAllByRole('row')
     expect(rows[1]).toHaveTextContent('Oct 1, 2026')
     expect(rows[2]).toHaveTextContent('Oct 2, 2026')
+  })
+
+  it.each(['week', 'month'] as const)('groups notes in the final %s for pointer and keyboard access', async (interval) => {
+    mockSeries(interval === 'week'
+      ? [['2026-10-19', 5], ['2026-10-26', 7]]
+      : [['2026-09-01', 5], ['2026-10-01', 7]])
+    const edit = vi.fn()
+    const remove = vi.fn()
+    const annotations = ['2026-10-27', '2026-10-30'].map((day, id) => ({
+      day, id, site_id: 7, text: 'Note ' + id, created_at: day + 'T12:00:00Z',
+    }))
+    render(<MainChart
+      query={{ ...query, dateRange: { from: '2026-09-01', to: '2026-10-31' } }}
+      now={new Date('2026-11-01T12:00:00Z')}
+      metric="visitors"
+      interval={interval}
+      compare="off"
+      annotations={annotations}
+      canEditAnnotations
+      onEditAnnotation={edit}
+      onDeleteAnnotation={remove}
+    />)
+    const marker = screen.getByRole('button', { name: /2 annotations on Oct 27, 2026.*Oct 30, 2026/ })
+    expect(marker).toHaveStyle({ left: '100%' })
+    fireEvent.click(marker)
+    expect(screen.getByText('Note 0')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Note 0' }))
+    expect(edit).toHaveBeenCalledWith(annotations[0])
+    const action = screen.getByRole('button', { name: 'Delete Note 1' })
+    action.focus()
+    expect(action).toHaveFocus()
+    fireEvent.click(action)
+    expect(remove).toHaveBeenCalledWith(annotations[1])
+    fireEvent.keyDown(action, { key: 'Escape' })
+    expect(marker).toHaveFocus()
+    expect(marker).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('keeps notes of a month that begins before the range, and of days still to come', () => {
+    mockSeries([['2026-09-15', 5], ['2026-10-01', 7]])
+    render(<MainChart
+      query={{ ...query, dateRange: { from: '2026-09-15', to: '2026-10-31' } }}
+      now={new Date('2026-10-10T12:00:00Z')}
+      metric="visitors"
+      interval="month"
+      compare="off"
+      annotations={['2026-09-20', '2026-10-25'].map((day, id) => ({ day, id, site_id: 7, text: 'Note ' + id, created_at: day + 'T12:00:00Z' }))}
+    />)
+    expect(screen.getByRole('button', { name: /Sep 20, 2026/ })).toHaveStyle({ left: '0%' })
+    expect(screen.getByRole('button', { name: /Oct 25, 2026/ })).toHaveStyle({ left: '100%' })
   })
 
   it('shows annotated days as flags with their texts and editor actions', async () => {

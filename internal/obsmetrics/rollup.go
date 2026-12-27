@@ -23,11 +23,10 @@ const (
 	// RollupEvery is how often the rollup job runs.
 	RollupEvery = 5 * time.Minute
 	// maxDirty bounds the in-memory set of late (site, time) marks; beyond it
-	// the next run recomputes the last 24 hours of every active site.
+	// overflow starts another check of the accepted lateness window.
 	maxDirty = 10_000
-	// lateAfter is how old a written point must be to count as late: the
-	// current and previous local hours are recomputed on every run anyway.
-	lateAfter = 2 * time.Hour
+	// Allow for crossing an hour boundary before the next scheduled run.
+	lateAfter = time.Hour - RollupEvery
 	// dirtyGrain groups late marks; every zone offset is a multiple of it, so
 	// one grain never straddles two local hours.
 	dirtyGrain = 15 * time.Minute
@@ -35,7 +34,8 @@ const (
 	activeWindow = 2*time.Hour + 15*time.Minute
 	// catchUp is the lookback of the first run after a start and of an
 	// overflow.
-	catchUp = 24 * time.Hour
+	catchUp      = 24 * time.Hour
+	recoveryStep = 6 * time.Hour
 
 	rollupLockClass = 0x4d5248 // "MRH"
 )
@@ -113,6 +113,9 @@ type Rollup struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
 
+	runMu                  sync.Mutex
+	recoverFrom, recoverTo time.Time
+
 	mu       sync.Mutex
 	dirty    map[int32]map[time.Time]struct{} // site -> UTC time grain
 	size     int
@@ -128,8 +131,7 @@ func NewRollup(pool *pgxpool.Pool, now func() time.Time) *Rollup {
 	return &Rollup{pool: pool, now: now, dirty: map[int32]map[time.Time]struct{}{}}
 }
 
-// NoteLate is the Writer's OnWritten hook: points older than two hours were
-// written into an hour that may already be rolled up, so it is marked dirty.
+// NoteLate marks points that may fall outside the next run's regular hours.
 func (r *Rollup) NoteLate(batch []Point) {
 	cutoff := r.now().Add(-lateAfter)
 	r.mu.Lock()
@@ -139,24 +141,31 @@ func (r *Rollup) NoteLate(batch []Point) {
 		if !p.TS.Before(cutoff) {
 			continue
 		}
-		grain := p.TS.UTC().Truncate(dirtyGrain)
-		set := r.dirty[p.SiteID]
-		if set == nil {
-			set = map[time.Time]struct{}{}
-			r.dirty[p.SiteID] = set
-		}
-		if _, ok := set[grain]; ok {
-			continue
-		}
-		if r.size >= maxDirty {
-			r.overflow = true
-			r.dirty = map[int32]map[time.Time]struct{}{}
-			r.size = 0
+		if !r.mark(p.SiteID, p.TS.UTC().Truncate(dirtyGrain)) {
 			return
 		}
-		set[grain] = struct{}{}
-		r.size++
 	}
+}
+
+// mark is called with mu held, including when retrying a failed pass.
+func (r *Rollup) mark(site int32, grain time.Time) bool {
+	set := r.dirty[site]
+	if _, ok := set[grain]; ok {
+		return true
+	}
+	if r.size >= maxDirty {
+		r.overflow = true
+		r.dirty = map[int32]map[time.Time]struct{}{}
+		r.size = 0
+		return false
+	}
+	if set == nil {
+		set = map[time.Time]struct{}{}
+		r.dirty[site] = set
+	}
+	set[grain] = struct{}{}
+	r.size++
+	return true
 }
 
 // takeDirty returns and clears the pending marks and the catch-up flag.
@@ -168,10 +177,38 @@ func (r *Rollup) takeDirty() (map[int32]map[time.Time]struct{}, bool) {
 	return d, catch
 }
 
+// missingHours counts append-only points through the (series_id, ts) index.
+// A partial hour left by retention must never replace a larger stored total.
+func (r *Rollup) missingHours(ctx context.Context, siteID int32, loc *time.Location, from, to time.Time) ([]time.Time, error) {
+	var hours, starts, ends []time.Time
+	last := spanrollup.Wall(to.In(loc))
+	for h := spanrollup.Wall(from.In(loc)); !h.After(last); h = h.Add(time.Hour) {
+		b := spanrollup.LocalHourBounds(h, loc)
+		if len(b) == 0 {
+			continue
+		}
+		hours = append(hours, h)
+		starts = append(starts, b[0][0])
+		ends = append(ends, b[len(b)-1][1])
+	}
+	rows, err := r.pool.Query(ctx, `
+select h.hour from unnest($2::timestamp[], $3::timestamptz[], $4::timestamptz[]) h(hour, lo, hi)
+where (select sum((select count(*) from metric_points p
+                   where p.series_id = s.id and p.ts >= h.lo and p.ts < h.hi))
+       from metric_series s where s.site_id = $1) >
+      (select coalesce(sum(samples), 0) from metric_hourly where site_id = $1 and hour = h.hour)
+order by h.hour`,
+		siteID, hours, starts, ends)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[time.Time])
+}
+
 // Job returns the scheduler job "obs-metric-rollup": every run recomputes the
 // current and previous local hour of every app site with recent points, plus
-// the hours of late points, plus the last 24 hours on the first run and after
-// an overflow of the late set.
+// the hours of late points. After startup or overflow it checks the last day
+// first, then older hours in batches, oldest first before raw points expire.
 func (r *Rollup) Job(registry sites.Registry) scheduler.Job {
 	return scheduler.Job{Name: "obs-metric-rollup", Every: RollupEvery, Run: func(ctx context.Context) error {
 		return r.Run(ctx, registry)
@@ -179,39 +216,48 @@ func (r *Rollup) Job(registry sites.Registry) scheduler.Job {
 }
 
 // Run does one pass of the job.
-func (r *Rollup) Run(ctx context.Context, registry sites.Registry) error {
+func (r *Rollup) Run(ctx context.Context, registry sites.Registry) (err error) {
+	r.runMu.Lock()
+	defer r.runMu.Unlock()
 	now := r.now()
 	dirty, catch := r.takeDirty()
-	since := now.Add(-activeWindow)
+	defer func() {
+		if err != nil {
+			r.restore(dirty, catch)
+		}
+	}()
+
+	from, to := r.recoverFrom, r.recoverTo
+	recoveryEnd := now.Add(-catchUp)
 	if catch {
-		since = now.Add(-catchUp - 2*time.Hour)
+		from, to = recoveryEnd, now
+	} else if to.Sub(from) > recoveryStep {
+		to = from.Add(recoveryStep)
 	}
 	active := map[int32]bool{}
-	rows, err := r.pool.Query(ctx, `select distinct site_id from metric_points where ts >= $1`, since)
+	rows, err := r.pool.Query(ctx, `select distinct site_id from metric_points where ts >= $1`, now.Add(-activeWindow))
 	if err != nil {
-		r.restore(dirty)
 		return fmt.Errorf("find active metric sites: %w", err)
 	}
 	for rows.Next() {
 		var id int32
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			r.restore(dirty)
 			return err
 		}
 		active[id] = true
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		r.restore(dirty)
 		return err
 	}
 	var errs []error
+	stopped := false // a failure that is not about the data of one hour
 	for _, s := range registry.All() {
 		if s.Kind != sites.KindApp {
 			continue
 		}
-		if !active[s.ID] && len(dirty[s.ID]) == 0 {
+		if !active[s.ID] && len(dirty[s.ID]) == 0 && !from.Before(to) {
 			continue
 		}
 		loc := s.TZ
@@ -219,12 +265,23 @@ func (r *Rollup) Run(ctx context.Context, registry sites.Registry) error {
 			loc = time.UTC
 		}
 		hours := map[time.Time]struct{}{}
-		cur := spanrollup.Wall(now.In(loc))
-		hours[cur] = struct{}{}
-		hours[cur.Add(-time.Hour)] = struct{}{}
-		if catch && active[s.ID] {
-			for h := cur.Add(-catchUp); h.Before(cur); h = h.Add(time.Hour) {
-				hours[h] = struct{}{}
+		if active[s.ID] {
+			hours[spanrollup.Wall(now.In(loc))] = struct{}{}
+			hours[spanrollup.Wall(now.Add(-time.Hour).In(loc))] = struct{}{}
+		}
+		if from.Before(to) {
+			missing, err := r.missingHours(ctx, s.ID, loc, from, to)
+			if err != nil {
+				return fmt.Errorf("check metric hours: %w", err)
+			}
+			// Bound startup work even if an entire day is missing. The
+			// older-hours sweep will also cover any hours left over.
+			if catch && len(missing) > int(recoveryStep/time.Hour) {
+				missing = missing[:int(recoveryStep/time.Hour)]
+				recoveryEnd = now
+			}
+			for _, h := range missing {
+				hours[spanrollup.Wall(h)] = struct{}{}
 			}
 		}
 		for grain := range dirty[s.ID] {
@@ -243,26 +300,49 @@ func (r *Rollup) Run(ctx context.Context, registry sites.Registry) error {
 				slog.Error("metric rollup", "site", s.ID, "hour", h.Format("2006-01-02T15"), "error", err)
 				errs = append(errs, err)
 				if !rowbatch.Refused(err) { // the data of one hour says nothing about the next
+					stopped = true
 					break
+				}
+				continue
+			}
+			// Only hours that still wait are marked again after an error.
+			for grain := range dirty[s.ID] {
+				if spanrollup.Wall(grain.In(loc)).Equal(h) {
+					delete(dirty[s.ID], grain)
 				}
 			}
 		}
 	}
+	if stopped {
+		return errors.Join(errs...)
+	}
+	// An hour that the database refuses must not hold up the older ones.
+	if catch {
+		// Include the extra day of raw retention for readings accepted
+		// just before a shutdown at the edge of maxAge.
+		r.recoverFrom = now.Add(-maxAge - 24*time.Hour)
+		r.recoverTo = recoveryEnd
+		catch = false
+	} else {
+		r.recoverFrom = to
+	}
 	return errors.Join(errs...)
 }
 
-// restore puts marks back after a failed pass so they are not lost.
-func (r *Rollup) restore(d map[int32]map[time.Time]struct{}) {
+// restore puts marks back after a failed pass so they are not lost. Marks older
+// than the raw points are dropped.
+func (r *Rollup) restore(d map[int32]map[time.Time]struct{}, catch bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.overflow = r.overflow || catch
+	oldest := r.now().Add(-maxAge - 24*time.Hour)
 	for site, set := range d {
 		for g := range set {
-			if r.dirty[site] == nil {
-				r.dirty[site] = map[time.Time]struct{}{}
+			if g.Before(oldest) {
+				continue
 			}
-			if _, ok := r.dirty[site][g]; !ok {
-				r.dirty[site][g] = struct{}{}
-				r.size++
+			if !r.mark(site, g) {
+				return
 			}
 		}
 	}

@@ -45,7 +45,7 @@ class InMemoryQueueStore : QueueStore {
  * by [Json], which escapes every control character, so it never contains a tab or newline.
  * Writes go to a temp file that is renamed over the queue file.
  */
-class FileQueueStore(private val file: File) : QueueStore {
+class FileQueueStore(@get:JvmSynthetic internal val file: File) : QueueStore {
     @Synchronized override fun load(): List<QueuedEvent> {
         if (!file.exists()) return emptyList()
         return try {

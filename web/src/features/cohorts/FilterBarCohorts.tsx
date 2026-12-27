@@ -1,3 +1,8 @@
+import type { ReactNode } from 'react'
+
+import { PageContainer } from '@/components/PageContainer'
+import { PageHeader } from '@/components/PageHeader'
+import { dataErrors } from '@/messages/dataErrors'
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import type { Filter } from '@/lib/search'
 
@@ -6,6 +11,15 @@ import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 export function isCohortFilter(filter: Filter): boolean {
   return filter.dimension === 'cohort'
+}
+
+export function UnsupportedCohortPage({ title, toolbar }: { title: string; toolbar: ReactNode }) {
+  return (
+    <PageContainer>
+      <PageHeader title={title} actions={toolbar} />
+      <section className="rounded-lg bg-card p-5 text-sm" role="status">{dataErrors.cohortFilter.unsupported}</section>
+    </PageContainer>
+  )
 }
 
 // withCohort replaces any cohort filter, so only one audience applies at a time.

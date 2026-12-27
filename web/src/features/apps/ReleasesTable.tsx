@@ -17,23 +17,24 @@ import { AvailableFrom } from './AvailableFrom'
 import { useAppReleases } from './api'
 import { formatRate } from './format'
 import { CutName } from './ReleaseName'
-import { hasAppFilters, type AppSearch } from './search'
+import { appSearchInput, hasAppFilters, type AppSearch } from './search'
 
 export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }: {
   org: string; site: string; siteId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void
 }) {
   const releases = useAppReleases(siteId, search, timezone)
+  const filters = appSearchInput({ ...search, release: undefined })
   const [picked, setPicked] = useState<string[]>([])
   const toggle = (release: string, on: boolean) => setPicked((current) => on ? (current.includes(release) ? current : [...current, release].slice(-2)) : current.filter((item) => item !== release))
   const issuesLink = (release: string, status: 'all' | 'regressed', count: number) => count === 0
     ? <span className="text-muted-foreground">0</span>
-    : <Link className="underline" to="/app/$org/$site/issues" params={{ org, site }} search={{ period: search.period, release, status }}>{fmt.number(count)}</Link>
+    : <Link className="underline" to="/app/$org/$site/issues" params={{ org, site }} search={{ ...filters, release, status }}>{fmt.number(count)}</Link>
   const note = (source: string) => source === 'events' ? <span className="block text-xs font-normal text-muted-foreground">{t.common.eventsNote}</span> : null
   return (
     <PageContainer>
       <PageHeader title={t.table.title} description={t.table.description} actions={<>
         {picked.length === 2
-          ? <Button asChild variant="outline" size="sm"><Link to="/app/$org/$site/releases/compare" params={{ org, site }} search={{ period: search.period, a: picked[0], b: picked[1] }}>{t.table.compareSelected}</Link></Button>
+          ? <Button asChild variant="outline" size="sm"><Link to="/app/$org/$site/releases/compare" params={{ org, site }} search={{ ...filters, a: picked[0], b: picked[1] }}>{t.table.compareSelected}</Link></Button>
           : <Button variant="outline" size="sm" disabled>{t.table.compareSelected}</Button>}
         <AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />
       </>} />
@@ -56,7 +57,7 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
             {releases.data.releases.map((item) => (
               <TableRow key={item.release}>
                 <TableCell><Checkbox aria-label={t.table.compareRelease(item.release)} checked={picked.includes(item.release)} onCheckedChange={(on) => toggle(item.release, on === true)} /></TableCell>
-                <TableCell className="font-medium" title={item.release}><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: item.release }} search={{ period: search.period }}><CutName name={item.release} className="max-w-60" /></Link></TableCell>
+                <TableCell className="font-medium" title={item.release}><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: item.release }} search={filters}><CutName name={item.release} className="max-w-60" /></Link></TableCell>
                 <TableCell>{fmt.date(item.first_seen, timezone)}</TableCell>
                 <TableCell>{fmt.date(item.last_seen, timezone)}</TableCell>
                 <TableCell className="text-end tabular-nums">{formatRate(item.adoption)}</TableCell>

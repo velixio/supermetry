@@ -1,4 +1,4 @@
-import { fmt } from '@/lib/format'
+import { fmt, isRevenueMetric } from '@/lib/format'
 import { en } from '@/messages/en'
 
 type BreakdownRow = Record<string, unknown>
@@ -22,11 +22,12 @@ export function metricIsUndefined(metric: string, row: BreakdownRow): boolean {
   return false
 }
 
-export function formatBreakdownMetric(metric: string, row: BreakdownRow): string {
+export function formatBreakdownMetric(metric: string, row: BreakdownRow, currency?: string): string {
   if (metricIsUndefined(metric, row)) return '—'
   const value = Number(row[metric] ?? 0)
   if (metric === 'time_on_page') return fmt.duration(value)
   if (metric === 'exit_rate') return fmt.percent(value)
+  if (isRevenueMetric(metric)) return fmt.revenue(value, currency)
   return fmt.number(value)
 }
 

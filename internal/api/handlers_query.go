@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -68,6 +69,16 @@ func (h *handlers) queryRequest(w http.ResponseWriter, r *http.Request) {
 	writeQueryResponse(w, r, response, csvFilename(csvSite(r, request.SiteId), "query", from, to))
 }
 
+func (step FunnelStep) ValidateProperties() error {
+	if (step.PropKey == nil) != (step.PropValue == nil) {
+		return &QueryInputError{Detail: "prop_key and prop_value must be provided together"}
+	}
+	if step.PropKey != nil && step.Type != Event {
+		return &QueryInputError{Detail: "property conditions require an event step"}
+	}
+	return nil
+}
+
 func (h *handlers) funnelRequest(w http.ResponseWriter, r *http.Request) {
 	if h.query == nil {
 		writeInternal(w, r, errNotConfigured("query"))
@@ -115,9 +126,16 @@ func writeQueryResponse(w http.ResponseWriter, r *http.Request, response QueryRe
 
 func acceptsCSV(r *http.Request) bool {
 	for _, value := range strings.Split(r.Header.Get("Accept"), ",") {
-		if strings.TrimSpace(strings.SplitN(value, ";", 2)[0]) == "text/csv" {
-			return true
+		media, _, _ := strings.Cut(value, ";")
+		if strings.TrimSpace(media) != "text/csv" {
+			continue
 		}
+		_, params, _ := mime.ParseMediaType(value)
+		switch params["q"] {
+		case "0", "0.", "0.0", "0.00", "0.000":
+			continue
+		}
+		return true
 	}
 	return false
 }

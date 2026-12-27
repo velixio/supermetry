@@ -73,9 +73,16 @@ func TestScheduleStopsWhenTheProjectIsDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := r.svc.RunNow(r.ctx, 1, own.ID); err != nil {
+		t.Fatal(err)
+	}
 	r.exec(t, `update sites set deleted_at=now()`)
 	requests, before := r.s3.Requests, r.row(t, own.ID)
-	r.svc.runSchedule(r.ctx, own.ID) // was due before the delete
+	var version string
+	if err := r.pool.QueryRow(r.ctx, "select xmin::text from export_schedules where id=$1", own.ID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.runSchedule(r.ctx, queuedSchedule{own.ID, version}) // was due before the delete
 	if r.s3.Requests != requests || r.row(t, own.ID) != before {
 		t.Fatalf("%d requests; schedule %s, before %s", r.s3.Requests-requests, r.row(t, own.ID), before)
 	}

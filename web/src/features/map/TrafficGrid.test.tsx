@@ -29,6 +29,22 @@ describe('TrafficGrid', () => {
     }
   })
 
+  it('moves left to later hours and right to earlier hours in Arabic', async () => {
+    await switchLocale('ar')
+    try {
+      render(<TrafficGrid metric="visitors" rows={[{ weekday: 1, hour_of_day: 1, visitors: 2 }]} timezone="UTC" />)
+      const cells = screen.getAllByRole('gridcell').filter((cell) => cell.tagName === 'BUTTON')
+      fireEvent.keyDown(cells[0], { key: 'ArrowLeft' })
+      expect(cells[1]).toHaveFocus()
+      fireEvent.keyDown(cells[1], { key: 'ArrowRight' })
+      expect(cells[0]).toHaveFocus()
+      fireEvent.keyDown(cells[0], { key: 'ArrowRight' })
+      expect(cells[0]).toHaveFocus()
+    } finally {
+      await switchLocale('en')
+    }
+  })
+
   it('renders all cells, readable margins, peak windows, weekday share, a legend, and a portalled tooltip', () => {
     render(<TrafficGrid dateRange={{ from: '2026-09-28', to: '2026-09-30' }} metric="visitors" rows={[
       { weekday: 1, hour_of_day: 13, visitors: 89 },
@@ -149,4 +165,16 @@ describe('TrafficGrid', () => {
     expect(cell).not.toHaveAttribute('aria-selected')
     expect(cell).not.toHaveAttribute('aria-describedby')
   })
+})
+
+it('explains repeated visitors in the hourly sums visually and on daily totals', () => {
+  const rows = [9, 14].map((hour_of_day) => ({ weekday: 1, hour_of_day, visitors: 1 }))
+  const view = render(<TrafficGrid metric="visitors" rows={rows} timezone="UTC" locale="en-GB" />)
+  const explanation = 'Totals add up hourly visitor counts. The same person can count more than once.'
+  expect(screen.getByText(explanation, { selector: '[id]' })).toBeVisible()
+  expect(screen.getByRole('grid')).toHaveAccessibleDescription(/Totals add up hourly visitor counts/)
+  expect(screen.getByRole('gridcell', { name: 'Monday total: 2 visitors' })).toHaveAccessibleDescription(explanation)
+  view.rerender(<TrafficGrid metric="pageviews" rows={rows} timezone="UTC" />)
+  expect(screen.queryByText(explanation)).toBeNull()
+  view.unmount()
 })

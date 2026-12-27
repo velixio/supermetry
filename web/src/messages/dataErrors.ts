@@ -22,6 +22,10 @@ export const dataErrors = {
     needsEvent: 'Revenue can only be filtered by a goal that an event reaches, not by one for a page. Remove the filter to see the numbers.',
     segment: 'Filters by a goal, which this page cannot do',
   },
+  cohortFilter: {
+    unsupported: 'This report cannot filter by cohort. Remove the cohort filter to see the report.',
+    segment: 'This report does not support the cohort filter in this segment.',
+  },
   replay: {
     empty: 'The replay response was empty.',
     invalidEvent: fmt('Invalid replay event on line {line}', (line: number) => ({ line })),

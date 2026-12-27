@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"supermetry/internal/csvsafe"
+	"supermetry/internal/integrations/stripe"
 )
 
 var (
@@ -167,6 +168,8 @@ func writeRevenueCSV(w http.ResponseWriter, report RevenueReport) {
 	if report.Truncated {
 		w.Header().Set("X-Supermetry-Order-Limit", strconv.Itoa(MaxRevenueOrders))
 	}
+	digits := max(2, stripe.CurrencyDecimals(report.Currency))
+	formatMoney := func(value float64) string { return strconv.FormatFloat(value, 'f', digits, 64) }
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{report.Breakdown, "orders", "revenue", "average_order_value", "unique_customers", "repeat_customers", "repeat_rate"})
 	for _, row := range report.Rows {
@@ -177,8 +180,6 @@ func writeRevenueCSV(w http.ResponseWriter, report RevenueReport) {
 	}
 	writer.Flush()
 }
-
-func formatMoney(value float64) string { return strconv.FormatFloat(value, 'f', 2, 64) }
 
 func optionalCount(value *int64) string {
 	if value == nil {

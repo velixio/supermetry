@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
 	"supermetry/internal/httpjson"
+	"supermetry/internal/localday"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/salts"
@@ -88,12 +89,19 @@ func parseStatsDimensions(values []string) ([]string, *Problem) {
 	return dimensions, nil
 }
 
+type calendarSeriesKey struct{}
+
+// CalendarSeries distinguishes calendar-matched time series from whole-range comparisons.
+func CalendarSeries(ctx context.Context) bool {
+	return ctx.Value(calendarSeriesKey{}) == true
+}
+
 func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint string, defaults []Metric, dimensions []string, interval string) {
 	if h.query == nil {
 		writeInternal(w, r, errNotConfigured("query"))
 		return
 	}
-	request, dateRange, all, problem := h.statsQuery(r, defaults, dimensions)
+	request, dateRange, all, problem := h.statsQuery(r, defaults, dimensions, interval != "")
 	if problem != nil {
 		writeProblem(w, *problem)
 		return
@@ -114,6 +122,10 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 		r = r.WithContext(querylimit.Patient(r.Context()))
 	}
+	year := request.Compare != nil && *request.Compare == PreviousYear
+	if year {
+		r = r.WithContext(context.WithValue(r.Context(), calendarSeriesKey{}, true))
+	}
 	var response QueryResponse
 	var err error
 	if interval != "" {
@@ -125,16 +137,22 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 		writeQueryError(w, r, err)
 		return
 	}
-	if interval == "hour" {
-		response = normalizeHourlyTimeseries(response, request.Metrics, dateRange)
-	} else if (interval == "week" || interval == "month") && needsExactBuckets(request.Metrics) {
+	exact := (interval == "week" || interval == "month") && needsExactBuckets(request.Metrics)
+	if year && !exact && response.Comparison != nil {
+		before := response.Comparison
+		response.Comparison = nil
+		alignCalendarDays(before, dateRange, interval)
+		response = normalizeSeries(response, request.Metrics, dateRange, interval)
+		before.Rows = normalizeSeries(QueryResponse{Rows: before.Rows}, request.Metrics, dateRange, interval).Rows
+		response.Comparison = before
+	} else if exact {
 		response, err = exactBucketTimeseries(r, h.query, request, response, dateRange, interval)
 		if err != nil {
 			writeQueryError(w, r, err)
 			return
 		}
 	} else if interval != "" {
-		response = normalizeTimeseries(response, request.Metrics, dateRange, interval)
+		response = normalizeSeries(response, request.Metrics, dateRange, interval)
 	}
 	if interval != "" {
 		now := time.Now
@@ -149,11 +167,79 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 			}
 		}
 		blankFutureBuckets(response.Rows, request.Metrics, interval, now(), location)
+		if year {
+			finishCalendarSeries(&response, request.Metrics, dateRange, interval, wantsCSV(r))
+		}
 	}
 	if all {
 		w.Header().Set("X-Supermetry-Row-Limit", strconv.Itoa(csvMaxRows))
 	}
 	writeQueryResponse(w, r, response, filename)
+}
+
+func normalizeSeries(response QueryResponse, metrics []Metric, dates statsRange, interval string) QueryResponse {
+	if interval == "hour" {
+		return normalizeHourlyTimeseries(response, metrics, dates)
+	}
+	return normalizeTimeseries(response, metrics, dates, interval)
+}
+
+// Move days before grouping so last year's weekdays cannot change this year's week boundaries.
+func alignCalendarDays(comparison *ComparisonResult, dates statsRange, interval string) {
+	key := "time"
+	if interval == "hour" {
+		key = "hour"
+	}
+	rows := comparison.Rows[:0]
+	for _, row := range comparison.Rows {
+		label, _ := row[key].(string)
+		if label == "" {
+			label, _ = row["time"].(string)
+		}
+		if len(label) < 10 {
+			continue
+		}
+		day, err := time.Parse(time.DateOnly, label[:10])
+		if err != nil || day.Month() == time.February && day.Day() == 29 {
+			continue
+		}
+		day = day.AddDate(1, 0, 0)
+		if day.Before(dates.from) || day.After(dates.to) {
+			continue
+		}
+		row[key] = day.Format(time.DateOnly) + label[10:]
+		rows = append(rows, row)
+	}
+	comparison.Rows = rows
+}
+
+func finishCalendarSeries(response *QueryResponse, metrics []Metric, dates statsRange, interval string, csv bool) {
+	if csv {
+		for _, metric := range metrics {
+			response.Columns = append(response.Columns, "previous_year_"+string(metric))
+		}
+	}
+	if response.Comparison == nil {
+		return
+	}
+	// A partial week or month can consist solely of February 29.
+	matched := make(map[string]bool)
+	for day := dates.from; !day.After(dates.to); day = day.AddDate(0, 0, 1) {
+		if day.Month() != time.February || day.Day() != 29 {
+			matched[bucketLabel(day, interval)] = true
+		}
+	}
+	for i, before := range response.Comparison.Rows {
+		label := before["time"].(string)
+		for _, metric := range metrics {
+			if !matched[label[:10]] {
+				before[string(metric)] = nil
+			}
+			if csv {
+				response.Rows[i]["previous_year_"+string(metric)] = before[string(metric)]
+			}
+		}
+	}
 }
 
 func needsExactBuckets(metrics []Metric) bool {
@@ -167,7 +253,13 @@ func needsExactBuckets(metrics []Metric) bool {
 }
 
 func exactBucketTimeseries(r *http.Request, service queryService, request QueryRequest, response QueryResponse, dateRange statsRange, interval string) (QueryResponse, error) {
-	rows, err := queryMetricBuckets(r, service, request, dateRange, interval)
+	if CalendarSeries(r.Context()) && response.Comparison != nil {
+		response.Comparison.Rows = nil
+		rows, err := queryMetricBuckets(r, service, request, dateRange, interval, response.Comparison)
+		response.Rows = rows
+		return response, err
+	}
+	rows, err := queryMetricBuckets(r, service, request, dateRange, interval, nil)
 	if err != nil {
 		return QueryResponse{}, err
 	}
@@ -177,7 +269,7 @@ func exactBucketTimeseries(r *http.Request, service queryService, request QueryR
 			from: response.Comparison.DateRange.From.Time,
 			to:   response.Comparison.DateRange.To.Time,
 		}
-		comparisonRows, queryErr := queryMetricBuckets(r, service, request, comparisonRange, interval)
+		comparisonRows, queryErr := queryMetricBuckets(r, service, request, comparisonRange, interval, nil)
 		if queryErr != nil {
 			return QueryResponse{}, queryErr
 		}
@@ -191,11 +283,13 @@ func exactBucketTimeseries(r *http.Request, service queryService, request QueryR
 	return response, nil
 }
 
-func queryMetricBuckets(r *http.Request, service queryService, request QueryRequest, dateRange statsRange, interval string) ([]map[string]any, error) {
+func queryMetricBuckets(r *http.Request, service queryService, request QueryRequest, dateRange statsRange, interval string, calendar *ComparisonResult) ([]map[string]any, error) {
 	emptyDimensions := []string{}
 	request.Dimensions = &emptyDimensions
 	request.Period = nil
-	request.Compare = nil
+	if calendar == nil {
+		request.Compare = nil
+	}
 	request.Cursor = nil
 	request.Limit = nil
 	rows := make([]map[string]any, 0)
@@ -222,6 +316,15 @@ func queryMetricBuckets(r *http.Request, service queryService, request QueryRequ
 			row[string(metric)] = result.Totals[string(metric)]
 		}
 		rows = append(rows, row)
+		if calendar != nil {
+			before := map[string]any{"time": row["time"]}
+			for _, metric := range request.Metrics {
+				if result.Comparison != nil {
+					before[string(metric)] = result.Comparison.Totals[string(metric)]
+				}
+			}
+			calendar.Rows = append(calendar.Rows, before)
+		}
 	}
 	return rows, nil
 }
@@ -258,7 +361,7 @@ func queryAllPages(r *http.Request, service queryService, request QueryRequest) 
 	return combined, nil
 }
 
-func (h *handlers) statsQuery(r *http.Request, defaults []Metric, dimensions []string) (QueryRequest, statsRange, bool, *Problem) {
+func (h *handlers) statsQuery(r *http.Request, defaults []Metric, dimensions []string, series bool) (QueryRequest, statsRange, bool, *Problem) {
 	if problem := validateFormat(r); problem != nil {
 		return QueryRequest{}, statsRange{}, false, problem
 	}
@@ -302,8 +405,12 @@ func (h *handlers) statsQuery(r *http.Request, defaults []Metric, dimensions []s
 	}
 	if raw := r.URL.Query().Get("compare"); raw != "" {
 		comparison := QueryRequestCompare(raw)
-		if comparison != PreviousPeriod {
-			problem := badRequest("compare must be previous_period")
+		if comparison != PreviousPeriod && !(series && comparison == PreviousYear) {
+			detail := "compare must be previous_period"
+			if series {
+				detail += " or previous_year"
+			}
+			problem := badRequest(detail)
 			return QueryRequest{}, statsRange{}, false, &problem
 		}
 		request.Compare = &comparison
@@ -384,13 +491,13 @@ func (h *handlers) parseStatsRange(r *http.Request, siteID int32, request *Query
 	case "last_month":
 		enginePeriod = LastMonth
 		thisMonth := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-		from = thisMonth.AddDate(0, -1, 0)
+		from = localday.MonthsBack(thisMonth, 1)
 		today = thisMonth.AddDate(0, 0, -1)
 	case "6mo":
-		from = today.AddDate(0, -6, 1)
+		from = localday.MonthsBack(today, 6).AddDate(0, 0, 1)
 		request.DateRange = &DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: today}}
 	case "12mo":
-		from = today.AddDate(-1, 0, 1)
+		from = localday.MonthsBack(today, 12).AddDate(0, 0, 1)
 	case "year":
 		from = time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	case "all":
@@ -626,8 +733,10 @@ func queryRangeLabels(r *http.Request, request QueryRequest, now time.Time) (str
 		from = today.AddDate(0, 0, -29)
 	case "month":
 		from = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	case "6mo":
+		from = localday.MonthsBack(today, 6).AddDate(0, 0, 1)
 	case "12mo":
-		from = today.AddDate(-1, 0, 1)
+		from = localday.MonthsBack(today, 12).AddDate(0, 0, 1)
 	case "year":
 		from = time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	default:

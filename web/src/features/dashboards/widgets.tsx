@@ -3,9 +3,10 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { BreakdownCard } from '@/components/BreakdownCard'
 import { ErrorState } from '@/components/ErrorState'
 import { MainChart } from '@/components/MainChart'
-import { isRevenueMetric, StatsStrip } from '@/components/StatsStrip'
+import { StatsStrip } from '@/components/StatsStrip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { isCohortFilter } from '@/features/cohorts/FilterBarCohorts'
 import { FunnelChart } from '@/features/funnels/FunnelChart'
 import { useFunnelResult, useFunnels } from '@/features/funnels/api'
 import { useGoals } from '@/features/goals/api'
@@ -15,14 +16,15 @@ import { WhereCard } from '@/features/map/WhereCard'
 import { RetentionHeatmap } from '@/features/retention/RetentionHeatmap'
 import { useRetentionReport } from '@/features/retention/api'
 import { useVitals, type VitalMetricName } from '@/features/vitals/api'
-import { fmt } from '@/lib/format'
+import { fmt, isRevenueMetric } from '@/lib/format'
 import type { Compare, Filter } from '@/lib/search'
 import { useStats, type StatsQuery } from '@/lib/stats'
 import { isAnonymousDimensionAllowed } from '@/lib/tracking-policy'
+import { isNonPageMetric } from '@/lib/chart'
+import { dataErrors } from '@/messages/dataErrors'
 import { en } from '@/messages/en'
 
 import type { DashboardWidget } from './api'
-import { isKpiMetric } from './layout'
 import { mainIntegrations } from '@/messages/mainIntegrations'
 import { pagesReportMisc } from '@/messages/pagesReportMisc'
 import { pagesReportVitals } from '@/messages/pagesReportVitals'
@@ -108,7 +110,7 @@ export function WidgetBody(props: WidgetContext) {
   switch (widget.kind) {
     case 'kpi_strip': {
       const metrics = config.metrics ?? []
-      const shown = metrics.filter(isKpiMetric)
+      const shown = metrics.filter(isNonPageMetric)
       // Revenue has a query of its own: it fails without a currency, and the other figures must not fail with it.
       const revenue = shown.filter(isRevenueMetric)
       const traffic = shown.filter((metric) => !isRevenueMetric(metric))
@@ -127,7 +129,9 @@ export function WidgetBody(props: WidgetContext) {
       return (
         <div className="flex flex-col gap-2">
           <h2 className="sr-only">{title}</h2>
-          <MainChart query={query} metric={config.metric ?? 'visitors'} compare={compare} />
+          {config.metric && !isNonPageMetric(config.metric)
+            ? <Message>{t.seriesPageMetrics}</Message>
+            : <MainChart query={query} revenueCurrency={props.revenueCurrency} metric={config.metric ?? 'visitors'} compare={compare} />}
         </div>
       )
     case 'breakdown': {
@@ -137,6 +141,9 @@ export function WidgetBody(props: WidgetContext) {
       return (
         <BreakdownCard
           title={title}
+          limit={config.limit}
+          visibleMetrics={metrics}
+          revenueCurrency={props.revenueCurrency}
           query={query}
           tabs={[{ key: dimension, label: title, dimension, metric: metrics[0], metrics }]}
           onFilter={props.onFilter}
@@ -153,7 +160,11 @@ export function WidgetBody(props: WidgetContext) {
     case 'funnel':
       return anonymous ? <Restricted title={title} /> : <FunnelWidget title={title} query={query} funnelId={config.funnel_id} />
     case 'retention':
-      return anonymous ? <Restricted title={title} /> : <RetentionWidget title={title} query={query} />
+      if (anonymous) return <Restricted title={title} />
+      if (query.filters.some(isCohortFilter)) {
+        return <WidgetCard title={title}><p className="text-sm" role="status">{dataErrors.cohortFilter.unsupported}</p></WidgetCard>
+      }
+      return <RetentionWidget title={title} query={query} />
     case 'web_vitals':
       return <VitalsWidget title={title} query={query} />
     case 'obs_metric':

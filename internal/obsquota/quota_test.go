@@ -45,8 +45,7 @@ func TestTakeGrantsUpToLimit(t *testing.T) {
 func TestReleaseReturnsUnits(t *testing.T) {
 	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 	tr := obsquota.New(nil, clock(&now))
-	tr.Take(1, obsquota.ClassLogs, 800, 1000)
-	tr.Release(1, obsquota.ClassLogs, 800)
+	tr.Reserve(1, obsquota.ClassLogs, 800, 1000).Release(800)
 	if g := tr.Take(1, obsquota.ClassLogs, 1000, 1000); g != 1000 {
 		t.Fatalf("grant after release = %d, want 1000", g)
 	}
@@ -133,5 +132,20 @@ select n,1,'appquota'||lpad(n::text,4,'0'),'App','UTC',30,'app' from generate_se
 	var sorted bool
 	if err := pool.QueryRow(t.Context(), `select count(*)=30 and array_agg(row(site_id) order by ctid)=array_agg(row(site_id) order by site_id) from obs_ingest_daily`).Scan(&sorted); err != nil || !sorted {
 		t.Errorf("30 rows in one order: %t, %v", sorted, err)
+	}
+}
+
+func TestReleaseAcrossMidnight(t *testing.T) {
+	now := time.Date(2026, 1, 1, 23, 59, 59, 0, time.UTC)
+	tr := obsquota.New(nil, func() time.Time { return now })
+	r := tr.Reserve(1, obsquota.ClassLogs, 100, 1000)
+	now = now.Add(time.Second)
+	r.Release(100)
+	if got := tr.Take(1, obsquota.ClassLogs, 1100, 1000); got != 1000 {
+		t.Fatalf("new day granted %d", got)
+	}
+	now = now.Add(-time.Second)
+	if got := tr.Used(1, obsquota.ClassLogs); got != 0 {
+		t.Fatalf("old day used %d", got)
 	}
 }

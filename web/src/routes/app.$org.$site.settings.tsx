@@ -10,12 +10,13 @@ export const Route = createFileRoute('/app/$org/$site/settings')({ component: Si
 function SiteSettingsLayout() {
   const { org, site } = Route.useParams()
   const siteContext = useSite(org, site)
-  const replay = useReplayAvailability(siteContext.site?.id)
+  const visible = siteContext.membership?.replay_visible !== false
+  const replay = useReplayAvailability(visible ? siteContext.site?.id : undefined)
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const current = pathname.split('/').filter(Boolean).at(-1) ?? 'general'
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <SiteSettingsTabs org={org} site={site} current={current} showReplay={replay.isSuccess} kind={siteContext.site?.kind} trackingRestricted={isAnonymousTracking(siteContext.site)} />
+      <SiteSettingsTabs org={org} site={site} current={current} showReplay={visible && replay.isSuccess} kind={siteContext.site?.kind} trackingRestricted={isAnonymousTracking(siteContext.site)} />
       <Outlet />
     </div>
   )

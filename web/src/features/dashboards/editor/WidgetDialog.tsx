@@ -11,11 +11,11 @@ import { useObsMetrics } from '@/features/obs/metrics/api'
 import { aggsByKind, intervals, type Agg, type Interval, type ObsMetricWidgetQuery } from '@/features/obs/metrics/metricQuery'
 import { dashboardView } from '@/messages/dashboardView'
 import { dashEdit } from '@/messages/dashEdit'
+import { isNonPageMetric } from '@/lib/chart'
 import { en } from '@/messages/en'
 import { obsMetrics } from '@/messages/obsMetrics'
 
 import type { DashboardWidget } from '../api'
-import { isKpiMetric } from '../layout'
 import {
   allMetrics, defaultConfig, defaultSize, dimensions, kindRules, kindsFor, periods, trafficMetrics, validateDraft,
   type Kind, type Metric,
@@ -68,7 +68,8 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
   const rule = kindRules[draft.kind]
   const config = draft.config ?? {}
   const kpi = draft.kind === 'kpi_strip'
-  const hasPageMetrics = kpi && config.metrics?.some((metric) => !isKpiMetric(metric))
+  const unsupported = rule.metric === 'series' && config.metric !== undefined && !isNonPageMetric(config.metric)
+  const hasPageMetrics = kpi && config.metrics?.some((metric) => !isNonPageMetric(metric))
   const setConfig = (patch: NonNullable<DashboardWidget['config']>) => setDraft({ ...draft, config: { ...config, ...patch } })
   const dimensionChoice = config.dimension?.startsWith('prop:') ? property : (config.dimension ?? 'page')
 
@@ -79,6 +80,7 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (unsupported) return
     const trimmed = draft.title?.trim()
     const candidate: DashboardWidget = { ...draft, title: trimmed ? trimmed : undefined }
     if (!candidate.title) delete candidate.title
@@ -95,7 +97,7 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
     onSubmit(candidate)
   }
 
-  const metricList = rule.metric === 'traffic' ? trafficMetrics : allMetrics
+  const metricList = rule.metric === 'traffic' ? trafficMetrics : allMetrics.filter(isNonPageMetric)
   const toggleMetric = (metric: Metric, on: boolean) => {
     const current = config.metrics ?? []
     setConfig({ metrics: on ? [...current, metric] : current.filter((item) => item !== metric) })
@@ -123,9 +125,10 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
               onChange={(value) => setDraft({ ...draft, period: value === inherit ? undefined : (value as DashboardWidget['period']) })}
               options={[{ value: inherit, label: t.periodInherit }, ...periods.map((period) => ({ value: period, label: en.dashboard.periods[period] }))]} />
 
+            {unsupported ? <FieldDescription role="alert">{en.dashView.seriesPageMetrics}</FieldDescription> : null}
             {rule.metric ? (
-              <Pick id="widget-metric" label={t.metricLabel} value={config.metric ?? 'visitors'} onChange={(value) => setConfig({ metric: value as Metric })}
-                options={metricList.map((metric) => ({ value: metric, label: humanize(metric) }))} />
+              <Pick id="widget-metric" label={t.metricLabel} value={unsupported ? '' : config.metric ?? 'visitors'} onChange={(value) => setConfig({ metric: value as Metric })}
+                options={metricList.map((metric) => ({ value: metric, label: dashboardView.kpi.labels[metric] }))} />
             ) : null}
 
             {rule.metrics ? (
@@ -135,7 +138,7 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
                 <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                   {allMetrics.map((metric) => {
                     const checked = config.metrics?.includes(metric) ?? false
-                    if (kpi && !checked && !isKpiMetric(metric)) return null
+                    if (kpi && !checked && !isNonPageMetric(metric)) return null
                     const full = !checked && (config.metrics?.length ?? 0) >= rule.metrics![1]
                     return (
                       <Field className="max-sm:min-h-11" key={metric} orientation="horizontal">
@@ -198,7 +201,7 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
           ) : null}
           <DialogFooter className="gap-2">
             <Button className="max-sm:min-h-11" type="button" variant="outline" onClick={onClose}>{t.cancel}</Button>
-            <Button className="max-sm:min-h-11" type="submit">{mode === 'add' ? t.addConfirm : t.apply}</Button>
+            <Button className="max-sm:min-h-11" type="submit" disabled={unsupported}>{mode === 'add' ? t.addConfirm : t.apply}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

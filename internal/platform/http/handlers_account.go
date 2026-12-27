@@ -63,8 +63,18 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 		serviceError(w, err)
 		return
 	}
+	replayVisible := true
+	if h.deps.Admin != nil {
+		settings, err := h.deps.Admin.EffectiveSettings(r.Context(), h.deps.Signup)
+		if err != nil {
+			serviceError(w, err)
+			return
+		}
+		replayVisible = settings.ReplayVisible
+	}
 	type membershipResponse struct {
-		Org struct {
+		ReplayVisible bool `json:"replay_visible"`
+		Org           struct {
 			ID   int64  `json:"id"`
 			Name string `json:"name"`
 			Slug string `json:"slug"`
@@ -85,7 +95,7 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 			serviceError(w, err)
 			return
 		}
-		item := membershipResponse{Role: membership.Role, SiteIDs: membership.SiteIDs, Sites: sites,
+		item := membershipResponse{ReplayVisible: replayVisible, Role: membership.Role, SiteIDs: membership.SiteIDs, Sites: sites,
 			Capabilities: membership.Capabilities, BillingAdmin: membership.BillingAdmin,
 			EffectiveCapabilities: authz.EffectiveCapabilities(authz.Principal{UserID: membership.UserID, OrgID: membership.OrgID, Role: membership.Role, SiteIDs: membership.SiteIDs, Capabilities: membership.Capabilities, BillingAdmin: membership.BillingAdmin}),
 		}

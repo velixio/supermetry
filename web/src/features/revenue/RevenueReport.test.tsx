@@ -38,6 +38,23 @@ describe('RevenueReport', () => {
   })
   afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+  it('leaves leap day unmatched and keeps March revenue on March 1', () => {
+    useStats.mockImplementation(({ dimensions }) => {
+      const data = response(dimensions?.[0])
+      if (dimensions?.[0] !== 'time') return { data }
+      return { data: { ...data, rows: [{ time: '2024-03-01', total_revenue: 3 }], comparison: {
+        date_range: { from: '2023-02-28', to: '2023-03-01' },
+        rows: [{ time: '2023-03-01', total_revenue: 17 }],
+        totals: { total_revenue: 17 },
+      } } }
+    })
+    render(<RevenueReport {...base} compare="previous_year" dateRange={{ from: '2024-02-28', to: '2024-03-01' }} />)
+    const table = screen.getByRole('table', { name: 'Revenue over time' })
+    expect(table).toHaveTextContent('Feb 28, 2024$0.00$0.00')
+    expect(table).toHaveTextContent('Feb 29, 2024$0.00—')
+    expect(table).toHaveTextContent('Mar 1, 2024$3.00$17.00')
+  })
+
   it('sends the active filters to the breakdown, customers and CSV', async () => {
     const requests: URL[] = []
     vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
@@ -80,6 +97,14 @@ describe('RevenueReport', () => {
         dimensions: [dimension], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10,
       }))
     }
+  })
+
+  it.each([['KWD', 'KWD 1.234'], ['JPY', '¥1']])('uses %s precision for totals', (currency, expected) => {
+    const data = response()
+    data.totals.total_revenue = 1.234
+    useStats.mockReturnValue({ data })
+    render(<RevenueReport {...base} currency={currency} />)
+    expect(screen.getByText(expected)).toBeVisible()
   })
 
   it('formats currency, comparisons, trend, and breakdown values', () => {

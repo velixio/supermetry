@@ -106,7 +106,7 @@ func readRestorePlan(ctx context.Context, rt backupRuntime, pgRestore, dumpName,
 			return err
 		}
 		if err := cmd.Start(); err != nil {
-			return postgresClientError("pg_restore", err, stderr.String())
+			return postgresClientError("pg_restore", err, stderr.String(), pgEnv)
 		}
 		output := &endedReader{Reader: stdout}
 		readErr := read(output)
@@ -118,10 +118,10 @@ func readRestorePlan(ctx context.Context, rt backupRuntime, pgRestore, dumpName,
 			// Ended by a signal from outside: what has arrived may end in the
 			// middle of a command. Without an end, readErr came first, and this
 			// program ended pg_restore.
-			return fmt.Errorf("%w (%w)", readErr, postgresClientError("pg_restore", waitErr, stderr.String()))
+			return fmt.Errorf("%w (%w)", readErr, postgresClientError("pg_restore", waitErr, stderr.String(), pgEnv))
 		}
 		if waitErr != nil && (readErr == nil || errors.Is(readErr, io.ErrUnexpectedEOF)) {
-			return postgresClientError("pg_restore", waitErr, stderr.String())
+			return postgresClientError("pg_restore", waitErr, stderr.String(), pgEnv)
 		}
 		return readErr
 	}

@@ -6,8 +6,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { StatsQuery } from '@/lib/stats'
 import { WidgetBody, type WidgetContext } from './widgets'
 
-const { useStats } = vi.hoisted(() => ({ useStats: vi.fn() }))
-vi.mock('@/lib/stats', () => ({ useStats }))
+const { useStats, useTimeseries, useRetentionReport } = vi.hoisted(() => ({
+  useStats: vi.fn(), useTimeseries: vi.fn(), useRetentionReport: vi.fn(),
+}))
+vi.mock('@/features/retention/api', () => ({ useRetentionReport }))
+vi.mock('@/lib/stats', () => ({ useStats, useTimeseries }))
+vi.mock('@/features/goals/api', () => ({ useGoals: () => ({}) }))
 vi.mock('@/features/funnels/api', () => ({
   useFunnels: () => ({ data: [{ id: 1, steps: [{ value: '/' }, { value: '/buy' }] }] }),
   useFunnelResult: () => ({ data: { count_by: 'sessions', steps: [{ step: 1, count: 12 }, { step: 2, count: 6 }] } }),
@@ -68,4 +72,56 @@ it('keeps traffic figures when revenue cannot be shown', () => {
   useStats.mockClear()
   view.rerender(<WidgetBody {...props} revenueCurrency="USD" query={{ ...props.query, dateRange: { from: '2026-01-01', to: today } }} widget={{ ...props.widget, kind: 'kpi_strip', config: { metrics: ['visitors', 'total_revenue'] } }} />)
   for (const [request] of useStats.mock.calls) if (request.compareUntilNow) expect(request.metrics).toEqual(['visitors'])
+})
+
+it.each(['exit_rate', 'time_on_page'] as const)('explains a saved %s instead of showing visitors', (metric) => {
+  render(<WidgetBody {...props} widget={{ ...props.widget, kind: 'time_series', config: { metric } }} />)
+  expect(screen.getByText(/Time series cannot show exit rate or time on page/)).toBeVisible()
+  expect(screen.queryByRole('img')).toBeNull()
+})
+
+it('uses the saved limit and shows both metrics in a country breakdown', () => {
+  useStats.mockReturnValue({ data: { rows: [{ country: 'DE', visitors: 7, pageviews: 19 }] } })
+  render(<WidgetBody {...props} widget={{ ...props.widget, kind: 'breakdown', config: { dimension: 'country', metrics: ['visitors', 'pageviews'], limit: 3 } }} />)
+  expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ limit: 3, metrics: ['visitors', 'pageviews'] }))
+  expect(screen.getByRole('columnheader', { name: 'Pageviews' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: '7' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: '19' })).toBeVisible()
+})
+
+it('requests pageviews for exit rates without showing an extra column', () => {
+  useStats.mockReturnValue({ data: { rows: [{ page: '/', visitors: 1, pageviews: 2, exit_rate: 50 }] } })
+  render(<WidgetBody {...props} widget={{ ...props.widget, kind: 'breakdown', config: { dimension: 'page', metrics: ['visitors', 'exit_rate'] } }} />)
+  expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ metrics: ['visitors', 'exit_rate', 'pageviews'] }))
+  expect(screen.getByRole('cell', { name: '50%' })).toBeVisible()
+  expect(screen.queryByRole('columnheader', { name: 'Pageviews' })).toBeNull()
+})
+
+it('formats exit rate when it is the only selected metric', () => {
+  useStats.mockReturnValue({ data: { rows: [{ page: '/', pageviews: 2, exit_rate: 50 }] } })
+  render(<WidgetBody {...props} widget={{ ...props.widget, kind: 'breakdown', config: { dimension: 'page', metrics: ['exit_rate'] } }} />)
+  expect(screen.getByText('50%')).toBeVisible()
+})
+
+it('blocks retention queries until the cohort filter is removed', () => {
+  useRetentionReport.mockReturnValue({ isPending: true })
+  const widget = { ...props.widget, kind: 'retention' as const }
+  const view = render(<WidgetBody {...props} widget={widget} query={{ ...props.query, filters: [{ dimension: 'cohort', operator: 'is', values: ['2'] }] }} />)
+  expect(useRetentionReport).not.toHaveBeenCalled()
+  expect(screen.getByRole('status')).toHaveTextContent('This report cannot filter by cohort.')
+  view.rerender(<WidgetBody {...props} widget={widget} />)
+  expect(useRetentionReport).toHaveBeenCalled()
+})
+
+it('keeps currency precision in the chart table and both breakdown layouts', () => {
+  const row = { time: '2026-01-01', country: 'DE', total_revenue: 1.234, average_revenue: 1.234 }
+  useTimeseries.mockReturnValue({ data: { rows: [row], totals: row, meta: {} } })
+  useStats.mockReturnValue({ data: { rows: [row] } })
+  const view = render(<WidgetBody {...props} revenueCurrency="KWD" widget={{ ...props.widget, kind: 'time_series', config: { metric: 'total_revenue' } }} />)
+  expect(screen.getByRole('cell', { name: 'KWD\u00a01.234' })).toBeInTheDocument()
+  const breakdown = (metrics: StatsQuery['metrics']) => <WidgetBody {...props} revenueCurrency="KWD" widget={{ ...props.widget, kind: 'breakdown', config: { dimension: 'country', metrics } }} />
+  view.rerender(breakdown(['visitors', 'average_revenue']))
+  expect(screen.getByRole('cell', { name: 'KWD\u00a01.234' })).toBeVisible()
+  view.rerender(breakdown(['total_revenue']))
+  expect(screen.getByText('KWD 1.234')).toBeVisible()
 })

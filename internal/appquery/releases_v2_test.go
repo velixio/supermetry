@@ -215,3 +215,70 @@ func TestBuildsWithOneCutName(t *testing.T) {
 		t.Errorf("next release = %+v, %v", next, err)
 	}
 }
+
+func TestOverviewLifecycleRates(t *testing.T) {
+	e, f := v2Env(t)
+	ctx := context.Background()
+	day := d("2026-11-15")
+	if _, err := f.Pool.Exec(ctx, `insert into app_sessions(site_id,started,session_hash,install_hash,release,environment,platform,status,updated_at)
+values(8,$1,$2,$3,'3.0','production','ios','crashed',$1)`, day.Add(time.Hour), appfixture.Hash("session"), appfixture.Hash("install")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,session_hash,install_hash,release,environment,platform)
+values(8,$1,$1,'init','session',$2,$3,'3.0','production','ios')`, day.Add(time.Hour), appfixture.Hash("session"), appfixture.Hash("install")); err != nil {
+		t.Fatal(err)
+	}
+	if err := approllup.RecomputeDay(ctx, f.Pool, 8, day); err != nil {
+		t.Fatal(err)
+	}
+	for _, env := range []string{"", "production"} {
+		for _, tc := range []struct {
+			release         string
+			sessions, users float64
+		}{
+			{"3.0", 0, 0}, {"1.0.0", 0.875, 0.75}, {"2.0.0", 1, 1},
+		} {
+			filter := appquery.Filter{From: day, To: day, Environment: env, Release: tc.release}
+			ov, err := e.q.Overview(ctx, e.scope, filter)
+			if err != nil || len(ov.Series) != 1 {
+				t.Fatalf("overview %+v: %v", ov, err)
+			}
+			rows, err := e.q.PlatformBreakdown(ctx, e.scope, filter)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("platforms %+v: %v", rows, err)
+			}
+			for _, v := range []*float64{ov.CrashFreeUsers, ov.Series[0].CrashFreeUsers, rows[0].CrashFreeUsers} {
+				near(t, "users", v, tc.users)
+			}
+			for _, v := range []*float64{ov.CrashFreeSessions, ov.Series[0].CrashFreeSessions, rows[0].CrashFreeSessions} {
+				near(t, "sessions", v, tc.sessions)
+			}
+		}
+	}
+}
+
+func TestEnvironmentSeriesFallsBackToPingsPerDay(t *testing.T) {
+	e := setup(t)
+	// The fixture has three sessions on the 14th, two with crashes.
+	insertSession(t, e, "fourth", "1.9.0", "", appfixture.Hash("fourth"), 1)
+	filter := appquery.Filter{From: d("2026-11-14"), To: d("2026-11-15"), Environment: "production"}
+	overview := func() appquery.Overview {
+		t.Helper()
+		ov, err := e.q.Overview(t.Context(), e.scope, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ov.Series) != 2 {
+			t.Fatalf("daily series = %+v", ov.Series)
+		}
+		return ov
+	}
+	legacy := overview()
+	near(t, "legacy day", legacy.Series[0].CrashFreeSessions, 0.5)
+	near(t, "second legacy day", legacy.Series[1].CrashFreeSessions, 1)
+
+	seedDaily(t, e.f, "2026-11-15", "1.10.0", 8, 1, 0, 0, 0)
+	mixed := overview()
+	near(t, "legacy day in mixed range", mixed.Series[0].CrashFreeSessions, 0.5)
+	near(t, "lifecycle day", mixed.Series[1].CrashFreeSessions, 0.875)
+}

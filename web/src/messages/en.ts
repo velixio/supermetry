@@ -401,6 +401,7 @@ export const en = {
     goalRate: 'Rate',
     funnel: 'Funnel',
     funnelMissing: 'Funnel deleted or unavailable.',
+    seriesPageMetrics: 'Time series cannot show exit rate or time on page. Edit the widget to choose another metric.',
     kpiPageMetrics: 'KPI strips cannot show exit rate or time on page.',
     funnelFilters: 'Filters do not apply to this funnel.',
     funnelShort: 'This funnel needs at least two steps.',

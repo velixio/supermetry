@@ -11,7 +11,8 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Site } from '@/lib/me'
-import { resolveRange, type Period } from '@/lib/search'
+import type { Period } from '@/lib/search'
+import { useProjectRange } from '@/lib/useProjectRange'
 import { en } from '@/messages/en'
 import { pagesSitePixels } from '@/messages/pagesSitePixels'
 
@@ -60,7 +61,7 @@ export function PixelDashboard({ site, homepage }: { site: Site; homepage: strin
   const [pixel, setPixel] = useState(0)
   const [period, setPeriod] = useState<Period>('30d')
   const [granularity, setGranularity] = useState<Granularity>('day')
-  const range = useMemo(() => resolveRange(period, site.timezone ?? 'UTC', new Date()), [period, site.timezone])
+  const range = useProjectRange(period, site.timezone ?? 'UTC')
   const pixels = usePixels(site.id)
   const stats = usePixelStats(site.id, { ...range, pixel: pixel || undefined })
   const daily = useMemo(() => bucketViews(stats.data?.daily ?? [], granularity), [stats.data, granularity])

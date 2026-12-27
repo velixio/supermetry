@@ -64,8 +64,8 @@ export function EventsPage({
   const [draftName, setDraftName] = useState(name)
   useEffect(() => setDraftName(name), [name])
   const events = useEvents(siteId, orgId, dateRange, filters, name, cursor)
-  const properties = useProperties(siteId, orgId, dateRange, name)
-  const values = usePropertyValues(siteId, orgId, propertyKey, dateRange, name)
+  const properties = useProperties(siteId, orgId, dateRange, name, filters)
+  const values = usePropertyValues(siteId, orgId, propertyKey, dateRange, name, filters)
   const data = events.data as Paged<NonNullable<typeof events.data>> | undefined
   const replayRows: ReplayOverlayRow[] = []
   const replayIDs = new Set<string>()

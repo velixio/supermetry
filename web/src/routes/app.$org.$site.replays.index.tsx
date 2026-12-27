@@ -32,6 +32,7 @@ function ReplaysRoute() {
   const allowed = hasCapability(membership, 'replay.read')
   const replay = useReplayAvailability(allowed ? site?.id : undefined)
   if (!site) return null
+  if (membership?.replay_visible === false) return <p role="status">{pagesSiteReplay.hidden}</p>
   if (!allowed) return <AccessDenied subject={routePagesSite.replays.accessSubject} />
   const range = resolveRange(search.period, site.timezone || 'UTC', new Date(), search.from, search.to)
   const layout = search.layout ?? readReplayLayout(me?.user?.id ?? 0)

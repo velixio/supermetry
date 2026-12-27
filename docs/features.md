@@ -71,7 +71,7 @@ Last updated 2026-12-22. Umami's Funnels, Revenue, Retention, Journeys, Session 
 | Per-site tracker settings (served script) | ✓ | – | – | ✅ (outbound, downloads, forms, 404, hash routing, clicks, Web Vitals, heatmaps) |
 | Install recipes with copy buttons and a verify check | ? | ? | ? | ✅ (HTML, React, Next.js, Vue, Nuxt, SvelteKit, Astro, Remix, Angular, WordPress, Shopify, Tag Manager, curl, Node.js, Python, Go) |
 | Install status from accepted-event last seen | ✓ | ? | ? | ✅ (Waiting, Receiving within 24h, Quiet with last seen) |
-| Hash-based routing, form submissions | ✓ | ✓ | ✓ | ✅ (per-site setting) |
+| Hash-based routing, form submission attempts | ✓ | ✓ | ✓ | ✅ (per-site setting) |
 | Do Not Track / GPC, visitor opt-out | ✓ (opt-out) | ✓ (DNT) | – | ✅ (respected by default; `supermetry.optOut()`) |
 | Consent mode, manual pageviews, `beforeSend` hook | – | ✓ | ✓ (consent) | ✅ |
 | npm tracker package | ✓ | – | ✓ | ✅ |

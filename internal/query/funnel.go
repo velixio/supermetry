@@ -162,11 +162,8 @@ func funnelStep(step api.FunnelStep) (funnelMatcher, funnelLookup, error) {
 	if !step.Match.Valid() {
 		return fail(inputError(fmt.Sprintf("unknown match %q", step.Match)))
 	}
-	if (step.PropKey == nil) != (step.PropValue == nil) {
-		return fail(inputError("prop_key and prop_value must be provided together"))
-	}
-	if step.PropKey != nil && step.Type != api.Event {
-		return fail(inputError("property conditions require an event step"))
+	if err := step.ValidateProperties(); err != nil {
+		return fail(err)
 	}
 	builder := &sqlBuilder{}
 	condition, err := dictionaryMatchPredicate(builder, string(step.Match), step.Value)

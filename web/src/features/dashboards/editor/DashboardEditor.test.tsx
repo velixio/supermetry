@@ -80,6 +80,21 @@ describe('DashboardEditor', () => {
     vi.clearAllMocks()
   })
 
+  it('requires a supported replacement for an incompatible time series', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    const onSubmit = vi.fn()
+    render(<WidgetDialog mode="edit" siteId={3} onClose={vi.fn()} onSubmit={onSubmit}
+      widget={{ ...dashboard.layout.widgets[0], kind: 'time_series', config: { metric: 'exit_rate' } }} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Time series cannot show')
+    const apply = screen.getByRole('button', { name: 'Apply' })
+    expect(apply).toBeDisabled()
+    fireEvent.click(screen.getByRole('combobox', { name: 'Metric' }))
+    expect(screen.queryByRole('option', { name: /Exit rate|Time on page/ })).toBeNull()
+    fireEvent.click(await screen.findByRole('option', { name: 'Pageviews' }))
+    fireEvent.click(apply)
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ config: { metric: 'pageviews' } }))
+  })
+
   it('shows no editor to a viewer', () => {
     render(<DashboardEditor {...props({ canWrite: false })} />)
     expect(screen.getByRole('status')).toHaveTextContent('only owners, admins and editors')

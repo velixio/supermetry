@@ -1,5 +1,7 @@
 package closer
 
+import "supermetry/internal/session"
+
 const sessionSequencesSQL = `
 pageviews as (
   select e.site_id, e.session_id, e.ts, e.path_id,
@@ -8,33 +10,25 @@ pageviews as (
   from events e
   join candidate_sessions s using (site_id, session_id)
   where e.ts >= $2 and e.ts < $3 and e.kind = 0
-), pages as (
-  -- A report of time and scrolling belongs to the last pageview up to its time.
-  -- Counting pageviews in order of time finds it in one pass; joining the two
-  -- takes very long for a visit with very many events.
-  select site_id, session_id, ts, kind, code, engagement_ms, scroll_pct,
-         count(*) filter (where kind = 0)
-           over (partition by site_id, session_id order by ts, kind, path_id, in_session rows unbounded preceding) as page
-  from (
-    select site_id, session_id, ts, 0::smallint as kind, path_id, in_session,
-           (path_id << 2)
-             | case when in_session = 1 then 2 else 0 end
-             | case when in_visitor = 1 then 1 else 0 end as code,
-           0 as engagement_ms, 0::smallint as scroll_pct
-    from pageviews
-    union all
-    select e.site_id, e.session_id, e.ts, e.kind, 0, 0, 0, e.engagement_ms, e.scroll_pct
-    from events e
-    where e.ts >= $2 and e.ts < $3 and e.kind = 2
-      and (e.site_id, e.session_id) in (select site_id, session_id from candidate_sessions)
-  ) visit
-), page_sequence as (
+), page_events as (
+  select site_id, session_id, ts, 0::smallint as kind, path_id, in_session,
+         (path_id << 2)
+           | case when in_session = 1 then 2 else 0 end
+           | case when in_visitor = 1 then 1 else 0 end as code,
+         0 as engagement_ms, 0::smallint as scroll_pct
+  from pageviews
+  union all
+  select e.site_id, e.session_id, e.ts, e.kind, e.path_id, 0, 0, e.engagement_ms, e.scroll_pct
+  from events e
+  where e.ts >= $2 and e.ts < $3 and e.kind = 2
+    and (e.site_id, e.session_id) in (select site_id, session_id from candidate_sessions)
+), ` + session.PageReportsSQL + `, page_sequence as (
   select site_id, session_id,
          max(ts) filter (where kind = 0) as ts,
          max(code) filter (where kind = 0) as code,
          least(sum(engagement_ms), 2147483647)::integer as engagement_ms,
          max(scroll_pct) as scroll_pct
-  from pages
+  from page_reports
   where page > 0
   group by site_id, session_id, page
 ), custom_sequence as (
@@ -113,7 +107,7 @@ with candidate_sessions as (
          greatest(p.engagement_ms, least(coalesce(sum(e.engagement_ms), 0), 2147483647))::integer as engagement_ms
   from split_sessions p
   join events e using (site_id, session_id)
-  where e.ts >= $2 and e.ts < $3
+  where e.ts >= $2 and e.ts < $3 and ` + session.VisitEventSQL + `
   group by p.site_id, p.session_id, p.last, p.entry_path, p.exit_path, p.pageviews, p.events, p.engagement_ms
 ), ` + sessionSourcesSQL + `
   select s.site_id, s.visitor_id, s.session_id, s.start,

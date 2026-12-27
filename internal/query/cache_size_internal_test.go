@@ -132,8 +132,14 @@ func TestCacheCountsItsBytesInParallelUse(t *testing.T) {
 	}
 	workers.Wait()
 	checkBytes(t, cache)
-	if len(cache.entries) == 0 || len(cache.entries) > 32 {
+	if len(cache.entries) > 32 {
 		t.Fatalf("%d entries after parallel use", len(cache.entries))
+	}
+	// The last large results can have pushed out all others. The cache must still work.
+	cache.Put(numberedKey(1000), sizedResponse(1, 10))
+	checkBytes(t, cache)
+	if _, ok := cache.Get(numberedKey(1000)); !ok {
+		t.Fatal("the cache keeps nothing after parallel use")
 	}
 }
 

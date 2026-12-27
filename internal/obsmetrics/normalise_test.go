@@ -191,3 +191,43 @@ func TestNormaliseRefusesAbsurdValues(t *testing.T) {
 		t.Fatalf("%d points, %d invalid", len(pts), stats.m["metric_invalid"])
 	}
 }
+
+func TestCumulativeInstances(t *testing.T) {
+	reg := NewRegistry(2)
+	for run := range 2 {
+		w := NewWriter(nil, reg, WriterConfig{}, nil)
+		for i, n := range []uint64{100, 200, 101, 201} {
+			n += uint64(run * 500)
+			ts := testNow.Add(time.Duration(run*4+i) * time.Second)
+			start := []time.Time{s1, s2}[i%2]
+			req := request(sum("requests", true, cumulative, numDP(ts, start, float64(n))),
+				hist("latency", cumulative, []float64{10}, histDP(ts, start, n, float64(n), n, 0)))
+			res := req[0].Resource
+			for j := 0; j < MaxAttrs; j++ {
+				res.Attributes = append(res.Attributes, str("ignored"+strconv.Itoa(j), "x"))
+			}
+			res.Attributes = append(res.Attributes, str("service.instance.id", strings.Repeat("a", MaxAttrValBytes)+strconv.Itoa(i%2)))
+			points, dropped := Normalise(req, 7, testNow, nil)
+			if len(points) != 2 || dropped != 0 {
+				t.Fatal("missing points")
+			}
+			for _, p := range points {
+				if _, ok := p.SeriesKey.Attrs["service.instance.id"]; ok {
+					t.Fatal("instance exposed")
+				}
+			}
+			if dropped, ok := w.Enqueue(points); dropped != 0 || !ok {
+				t.Fatal("instances exhausted series cap")
+			}
+		}
+		got := w.convert(w.take())
+		if len(got) != 4 {
+			t.Fatalf("got %d deltas, want 4", len(got))
+		}
+		for i := 0; i < len(got); i += 2 {
+			if *got[i].Value != 1 || *got[i+1].Count != 1 || *got[i+1].Sum != 1 || got[i+1].Buckets[0] != 1 {
+				t.Fatal("wrong instance delta")
+			}
+		}
+	}
+}

@@ -2143,7 +2143,7 @@ paths:
     get:
       operationId: statsTimeseries
       summary: Get a metrics time series
-      description: Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket.
+      description: Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket. With compare=previous_year, comparison rows use the current bucket labels and include only matching calendar dates from last year. February 29 has null comparison values. CSV adds previous_year_<metric> columns with empty cells for missing comparisons.
       parameters:
         - $ref: '#/components/parameters/StatsLimit'
         - $ref: '#/components/parameters/SiteID'
@@ -2153,7 +2153,9 @@ paths:
         - $ref: '#/components/parameters/Timezone'
         - $ref: '#/components/parameters/Metrics'
         - $ref: '#/components/parameters/Filters'
-        - $ref: '#/components/parameters/Compare'
+        - name: compare
+          in: query
+          schema: { type: string, pattern: '^(previous_period|previous_year)$', example: previous_year }
         - $ref: '#/components/parameters/Format'
         - name: include_imported
           in: query
@@ -3225,6 +3227,7 @@ paths:
       - name: event
         in: query
         schema: { type: string, maxLength: 2000 }
+      - $ref: '#/components/parameters/Filters'
     get:
       operationId: listProperties
       summary: List property keys and event counts
@@ -3262,6 +3265,7 @@ paths:
       - name: event
         in: query
         schema: { type: string, maxLength: 2000 }
+      - $ref: '#/components/parameters/Filters'
     get:
       operationId: listPropertyValues
       summary: List top property values and event counts
@@ -3493,9 +3497,9 @@ paths:
       tags: [Apps]
       summary: Crash-free rates, issue counts and a daily series for an app project
       description: |
-        Dates are in the site's time zone and inclusive. Crash-free rates are computed from raw events over the
-        whole range; the per-day `crash_free_users` of `series` sums installs over releases and platforms and is
-        approximate when one install crosses releases on the same day. A rate is null when its denominator is zero.
+        Dates are in the site's time zone and inclusive. Crash-free rates use tracked sessions when available.
+        The event fallback for daily users can count an install once per release and platform.
+        A rate is null when its denominator is zero.
       responses:
         '200': { description: Overview, content: { application/json: { schema: { $ref: '#/components/schemas/AppOverview' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -4421,7 +4425,7 @@ paths:
       operationId: getAppPerformance
       tags: [Apps]
       summary: Performance overview of the range
-      description: Transaction totals with p50 and p95, the five slowest transactions by p95, the five with the highest error rate, app start percentiles and, when a web site of the organisation is linked to the project, a pointer to its Web Vitals. Percentiles are estimates from a log-scale histogram, within 4.9 % of the exact value.
+      description: Transaction totals with p50 and p95, the five slowest transactions by p95, the five with the highest error rate, app start percentiles and, when a web site of the organisation is linked to the project, a pointer to its Web Vitals. Percentiles estimate positive durations within 4.9%. Older writers capped estimates at about 58 minutes.
       responses:
         '200': { description: Overview, content: { application/json: { schema: { $ref: '#/components/schemas/AppPerformanceOverview' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -4533,7 +4537,7 @@ paths:
       operationId: getAppPlatforms
       tags: [Apps]
       summary: Health and symbolication per platform, busiest first
-      description: Events, crashes and crash-free rates per platform from raw events, plus how many error events were symbolicated and how many lack symbols (missing or partial).
+      description: Events, crashes and crash-free rates per platform, plus counts of symbolicated errors and errors with missing or partial symbols. Rates use tracked sessions when available and fall back to events.
       responses:
         '200': { description: Platforms, content: { application/json: { schema: { $ref: '#/components/schemas/AppPlatforms' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -4942,6 +4946,7 @@ paths:
         a source or campaign never take credit, and an order with no qualifying visit is reported under the empty key (direct). Orders in more than one
         currency are refused. Computed from retained raw events and sessions, capped at 20,000 orders (`truncated`). Send `Accept: text/csv` to export,
         which needs the `data:export` scope. An export without `limit` has every row.
+        CSV revenue and average order value use three decimal places for BHD, JOD, KWD, OMR and TND, and two for all other currencies.
         Filters select orders before attribution and CSV export. Daily visitor counts and earlier visits used for click attribution are unfiltered.
         When more than 20,000 orders match, the export covers only the first 20,000 and has the header
         `X-Supermetry-Order-Limit` with that number.
@@ -7281,6 +7286,9 @@ components:
                 type: array
                 items: { type: string }
               billing_admin: { type: boolean }
+              replay_visible:
+                type: boolean
+                description: Show session replay in the dashboard. Does not change recording or API permissions.
               effective_capabilities:
                 type: array
                 items: { type: string }
@@ -9033,6 +9041,7 @@ components:
       properties:
         cells:
           type: array
+          description: Cells with the most clicks first, breaking ties by gx then gy. If their clicks sum to less than totals.clicks, quieter cells were omitted.
           maxItems: 20000
           items:
             $ref: '#/components/schemas/HeatmapCell'
@@ -9638,7 +9647,8 @@ components:
         prop_key:
           type: string
           description: >-
-            Custom-event property key that must match for this step.
+            Only event steps can have a property condition. Supply prop_key and prop_value together,
+            including when saving or updating a funnel.
         prop_value:
           type: string
           description: Exact custom-event property value required by prop_key.

@@ -97,6 +97,16 @@ describe('ReleaseCompare', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
 
+  it('keeps comparison filters when opening either release or returning to the list', async () => {
+    respond({ a: detail({ release: '1.0.0' }), b: detail(), delta: { crash_free_sessions: null, crash_free_users: null, new_issues: 0 }, only_in_b: [] })
+    renderWithQuery(<ReleaseCompare {...props} search={{ period: '7d', environment: 'production', platform: 'linux' }} a="1.0.0" b="1.1.0" />)
+    const filters = 'period=7d&environment=production&platform=linux'
+    for (const release of ['1.0.0', '1.1.0']) {
+      expect(await screen.findByRole('link', { name: release })).toHaveAttribute('href', `/app/acme/desk/releases/${release}?${filters}`)
+    }
+    expect(screen.getByRole('link', { name: 'All releases' })).toHaveAttribute('href', `/app/acme/desk/releases?${filters}`)
+  })
+
   it('shows both releases and the signed delta', async () => {
     respond({
       a: detail({ release: '1.0.0', health: health({ crash_free_sessions: 0.98 }) }),
@@ -114,6 +124,20 @@ describe('ReleaseCompare', () => {
     expect(screen.getByRole('link', { name: 'Only here' })).toBeInTheDocument()
     expect(detailPath()).toContain('/releases/compare?')
     expect(detailPath()).toContain('a=1.0.0')
+  })
+
+  it('shows full new issue totals when both lists stop at 50', async () => {
+    const issues = Array.from({ length: 50 }, (_, id) => ({ id, title: 'Issue', events: 1 }))
+    respond({
+      a: detail({ release: '1.0.0', health: health({ new_issues: 51 }), new_issues: issues }),
+      b: detail({ health: health({ new_issues: 80 }), new_issues: issues }),
+      delta: { crash_free_sessions: null, crash_free_users: null, new_issues: 29 },
+      only_in_b: [],
+    })
+    renderWithQuery(<ReleaseCompare {...props} a="1.0.0" b="1.1.0" />)
+    expect(await screen.findByLabelText('Release 1.0.0')).toHaveTextContent('51')
+    expect(screen.getByLabelText('Release 1.1.0')).toHaveTextContent('80')
+    expect(screen.getByLabelText('Delta')).toHaveTextContent('+29')
   })
 
   it('asks for two releases when none are picked', () => {

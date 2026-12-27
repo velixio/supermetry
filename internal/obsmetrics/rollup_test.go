@@ -376,3 +376,153 @@ select 7,$1,$2::timestamp+h*interval '1 hour',1,9223372036854775807,1.7e308,'{92
 		}
 	}
 }
+
+func TestNoteLateOutsidePreviousHour(t *testing.T) {
+	now := testNow.Add(5 * time.Minute)
+	r := NewRollup(nil, func() time.Time { return now })
+	r.takeDirty()
+	ts := now.Add(-70 * time.Minute)
+	r.NoteLate([]Point{{SiteID: 7, TS: ts}})
+	dirty, catch := r.takeDirty()
+	if _, ok := dirty[7][ts.Truncate(dirtyGrain)]; !ok || catch {
+		t.Fatalf("missing late hour: %v", dirty)
+	}
+}
+
+func TestRestartRecoversLateMetrics(t *testing.T) {
+	pool := rollFixture(t)
+	ctx := t.Context()
+	loc, err := time.LoadLocation("Asia/Kathmandu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := fakeRegistry{list: []sites.Site{{ID: 8, Kind: sites.KindApp, TZ: loc}}}
+	id := addSeries(t, pool, 8, "temp", "gauge", "{}", nil)
+	oldest := testNow.Add(-maxAge)
+	recent := testNow.Add(-48 * time.Hour)
+	if err := db.EnsureDailyPartitions(ctx, pool, "metric_points", oldest, oldest.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	addValue(t, pool, 8, id, recent, 5)
+	if err := RecomputeHour(ctx, pool, 8, loc, spanrollup.Wall(recent.In(loc))); err != nil {
+		t.Fatal(err)
+	}
+	addValue(t, pool, 8, id, recent.Add(time.Minute), 7)
+	addValue(t, pool, 8, id, oldest, 3)
+
+	// No marks survive the restart. There is no recent traffic either.
+	now := testNow.Add(time.Hour)
+	r := NewRollup(pool, func() time.Time { return now })
+	for i := 0; i < 60; i++ {
+		if err := r.Run(ctx, reg); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if rows, sum := hourlyRows(t, pool, id); rows != 1 || sum != 5 {
+				t.Fatalf("unbounded startup: rows %d sum %v", rows, sum)
+			}
+		}
+		now = now.Add(RollupEvery)
+	}
+	if rows, sum := hourlyRows(t, pool, id); rows != 2 || sum != 15 {
+		t.Fatalf("after recovery: rows %d sum %v, want 2 and 15", rows, sum)
+	}
+	for _, interval := range []string{"1h", "1d"} {
+		from := time.Date(2026, 11, 16, 0, 0, 0, 0, loc).UTC()
+		res, err := Query(ctx, pool, 8, loc, MetricQuery{Name: "temp", Agg: "sum", From: from, To: from.Add(24 * time.Hour), Interval: interval})
+		if err != nil || len(res) != 1 {
+			t.Fatalf("%s: %v %v", interval, res, err)
+		}
+		var total float64
+		for _, p := range res[0].Points {
+			if p.Value != nil {
+				total += *p.Value
+			}
+		}
+		if total != 12 {
+			t.Fatalf("%s: total %v, want 12", interval, total)
+		}
+	}
+}
+
+func TestFailedMetricRebuildKeepsMark(t *testing.T) {
+	pool := rollFixture(t)
+	ctx := t.Context()
+	reg := fakeRegistry{list: []sites.Site{{ID: 7, Kind: sites.KindApp, TZ: time.UTC}}}
+	r := NewRollup(pool, func() time.Time { return testNow })
+	r.booted = true
+	id := addSeries(t, pool, 7, "jobs", "gauge", "{}", nil)
+	ts := testNow.Add(-48 * time.Hour)
+	addValue(t, pool, 7, id, ts, 7)
+	other := ts.Add(-3 * time.Hour)
+	addValue(t, pool, 7, id, other, 2)
+	r.NoteLate([]Point{{SiteID: 7, TS: ts}, {SiteID: 7, TS: other}})
+	if _, err := pool.Exec(ctx, `alter table metric_hourly add constraint reject_sample check (value_sum <> 7)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(ctx, reg); err == nil {
+		t.Fatal("expected rebuild to fail")
+	}
+	// The other hour is done: only the refused one waits.
+	if r.size != 1 || r.overflow {
+		t.Fatalf("waiting marks: %d, overflow %v; want 1 and false", r.size, r.overflow)
+	}
+	if _, err := pool.Exec(ctx, `alter table metric_hourly drop constraint reject_sample`); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(ctx, reg); err != nil {
+		t.Fatal(err)
+	}
+	if rows, sum := hourlyRows(t, pool, id); rows != 2 || sum != 9 {
+		t.Fatalf("after retry: rows %d sum %v, want 2 and 9", rows, sum)
+	}
+}
+
+func TestMetricStartupLimitsRebuilds(t *testing.T) {
+	pool := rollFixture(t)
+	id := addSeries(t, pool, 7, "jobs", "gauge", "{}", nil)
+	for i := 3; i <= 12; i++ {
+		addValue(t, pool, 7, id, testNow.Add(-time.Duration(i)*time.Hour), 1)
+	}
+	reg := fakeRegistry{list: []sites.Site{{ID: 7, Kind: sites.KindApp, TZ: time.UTC}}}
+	r := NewRollup(pool, func() time.Time { return testNow })
+	for i := 0; i < 60; i++ {
+		if err := r.Run(t.Context(), reg); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if rows, _ := hourlyRows(t, pool, id); rows > 6 {
+				t.Fatalf("rebuilt %d hours on startup", rows)
+			}
+		}
+	}
+	if rows, _ := hourlyRows(t, pool, id); rows != 10 {
+		t.Fatalf("recovered %d hours, want 10", rows)
+	}
+}
+
+func TestRefusedHourDoesNotHoldUpRecovery(t *testing.T) {
+	pool := rollFixture(t)
+	ctx := t.Context()
+	id := addSeries(t, pool, 7, "jobs", "gauge", "{}", nil)
+	old := testNow.Add(-72 * time.Hour)
+	if err := db.EnsureDailyPartitions(ctx, pool, "metric_points", old, old.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	addValue(t, pool, 7, id, testNow.Add(-5*time.Hour), 7)
+	addValue(t, pool, 7, id, old, 2)
+	if _, err := pool.Exec(ctx, `alter table metric_hourly add constraint reject_sample check (value_sum <> 7)`); err != nil {
+		t.Fatal(err)
+	}
+	reg := fakeRegistry{list: []sites.Site{{ID: 7, Kind: sites.KindApp, TZ: time.UTC}}}
+	r := NewRollup(pool, func() time.Time { return testNow })
+	if err := r.Run(ctx, reg); err == nil {
+		t.Fatal("expected the refused hour to be reported")
+	}
+	for range 60 {
+		_ = r.Run(ctx, reg)
+	}
+	if rows, sum := hourlyRows(t, pool, id); rows != 1 || sum != 2 {
+		t.Fatalf("older hour: rows %d sum %v, want 1 and 2", rows, sum)
+	}
+}

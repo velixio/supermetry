@@ -18,8 +18,8 @@ const (
 	HealthEvents = "events"
 )
 
-// sessionStats is the release-health v2 count set for one key (a release, or
-// "" for the whole range). Abnormal sessions (ANR, hang, watchdog) are not
+// sessionStats is the release-health v2 count set for one group.
+// Abnormal sessions (ANR, hang, watchdog) are not
 // crashes: crash-free sessions = 1 - crashed/sessions, crash-free users =
 // 1 - crashed_users/users.
 type sessionStats struct {
@@ -33,21 +33,47 @@ func (s *sessionStats) crashFreeSessions() *float64 { return ratio(s.Crashed, s.
 // did), so callers can fall back.
 func (s *sessionStats) crashFreeUsers() *float64 { return ratio(s.CrashedUsers, s.Users) }
 
+func (s *sessionStats) rates(cfs, cfu *float64) (*float64, *float64) {
+	if s == nil {
+		return cfs, cfu
+	}
+	if s.Users > 0 {
+		cfu = s.crashFreeUsers()
+	}
+	return s.crashFreeSessions(), cfu
+}
+
+type sessionGroup int
+
+const (
+	sessionTotal sessionGroup = iota
+	sessionRelease
+	sessionPlatform
+	sessionDay
+)
+
+func (g sessionGroup) columns() (string, string) {
+	switch g {
+	case sessionRelease:
+		return "release", " and release <> ''"
+	case sessionPlatform:
+		return "platform", ""
+	default:
+		return "''", ""
+	}
+}
+
 // sessionStatsBy reads the session-based counts for the range. A day uses
 // session data when app_session_daily has a row for that key on that day;
 // otherwise the v1 ping computation fills in that day's sessions and crashed
 // sessions. Keys without any rollup row are absent from the result: callers
-// keep the v1 numbers (source "events"). perRelease groups by release (empty
-// releases left out); otherwise the single key is "".
-func (q *Querier) sessionStatsBy(ctx context.Context, w window, perRelease bool) (map[string]*sessionStats, error) {
-	rel, relWhere := "''", ""
-	if perRelease {
-		rel, relWhere = "release", " and release <> ''"
-	}
+// keep the v1 numbers (source "events").
+func (q *Querier) sessionStatsBy(ctx context.Context, w window, group sessionGroup) (map[string]*sessionStats, error) {
+	keyExpr, extra := group.columns()
 	rows, err := q.db.Query(ctx, `
-select `+rel+`, day, sum(sessions), sum(errored), sum(crashed), sum(abnormal)
+select `+keyExpr+`, day, sum(sessions), sum(errored), sum(crashed), sum(abnormal)
 from app_session_daily
-where site_id = $1 and day >= $2 and day <= $3 and ($4 = '' or release = $4) and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)`+relWhere+`
+where site_id = $1 and day >= $2 and day <= $3 and ($4 = '' or release = $4) and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)`+extra+`
 group by 1, day`, w.scope.SiteID, w.cutoffDay, w.toDay, w.f.Release, w.f.Environment, w.f.Platform)
 	if err != nil {
 		return nil, fmt.Errorf("read session rollups: %w", err)
@@ -61,6 +87,10 @@ group by 1, day`, w.scope.SiteID, w.cutoffDay, w.toDay, w.f.Release, w.f.Environ
 		var s sessionStats
 		if err := rows.Scan(&key, &day, &s.Sessions, &s.Errored, &s.Crashed, &s.Abnormal); err != nil {
 			return nil, err
+		}
+		if group == sessionDay {
+			out[day.Format(time.DateOnly)] = &s
+			continue
 		}
 		acc := out[key]
 		if acc == nil {
@@ -80,14 +110,16 @@ group by 1, day`, w.scope.SiteID, w.cutoffDay, w.toDay, w.f.Release, w.f.Environ
 	if len(out) == 0 {
 		return out, nil
 	}
-	if err := q.fillV1Days(ctx, w, perRelease, out, have); err != nil {
-		return nil, err
+	if group != sessionDay {
+		if err := q.fillV1Days(ctx, w, group, out, have); err != nil {
+			return nil, err
+		}
 	}
-	return out, q.sessionUsers(ctx, w, perRelease, out)
+	return out, q.sessionUsers(ctx, w, group, out)
 }
 
 // fillV1Days adds the v1 sessions of the days a key has no rollup row for.
-func (q *Querier) fillV1Days(ctx context.Context, w window, perRelease bool, out map[string]*sessionStats, have map[string]map[string]bool) error {
+func (q *Querier) fillV1Days(ctx context.Context, w window, group sessionGroup, out map[string]*sessionStats, have map[string]map[string]bool) error {
 	missing := false
 	for key := range out {
 		for _, d := range w.days {
@@ -99,14 +131,11 @@ func (q *Querier) fillV1Days(ctx context.Context, w window, perRelease bool, out
 	if !missing {
 		return nil
 	}
-	rel, relWhere := "''", ""
-	if perRelease {
-		rel, relWhere = "release", " and release <> ''"
-	}
+	keyExpr, extra := group.columns()
 	rows, err := q.db.Query(ctx, `
 with ev as (
-  select kind, level, occurrences, session_hash, exit_reason, `+rel+` as rel, width_bucket(ts, $7::timestamptz[]) as bucket
-  from app_events where `+eventWhere+relWhere+`
+  select kind, level, occurrences, session_hash, exit_reason, `+keyExpr+` as rel, width_bucket(ts, $7::timestamptz[]) as bucket
+  from app_events where `+eventWhere+extra+`
 ), pings as (
   select distinct session_hash from ev where kind = 'session' and session_hash is not null
 )
@@ -136,16 +165,18 @@ group by e.rel, e.bucket`, append(w.evArgs(), w.dayStarts)...)
 
 // sessionUsers counts distinct installs (and crashed installs) of the range
 // from app_sessions: distinct counts cannot be summed from the daily rollup.
-func (q *Querier) sessionUsers(ctx context.Context, w window, perRelease bool, out map[string]*sessionStats) error {
-	rel, relWhere := "''", ""
-	if perRelease {
-		rel, relWhere = "release", " and release <> ''"
+func (q *Querier) sessionUsers(ctx context.Context, w window, group sessionGroup, out map[string]*sessionStats) error {
+	keyExpr, extra := group.columns()
+	args := w.evArgs()
+	if group == sessionDay {
+		keyExpr = "width_bucket(started, $7::timestamptz[])"
+		args = append(args, w.dayStarts)
 	}
 	rows, err := q.db.Query(ctx, `
-select `+rel+`, count(distinct install_hash), count(distinct install_hash) filter (where status = 'crashed')
+select `+keyExpr+`, count(distinct install_hash), count(distinct install_hash) filter (where status = 'crashed')
 from app_sessions
-where site_id = $1 and started >= $2 and started < $3 and ($4 = '' or release = $4) and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)`+relWhere+`
-group by 1`, w.scope.SiteID, w.start, w.end, w.f.Release, w.f.Environment, w.f.Platform)
+where site_id = $1 and started >= $2 and started < $3 and ($4 = '' or release = $4) and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)`+extra+`
+group by 1`, args...)
 	if err != nil {
 		return fmt.Errorf("read session users: %w", err)
 	}
@@ -153,8 +184,19 @@ group by 1`, w.scope.SiteID, w.start, w.end, w.f.Release, w.f.Environment, w.f.P
 	for rows.Next() {
 		var key string
 		var users, crashed int64
-		if err := rows.Scan(&key, &users, &crashed); err != nil {
+		var bucket int
+		var dest any = &key
+		if group == sessionDay {
+			dest = &bucket
+		}
+		if err := rows.Scan(dest, &users, &crashed); err != nil {
 			return err
+		}
+		if group == sessionDay {
+			if bucket < 1 || bucket > len(w.days) {
+				continue
+			}
+			key = w.days[bucket-1]
 		}
 		if acc := out[key]; acc != nil {
 			acc.Users, acc.CrashedUsers = users, crashed

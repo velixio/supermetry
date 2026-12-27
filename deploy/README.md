@@ -850,6 +850,10 @@ docker compose -f deploy/docker-compose.yml --profile bundled-db up -d --build
 
 ## Backup and restore
 
+Backups use the PostgreSQL connection settings in the server URL. If the URL
+specifies certificate or key files, make them readable at the same paths where
+`pg_dump` runs, including inside the container for a Docker installation.
+
 Binary install:
 
 ```sh
@@ -1146,7 +1150,12 @@ Live counts come from the memory of one Supermetry process. Run a single instanc
 
 ## Session replay
 
-Off by default. It needs both `SUPERMETRY_REPLAY_ENABLED=true` on the server and session
+In instance settings, **Show session replay in the interface** controls the Replays
+menu, links to recordings and each project’s replay settings. Hiding them leaves
+recording and API access unchanged. Session replay stays visible until an
+administrator hides it, even when recording is off.
+
+Recording is off by default. It needs both `SUPERMETRY_REPLAY_ENABLED=true` on the server and session
 replay turned on in each project's settings. Apply the server setting as described for
 [email](#email-smtp-optional).
 

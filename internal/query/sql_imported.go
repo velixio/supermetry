@@ -24,6 +24,9 @@ func (e *Engine) queryImported(ctx context.Context, req Normalized, _ *time.Time
 	fromArg := builder.arg(dateParam(req.From))
 	toArg := builder.arg(dateParam(req.To))
 	where := "d.site_id=" + siteArg + " and d.day between " + fromArg + "::date and " + toArg + "::date"
+	if !req.skipDay.IsZero() {
+		where += " and d.day <> " + builder.arg(dateParam(req.skipDay)) + "::date"
+	}
 	dimensions := []string(nil)
 	from := "imported_day d join chosen_import_days c using(site_id,day,import_id)"
 	events := "0::int8"

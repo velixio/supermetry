@@ -116,6 +116,13 @@ describe('time zones', () => {
     ).toEqual(expected)
   })
 
+  it.each([
+    ['6mo', '2024-08-31', '2024-03-01'],
+    ['12mo', '2024-02-29', '2023-03-01'],
+  ] as const)('clamps %s before adding the first included day for %s', (period, to, from) => {
+    expect(resolveRange(period, 'UTC', new Date(to))).toEqual({ from, to })
+  })
+
   it('clamps the rolling 6-month boundary across leap day', () => {
     expect(
       resolveRange('6mo', 'UTC', new Date('2024-02-29T12:00:00Z')),

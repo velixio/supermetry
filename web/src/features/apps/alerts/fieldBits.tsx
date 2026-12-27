@@ -20,9 +20,9 @@ export function NumberField({ id, label, value, onChange, error, min, step, desc
   return (
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input id={id} aria-invalid={error ? true : undefined} min={min} required={required} step={step} type="number" value={value ?? ''}
+      <Input id={id} aria-describedby={description ? `${id}-description` : undefined} aria-invalid={error ? true : undefined} min={min} required={required} step={step} type="number" value={value ?? ''}
         onChange={(event) => onChange(event.target.value === '' ? undefined : Number(event.target.value))} />
-      {description ? <FieldDescription>{description}</FieldDescription> : null}
+      {description ? <FieldDescription id={`${id}-description`}>{description}</FieldDescription> : null}
       {error ? <FieldError>{error}</FieldError> : null}
     </Field>
   )

@@ -204,6 +204,7 @@ func (h *Handler) ingestLogs(out *outcome, site sites.Site, it Item, now time.Ti
 		h.intake.Drop(site, now, dropstats.AppInvalid)
 		return
 	}
+	var reservation obsquota.Reservation
 	q := h.logQuota
 	if q != nil {
 		q.AddBytes(site.ID, obsquota.ClassLogs, len(it.Payload))
@@ -217,7 +218,8 @@ func (h *Handler) ingestLogs(out *outcome, site sites.Site, it Item, now time.Ti
 		if site.App != nil {
 			limit = site.App.LogDailyQuota
 		}
-		taken := q.Take(site.ID, obsquota.ClassLogs, len(recs), limit)
+		reservation = q.Reserve(site.ID, obsquota.ClassLogs, len(recs), limit)
+		taken := reservation.Granted
 		if taken < len(recs) {
 			h.stats.Add("log_quota_rejected", uint64(len(recs)-taken))
 			out.logLimited++
@@ -229,18 +231,14 @@ func (h *Handler) ingestLogs(out *outcome, site sites.Site, it Item, now time.Ti
 	}
 	accepted := h.logs.Enqueue(recs)
 	if accepted < len(recs) {
-		if q != nil {
-			q.Release(site.ID, obsquota.ClassLogs, len(recs)-accepted)
-		}
 		out.unstored += len(recs) - accepted
 		if accepted == 0 {
+			reservation.Release(len(recs))
 			out.queueFull++
 			out.logsFull++
 			return
 		}
-		if q != nil {
-			q.Reject(site.ID, obsquota.ClassLogs, len(recs)-accepted)
-		}
+		reservation.Reject(len(recs) - accepted)
 	}
 	out.accepted++
 }

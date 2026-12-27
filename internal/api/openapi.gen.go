@@ -5141,9 +5141,12 @@ type CurrentUserResponse struct {
 			Name string `json:"name"`
 			Slug string `json:"slug"`
 		} `json:"org"`
-		Role    CurrentUserResponseMembershipsRole `json:"role"`
-		SiteIds *[]int32                           `json:"site_ids"`
-		Sites   []Site                             `json:"sites"`
+
+		// ReplayVisible Show session replay in the dashboard. Does not change recording or API permissions.
+		ReplayVisible *bool                              `json:"replay_visible,omitempty"`
+		Role          CurrentUserResponseMembershipsRole `json:"role"`
+		SiteIds       *[]int32                           `json:"site_ids"`
+		Sites         []Site                             `json:"sites"`
 	} `json:"memberships"`
 	Preferences UserPreferences `json:"preferences"`
 	User        struct {
@@ -5570,7 +5573,7 @@ type FunnelStep struct {
 	// Match Anchored value matching. Exact and prefix treat every character literally. Wildcard treats only `*` as matching any characters; `%` and `_` remain literal. The wildcard grammar has no escape for matching a literal `*`.
 	Match FunnelStepMatch `json:"match"`
 
-	// PropKey Custom-event property key that must match for this step.
+	// PropKey Only event steps can have a property condition. Supply prop_key and prop_value together, including when saving or updating a funnel.
 	PropKey *string `json:"prop_key,omitempty"`
 
 	// PropValue Exact custom-event property value required by prop_key.
@@ -5918,6 +5921,7 @@ type HeatmapRequest struct {
 
 // HeatmapResponse defines model for HeatmapResponse.
 type HeatmapResponse struct {
+	// Cells Cells with the most clicks first, breaking ties by gx then gy. If their clicks sum to less than totals.clicks, quieter cells were omitted.
 	Cells []HeatmapCell `json:"cells"`
 
 	// ClicksAvailableFrom Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
@@ -8652,6 +8656,9 @@ type ListPropertiesParams struct {
 	From  openapi_types.Date `form:"from" json:"from"`
 	To    openapi_types.Date `form:"to" json:"to"`
 	Event *string            `form:"event,omitempty" json:"event,omitempty"`
+
+	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
+	Filter *Filters `form:"filter,omitempty" json:"filter,omitempty"`
 }
 
 // ListPropertyValuesParams defines parameters for ListPropertyValues.
@@ -8659,6 +8666,9 @@ type ListPropertyValuesParams struct {
 	From  openapi_types.Date `form:"from" json:"from"`
 	To    openapi_types.Date `form:"to" json:"to"`
 	Event *string            `form:"event,omitempty" json:"event,omitempty"`
+
+	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
+	Filter *Filters `form:"filter,omitempty" json:"filter,omitempty"`
 }
 
 // ListSessionsParams defines parameters for ListSessions.
@@ -8749,7 +8759,7 @@ type StatsTimeseriesParams struct {
 
 	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
 	Filter  *Filters `form:"filter,omitempty" json:"filter,omitempty"`
-	Compare *Compare `form:"compare,omitempty" json:"compare,omitempty"`
+	Compare *string  `form:"compare,omitempty" json:"compare,omitempty"`
 	Format  *Format  `form:"format,omitempty" json:"format,omitempty"`
 
 	// IncludeImported Include imported analytics rows when available.
@@ -21887,6 +21897,19 @@ func (siw *ServerInterfaceWrapper) ListProperties(w http.ResponseWriter, r *http
 		return
 	}
 
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListProperties(w, r, siteId, params)
 	}))
@@ -21960,6 +21983,19 @@ func (siw *ServerInterfaceWrapper) ListPropertyValues(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "event"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "event", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
 		}
 		return
 	}

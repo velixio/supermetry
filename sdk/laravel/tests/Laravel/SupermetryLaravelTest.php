@@ -11,6 +11,7 @@ use Supermetry\Client;
 use Supermetry\Laravel\Facades\Supermetry;
 use Supermetry\Laravel\Jobs\SendEvent;
 use Supermetry\Laravel\Tracker;
+use Supermetry\SupermetryException;
 
 final class SupermetryLaravelTest extends TestCase
 {
@@ -99,6 +100,32 @@ final class SupermetryLaravelTest extends TestCase
                 && $job->context['user_agent'] === 'Mozilla/5.0 Q'
                 && $job->queue === 'analytics';
         });
+    }
+
+    public function testQueueFailureIsReportedWithoutBreakingTheRequest(): void
+    {
+        config(['supermetry.queue' => true, 'supermetry.queue_connection' => 'missing']);
+        $this->fakeHttp();
+        Route::get('/q', function () {
+            Supermetry::track('Queued');
+            return 'ok';
+        });
+
+        $this->get('/q')->assertOk();
+        $error = $this->app->make(Client::class)->lastError();
+        self::assertInstanceOf(SupermetryException::class, $error);
+        self::assertSame('Queued', $error->payload['name']);
+        self::assertCount(0, $this->history);
+    }
+
+    public function testQueueFailureThrowsWhenRequested(): void
+    {
+        config(['supermetry.queue' => true, 'supermetry.queue_connection' => 'missing', 'supermetry.throw' => true]);
+        $this->fakeHttp();
+
+        $this->expectException(SupermetryException::class);
+        $this->expectExceptionMessage('supermetry queue dispatch failed');
+        Supermetry::track('Queued', [], ['url' => 'https://app.supermetry.com/']);
     }
 
     public function testJobHandleSendsSynchronouslyKeepingIdAndTs(): void

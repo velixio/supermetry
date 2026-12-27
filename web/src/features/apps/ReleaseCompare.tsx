@@ -11,7 +11,7 @@ import { AvailableFrom } from './AvailableFrom'
 import { useCompareReleases, type AppReleaseDetailData } from './api'
 import { formatDeltaPp, formatRate } from './format'
 import { ReleaseIssueList } from './ReleaseDetail'
-import type { AppSearch } from './search'
+import { appSearchInput, type AppSearch } from './search'
 
 function Column({ org, site, search, data }: { org: string; site: string; search: AppSearch; data: AppReleaseDetailData }) {
   const row = (label: string, value: string) => (
@@ -20,7 +20,7 @@ function Column({ org, site, search, data }: { org: string; site: string; search
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="leading-snug wrap-anywhere"><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: data.release }} search={{ period: search.period }}>{data.release}</Link></CardTitle>
+        <CardTitle className="leading-snug wrap-anywhere"><Link className="underline" to="/app/$org/$site/releases/$release" params={{ org, site, release: data.release }} search={appSearchInput({ ...search, release: undefined })}>{data.release}</Link></CardTitle>
         <CardDescription>{data.health_source === 'events' ? t.compare.ratesFromEvents : t.compare.ratesFromSessions}</CardDescription>
       </CardHeader>
       <CardContent>
@@ -29,7 +29,7 @@ function Column({ org, site, search, data }: { org: string; site: string; search
           {row(t.common.crashFreeUsers, formatRate(data.health.crash_free_users))}
           {row(t.common.sessions, fmt.number(data.health.sessions))}
           {row(t.common.adoption, formatRate(data.health.adoption))}
-          {row(t.common.newIssues, fmt.number(data.new_issues.length))}
+          {row(t.common.newIssues, fmt.number(data.health.new_issues))}
           {row(t.compare.commits, fmt.number(data.commit_count))}
         </dl>
       </CardContent>
@@ -41,7 +41,7 @@ export function ReleaseCompare({ org, site, siteId, timezone, search, a, b, onSe
   org: string; site: string; siteId: number; timezone: string; search: AppSearch; a: string; b: string; onSearch: (next: AppSearch) => void
 }) {
   const compare = useCompareReleases(siteId, a, b, search, timezone)
-  const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={{ period: search.period }}>{t.common.allReleases}</Link>
+  const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={appSearchInput({ ...search, release: undefined })}>{t.common.allReleases}</Link>
   const header = <><PageHeader title={t.compare.title(a || '?', b || '?')} description={t.compare.description} actions={<>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>} /><AvailableFrom day={compare.data?.data_available_from} /></>
   if (a === '' || b === '') return <PageContainer>{header}<p className="text-sm text-muted-foreground">{t.compare.pickTwo}</p></PageContainer>
   if (compare.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.compare.loading}</p></PageContainer>

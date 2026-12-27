@@ -155,19 +155,25 @@ type seriesRow struct {
 
 // partial is the mergeable aggregate of one (group, bucket).
 type partial struct {
-	samples        int64
-	vsum           float64
-	hasSum         bool
-	vmin, vmax     float64
-	hasMinMax      bool
-	vlast          float64
-	vlastTS        time.Time
-	hasLast        bool
-	count          int64
-	hasCount       bool
-	hsum           float64
-	buckets        []int64
-	bucketsMatched bool
+	samples    int64
+	vsum       float64
+	hasSum     bool
+	vmin, vmax float64
+	hasMinMax  bool
+	vlast      float64
+	vlastTS    time.Time
+	hasLast    bool
+	count      int64
+	hasCount   bool
+	hsum       float64
+	layouts    map[string]*histogram
+}
+
+type histogram struct {
+	bounds   []float64
+	buckets  []int64
+	count    int64
+	min, max *float64
 }
 
 func (p *partial) merge(o *partial) {
@@ -193,13 +199,28 @@ func (p *partial) merge(o *partial) {
 		p.hasCount = true
 	}
 	p.hsum += o.hsum
-	if o.buckets != nil {
-		if p.buckets == nil {
-			p.buckets = append([]int64(nil), o.buckets...)
-		} else if len(p.buckets) == len(o.buckets) {
-			for i := range o.buckets {
-				p.buckets[i] = addCounts(p.buckets[i], o.buckets[i])
+	for key, h := range o.layouts {
+		cur := p.layouts[key]
+		if cur == nil {
+			if p.layouts == nil {
+				p.layouts = make(map[string]*histogram)
 			}
+			p.layouts[key] = h
+			continue
+		}
+		cur.count = addCounts(cur.count, h.count)
+		if h.min != nil && (cur.min == nil || *h.min < *cur.min) {
+			cur.min = h.min
+		}
+		if h.max != nil && (cur.max == nil || *h.max > *cur.max) {
+			cur.max = h.max
+		}
+		if len(cur.buckets) != len(h.buckets) {
+			cur.buckets = nil
+			continue
+		}
+		for i, c := range h.buckets {
+			cur.buckets[i] = addCounts(cur.buckets[i], c)
 		}
 	}
 }
@@ -207,8 +228,6 @@ func (p *partial) merge(o *partial) {
 type group struct {
 	labels  map[string]string
 	key     string
-	idx     int32
-	bounds  []float64
 	buckets map[time.Time]*partial
 	weight  float64
 }
@@ -334,8 +353,19 @@ func Query(ctx context.Context, db querylimit.DB, siteID int32, loc *time.Locati
 	var order []*group
 	var ids []int64
 	var idx []int32
-	var bucketIDs []int64
-	var bucketIdx []int32
+	_, isPct := percentiles[q.Agg]
+	// Both queries must group by layout so the extrema used for interpolation
+	// come from the same observations as the bucket counts.
+	type partitionKey struct {
+		g      *group
+		layout string
+	}
+	type partition struct {
+		partitionKey
+		bounds []float64
+	}
+	var partitions []partition
+	indices := map[partitionKey]int32{}
 	for _, r := range rows {
 		if r.kind != kind {
 			continue
@@ -357,16 +387,23 @@ func Query(ctx context.Context, db querylimit.DB, siteID int32, loc *time.Locati
 		}
 		g := groups[key.String()]
 		if g == nil {
-			g = &group{labels: labels, key: key.String(), idx: int32(len(order)), bounds: r.bounds, buckets: map[time.Time]*partial{}}
+			g = &group{labels: labels, key: key.String(), buckets: map[time.Time]*partial{}}
 			groups[g.key] = g
 			order = append(order, g)
 		}
-		ids = append(ids, r.id)
-		idx = append(idx, g.idx)
-		if kind == "histogram" && boundsEqual(g.bounds, r.bounds) {
-			bucketIDs = append(bucketIDs, r.id)
-			bucketIdx = append(bucketIdx, g.idx)
+		var layout string
+		if isPct {
+			layout = fmt.Sprint(r.bounds)
 		}
+		k := partitionKey{g, layout}
+		index, ok := indices[k]
+		if !ok {
+			index = int32(len(partitions))
+			indices[k] = index
+			partitions = append(partitions, partition{k, r.bounds})
+		}
+		ids = append(ids, r.id)
+		idx = append(idx, index)
 	}
 
 	scalarSQL, bucketSQL := hourlyPartials, hourlyBuckets
@@ -404,15 +441,19 @@ func Query(ctx context.Context, db querylimit.DB, siteID int32, loc *time.Locati
 		if hsum != nil {
 			p.hsum = *hsum
 		}
-		order[gi].buckets[b.UTC()] = p
+		part := partitions[gi]
+		if isPct {
+			p.layouts = map[string]*histogram{part.layout: {bounds: part.bounds, count: p.count, min: vmin, max: vmax}}
+		}
+		part.g.add(b.UTC(), p)
 	}
 	scanRows.Close()
 	if err := scanRows.Err(); err != nil {
 		return nil, err
 	}
 
-	if _, isPct := percentiles[q.Agg]; isPct && len(bucketIDs) > 0 {
-		br, err := db.Query(ctx, fmt.Sprintf(bucketSQL, pl.bucketExpr), bucketIDs, bucketIdx, siteID, pl.from, pl.to)
+	if isPct {
+		br, err := db.Query(ctx, fmt.Sprintf(bucketSQL, pl.bucketExpr), ids, idx, siteID, pl.from, pl.to)
 		if err != nil {
 			return nil, fmt.Errorf("query metric buckets: %w", err)
 		}
@@ -424,8 +465,11 @@ func Query(ctx context.Context, db querylimit.DB, siteID int32, loc *time.Locati
 				br.Close()
 				return nil, err
 			}
-			if p := order[gi].buckets[b.UTC()]; p != nil {
-				p.buckets = counts
+			part := partitions[gi]
+			if p := part.g.buckets[b.UTC()]; p != nil {
+				if h := p.layouts[part.layout]; h != nil {
+					h.buckets = counts
+				}
 			}
 		}
 		br.Close()
@@ -481,16 +525,12 @@ func dominantKind(rows []seriesRow) string {
 	return best
 }
 
-func boundsEqual(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
+func (g *group) add(b time.Time, p *partial) {
+	if cur := g.buckets[b]; cur != nil {
+		cur.merge(p)
+	} else {
+		g.buckets[b] = p
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func checkAgg(kind, agg string) error {
@@ -504,7 +544,7 @@ func checkAgg(kind, agg string) error {
 }
 
 // value derives the aggregation from a bucket's partial; nil when undefined.
-func (p *partial) value(kind, agg string, bounds []float64, step time.Duration) *float64 {
+func (p *partial) value(kind, agg string, step time.Duration) *float64 {
 	var v float64
 	switch agg {
 	case "avg":
@@ -551,14 +591,19 @@ func (p *partial) value(kind, agg string, bounds []float64, step time.Duration) 
 		}
 	default:
 		q, ok := percentiles[agg]
-		if !ok || p.buckets == nil {
+		var best *histogram
+		tie := false
+		for _, h := range p.layouts {
+			if best == nil || h.count > best.count {
+				best, tie = h, false
+			} else if h.count == best.count {
+				tie = true
+			}
+		}
+		if !ok || best == nil || tie || best.count == 0 {
 			return nil
 		}
-		var mn, mx *float64
-		if p.hasMinMax {
-			mn, mx = &p.vmin, &p.vmax
-		}
-		v = Percentile(bounds, p.buckets, q, mn, mx)
+		v = Percentile(best.bounds, best.buckets, q, best.min, best.max)
 	}
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return nil
@@ -597,16 +642,10 @@ func assemble(q MetricQuery, kind string, pl plan, order []*group) []Series {
 		for _, k := range q.GroupBy {
 			labels[k] = otherGroupName
 		}
-		other = &group{labels: labels, bounds: order[0].bounds, buckets: map[time.Time]*partial{}}
+		other = &group{labels: labels, buckets: map[time.Time]*partial{}}
 		for _, g := range order[MaxQueryGroups:] {
 			for b, p := range g.buckets {
-				if cur := other.buckets[b]; cur != nil {
-					cur.merge(p)
-				} else {
-					c := *p
-					c.buckets = append([]int64(nil), p.buckets...)
-					other.buckets[b] = &c
-				}
+				other.add(b, p)
 			}
 		}
 	}
@@ -619,14 +658,14 @@ func assemble(q MetricQuery, kind string, pl plan, order []*group) []Series {
 		sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
 		s := Series{Group: g.labels, Points: make([]SeriesPoint, 0, len(times))}
 		for _, b := range times {
-			ts := b
-			if !pl.raw { // a wall-clock bucket: the instant that local time starts
-				ts = time.Date(b.Year(), b.Month(), b.Day(), b.Hour(), b.Minute(), 0, 0, pl.loc).UTC()
-				if pl.step == 24*time.Hour {
-					ts = localday.Start(b, pl.loc).UTC()
+			ts, step := b, pl.step
+			if !pl.raw {
+				ts = localday.Hour(b, pl.loc).UTC()
+				if q.Agg == "rate" {
+					step = localday.Hour(b.Add(pl.step), pl.loc).Sub(ts)
 				}
 			}
-			s.Points = append(s.Points, SeriesPoint{TS: ts, Value: g.buckets[b].value(kind, q.Agg, g.bounds, pl.step)})
+			s.Points = append(s.Points, SeriesPoint{TS: ts, Value: g.buckets[b].value(kind, q.Agg, step)})
 		}
 		out = append(out, s)
 	}

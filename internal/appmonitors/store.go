@@ -52,19 +52,20 @@ type Monitor struct {
 	LastCheckinAt     *time.Time `json:"last_checkin_at"`
 	// RefusedSettings is what the last settings had wrong: refusedZone or refusedSchedule.
 	// See also withStoredZone.
-	RefusedSettings *string `json:"refused_settings"`
+	RefusedSettings *string   `json:"refused_settings"`
+	activeAt        time.Time // includes scheduler activity even when the job sent nothing
 }
 
 // The time zone comes first if both are wrong: a schedule needs one.
 var refusedZone, refusedSchedule = "timezone", "schedule"
 
 const monitorColumns = `id, site_id, slug, environment, schedule_type, schedule, tz, checkin_margin_minutes, max_runtime_minutes,
-  failure_threshold, recovery_threshold, status, consecutive_failures, consecutive_ok, next_expected_at, last_checkin_at, refused_settings`
+  failure_threshold, recovery_threshold, status, consecutive_failures, consecutive_ok, next_expected_at, last_checkin_at, refused_settings, greatest(last_checkin_at, updated_at)`
 
 func scanMonitor(row pgx.Row) (Monitor, error) {
 	var m Monitor
 	err := row.Scan(&m.ID, &m.SiteID, &m.Slug, &m.Environment, &m.ScheduleType, &m.Schedule, &m.TZ, &m.MarginMinutes, &m.MaxRuntimeMinutes,
-		&m.FailureThreshold, &m.RecoveryThreshold, &m.Status, &m.Failures, &m.OKs, &m.NextExpectedAt, &m.LastCheckinAt, &m.RefusedSettings)
+		&m.FailureThreshold, &m.RecoveryThreshold, &m.Status, &m.Failures, &m.OKs, &m.NextExpectedAt, &m.LastCheckinAt, &m.RefusedSettings, &m.activeAt)
 	m.NextExpectedAt = jsonTime(m.NextExpectedAt)
 	return m, err
 }
@@ -422,25 +423,38 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedule,
 		t := sched.AfterCheckIn(ci.At, m.margin())
 		next = &t
 	}
-	return s.saveMonitor(ctx, tx, m, state, next, ci.At)
+	return s.saveMonitor(ctx, tx, m, state, next, ci.At, ci.Status)
 }
 
-// saveMonitor stores the state after a check-in. An older check-in that another server
-// stores late does not bring back a slot that a newer one has passed. A last check-in in
-// the future is of a clock that was ahead and does not count; the next one corrects it.
-func (s *Store) saveMonitor(ctx context.Context, tx pgx.Tx, m Monitor, st State, next *time.Time, lastCheckin time.Time) error {
-	if next != nil && m.NextExpectedAt != nil && next.Before(*m.NextExpectedAt) && m.LastCheckinAt != nil && lastCheckin.Before(*m.LastCheckinAt) && !s.clockWasAhead(m) {
+// A sweep advances the schedule even when the job sent nothing. A check-in
+// stored out of order can still be the last one received before that sweep.
+func (m *Monitor) recordActivity(at time.Time, status string, correctClock bool) {
+	if correctClock || at.After(m.activeAt) {
+		m.activeAt = at
+	}
+	if status != StatusMissed && status != StatusTimeout && (correctClock || m.LastCheckinAt == nil || at.After(*m.LastCheckinAt)) {
+		m.LastCheckinAt = &at
+	}
+}
+
+// An older check-in that another server stores late does not bring back a slot
+// that a newer one has passed. Only correct the clock when replacing the slot,
+// otherwise the sweep still needs to see that the clock was ahead.
+func (s *Store) saveMonitor(ctx context.Context, tx pgx.Tx, m Monitor, st State, next *time.Time, at time.Time, status string) error {
+	correctClock := next != nil && s.clockWasAhead(m)
+	if next != nil && m.NextExpectedAt != nil && next.Before(*m.NextExpectedAt) && at.Before(m.activeAt) && !correctClock {
 		next = nil
 	}
+	m.recordActivity(at, status, correctClock)
 	_, err := tx.Exec(ctx, `update app_monitors set status=$2, consecutive_failures=$3, consecutive_ok=$4,
-  next_expected_at=coalesce($5, next_expected_at), last_checkin_at=case when $8 then $6 else greatest(last_checkin_at, $6) end, updated_at=$6, refused_settings=$7 where id=$1`,
-		m.ID, st.Status, st.Failures, st.OKs, next, lastCheckin, m.RefusedSettings, next != nil && s.clockWasAhead(m)) // else the sweep still has to correct the slot
+  next_expected_at=coalesce($5, next_expected_at), last_checkin_at=$6, updated_at=$7, refused_settings=$8 where id=$1`,
+		m.ID, st.Status, st.Failures, st.OKs, next, m.LastCheckinAt, m.activeAt, m.RefusedSettings)
 	return err
 }
 
 // clockWasAhead reports that m was last changed at a time that has not come yet.
 func (s *Store) clockWasAhead(m Monitor) bool {
-	return m.LastCheckinAt != nil && m.LastCheckinAt.After(s.now())
+	return m.activeAt.After(s.now())
 }
 
 // complete finishes the row a repeated check_in_id points at. The start of the run has
@@ -482,7 +496,7 @@ func (s *Store) complete(ctx context.Context, tx pgx.Tx, m Monitor, sched Schedu
 		n := sched.AfterCheckIn(start, m.margin())
 		next = &n
 	}
-	return s.saveMonitor(ctx, tx, m, state, next, ci.At)
+	return s.saveMonitor(ctx, tx, m, state, next, ci.At, ci.Status)
 }
 
 // completeLate turns the latest missed row into the check-in that arrived late.
@@ -509,7 +523,7 @@ func (s *Store) completeLate(ctx context.Context, tx pgx.Tx, m Monitor, sched Sc
 		n := sched.AfterCheckIn(ci.At, m.margin())
 		next = &n
 	}
-	return s.saveMonitor(ctx, tx, m, state, next, ci.At)
+	return s.saveMonitor(ctx, tx, m, state, next, ci.At, ci.Status)
 }
 
 // pullBackSlots corrects crontab monitors whose stored next slot is later than
@@ -520,7 +534,7 @@ func (s *Store) completeLate(ctx context.Context, tx pgx.Tx, m Monitor, sched Sc
 // keep the slot right. all is false when a monitor was locked, so that the next
 // sweep has to run it again.
 func (s *Store) pullBackSlots(ctx context.Context) (all bool, err error) {
-	rows, err := s.pool.Query(ctx, `select `+monitorColumns+`, greatest(last_checkin_at, updated_at) from app_monitors
+	rows, err := s.pool.Query(ctx, `select `+monitorColumns+` from app_monitors
   where schedule_type = 'crontab' and status <> 'disabled' and next_expected_at is not null`)
 	if err != nil {
 		return false, fmt.Errorf("list crontab monitors: %w", err)
@@ -531,8 +545,7 @@ func (s *Store) pullBackSlots(ctx context.Context) (all bool, err error) {
 	}
 	var fixes []fix
 	for rows.Next() {
-		var active time.Time
-		m, err := scanMonitor(rowWith{rows, &active})
+		m, err := scanMonitor(rows)
 		if err != nil {
 			rows.Close()
 			return false, err
@@ -541,8 +554,8 @@ func (s *Store) pullBackSlots(ctx context.Context) (all bool, err error) {
 		if err != nil {
 			continue
 		}
-		if next := sched.AfterCheckIn(active, m.margin()); next.Before(*m.NextExpectedAt) {
-			fixes = append(fixes, fix{m.ID, active, next})
+		if next := sched.AfterCheckIn(m.activeAt, m.margin()); next.Before(*m.NextExpectedAt) {
+			fixes = append(fixes, fix{m.ID, m.activeAt, next})
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -560,14 +573,14 @@ func (s *Store) pullBackSlots(ctx context.Context) (all bool, err error) {
 }
 
 // correctSlots brings back the next slot of monitors that were changed while the clock was
-// ahead and got no check-in since. A last check-in in the future is the sign of that. A slot
+// ahead and got no check-in since. Activity in the future is the sign of that. A slot
 // that a check-in at this moment could lead to stays, so a long interval is not touched.
 // This moment is not the time of the sweep, which can have waited for the writer since: what
 // arrived meanwhile is not in the future.
 func (s *Store) correctSlots(ctx context.Context) error {
 	now := s.now()
-	rows, err := s.pool.Query(ctx, `select `+monitorColumns+`, greatest(last_checkin_at, updated_at) from app_monitors
-  where status <> 'disabled' and next_expected_at is not null and last_checkin_at > $1`, now.Add(time.Minute)) // clocks of two servers differ a little
+	rows, err := s.pool.Query(ctx, `select `+monitorColumns+` from app_monitors
+  where status <> 'disabled' and next_expected_at is not null and greatest(last_checkin_at, updated_at) > $1`, now.Add(time.Minute)) // clocks of two servers differ a little
 	if err != nil {
 		return fmt.Errorf("list monitors changed in the future: %w", err)
 	}
@@ -577,8 +590,7 @@ func (s *Store) correctSlots(ctx context.Context) error {
 	}
 	var fixes []fix
 	for rows.Next() {
-		var active time.Time
-		m, err := scanMonitor(rowWith{rows, &active})
+		m, err := scanMonitor(rows)
 		if err != nil {
 			rows.Close()
 			return err
@@ -588,7 +600,7 @@ func (s *Store) correctSlots(ctx context.Context) error {
 			continue
 		}
 		if next := sched.AfterCheckIn(now, m.margin()); next.Before(*m.NextExpectedAt) {
-			fixes = append(fixes, fix{m.ID, active, next})
+			fixes = append(fixes, fix{m.ID, m.activeAt, next})
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -623,14 +635,6 @@ func (s *Store) pullBackSlot(ctx context.Context, id int64, active, next time.Ti
 	}
 	return true, tx.Commit(ctx)
 }
-
-// rowWith scans one more column after the ones the caller asks for.
-type rowWith struct {
-	pgx.Row
-	extra any
-}
-
-func (r rowWith) Scan(dest ...any) error { return r.Row.Scan(append(dest, r.extra)...) }
 
 // Sweep writes the missed and timed-out check-ins due at now. It returns how
 // many of each. A monitor that errors is skipped and reported after the rest. One that
@@ -777,7 +781,7 @@ func (s *Store) timeoutOne(ctx context.Context, siteID int32, id string, ts time
 	if err := addEvent(ctx, tx, m, outcome, StatusTimeout, now, row.expects, row.release); err != nil {
 		return false, err
 	}
-	if err := s.saveMonitor(ctx, tx, m, state, nil, now); err != nil {
+	if err := s.saveMonitor(ctx, tx, m, state, nil, now, StatusTimeout); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)
@@ -848,7 +852,7 @@ func (s *Store) missOne(ctx context.Context, id int64, now time.Time) (bool, err
 	if err := addEvent(ctx, tx, m, outcome, StatusMissed, now, &slot, ""); err != nil {
 		return false, err
 	}
-	if err := s.saveMonitor(ctx, tx, m, state, &next, now); err != nil {
+	if err := s.saveMonitor(ctx, tx, m, state, &next, now, StatusMissed); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)

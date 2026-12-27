@@ -13,7 +13,9 @@ Read your analytics, manage sites and send server-side events over HTTP.
 - **Sites** are addressed by numeric `site_id`. List them with `GET /sites`.
 - **Dates** are `YYYY-MM-DD` in the site's time zone. Ranges are inclusive and can span up to 366 days. `period=all` covers the latest 366 days including today. Use custom ranges for older dates.
 - **Periods:** `today`, `yesterday`, `7d`, `30d`, `month`, `last_month`, `6mo`, `12mo`, `year`, `all`, or `custom` with `date_from` and `date_to`.
+- `6mo` and `12mo` end today. Count back six or twelve months, using the last day of the month if the same day doesn’t exist. The range starts the following day. For example, on August 31, 2026, `6mo` starts on March 1.
 - **Filters:** `filter=dimension:operator:value1,value2`. Repeat the parameter for several filters (up to 10). A filter takes at most 50 values, and all `contains` and `starts_with` values in one request together are capped at 100. Requests over these limits get a 400 problem response. Operators are `is`, `is_not`, `contains` and `starts_with`. Use `GET /sites/{site_id}/suggestions` to find valid values.
+- In session reports, a property filter such as `filter=prop:plan:is:pro` selects the sessions with a matching custom event, both live and after the day closes. Older closed events without a session ID match all sessions of that visitor on the same project day.
 - **Dimensions:** `page`, `entry`, `exit`, `source`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `region`, `city`, `browser`, `os`, `device`, `event`, `goal`, `prop:<key>`, `weekday`, `hour_of_day`, plus `time` and `hour` for time series.
 - **Metrics:** `visitors`, `visits`, `pageviews`, `views_per_visit`, `bounce_rate`, `visit_duration`, `engagement_time`, `scroll_depth`, `events`, `conversions`, `conversion_rate`, `total_revenue`, `average_revenue`. The two revenue metrics work with every dimension above. By `goal`, they add up the events that reach each goal. They can be combined with other metrics when the query has no dimension, only the dimensions `time`, `source`, `channel` and `utm_campaign`, the dimension `event`, or an `event`, `goal` or `goal_id` filter, but never by `goal`. Other combinations get a 400 problem response. In anonymous tracking mode, the revenue metrics can be grouped only by `time` and `channel`.
 - `scroll_depth` averages the deepest scroll percentage reached on each pageview with a positive reading. If one view reports 50% and then 90%, it contributes 90% once. A second pageview of the same URL contributes its own maximum.
@@ -26,11 +28,17 @@ Read your analytics, manage sites and send server-side events over HTTP.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/stats/summary?site_id&period` | Headline metrics, optionally compared with the previous period or year (`compare=previous_period`) |
+| GET | `/stats/summary?site_id&period` | Headline metrics. Only `compare=previous_period` is supported. For `compare=previous_year`, use `GET /stats/timeseries`. |
 | GET | `/stats/timeseries?site_id&period&interval` | Metrics per `hour`, `day`, `week` or `month`, with gaps filled |
 | GET | `/stats/breakdown?site_id&period&dimension` | Top values of one dimension with chosen `metrics` |
 | POST | `/query` | The general query: up to 3 dimensions × any metrics × filters, ordered and paginated |
 | GET | `/realtime?site_id` | Visitors live now (last 5 minutes), plus the last 30 minutes per minute and by page, source, country, city, device and event, and a recent-activity feed |
+
+### Compare the same dates last year
+
+Use `compare=previous_year` on `GET /stats/timeseries`. The chart, accessible table and time series CSV match each calendar date to the same month and day last year. Weeks and months use the current bucket boundaries, including partial weeks and months. Rates and averages use all matching observations. February 29 has no earlier value. If last year was a leap year, its extra day is left out.
+
+Comparison rows carry the current bucket labels. A missing date gives `null` in JSON and an empty cell in the CSV column `previous_year_<metric>`. A matching day with no traffic still gives zero.
 
 ### Compare a day that is still running
 
@@ -62,7 +70,9 @@ curl "https://supermetry.com/api/public/v1/stats/breakdown?site_id=1&period=30d&
 }
 ```
 
-Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0` through `23`. Buckets are computed in the site's time zone. Like `hour`, these dimensions need raw data (see [Explore raw data](#explore-raw-data)). The seven-day limit for `interval=hour` time series does not apply. If only the comparison period starts too early, the answer has no comparison and `meta.comparison_available_from` gives the first possible date.
+Weekly rhythm totals add up hourly counts. A visitor who starts visits in two different hours counts twice in the sum. The API's `totals` are calculated separately.
+
+Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0` through `23`. Buckets are computed in the site's time zone. Like `hour`, these dimensions need raw data (see [Explore raw data](#explore-raw-data)). The 30-day limit for `interval=hour` time series does not apply. If only the comparison period starts too early, the answer has no comparison and `meta.comparison_available_from` gives the first possible date.
 
 ## Reports
 
@@ -78,7 +88,7 @@ Journeys follow page views in time order within one site-local session; consecut
 
 By default, funnel steps must occur in order within one session. Set `window` to `1h`, `24h` or `7d` to limit the time from the first step. With a timed window and `count_by=visitors`, steps can span sessions. Page and custom-event values support `exact`, `prefix`, and anchored `wildcard` matching. In wildcard mode only `*` expands to any characters; `%` and `_` are literal. Exact and prefix modes also treat `*` literally. The wildcard grammar does not currently provide an escape for a literal `*`. Each step’s `count` and `visitors` fields both report the number of sessions (default) or visitors selected by `count_by`.
 
-For an event step, set `prop_key` and `prop_value` together to require a property match in any window. Live queries check the individual event. After a day closes, the property match applies to the session. If a visitor signs up for Pro, visits `/pricing` and then signs up for Free, the closed funnel can count the second signup as a Pro conversion.
+For an event step, set `prop_key` and `prop_value` together to require a property match in any window. These fields must also be paired when creating or updating a saved funnel. Omit both for page steps. To repair an older funnel with an invalid condition, open it in the editor and save the steps again. Live queries check the individual event. After a day closes, the property match applies to the session. If a visitor signs up for Pro, visits `/pricing` and then signs up for Free, the closed funnel can count the second signup as a Pro conversion.
 
 ## Explore raw data
 
@@ -92,6 +102,8 @@ For an event step, set `prop_key` and `prop_value` together to require a propert
 | GET | `/sites/{site_id}/suggestions?dimension&q` | Up to 20 matching values for a filter dimension |
 | GET | `/sites/{site_id}/profiles` | Identified profiles (only for sites with profiles turned on) |
 | GET | `/profiles/{profile_id}` | One profile's traits and event timeline |
+
+Both property endpoints accept the same repeated `filter` parameters as the events list. Use `event=signup` on these endpoints for `name=signup` on the list. Counts cover all matching raw events in the date range, including those on closed days.
 
 Some reports read raw data, which is deleted when the site's raw data retention is over: session timelines, events, properties, suggestions, retention, Web Vitals, revenue, power users, and queries by `hour`, `weekday` or `hour_of_day`. Their first possible date follows from the data that is really left, not from the setting: it is the day after the last day, in the site's time zone, with visits whose raw data is gone.
 
@@ -152,6 +164,10 @@ How the numbers are computed:
 
 Reads need `stats:read`. Every write is recorded in the organization's audit log.
 
+When editing a goal, send only the goal settings in the request body. Use the goal ID in the URL and omit `id` and `site_id` from the body. The dashboard refreshes conversions for the selected period, including visits before the goal was created.
+
+Weekly and monthly charts group annotations under one flag per week or month. Click the flag or focus it with the keyboard to see each note and its date. Press Escape to close the list.
+
 ## Short links and tracking pixels
 
 Short links redirect through your own domain and count clicks without storing IP addresses. The management endpoints belong to the dashboard session API (`/api/private`); viewers can read, editors and above can change.
@@ -163,6 +179,10 @@ Short links redirect through your own domain and count clicks without storing IP
 | `GET /links/{link}/stats?from&to` | Clicks per day (site time zone), countries, referrer hosts and devices; range up to 366 days, default last 30 days |
 | `GET /sites/{site}/pixel?campaign=` | Pixel image URL and HTML snippet |
 | `GET /sites/{site}/pixel/stats?from&to` | Impressions per day and per campaign, plus per site-local hour (`hourly`) for ranges of 7 days or less. Hourly counts are kept for 30 days. |
+
+The dashboard rolls short-link and pixel date ranges forward at midnight in the project’s time zone. Short links count clicks. A tracking pixel’s **Stats** tab shows impressions by hour, day, week or month. Weekly bars start on Monday and monthly bars on the first of the month. Only dates in the selected period count toward each bar.
+
+Time runs from left to right in these bar charts, including in Arabic. Tab to the chart and use the left and right arrow keys to read earlier and later values.
 
 A link has a `slug` (2 to 64 lowercase letters, digits, `-` or `_`; reserved words such as `api` or `admin` are refused; generated when omitted), a `name`, a `destination`, optional default `utm_*` parameters, `enabled`, optional `expires_at` and optional `click_limit`. Destinations must be absolute `http` or `https` URLs of at most 2048 characters with no credentials, spaces or control characters, and may not point back at a short link. Changes are recorded in the audit log without the destination.
 
@@ -256,7 +276,7 @@ Rules worth knowing:
 - Counts stop at 100,000 (`size_capped`). Evaluation runs under the statement timeout and the shared query-slot limit; a definition that cannot finish in time answers `503`.
 - The `evaluate` sample (up to 50 profiles with their external ids) is returned only to callers holding `profiles:read`; others get the size and `sample_withheld: true`. Power users always need `profiles:read`.
 - Anonymous mode, or a site with profiles off, answers `403` with the policy explanation.
-- A saved cohort works as a filter: `{"dimension": "cohort", "operator": "is", "values": ["<id>"]}` in `/api/private/query` and the sessions list. It matches sessions of people in the cohort evaluated at query time (sessions without a profile never match), bypasses result caching, and is not available for funnels, journeys or retention.
+- A saved cohort works as a filter: `{"dimension": "cohort", "operator": "is", "values": ["<id>"]}` in `/api/private/query` and the sessions list. It matches sessions of people in the cohort evaluated at query time, including their custom events in breakdowns and CSV exports (sessions without a profile never match), bypasses result caching, and is not available for funnels, journeys or retention. Journeys and Retention also exclude segments that use a cohort. Remove the cohort filter from a saved link to see the report.
 - `sessions` count distinct sessions with a pageview or custom event; `events` count pageviews and custom events. Engagement beacons never count.
 
 ## Custom dashboards
@@ -300,12 +320,14 @@ Widget kinds and their `config` (fields a kind does not list are rejected; unkno
 | kind | config |
 |---|---|
 | `kpi_strip` | `metrics` (1 to 6 known metrics) |
-| `time_series` | `metric` (required) |
+| `time_series` | `metric` (required). The chart cannot display `exit_rate` or `time_on_page`. Edit older widgets to choose another metric. |
 | `breakdown` | `dimension` (required; a known dimension or `prop:<key>`), `metrics` (1 to 4), `limit` (1 to 50) |
 | `map`, `weekly_rhythm` | `metric` (`visitors` or `pageviews`) |
 | `goals` | `limit` (1 to 50) |
 | `funnel` | `funnel_id` (required) |
 | `retention`, `web_vitals` | none |
+
+New Marketing dashboards use `entry` for Landing pages. To update a saved dashboard, edit the breakdown and choose Entry. Each saved breakdown shows the selected metrics and up to its configured row limit (10 by default).
 
 Widgets only name existing capabilities; a layout never carries SQL. Overlapping widgets are accepted and the client reflows them. Metrics, dimensions and filters are checked with the same rules as `/api/private/query`.
 ## Integrations and Search Console

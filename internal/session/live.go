@@ -49,7 +49,7 @@ type LiveSnapshot struct {
 	// Missed counts the activity recorded since After that New lacks: too old,
 	// beyond the size limit, or already gone from the feed.
 	Missed int
-	// DueAt is when activity stamped after now starts to count, so the caller
+	// DueAt is when activity starts or stops counting, so the caller
 	// must ask again then even if Sequence stays the same. Zero means never.
 	DueAt time.Time
 }
@@ -211,6 +211,7 @@ func (m *Memory) liveActivity(query LiveQuery, liveWindow time.Duration, now tim
 			if span.lastNS < windowNS {
 				continue
 			}
+			result.dueAt(time.Unix(0, span.lastNS+int64(IdleTimeout)+1))
 			live := span.lastNS >= liveNS
 			if live && !seen[visitorID] {
 				result.ActiveVisitors++

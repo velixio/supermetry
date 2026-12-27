@@ -298,7 +298,7 @@ func (q *Querier) Overview(ctx context.Context, scope Scope, f Filter) (Overview
 		out.Sessions, out.Users = t.Sessions, t.Installs
 	}
 	out.HealthSource = HealthEvents
-	stats, err := q.sessionStatsBy(ctx, w, false)
+	stats, err := q.sessionStatsBy(ctx, w, sessionTotal)
 	if err != nil {
 		return out, err
 	}
@@ -322,14 +322,25 @@ from app_issues where site_id = $1 and merged_into is null and (last_seen >= $2 
 	} else {
 		out.Series, err = q.seriesFromEvents(ctx, w)
 	}
-	return out, err
+	if err != nil || len(stats) == 0 {
+		return out, err
+	}
+	daily, err := q.sessionStatsBy(ctx, w, sessionDay)
+	if err != nil {
+		return out, err
+	}
+	for i := range out.Series {
+		p := &out.Series[i]
+		p.CrashFreeSessions, p.CrashFreeUsers = daily[p.Day].rates(p.CrashFreeSessions, p.CrashFreeUsers)
+	}
+	return out, nil
 }
 
-// seriesFromRollups reads app_release_daily. Its per-day crash_free_users sums
+// seriesFromRollups reads app_release_daily. The daily user fallback sums
 // installs and crashed installs over releases and platforms, so it is only
 // approximate on a day when one install ran in more than one release or
 // platform (it counts once per group). Period totals do not have this problem:
-// they are computed from raw events.
+// they count distinct installs across the range.
 func (q *Querier) seriesFromRollups(ctx context.Context, w window) ([]SeriesPoint, error) {
 	rows, err := q.db.Query(ctx, `
 select day, sum(events), sum(crashes), sum(installs), sum(crashed_installs), sum(sessions), sum(crashed_sessions)
@@ -352,18 +363,10 @@ group by day`, w.scope.SiteID, w.fromDay, w.toDay, w.cutoffDay, w.f.Release, w.f
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	daily, err := q.sessionSeries(ctx, w)
-	if err != nil {
-		return nil, err
-	}
 	series := make([]SeriesPoint, 0, len(w.days))
 	for _, day := range w.days {
 		h := byDay[day]
-		cfs := h.crashFreeSessions()
-		if d, ok := daily[day]; ok {
-			cfs = ratio(d[1], d[0])
-		}
-		series = append(series, SeriesPoint{Day: day, Events: h.Events, Crashes: h.Crashes, CrashFreeUsers: h.crashFreeUsers(), CrashFreeSessions: cfs})
+		series = append(series, SeriesPoint{Day: day, Events: h.Events, Crashes: h.Crashes, CrashFreeUsers: h.crashFreeUsers(), CrashFreeSessions: h.crashFreeSessions()})
 	}
 	return series, nil
 }
@@ -372,18 +375,22 @@ group by day`, w.scope.SiteID, w.fromDay, w.toDay, w.cutoffDay, w.f.Release, w.f
 // the environment filter, which the rollups do not carry. Day boundaries come
 // from Go, so no database time zone data is needed.
 func (q *Querier) seriesFromEvents(ctx context.Context, w window) ([]SeriesPoint, error) {
-	daily, err := q.sessionSeries(ctx, w)
-	if err != nil {
-		return nil, err
-	}
 	rows, err := q.db.Query(ctx, `
-select width_bucket(ts, $7::timestamptz[]) as bucket,
-  coalesce(sum(occurrences) filter (where kind <> 'session'), 0),
-  coalesce(sum(occurrences) filter (where `+approllup.CrashPredicate("")+`), 0),
-  count(distinct install_hash),
-  count(distinct install_hash) filter (where `+approllup.CrashPredicate("")+`)
-from app_events where `+eventWhere+`
-group by bucket`, append(w.evArgs(), w.dayStarts)...)
+with ev as (
+  select width_bucket(ts, $7::timestamptz[]) as bucket, kind, level, occurrences, install_hash, session_hash, exit_reason
+  from app_events where `+eventWhere+`
+), pings as (
+  select distinct bucket, session_hash from ev where kind = 'session' and session_hash is not null
+)
+select e.bucket,
+  coalesce(sum(e.occurrences) filter (where e.kind <> 'session'), 0),
+  coalesce(sum(e.occurrences) filter (where `+approllup.CrashPredicate("e.")+`), 0),
+  count(distinct e.install_hash),
+  count(distinct e.install_hash) filter (where `+approllup.CrashPredicate("e.")+`),
+  `+approllup.SessionsExpr("e.")+`,
+  `+approllup.CrashedSessionsExpr("e.")+`
+from ev e left join pings p on p.bucket = e.bucket and p.session_hash = e.session_hash
+group by e.bucket`, append(w.evArgs(), w.dayStarts)...)
 	if err != nil {
 		return nil, fmt.Errorf("read event series: %w", err)
 	}
@@ -391,44 +398,18 @@ group by bucket`, append(w.evArgs(), w.dayStarts)...)
 	series := make([]SeriesPoint, len(w.days))
 	for i, day := range w.days {
 		series[i].Day = day
-		if d, ok := daily[day]; ok {
-			series[i].CrashFreeSessions = ratio(d[1], d[0])
-		}
 	}
 	for rows.Next() {
 		var bucket int
 		var h health
-		if err := rows.Scan(&bucket, &h.Events, &h.Crashes, &h.Installs, &h.CrashedInstalls); err != nil {
+		if err := rows.Scan(&bucket, &h.Events, &h.Crashes, &h.Installs, &h.CrashedInstalls, &h.Sessions, &h.CrashedSessions); err != nil {
 			return nil, err
 		}
 		if bucket >= 1 && bucket <= len(series) {
 			p := &series[bucket-1]
-			p.Events, p.Crashes, p.CrashFreeUsers = h.Events, h.Crashes, h.crashFreeUsers()
+			p.Events, p.Crashes = h.Events, h.Crashes
+			p.CrashFreeUsers, p.CrashFreeSessions = h.crashFreeUsers(), h.crashFreeSessions()
 		}
 	}
 	return series, rows.Err()
-}
-
-// sessionSeries returns sessions and crashed sessions per local day from
-// app_session_daily, honouring all three filters. Days without a row are
-// absent.
-func (q *Querier) sessionSeries(ctx context.Context, w window) (map[string][2]int64, error) {
-	rows, err := q.db.Query(ctx, `
-select day, sum(sessions), sum(crashed) from app_session_daily
-where site_id = $1 and day >= $2 and day <= $3 and day >= $4 and ($5 = '' or release = $5) and ($6 = '' or environment = $6) and ($7 = '' or platform = $7)
-group by day`, w.scope.SiteID, w.fromDay, w.toDay, w.cutoffDay, w.f.Release, w.f.Environment, w.f.Platform)
-	if err != nil {
-		return nil, fmt.Errorf("read session series: %w", err)
-	}
-	defer rows.Close()
-	out := map[string][2]int64{}
-	for rows.Next() {
-		var day time.Time
-		var v [2]int64
-		if err := rows.Scan(&day, &v[0], &v[1]); err != nil {
-			return nil, err
-		}
-		out[day.Format(time.DateOnly)] = v
-	}
-	return out, rows.Err()
 }

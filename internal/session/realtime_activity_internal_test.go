@@ -81,7 +81,8 @@ func TestOutOfOrderActivityDoesNotWipeNewerMinute(t *testing.T) {
 	now := time.Date(2026, 10, 8, 12, 30, 0, 0, time.UTC)
 	memory := NewMemory(2, nil)
 	memory.RecordActivity(Activity{SiteID: 1, Timestamp: now, VisitorID: 1, Kind: 0, PathID: 1})
-	// Same ring slot, thirty minutes earlier (e.g. a delayed or skewed hit).
+	// A delayed hit from the same slot and one at the edge of the window.
+	memory.RecordActivity(Activity{SiteID: 1, Timestamp: now.Add(-activityMinutes * time.Minute), VisitorID: 3, Kind: 0, PathID: 1})
 	memory.RecordActivity(Activity{SiteID: 1, Timestamp: now.Add(-realtimeMinutes * time.Minute), VisitorID: 2, Kind: 0, PathID: 1})
 	snapshot := memory.RealtimeSnapshot(1, now)
 	if snapshot.Pageviews != 1 || snapshot.VisitorsPerMinute[realtimeMinutes-1].Visitors != 1 {

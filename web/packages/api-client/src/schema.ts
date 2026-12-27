@@ -1701,7 +1701,7 @@ export interface paths {
         };
         /**
          * Get a metrics time series
-         * @description Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket.
+         * @description Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket. With compare=previous_year, comparison rows use the current bucket labels and include only matching calendar dates from last year. February 29 has null comparison values. CSV adds previous_year_<metric> columns with empty cells for missing comparisons.
          */
         get: operations["statsTimeseries"];
         put?: never;
@@ -2344,6 +2344,8 @@ export interface paths {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
             };
             header?: never;
             path: {
@@ -2370,6 +2372,8 @@ export interface paths {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
             };
             header?: never;
             path: {
@@ -2617,9 +2621,9 @@ export interface paths {
         };
         /**
          * Crash-free rates, issue counts and a daily series for an app project
-         * @description Dates are in the site's time zone and inclusive. Crash-free rates are computed from raw events over the
-         *     whole range; the per-day `crash_free_users` of `series` sums installs over releases and platforms and is
-         *     approximate when one install crosses releases on the same day. A rate is null when its denominator is zero.
+         * @description Dates are in the site's time zone and inclusive. Crash-free rates use tracked sessions when available.
+         *     The event fallback for daily users can count an install once per release and platform.
+         *     A rate is null when its denominator is zero.
          */
         get: operations["getAppOverview"];
         put?: never;
@@ -3791,7 +3795,7 @@ export interface paths {
         };
         /**
          * Performance overview of the range
-         * @description Transaction totals with p50 and p95, the five slowest transactions by p95, the five with the highest error rate, app start percentiles and, when a web site of the organisation is linked to the project, a pointer to its Web Vitals. Percentiles are estimates from a log-scale histogram, within 4.9 % of the exact value.
+         * @description Transaction totals with p50 and p95, the five slowest transactions by p95, the five with the highest error rate, app start percentiles and, when a web site of the organisation is linked to the project, a pointer to its Web Vitals. Percentiles estimate positive durations within 4.9%. Older writers capped estimates at about 58 minutes.
          */
         get: operations["getAppPerformance"];
         put?: never;
@@ -3962,7 +3966,7 @@ export interface paths {
         };
         /**
          * Health and symbolication per platform, busiest first
-         * @description Events, crashes and crash-free rates per platform from raw events, plus how many error events were symbolicated and how many lack symbols (missing or partial).
+         * @description Events, crashes and crash-free rates per platform, plus counts of symbolicated errors and errors with missing or partial symbols. Rates use tracked sessions when available and fall back to events.
          */
         get: operations["getAppPlatforms"];
         put?: never;
@@ -4308,6 +4312,7 @@ export interface paths {
          *     a source or campaign never take credit, and an order with no qualifying visit is reported under the empty key (direct). Orders in more than one
          *     currency are refused. Computed from retained raw events and sessions, capped at 20,000 orders (`truncated`). Send `Accept: text/csv` to export,
          *     which needs the `data:export` scope. An export without `limit` has every row.
+         *     CSV revenue and average order value use three decimal places for BHD, JOD, KWD, OMR and TND, and two for all other currencies.
          *     Filters select orders before attribution and CSV export. Daily visitor counts and earlier visits used for click attribution are unfiltered.
          *     When more than 20,000 orders match, the export covers only the first 20,000 and has the header
          *     `X-Supermetry-Order-Limit` with that number.
@@ -6344,6 +6349,8 @@ export interface components {
                 site_ids: number[] | null;
                 capabilities: string[];
                 billing_admin: boolean;
+                /** @description Show session replay in the dashboard. Does not change recording or API permissions. */
+                replay_visible?: boolean;
                 effective_capabilities: string[];
                 sites: components["schemas"]["Site"][];
             }[];
@@ -8022,6 +8029,7 @@ export interface components {
             clicks: number;
         };
         HeatmapResponse: {
+            /** @description Cells with the most clicks first, breaking ties by gx then gy. If their clicks sum to less than totals.clicks, quieter cells were omitted. */
             cells: components["schemas"]["HeatmapCell"][];
             scroll_bands: components["schemas"]["ScrollBand"][];
             totals: components["schemas"]["HeatmapTotals"];
@@ -8455,7 +8463,7 @@ export interface components {
              */
             match: "exact" | "prefix" | "wildcard";
             value: string;
-            /** @description Custom-event property key that must match for this step. */
+            /** @description Only event steps can have a property condition. Supply prop_key and prop_value together, including when saving or updating a funnel. */
             prop_key?: string;
             /** @description Exact custom-event property value required by prop_key. */
             prop_value?: string;
@@ -13071,7 +13079,7 @@ export interface operations {
                 metrics?: components["parameters"]["Metrics"];
                 /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
                 filter?: components["parameters"]["Filters"];
-                compare?: components["parameters"]["Compare"];
+                compare?: string;
                 format?: components["parameters"]["Format"];
                 /** @description Include imported analytics rows when available. */
                 include_imported?: boolean;
@@ -14331,6 +14339,8 @@ export interface operations {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
             };
             header?: never;
             path: {
@@ -14363,6 +14373,8 @@ export interface operations {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
             };
             header?: never;
             path: {

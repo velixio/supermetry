@@ -40,6 +40,13 @@ it('tells users what to check before opening settings if server permission is un
   expect(replayList.mock.calls[0][0].offReason).toBe('Ask the server administrator to check that SUPERMETRY_REPLAY_ENABLED=true and restart the server after any change.')
 })
 
+it.each([...routes, ['settings', SettingsRoute.options.component!, 'Replay settings form'] as const])('explains hidden replay on the %s route', (_, Component, content) => {
+  me().data.memberships[0].replay_visible = false
+  render(<Component />)
+  expect(screen.getByRole('status')).toHaveTextContent('Session replay is switched off in the dashboard.')
+  expect(screen.queryByText(content)).not.toBeInTheDocument()
+})
+
 describe.each(routes)('replay %s route', (_name, Component, history) => {
   it('retains historical access with an explicit project recording-off notice', () => {
     render(<Component />)

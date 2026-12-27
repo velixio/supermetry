@@ -29,6 +29,23 @@ export function knownZone(timeZone: string): string {
   }
 }
 
+export const isRevenueMetric = (value: string) => value === 'total_revenue' || value === 'average_revenue'
+
+export function currencyFormatter(currency: string): Intl.NumberFormat {
+  const locale = activeLocale()
+  const key = `${locale}:currency:${currency}`
+  let format = cache.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { style: 'currency', currency })
+    cache.set(key, format)
+  }
+  return format
+}
+
+function revenue(value: number, currency?: string): string {
+  return currency ? currencyFormatter(currency).format(value) : full(value)
+}
+
 function number(value: number): string {
   return Math.abs(value) >= 10_000
     ? numberFormat('compact').format(value)
@@ -119,4 +136,4 @@ function dateTime(value: string, timeZone: string, timeStyle: 'short' | 'medium'
   return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle, timeZone: knownZone(timeZone) }).format(new Date(value))
 }
 
-export const fmt = { number, full, percent, bytes, duration, date, time, dateTime }
+export const fmt = { number, full, revenue, percent, bytes, duration, date, time, dateTime }

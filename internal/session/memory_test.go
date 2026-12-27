@@ -488,3 +488,36 @@ func TestJoinSnapshotReturnsDimensionsWithoutChangingSession(t *testing.T) {
 		t.Fatal("other site joined")
 	}
 }
+
+func TestWebVitalsOnlyAttachToVisit(t *testing.T) {
+	m := session.NewMemory(2, nil)
+	start := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	h := session.Hit{SiteID: 1, VisitorID: 7, LocalDay: start.Truncate(24 * time.Hour), TS: start, PathID: 1}
+	first := m.Touch(h)
+	h.TS, h.Kind, h.JoinOnly, h.EngagementMS = start.Add(29*time.Minute), 1, true, 9000
+	if got := m.Touch(h); got != (session.Result{VisitorID: 7, SessionID: first.SessionID}) {
+		t.Fatalf("measurement joined %+v", got)
+	}
+	s := findSnap(t, m.Dirty(10), first.SessionID)
+	if !s.Bounce || s.Events != 0 || s.EngagementMS != 0 || !s.Last.Equal(start) {
+		t.Fatalf("measurement changed visit: %+v", s)
+	}
+	h.TS, h.JoinOnly = start.Add(31*time.Minute), false
+	if got := m.Touch(h); !got.New {
+		t.Fatal("measurement extended the visit")
+	}
+}
+
+func TestLateFirstPageAfterCustomEvent(t *testing.T) {
+	m := session.NewMemory(4, realClock{})
+	now := time.Now().UTC()
+	hit := session.Hit{SiteID: 1, VisitorID: 1, Retention: db.Ret30, LocalDay: now, TS: now, Kind: 1}
+	r := m.Touch(hit)
+	hit.Kind, hit.PathID, hit.TS = 0, 7, now.Add(-time.Second)
+	m.Touch(hit)
+	hit.PathID, hit.TS = 8, now.Add(time.Second)
+	m.Touch(hit)
+	if got := findSnap(t, m.Dirty(10), r.SessionID); got.Entry != 7 || got.Exit != 8 {
+		t.Fatalf("visit: %+v", got)
+	}
+}

@@ -29,6 +29,7 @@ import (
 	"supermetry/internal/dict"
 	"supermetry/internal/ingest"
 	"supermetry/internal/localday"
+	"supermetry/internal/pgclient"
 	"supermetry/internal/privacy"
 	"supermetry/internal/query"
 	"supermetry/internal/salts"
@@ -352,22 +353,22 @@ func PgDumpSchema(t *testing.T, env *Env) string {
 	}
 	// The pool may point at a cloned database (template setup), not the one in
 	// the DSN, so dump the database the pool is actually connected to.
-	dsn, err := url.Parse(os.Getenv("SUPERMETRY_TEST_DSN"))
+	pgEnv, err := pgclient.Environment(os.Getenv("SUPERMETRY_TEST_DSN"))
 	if err != nil {
-		t.Fatalf("parse SUPERMETRY_TEST_DSN: %v", err)
+		t.Fatal(err)
 	}
-	dsn.Path = "/" + env.pool.Config().ConnConfig.Database
+	pgEnv["PGDATABASE"] = env.pool.Config().ConnConfig.Database
 	command := exec.Command(path,
-		"--dbname="+dsn.String(),
 		"--schema="+env.schema,
 		"--format=plain",
 		"--no-owner",
 		"--no-privileges",
 	)
 	command.Env = appendWithoutPGOptions(os.Environ())
-	output, err := command.CombinedOutput()
+	pgclient.Apply(command, pgEnv)
+	output, err := command.Output()
 	if err != nil {
-		t.Fatalf("pg_dump schema: %v\n%s", err, output)
+		t.Fatalf("pg_dump schema: %v", err)
 	}
 	return string(output)
 }

@@ -8,6 +8,7 @@ import { parseDashboardSearch, parseFilters, removeFilter, replaceFilters, resol
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
+import { isCohortFilter, UnsupportedCohortPage } from '@/features/cohorts/FilterBarCohorts'
 import { GoalFilterPage } from '@/features/goals/GoalFilterNotice'
 import { isGoalFilter } from '@/features/goals/goalNames'
 import { pagesReportRetention } from '@/messages/pagesReportRetention'
@@ -43,6 +44,7 @@ function RetentionRoute() {
       <FilterBar
         dropped={dropped}
         goals={false}
+        cohorts={false}
         filters={filters}
         invalidNotice={en.dashboard.invalidFilter}
         onRemove={(index) => void navigate({ search: { ...search, ...removeFilter(search, index) } })}
@@ -59,7 +61,7 @@ function RetentionRoute() {
     </>
   )
 
-  // The server answers this report only without a filter by a goal.
+  if (filters.some(isCohortFilter)) return <UnsupportedCohortPage title={pagesReportRetention.page.title} toolbar={toolbar} />
   if (filters.some(isGoalFilter)) return <GoalFilterPage title={pagesReportRetention.page.title} toolbar={toolbar} problem="unsupported" />
 
   return (

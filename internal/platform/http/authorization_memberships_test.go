@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"supermetry/internal/db"
+	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authn"
 	"supermetry/internal/platform/authz"
@@ -276,5 +277,31 @@ func TestInvitationHTTPPasswordLengthBoundary(t *testing.T) {
 				t.Fatalf("status=%d body=%s, want %d", result.Code, result.Body.String(), boundary.status)
 			}
 		})
+	}
+}
+
+func TestMeShowsReplayVisibilityWithoutChangingGrants(t *testing.T) {
+	f := newMembershipHTTPFixture(t)
+	f.handler = platformhttp.New(platformhttp.Deps{Store: f.data, Orgs: orgs.New(f.data), Admin: admin.New(f.data), Authenticator: f.authenticator})
+	shown, hidden := true, false
+	// This server records nothing. Without a choice of the administrator replay stays visible, so that its pages can say so.
+	for _, choice := range []*bool{nil, &shown, &hidden} {
+		visible := choice == nil || *choice
+		if _, err := f.data.Pool.Exec(t.Context(), `update instance_settings set replay_visible_override=$1 where id`, choice); err != nil {
+			t.Fatal(err)
+		}
+		w := f.request(http.MethodGet, "/api/private/me", "owner", "")
+		var me struct {
+			Memberships []struct {
+				Visible *bool    `json:"replay_visible"`
+				Grants  []string `json:"effective_capabilities"`
+			} `json:"memberships"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &me); err != nil {
+			t.Fatal(err)
+		}
+		if len(me.Memberships) != 1 || me.Memberships[0].Visible == nil || *me.Memberships[0].Visible != visible || !slices.Contains(me.Memberships[0].Grants, "replay.read") {
+			t.Fatalf("visibility %t: %+v", visible, me.Memberships)
+		}
 	}
 }

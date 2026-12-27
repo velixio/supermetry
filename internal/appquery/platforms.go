@@ -20,8 +20,8 @@ type PlatformRow struct {
 	Missing      int64 `json:"missing"`
 }
 
-// PlatformBreakdown returns one row per platform that has events in the range,
-// busiest first. Health uses the same raw-event definitions as the overview
+// PlatformBreakdown returns one row per platform with events or sessions,
+// busiest first. Health uses the same definitions as the overview
 // (so it follows the release and environment filters); the symbolication
 // counts are event rows, not occurrences, and ignore session pings. A platform
 // filter narrows it to that one platform.
@@ -36,6 +36,10 @@ func (q *Querier) PlatformBreakdown(ctx context.Context, scope Scope, f Filter) 
 	}
 	defer done()
 	health, err := q.healthBy(ctx, w, "", "platform")
+	if err != nil {
+		return nil, err
+	}
+	stats, err := q.sessionStatsBy(ctx, w, sessionPlatform)
 	if err != nil {
 		return nil, err
 	}
@@ -59,15 +63,21 @@ group by platform`, w.evArgs()...)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]PlatformRow, 0, len(health))
+	out := make([]PlatformRow, 0, len(health)+len(stats))
 	for _, h := range health {
 		p := h.keys[0]
+		cfs, cfu := stats[p].rates(h.crashFreeSessions(), h.crashFreeUsers())
+		delete(stats, p)
 		out = append(out, PlatformRow{
 			Platform: p, Events: h.Events, Crashes: h.Crashes,
-			CrashFreeUsers:    h.crashFreeUsers(),
-			CrashFreeSessions: h.crashFreeSessions(),
+			CrashFreeUsers:    cfu,
+			CrashFreeSessions: cfs,
 			Symbolicated:      sym[p][0], Missing: sym[p][1],
 		})
+	}
+	for p, st := range stats {
+		cfs, cfu := st.rates(nil, nil)
+		out = append(out, PlatformRow{Platform: p, CrashFreeSessions: cfs, CrashFreeUsers: cfu})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Events != out[j].Events {

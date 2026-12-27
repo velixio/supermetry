@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { browserZone } from '@/lib/localTime'
@@ -34,6 +34,31 @@ describe('PixelDashboard', () => {
     expect(screen.getByText(/hide the country/)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /GitHub profile badge preview/ })).toHaveAttribute('src', `${pixel.svg_url}?preview=1`)
     expect(screen.getByRole('button', { name: /Copy linked Markdown badge/ })).toBeInTheDocument()
+  })
+
+  it('advances the dashboard range when the project day changes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-10-10T18:14:59Z'))
+      const requests: string[] = []
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (url.includes('/stats')) requests.push(url)
+        return Response.json(url.includes('/stats') ? stats : [pixel])
+      }))
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PixelDashboard site={{ id: 7, name: 'README', kind: 'pixel', timezone: 'Asia/Kathmandu' }} homepage="https://supermetry.com" />
+        </QueryClientProvider>,
+      )
+      await screen.findByText('GitHub profile')
+      expect(requests.at(-1)).toContain('from=2026-09-11&to=2026-10-10')
+      vi.setSystemTime(new Date('2026-10-10T18:15:00Z'))
+      fireEvent(document, new Event('visibilitychange'))
+      await waitFor(() => expect(requests.at(-1)).toContain('from=2026-09-12&to=2026-10-11'))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('names the zone of the project only when the browser has another time', () => {

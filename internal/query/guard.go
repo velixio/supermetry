@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/api"
+	"supermetry/internal/localday"
 	platformgoals "supermetry/internal/platform/goals"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
@@ -83,6 +84,8 @@ type Normalized struct {
 	// queries (notably totals) remove their displayed dimensions.
 	EventAttribution bool
 	RevenueCurrency  string
+	calendarSeries   bool
+	skipDay          time.Time
 	// classes are the retention classes to read (see Engine.rawClasses).
 	classes []int16
 	// cut ends the last day early, for a comparison (see comparisonCut).
@@ -94,6 +97,10 @@ type Normalized struct {
 // Normalize validates req and resolves its date range in the requested time
 // zone, defaulting to the site's time zone.
 func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized, *api.Problem) {
+	return normalizeQuery(req, site, now, time.Time{})
+}
+
+func normalizeQuery(req api.QueryRequest, site sites.Site, now time.Time, skipDay time.Time) (Normalized, *api.Problem) {
 	location, problem := queryLocation(req.Timezone, site.TZ)
 	if problem != nil {
 		return Normalized{}, problem
@@ -117,7 +124,11 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 	if from.After(to) {
 		return Normalized{}, badQuery("date_range.from must not be after date_range.to")
 	}
-	if daysInclusive(from, to) > maxRangeDays {
+	days := daysInclusive(from, to)
+	if !skipDay.IsZero() && !skipDay.Before(from) && !skipDay.After(to) {
+		days--
+	}
+	if days > maxRangeDays {
 		return Normalized{}, badQuery("date range must not exceed 366 days")
 	}
 
@@ -221,6 +232,7 @@ func Normalize(req api.QueryRequest, site sites.Site, now time.Time) (Normalized
 
 	includeImported := req.IncludeImported == nil || *req.IncludeImported
 	return Normalized{
+		skipDay:          skipDay,
 		SiteID:           req.SiteId,
 		From:             from,
 		To:               to,
@@ -364,11 +376,11 @@ func normalizeRange(req api.QueryRequest, location *time.Location, now time.Time
 		return time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC), today, nil
 	case api.LastMonth:
 		startThisMonth := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-		return startThisMonth.AddDate(0, -1, 0), startThisMonth.AddDate(0, 0, -1), nil
+		return localday.MonthsBack(startThisMonth, 1), startThisMonth.AddDate(0, 0, -1), nil
 	case api.Period("6mo"):
-		return today.AddDate(0, -6, 1), today, nil
+		return localday.MonthsBack(today, 6).AddDate(0, 0, 1), today, nil
 	case api.N12mo:
-		return today.AddDate(-1, 0, 1), today, nil
+		return localday.MonthsBack(today, 12).AddDate(0, 0, 1), today, nil
 	case api.Year:
 		return time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC), today, nil
 	case api.Period("all"):

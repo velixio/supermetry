@@ -47,9 +47,9 @@ export const periods: readonly WidgetPeriod[] = [
 export const compares = ['off', 'previous_period', 'previous_year'] as const
 
 /** Per-kind metric rules, mirroring the server's table of accepted config fields. */
-export const kindRules: Record<Kind, { metrics?: [number, number]; metric?: 'any' | 'traffic'; dimension?: boolean; limit?: boolean; funnel?: boolean; obs?: boolean }> = {
+export const kindRules: Record<Kind, { metrics?: [number, number]; metric?: 'series' | 'traffic'; dimension?: boolean; limit?: boolean; funnel?: boolean; obs?: boolean }> = {
   kpi_strip: { metrics: [1, 6] },
-  time_series: { metric: 'any' },
+  time_series: { metric: 'series' },
   breakdown: { metrics: [1, 4], dimension: true, limit: true },
   map: { metric: 'traffic' },
   weekly_rhythm: { metric: 'traffic' },
@@ -265,7 +265,7 @@ export function templateLayout(key: TemplateKey): DashboardLayout {
       return template([
         { kind: 'kpi_strip', config: { metrics: ['visitors', 'visits', 'bounce_rate'] } },
         { kind: 'time_series' },
-        breakdown('channel', t.channels), breakdown('source', t.sources), breakdown('utm_campaign', t.campaigns), breakdown('page', t.landingPages),
+        breakdown('channel', t.channels), breakdown('source', t.sources), breakdown('utm_campaign', t.campaigns), breakdown('entry', t.landingPages),
         { kind: 'goals', w: 12 },
       ])
     case 'product':
