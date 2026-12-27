@@ -1,3 +1,4 @@
+import { resolveSite } from '@/lib/matchSite'
 import { hasCapability } from '@/lib/authorization'
 import { createFileRoute } from '@tanstack/react-router'
 
@@ -43,9 +44,7 @@ function SessionsRoute() {
   const navigate = Route.useNavigate()
   const me = useMe()
   const membership = me.data?.memberships.find((item) => item.org.slug === org)
-  const site = membership?.sites.find((item) =>
-    item.slug === siteSlug || item.public_id === siteSlug || String(item.id) === siteSlug,
-  )
+  const site = resolveSite(membership?.sites, siteSlug)
   const canReplay = hasCapability(membership, 'replay.read')
   if (!site) return null
 

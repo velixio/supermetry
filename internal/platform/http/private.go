@@ -120,6 +120,7 @@ type Deps struct {
 	// dashboard can show the credit that provider's license requires. Nil means the bundled one.
 	GeoIPSource func() string
 	TrackerPath string
+	EventPath   string
 	// SecureCookies forces the Secure flag on every cookie. Set it when
 	// SUPERMETRY_BASE_URL is https so production never downgrades, even behind a
 	// proxy that omits X-Forwarded-Proto.

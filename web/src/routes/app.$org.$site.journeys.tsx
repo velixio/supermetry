@@ -1,3 +1,4 @@
+import { resolveSite } from '@/lib/matchSite'
 import { createFileRoute } from '@tanstack/react-router'
 
 import { DatePicker } from '@/components/DatePicker'
@@ -32,9 +33,7 @@ function JourneysRoute() {
   const navigate = Route.useNavigate()
   const me = useMe()
   const membership = me.data?.memberships.find((item) => item.org.slug === org)
-  const site = membership?.sites.find((item) =>
-    item.slug === siteSlug || item.public_id === siteSlug || String(item.id) === siteSlug,
-  )
+  const site = resolveSite(membership?.sites, siteSlug)
   if (!site) return null
 
   const { filters, dropped } = parseFilters(search.f)

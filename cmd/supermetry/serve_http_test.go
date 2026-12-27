@@ -445,3 +445,9 @@ func TestTrackerCrossOriginContract(t *testing.T) {
 		t.Fatalf("authenticated API permits arbitrary cross-origin reads: Access-Control-Allow-Origin=%q", got)
 	}
 }
+
+func TestRootTrackerClassification(t *testing.T) {
+	if !isTrackerPath("/tracker.js", "/abc123def456.js") || isTrackerPath("/tracker.js", "/assets/app.js") || isTrackerPath("/tracker.js", "/app.js") {
+		t.Fatal("only root project scripts should receive tracker headers")
+	}
+}

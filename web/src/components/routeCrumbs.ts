@@ -1,4 +1,4 @@
-import { matchesSite } from '@/lib/matchSite'
+import { resolveSite } from '@/lib/matchSite'
 import type { Membership } from '@/lib/me'
 import { en } from '@/messages/en'
 import { ui } from '@/messages/ui'
@@ -58,7 +58,7 @@ export function buildCrumbs(pathname: string, membership?: Membership): Crumb[] 
     return finish(crumbs)
   }
 
-  const site = membership.sites.find((item) => matchesSite(item, second))
+  const site = resolveSite(membership.sites, second)
   const home = site?.kind === 'app' ? ui.crumbs.appOverview : undefined
   pushTail(crumbs, after.length === 0 ? ['dashboard'] : after, '/app/$org/$site', { org, site: second }, home)
   return finish(crumbs)

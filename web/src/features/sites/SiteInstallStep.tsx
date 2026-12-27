@@ -8,7 +8,7 @@ import { StatusChip } from '@/components/StatusChip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
-import { buildRecipes, parseSnippet } from '@/features/settings/installRecipes'
+import { buildRecipes, parseSnippet, type SiteSnippet } from '@/features/settings/installRecipes'
 import { privateRequest } from '@/features/settings/privateApi'
 import { InstallTroubleshooting } from '@/features/sites/InstallStatus'
 import { LocalServerNotice } from '@/features/sites/LocalServerNotice'
@@ -66,7 +66,7 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
   const [tab, setTab] = useState<(typeof installTabIds)[number]>('html')
   const snippet = useQuery({
     queryKey: ['site-snippet', orgId, siteId],
-    queryFn: () => privateRequest<{ snippet: string; full_snippet: string }>('GET', `/api/private/sites/${siteId}/snippet`, { orgId }),
+    queryFn: () => privateRequest<SiteSnippet>('GET', `/api/private/sites/${siteId}/snippet`, { orgId }),
   })
   const status = useQuery({
     queryKey: ['tracking-status', siteId],
@@ -74,10 +74,10 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
     refetchInterval: (query) => installPollInterval(query.state.data?.install_status),
   })
   const recipes = useMemo(() => {
-    const input = parseSnippet(snippet.data?.snippet, publicId, window.location.origin)
+    const input = parseSnippet(snippet.data?.snippet, publicId, window.location.origin, snippet.data)
     const all = buildRecipes(input)
     return installTabIds.flatMap((id) => all.find((recipe) => recipe.id === id) ?? [])
-  }, [snippet.data?.snippet, publicId])
+  }, [snippet.data, publicId])
   const recipe = recipes.find((item) => item.id === tab) ?? recipes[0]
   const received = status.data?.install_status !== undefined && status.data.install_status !== 'waiting'
   const panelId = 'install-step-panel'

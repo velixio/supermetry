@@ -1,3 +1,4 @@
+import { resolveSite } from '@/lib/matchSite'
 import { isAnonymousTracking, isAnonymousFilterAllowed, trackingPolicyKnown } from '@/lib/tracking-policy'
 import { createFileRoute } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -98,7 +99,7 @@ function DashboardStateRoute() {
   const { org, site: requestedSite } = Route.useParams()
   const me = useMe()
   const membership = me.data?.memberships.find((item) => item.org.slug === org)
-  const site = membership?.sites.find((item) => item.slug === requestedSite || item.public_id === requestedSite || String(item.id) === requestedSite)
+  const site = resolveSite(membership?.sites, requestedSite)
   const siteDetails = useQuery({
     queryKey: ['site', site?.id],
     queryFn: () => getSite(site!.id, membership!.org.id),
@@ -143,10 +144,7 @@ function WebDashboardStateRoute() {
   const me = useMe()
   const { filters, dropped } = parseFilters(search.f)
   const membership = me.data?.memberships.find((item) => item.org.slug === org)
-  const site = membership?.sites.find(
-    (item) =>
-      item.slug === siteSlug || item.public_id === siteSlug || String(item.id) === siteSlug,
-  )
+  const site = resolveSite(membership?.sites, siteSlug)
   const updateSearch = (next: typeof search) => {
     void navigate({ search: next })
   }

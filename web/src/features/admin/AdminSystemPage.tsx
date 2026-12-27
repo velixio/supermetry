@@ -4,7 +4,7 @@ import { fmt } from '@/lib/format'
 import { mainAdmin } from '@/messages/mainAdmin'
 import { pagesAdmin } from '@/messages/pagesAdmin'
 import { useAdminSystem } from './adminApi'
-import { AdminPage, ErrorLine, formatDate } from './AdminCommon'
+import { AdminPage, ErrorLine, formatDate, versionCheckNotice } from './AdminCommon'
 import { StoredNames } from './StoredNames'
 
 const formatBytes = (value: number | null | undefined) => (value === null || value === undefined ? pagesAdmin.system.notAvailable : fmt.bytes(value))
@@ -67,7 +67,9 @@ export function AdminSystemPage() {
           </Card>
           <Card title={pagesAdmin.system.emailAndUpdates}>
             <p>{s.smtp_configured ? pagesAdmin.system.smtpConfigured : pagesAdmin.system.smtpNotConfigured}</p>
-            <p>{s.update.update_available ? pagesAdmin.system.updateAvailable(s.update.latest_version ?? '') : pagesAdmin.system.upToDate}</p>
+            <p role="status">
+              {versionCheckNotice(s.update) ?? (s.update.update_available ? pagesAdmin.system.updateAvailable(s.update.latest_version ?? '') : pagesAdmin.system.upToDate)}
+            </p>
             {s.update.check_error ? <p className="text-destructive">{s.update.check_error}</p> : null}
             <p className="text-muted-foreground">{s.update.checked_at ? pagesAdmin.system.checked(formatDate(s.update.checked_at)) : pagesAdmin.system.checkedNever}</p>
           </Card>

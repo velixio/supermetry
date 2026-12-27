@@ -157,7 +157,8 @@ function resolvedHost(options: InitOptions): string | undefined {
 
 export function scriptSource(options: InitOptions): string {
   if (options.src) return options.src;
-  const full = options.manual || options.consent || options.beforeSend;
+  const full = options.manual || options.consent || options.beforeSend ||
+    options.forms || options.outbound || options.downloads;
   return `${trimSlash(resolvedHost(options) ?? "")}/js/script${full ? ".full" : ""}.js`;
 }
 

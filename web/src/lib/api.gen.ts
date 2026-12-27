@@ -1174,6 +1174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/private/sites/{site}/snippet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the project installation snippet and configured tracking paths */
+        get: operations["getSiteSnippet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/sites/{site}/demo/heartbeat": {
         parameters: {
             query?: never;
@@ -11980,6 +11997,45 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LifecycleError"];
                 };
+            };
+        };
+    };
+    getSiteSnippet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Project script tags and the instance paths used by SDK installations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        snippet: string;
+                        full_snippet: string;
+                        /** @example /js/script.js */
+                        tracker_path: string;
+                        /** @example /api/public/v1/events */
+                        event_path: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Snippet generation is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

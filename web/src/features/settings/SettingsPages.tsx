@@ -1,4 +1,5 @@
 import { pagesSettingsSite } from "@/messages/pagesSettingsSite";
+import type { SiteSnippet } from './installRecipes'
 import { ConfirmDangerDialog } from "@/components/ConfirmDangerDialog";
 import { ErrorState } from '@/components/ErrorState'
 import { PageContainer } from '@/components/PageContainer'
@@ -449,7 +450,7 @@ export function InstallationPage({
   const snippet = useQuery({
     queryKey: ["site-snippet", orgId, siteId],
     queryFn: () =>
-      privateRequest<{ snippet: string; full_snippet: string }>("GET", `/api/private/sites/${siteId}/snippet`, { orgId }),
+      privateRequest<SiteSnippet>("GET", `/api/private/sites/${siteId}/snippet`, { orgId }),
     enabled: !isDemo,
   });
   return (
@@ -464,6 +465,7 @@ export function InstallationPage({
           publicId={publicId}
           allowedHosts={status.data?.allowed_hosts}
           snippet={snippet.data?.snippet}
+          paths={snippet.data}
           fullSnippet={snippet.data?.full_snippet}
           installStatus={status.data?.install_status}
           lastSeenAt={status.data?.last_seen_at}

@@ -1,3 +1,4 @@
+import { resolveSite } from '@/lib/matchSite'
 import { replayOffReason } from '@/components/replay/off-reason'
 import { ReplayRecordingNotice } from '@/components/replay/ReplayRecordingNotice'
 import { hasCapability, AccessDenied } from '@/lib/authorization'
@@ -27,7 +28,7 @@ function ReplaysRoute() {
   const navigate = Route.useNavigate()
   const me = useMe().data
   const membership = me?.memberships.find((item) => item.org.slug === org)
-  const site = membership?.sites.find((item) => item.slug === siteSlug || item.public_id === siteSlug || String(item.id) === siteSlug)
+  const site = resolveSite(membership?.sites, siteSlug)
   const allowed = hasCapability(membership, 'replay.read')
   const replay = useReplayAvailability(allowed ? site?.id : undefined)
   if (!site) return null
