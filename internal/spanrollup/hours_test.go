@@ -49,3 +49,35 @@ func TestLocalHourBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestTransitionDayCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		zone, date string
+		minutes    int
+	}{
+		{"Australia/Lord_Howe", "2026-10-04", 1410},
+		{"Australia/Lord_Howe", "2026-04-05", 1470},
+		{"America/New_York", "2026-03-08", 1380},
+		{"America/New_York", "2026-11-01", 1500},
+	} {
+		loc := zone(t, tc.zone)
+		day, err := time.Parse(time.DateOnly, tc.date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
+		start := next
+		for i := range 24 {
+			h := day.Add(time.Duration(i) * time.Hour)
+			for _, b := range LocalHourBounds(h, loc) {
+				if !b[0].Equal(next) || !b[1].After(b[0]) || Wall(b[0].In(loc)) != h || Wall(b[1].Add(-time.Nanosecond).In(loc)) != h {
+					t.Fatalf("%s %v after %v: %v", tc.zone, h, next, b)
+				}
+				next = b[1]
+			}
+		}
+		if next.Sub(start) != time.Duration(tc.minutes)*time.Minute {
+			t.Errorf("%s %s covered %v", tc.zone, tc.date, next.Sub(start))
+		}
+	}
+}

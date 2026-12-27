@@ -349,7 +349,7 @@ func pcts(h map[int16]int64, ps ...float64) []float64 {
 func ptr(v float64) *float64 { return &v }
 
 // TransactionRow is one transaction of the list. Percentiles are in
-// milliseconds and are histogram estimates within 4.9 % of the exact value.
+// milliseconds and are histogram estimates. Older writers capped buckets at 230.
 type TransactionRow struct {
 	Name       string   `json:"name"`
 	Op         string   `json:"op"`

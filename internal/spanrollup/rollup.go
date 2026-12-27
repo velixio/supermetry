@@ -90,11 +90,27 @@ func RecomputeArgs(siteID int32, hour time.Time, loc *time.Location) ([]any, boo
 // RecomputeHour replaces the site's span_hourly rows for one site-local hour
 // in one transaction and records the hour as done.
 func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Location, hour time.Time) error {
+	return recomputeHour(ctx, pool, siteID, loc, hour, true)
+}
+
+func recomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Location, hour time.Time, force bool) error {
 	hour = Wall(hour)
 	args, exists := RecomputeArgs(siteID, hour, loc)
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(lockClass), siteID); err != nil {
 			return fmt.Errorf("lock span rollups: %w", err)
+		}
+		// Lock the state row before reading spans. A concurrent COPY either
+		// commits first and is visible, or waits and reopens the hour.
+		tag, err := tx.Exec(ctx, `
+insert into span_hour_state (site_id, local_hour, status, updated_at) values ($1, $2, 'done', now())
+on conflict (site_id, local_hour) do update set status = 'done', updated_at = now()
+where $3::boolean or span_hour_state.status = 'dirty'`, siteID, hour, force)
+		if err != nil {
+			return fmt.Errorf("record span hour: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
 		}
 		if _, err := tx.Exec(ctx, `delete from span_hourly where site_id = $1 and local_hour = $2`, siteID, hour); err != nil {
 			return fmt.Errorf("clear span hour: %w", err)
@@ -105,11 +121,6 @@ func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *t
 					return fmt.Errorf("rebuild span hour: %w", err)
 				}
 			}
-		}
-		if _, err := tx.Exec(ctx, `
-insert into span_hour_state (site_id, local_hour, status, updated_at) values ($1, $2, 'done', now())
-on conflict (site_id, local_hour) do update set status = 'done', updated_at = now()`, siteID, hour); err != nil {
-			return fmt.Errorf("record span hour: %w", err)
 		}
 		return nil
 	})

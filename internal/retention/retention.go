@@ -19,6 +19,7 @@ import (
 
 	"supermetry/internal/db"
 	"supermetry/internal/feedbackcopy"
+	"supermetry/internal/spanrollup"
 )
 
 // HeatmapDays is how long heatmap clicks are kept at least, whatever the site's retention.
@@ -204,7 +205,11 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 	if err := deleteExpiredHourlyImpressions(ctx, pool, now); err != nil {
 		return nil, err
 	}
-	if err := deleteExpiredAppRollups(ctx, pool, now); err != nil {
+	cutoffs, err := appCutoffs(ctx, pool, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := deleteExpiredAppRollups(ctx, pool, now, cutoffs["spans"]); err != nil {
 		return nil, err
 	}
 	// Missing-symbols rows are transient hints, not site data: a fixed 30 days
@@ -234,10 +239,6 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 				expired = append(expired, partition)
 			}
 		}
-	}
-	cutoffs, err := appCutoffs(ctx, pool, now)
-	if err != nil {
-		return nil, err
 	}
 	utcNow := now.UTC()
 	cutoffs["heatmap_cells"] = HeatmapStart(now)
@@ -422,7 +423,7 @@ func deleteExpiredPixelViews(ctx context.Context, pool *pgxpool.Pool, now time.T
 // rollup tables: daily rows older than the class plus one day of closing slack
 // in the site's local day (the same slack as the raw tiers), hourly rows older
 // than the class on the UTC clock. Forever (0) keeps everything.
-func deleteExpiredAppRollups(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
+func deleteExpiredAppRollups(ctx context.Context, pool *pgxpool.Pool, now, spanCutoff time.Time) error {
 	rows, err := pool.Query(ctx, "select id, retention_class, timezone from sites where kind = 'app'")
 	if err != nil {
 		return fmt.Errorf("list sites for app rollup retention: %w", err)
@@ -464,6 +465,11 @@ func deleteExpiredAppRollups(ctx context.Context, pool *pgxpool.Pool, now time.T
 			if _, err := pool.Exec(ctx, "delete from "+q.table+" where site_id = $1 and "+q.column+" < $2", site.id, q.cutoff); err != nil {
 				return fmt.Errorf("delete expired %s rows: %w", q.table, err)
 			}
+		}
+	}
+	for _, site := range sites {
+		if err := spanrollup.BeforeExpiry(ctx, pool, site.id, site.localTime(now).Location(), spanCutoff); err != nil {
+			return fmt.Errorf("roll up expiring spans: %w", err)
 		}
 	}
 	return nil

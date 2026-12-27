@@ -224,7 +224,7 @@ func mcpPerformanceTools() []MCPTool {
 		}
 	}
 	return []MCPTool{
-		{Name: "get_performance_overview", Description: "App projects only. Transaction totals with p50 and p95 and error rate, the five slowest transactions, the five with the highest error rate, and app start times for a period. Percentiles are estimates within 4.9 % of the exact value.", InputSchema: schema([]string{"site"}, rangeProps(nil))},
+		{Name: "get_performance_overview", Description: "App projects only. Transaction totals with p50 and p95 and error rate, the five slowest transactions, the five with the highest error rate, and app start times for a period. Percentiles estimate positive durations within 4.9%. Older writers capped estimates at about 58 minutes.", InputSchema: schema([]string{"site"}, rangeProps(nil))},
 		{Name: "list_slow_transactions", Description: "App projects only. Transactions ordered by p95 duration, slowest first, with throughput, error rate and p50-p99 in milliseconds.", InputSchema: schema([]string{"site"}, rangeProps(map[string]any{"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": mcpMaxSlowTransactions}}))},
 		{Name: "get_transaction", Description: "App projects only. One transaction by name: daily p50/p95 series, the slowest child span groups (parameterised descriptions), slowest samples with trace ids and app start times.", InputSchema: schema([]string{"site", "name"}, rangeProps(map[string]any{"name": str(mcpMaxTransactionName)}))},
 		{Name: "get_trace", Description: "App projects only. One trace by its 32-character hex id: up to 500 spans depth first with start offsets and durations in milliseconds, and the issues of errors captured inside it. Span descriptions are parameterised; no user data.", InputSchema: map[string]any{

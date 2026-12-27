@@ -659,15 +659,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 			return nil
 		},
 		Drop: countLost,
-	}, spans.HealthStats{}, func(siteID int32, localHours []time.Time) {
-		// Spans landed in already-rolled hours: mark them dirty so the
-		// span-rollups job rebuilds them. Runs on the writer goroutine.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := spanrollup.MarkDirty(ctx, pool, siteID, localHours); err != nil {
-			slog.Warn("mark span hours dirty", "site", siteID, "error", err)
-		}
-	})
+	}, spans.HealthStats{}, nil)
 	spanBudget := spans.NewBudget(cfg.SpansPerMin)
 	// The log writer starts its own flush goroutine; the OTLP and Sentry log
 	// front doors enqueue into it. Close flushes it before the pool closes.

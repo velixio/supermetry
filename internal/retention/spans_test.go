@@ -98,3 +98,24 @@ func TestRunDropsExpiredMetricPartitions(t *testing.T) {
 		t.Fatalf("dropped an unexpired metric day: %v", dropped)
 	}
 }
+
+func TestRunFinishesPendingSpanHoursBeforeDrop(t *testing.T) {
+	pool, now := spansFixture(t, `{}`)
+	ctx := t.Context()
+	h := now.AddDate(0, 0, -18)
+	if _, err := pool.Exec(ctx, `insert into spans(site_id,start_ts,duration_us,bucket,trace_id,span_id,segment_id,is_segment,name)
+values(1,$1,10,1,decode(repeat('01',16),'hex'),decode(repeat('02',8),'hex'),decode(repeat('02',8),'hex'),true,'items')`, h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into span_hour_state(site_id,local_hour,status) values(1,$1,'dirty')`, h); err != nil {
+		t.Fatal(err)
+	}
+	dropped, err := retention.Run(ctx, pool, now)
+	if err != nil || !containsPrefix(dropped, "spans_20261031") {
+		t.Fatalf("dropped %v: %v", dropped, err)
+	}
+	var n int64
+	if err := pool.QueryRow(ctx, `select count from span_hourly where site_id=1 and local_hour=$1 and is_segment and name='items'`, h).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("count %d: %v", n, err)
+	}
+}
