@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"math"
 	"strings"
 	"time"
 
@@ -43,7 +42,7 @@ type logContainer struct {
 }
 
 type logEntry struct {
-	Timestamp      json.Number               `json:"timestamp"`
+	Timestamp      any                       `json:"timestamp"` // seconds, or RFC 3339 from sentry-go
 	Level          string                    `json:"level"`
 	Body           json.RawMessage           `json:"body"`
 	TraceID        string                    `json:"trace_id"`
@@ -163,16 +162,11 @@ func plainValue(v any) any {
 	return v
 }
 
-func logTime(n json.Number, now time.Time) (time.Time, bool) {
-	if n == "" {
+func logTime(v any, now time.Time) (time.Time, bool) {
+	if v == nil || v == "" {
 		return now, true
 	}
-	f, err := n.Float64()
-	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 1e11 {
-		return time.Time{}, false
-	}
-	sec := math.Floor(f)
-	return time.Unix(int64(sec), int64((f-sec)*1e9)).UTC(), true
+	return parseTime(v)
 }
 
 func logSeverity(e *logEntry) int16 {

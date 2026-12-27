@@ -13,6 +13,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Empty visits no longer stay in reports after a profile is erased when only Web Vitals were left.
 - Late reports no longer lower saved performance, metric and app totals after their raw data expired.
 - Each project gets only the mapping UUIDs it asked for in a shared ProGuard upload, also when several uploads run at once.
+- Logs from the Sentry SDK for Go are stored. Before, they were refused because this SDK writes the time as text.
 - Merging or splitting issues also counts late events on days that had none before, after older events have expired.
 
 ## v0.2.4 (2026-12-27)

@@ -174,3 +174,35 @@ func TestSentryLogUserHashOfLongID(t *testing.T) {
 		t.Fatalf("records = %d, first = %+v", len(sink.got), sink.got[0])
 	}
 }
+
+// sentry-go writes the time of a log as text; the other SDKs send seconds.
+func TestParseLogItemTimes(t *testing.T) {
+	at := fdNow.Add(-time.Minute).Truncate(time.Millisecond)
+	for name, c := range map[string]struct {
+		json string
+		want time.Time
+	}{
+		"text":            {`"` + at.Format(time.RFC3339Nano) + `"`, at},
+		"text, zone":      {`"` + at.In(time.FixedZone("", 5*3600+1800)).Format(time.RFC3339Nano) + `"`, at},
+		"seconds":         {strconv.FormatInt(at.Unix(), 10), at.Truncate(time.Second)},
+		"seconds as text": {`"` + strconv.FormatInt(at.Unix(), 10) + `"`, at.Truncate(time.Second)},
+		"none":            {`null`, fdNow},
+		"too old":         {`"2020-01-01T00:00:00Z"`, time.Time{}},
+		"not a time":      {`"yesterday"`, time.Time{}},
+		"an object":       {`{}`, time.Time{}},
+	} {
+		var st LogStats
+		// A record that is refused does not take the others with it.
+		recs, err := ParseLogItem([]byte(`{"items":[{"timestamp":`+c.json+`,"body":"a"},{"body":"b"}]}`), appSite(fdSite), fdNow, &st)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.want.IsZero() {
+			if len(recs) != 1 || st.Rejected != 1 || recs[0].Body != "b" {
+				t.Errorf("%s: %d records, %d refused", name, len(recs), st.Rejected)
+			}
+		} else if len(recs) != 2 || !recs[0].TS.Equal(c.want) {
+			t.Errorf("%s: %+v, want %v", name, recs, c.want)
+		}
+	}
+}
