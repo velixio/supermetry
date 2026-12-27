@@ -1,3 +1,4 @@
+import { rampStep } from '@/features/map/rampStep'
 import { fmt } from '@/lib/format'
 
 import type { RetentionCohort } from './types'
@@ -54,13 +55,14 @@ export function RetentionHeatmap({
                   const count = cohort.retained[index]
                   if (count === undefined) return <td className="px-3 py-2 text-center text-muted-foreground" key={index}>—</td>
                   const percentage = cohort.size > 0 ? (count / cohort.size) * 100 : 0
-                  // At most 40 %, so that the text stays readable on the darkest cell in both themes.
+                  // Spread small return rates across more steps while keeping the foreground readable.
+                  const opacity = rampStep(Math.sqrt(count), Math.sqrt(cohort.size)) * 8
                   return (
                     <td
                       aria-label={cellLabel(count, cohort.size, installs)}
                       className="px-3 py-2 text-center tabular-nums"
                       key={index}
-                      style={{ backgroundColor: `color-mix(in oklab, var(--primary) ${Math.min(40, Math.max(5, percentage * 0.4))}%, transparent)` }}
+                      style={opacity ? { backgroundColor: `color-mix(in srgb, var(--chart-1) ${opacity}%, var(--card))` } : undefined}
                     >
                       <span className="block font-medium">{fmt.percent(percentage)}</span>
                       <span className="block text-xs">{fmt.number(count)}</span>

@@ -15,11 +15,12 @@ import { pagesReportRetention } from '@/messages/pagesReportRetention'
 
 function parseRetentionSearch(value: unknown) {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const identity = raw.identity === 'anonymous' || raw.identity === 'profile' ? raw.identity : undefined
   return {
     ...parseDashboardSearch(raw),
     interval: searchEnum(raw.interval, ['day', 'week', 'month'] as const, 'day'),
-    identity: searchEnum(raw.identity, ['anonymous', 'profile'] as const, 'anonymous'),
-  }
+    identity,
+  } as const
 }
 
 export const Route = createFileRoute('/app/$org/$site/retention')({
@@ -70,7 +71,7 @@ function RetentionRoute() {
         toolbar={toolbar}
         dateRange={resolveRange(search.period, timezone, new Date(), search.from, search.to)}
         filters={filters}
-        identity={site.profiles_enabled ? search.identity : 'anonymous'}
+        identity={search.identity}
         interval={search.interval}
         app={site.kind === 'app'}
         profilesEnabled={Boolean(site.profiles_enabled)}

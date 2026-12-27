@@ -130,8 +130,12 @@ func (d *Demo) dayVisits(day time.Time) []DemoVisit {
 		poolIndex := poolBefore + int64(i-returnCount)
 		if i < returnCount {
 			poolIndex = r.intn(poolBefore)
+			// Only seeded history favours recent signups. Live demos keep their original stream.
+			if delta < 0 && i%20 == 0 {
+				poolIndex = d.recentSignup(dayNumber, i, poolBefore, poolIndex)
+			}
 		}
-		visitorKey := key(uint64(d.cfg.Seed), demoTagVisitorKey, uint64(poolIndex), 0, demoIdentityVersion)
+		visitorKey := d.visitorKey(poolIndex)
 		channel := launch
 		if i < n-extra {
 			channel = demoChannels[pickDemoWeighted(&r, len(demoChannels), func(i int) int64 { return demoChannels[i].weight })]
@@ -339,9 +343,31 @@ func (d *Demo) makeVisit(day time.Time, dayNumber, delta, ordinal int, visitorKe
 	return visit
 }
 
-func (d *Demo) profileFor(visitorKey uint64, poolIndex int64, dayNumber int, country string) (*DemoProfile, bool) {
+func (d *Demo) recentSignup(dayNumber, ordinal int, poolSize, fallback int64) int64 {
+	r := rng{key(uint64(d.cfg.Seed), demoTagDay, uint64(dayNumber), 3, uint64(ordinal))}
+	// Pool positions increase with signup date. Bound retries for small pools with no signups.
+	for range 60 {
+		candidate := max(r.intn(poolSize), r.intn(poolSize), r.intn(poolSize), r.intn(poolSize))
+		if _, signedUp := d.signup(d.visitorKey(candidate)); signedUp {
+			return candidate
+		}
+	}
+	return fallback
+}
+
+func (d *Demo) visitorKey(poolIndex int64) uint64 {
+	return key(uint64(d.cfg.Seed), demoTagVisitorKey, uint64(poolIndex), 0, demoIdentityVersion)
+}
+
+func (d *Demo) signup(visitorKey uint64) (rng, bool) {
 	r := rng{key(uint64(d.cfg.Seed), demoTagPerson, visitorKey, 1, 0)}
-	if !r.chance(50_000) {
+	signedUp := r.chance(50_000)
+	return r, signedUp
+}
+
+func (d *Demo) profileFor(visitorKey uint64, poolIndex int64, dayNumber int, country string) (*DemoProfile, bool) {
+	r, signedUp := d.signup(visitorKey)
+	if !signedUp {
 		return nil, false
 	}
 	signupDay := d.poolOriginDay(poolIndex)

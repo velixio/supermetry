@@ -32,8 +32,17 @@ describe('RetentionHeatmap', () => {
   it('never makes a cell so dark that its number cannot be read', () => {
     render(<RetentionHeatmap identityWindow="day" interval="day" cohorts={[{ start: '2026-10-06', size: 1, retained: [1] }]} />)
     const cell = screen.getByRole('cell', { name: '1 visitor, 100%' })
-    expect(cell.getAttribute('style')).toContain('var(--primary) 40%')
+    expect(cell.getAttribute('style')).toContain('var(--chart-1) 40%')
     expect(within(cell).getByText('1')).not.toHaveClass('text-muted-foreground')
+  })
+
+  it('uses five chart steps and leaves zero unfilled', () => {
+    render(<RetentionHeatmap identityWindow="profile" interval="week" cohorts={[{ start: '2026-10-06', size: 100, retained: [100, 50, 25, 10, 1, 0] }]} />)
+    const cells = screen.getAllByRole('cell').slice(1)
+    for (const [i, opacity] of [40, 32, 24, 16, 8].entries()) {
+      expect(cells[i].getAttribute('style')).toContain(`var(--chart-1) ${opacity}%`)
+    }
+    expect(cells[5].style.backgroundColor).toBe('')
   })
 
   it('describes cross-day identity when the API returns a profile window', () => {

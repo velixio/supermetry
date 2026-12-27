@@ -8882,6 +8882,8 @@ export interface components {
              * @enum {string}
              */
             identity: "anonymous" | "profile";
+            /** @description For profile requests, return within-day retention if no profile cohort has matching visits in the range. The identity_window field indicates the view returned. */
+            fallback_to_anonymous?: boolean;
         };
         RetentionCohort: {
             /** Format: date */

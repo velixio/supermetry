@@ -9,6 +9,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - Funnels open on the first saved report, and Goals uses the full width for your list. Choose Create a goal to open the form.
+- Retention opens on profiles when they have visits in the selected range and uses colour to show how often visitors return.
 - Realtime rankings keep recent demo visits and show no sources for projects that do not collect them.
 - Journeys show busier paths with thicker lines. Hover over a page or focus it with the keyboard to highlight its connections. Open Journey links below the diagram to see the steps, paths and visitor counts in a table.
 - New demo visits without a source or medium now appear under Direct instead of Other, including in revenue reports.

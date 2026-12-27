@@ -628,3 +628,43 @@ func TestDemoVisitsStayOnDayWithoutMidnight(t *testing.T) {
 		t.Fatalf("generated %d visits on the short day, want %d", got, want)
 	}
 }
+
+func TestDemoWeeklyProfileRetention(t *testing.T) {
+	anchor := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	model := NewDemo(DemoConfig{Seed: 1, Anchor: anchor})
+	start := anchor.AddDate(0, 0, -28)
+	first := map[string]int{}
+	var retained [4]map[string]bool
+	for i := range retained {
+		retained[i] = map[string]bool{}
+	}
+	for _, visit := range model.Visits(start, anchor) {
+		if visit.Profile == nil {
+			continue
+		}
+		id := visit.Profile.ExternalID
+		week := int(visit.Start.Sub(start) / (7 * 24 * time.Hour))
+		for _, hit := range visit.Hits {
+			if hit.Name == "Signup" {
+				first[id] = week
+			}
+		}
+		if cohort, ok := first[id]; ok {
+			retained[week-cohort][id] = true
+		}
+	}
+	var rates [4]float64
+	for offset, profiles := range retained {
+		eligible := 0
+		for _, week := range first {
+			if week+offset < len(retained) {
+				eligible++
+			}
+		}
+		rates[offset] = float64(len(profiles)) / float64(eligible)
+	}
+	t.Logf("weekly profile retention %.3f", rates)
+	if !(rates[0] == 1 && rates[1] < 1 && rates[1] > rates[2] && rates[2] > rates[3] && rates[3] > 0) {
+		t.Fatal("expected falling, nonzero weekly profile retention")
+	}
+}

@@ -69,6 +69,10 @@ describe.each(Object.entries(themes))('%s theme contrast', (_name, vars) => {
     const rgba = parseOklch(raw)
     return backdrop ? over(rgba, backdrop) : rgba
   }
+  it.each([0, 8, 16, 24, 32, 40])('keeps retention text readable at %i% chart colour', (percent) => {
+    const cell = over({ ...resolve('chart-1'), a: percent / 100 }, resolve('card'))
+    expect(contrastRatio(resolve('foreground'), cell)).toBeGreaterThanOrEqual(4.5)
+  })
   it('keeps the selected edge close to 3:1', () => {
     const track = resolve('muted')
     expect(contrastRatio(resolve('selected-edge', track), track)).toBeLessThan(3.2)

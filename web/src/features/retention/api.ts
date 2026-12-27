@@ -8,15 +8,21 @@ import type { Filter } from '@/lib/search'
 import type { RetentionIdentity, RetentionInterval, RetentionResponse } from './types'
 import { dataErrors } from '@/messages/dataErrors'
 
-
 export function useRetentionReport(
   siteId: number,
   dateRange: { from: string; to: string },
   filters: Filter[],
   interval: RetentionInterval,
-  identity: RetentionIdentity,
+  identity: RetentionIdentity | undefined,
 ) {
-  const body = { site_id: siteId, date_range: dateRange, filters, interval, identity }
+  const body: components['schemas']['RetentionRequest'] = {
+    site_id: siteId,
+    date_range: dateRange,
+    filters,
+    interval,
+    identity: identity ?? 'profile',
+    fallback_to_anonymous: identity === undefined,
+  }
   return useQuery<RetentionResponse, ApiProblem>({
     queryKey: ['retention', body],
     queryFn: async ({ signal }) => {

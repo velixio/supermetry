@@ -18,7 +18,7 @@ type RetentionPageProps = {
   dateRange: { from: string; to: string }
   filters: Filter[]
   interval: RetentionInterval
-  identity: RetentionIdentity
+  identity: RetentionIdentity | undefined
   profilesEnabled: boolean
   app?: boolean
   onIntervalChange: (interval: RetentionInterval) => void
@@ -27,14 +27,16 @@ type RetentionPageProps = {
   toolbar?: ReactNode
 }
 
-function RetentionContent({ siteId, dateRange, filters, interval, identity, profilesEnabled, onIntervalChange, onIdentityChange, app = false, toolbar }: RetentionPageProps) {
-  const report = useRetentionReport(siteId, dateRange, filters, interval, identity)
+function RetentionContent({ siteId, dateRange, filters, interval, identity: choice, profilesEnabled, onIntervalChange, onIdentityChange, app = false, toolbar }: RetentionPageProps) {
+  const report = useRetentionReport(siteId, dateRange, filters, interval, choice)
+  const identity = choice ?? (report.data?.identity_window === 'profile' ? 'profile' : 'anonymous')
+  const resolving = choice === undefined && report.isPending
 
   return (
     <PageContainer>
       <PageHeader
         title={pagesReportRetention.page.title}
-        description={
+        description={resolving ? undefined :
           identity === 'profile'
             ? pagesReportRetention.page.descriptionProfile
             : app ? pagesReportRetention.page.descriptionApp : pagesReportRetention.page.descriptionAnonymous
@@ -49,9 +51,11 @@ function RetentionContent({ siteId, dateRange, filters, interval, identity, prof
                   className="h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   id="retention-identity"
                   title={pagesReportRetention.page.identifyBy}
-                  value={identity}
+                  disabled={resolving}
+                  value={resolving ? '' : identity}
                   onChange={(event) => onIdentityChange(event.target.value as RetentionIdentity)}
                 >
+                  {resolving ? <option hidden value="" /> : null}
                   <option value="anonymous">{pagesReportRetention.page.identities.anonymous}</option>
                   <option value="profile">{pagesReportRetention.page.identities.profile}</option>
                 </select>
@@ -97,5 +101,6 @@ function RetentionContent({ siteId, dateRange, filters, interval, identity, prof
 
 export function RetentionPage(props: RetentionPageProps) {
   const canReadProfiles = useCapability('profiles.read')
-  return <RetentionContent {...props} profilesEnabled={props.profilesEnabled && canReadProfiles} identity={canReadProfiles ? props.identity : 'anonymous'} />
+  const enabled = props.profilesEnabled && canReadProfiles && !props.app
+  return <RetentionContent {...props} profilesEnabled={enabled} identity={enabled ? props.identity : 'anonymous'} />
 }
