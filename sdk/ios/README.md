@@ -6,7 +6,7 @@ from iOS 14+, macOS 12+, tvOS 14+ and watchOS 7+ apps. No dependencies; uses `UR
 - Screen views (`pageview` events for `appUrl/<screen>`), custom events with props and revenue,
   identify / reset.
 - Events are queued in memory and persisted to Application Support, retried with the same
-  `id`/`ts` on network errors, 429 and 5xx (exponential backoff), dropped on 400.
+  `id`/`ts` on network errors, 408, 429 and 5xx (exponential backoff), and dropped on other 4xx responses.
 - Flushes when the app moves to the background; `optOut()` / `optIn()` and the profile ID are
   persisted in `UserDefaults`.
 - Browser-shaped User-Agent, e.g.
@@ -81,6 +81,11 @@ Other fields: `userAgent`, `screenWidth`, `retryBaseDelay`, `maxRetryDelay`,
 
 ## Notes
 
+- You can read `queuedCount`, `profileId` and `isOptedOut` inside `flush` completions and `onError`.
+- After calling `configure` again, use the new `Supermetry.shared`. For the same site and storage
+  directory, it resumes the saved queue. Late responses to the old client cannot change that queue.
+- `optOut()` discards queued events and cancels retries. After `optIn()`, new events send
+  automatically, even if a retry was pending.
 - Custom events are attributed to the last screen URL (or `appUrl` before any screen view).
 - Props: at most 30 keys (sorted, like the server), values are strings, numbers or booleans;
   long strings are truncated to 2000 bytes. Traits are only sent with `identify`, and invalid
