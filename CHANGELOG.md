@@ -4,7 +4,7 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
-## Unreleased
+## v0.3.1 (2026-12-27)
 
 ### Changed
 
