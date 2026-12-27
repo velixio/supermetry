@@ -12,12 +12,19 @@ import { needsSetupHelp } from './setupStatus'
 
 // Until the first account exists, every start of the server prints a new <base URL>/setup?token=... line to its
 // output (SetupURL in internal/platform/auth/setup.go). The unit is deploy/supermetry.service and the Compose service
-// is "supermetry" in both deploy/docker-compose.yml and the installer's template. tail picks the newest link, the only
-// one that still works. Compose needs sudo because the installer's .env is readable by root only.
-export const setupLinkCommands = [
-  { name: 'systemd', command: "sudo journalctl -u supermetry -o cat | grep 'setup?token=' | tail -n 1" },
-  { name: 'Docker Compose', command: "sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1", compose: true },
-]
+// is "supermetry" in both deploy/docker-compose.yml and the installer's template. Each command picks the newest link, the only
+// one that still works. Linux Compose needs sudo because the installer's .env is readable by root only.
+export function setupLinkCommands() {
+  const t = routePagesAuth.setupHelp
+  const compose = 'docker compose logs --no-log-prefix supermetry'
+  const unix = "grep 'setup?token=' | tail -n 1"
+  return [
+    { name: 'systemd', command: `sudo journalctl -u supermetry -o cat | ${unix}` },
+    { name: t.composeOn('Linux'), command: `sudo ${compose} | ${unix}`, compose: true },
+    { name: t.composeOn('macOS'), command: `${compose} | ${unix}`, compose: true },
+    { name: t.composeOn('Windows (PowerShell)'), command: `${compose} | Select-String -SimpleMatch 'setup?token=' | Select-Object -Last 1`, compose: true },
+  ]
+}
 
 function CommandBlock({ name, command, hint }: { name: string; command: string; hint?: string }) {
   const id = useId()
@@ -82,7 +89,7 @@ export function SetupHelp({ onSetupDone }: { onSetupDone: () => void }) {
 
   return (
     <AuthScreen title={t.title} description={t.intro}>
-      {setupLinkCommands.map(({ name, command, compose }) => (
+      {setupLinkCommands().map(({ name, command, compose }) => (
         <CommandBlock key={name} name={name} command={command} hint={compose ? t.composeFolder : undefined} />
       ))}
       <p className="text-sm text-muted-foreground">{t.restart}</p>

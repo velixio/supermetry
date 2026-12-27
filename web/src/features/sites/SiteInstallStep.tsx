@@ -109,6 +109,7 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
             {recipe.note ? <p className="text-sm text-muted-foreground">{recipe.note}</p> : null}
             {recipe.install ? <CopyBlock label={text.copyCommand} ariaLabel={text.commandLabel(recipe.label)} value={recipe.install} /> : null}
             <CopyBlock label={text.copySnippet} ariaLabel={text.snippetLabel(recipe.label)} value={recipe.code} />
+            <p className="text-sm text-muted-foreground wrap-anywhere">{text.localTest('data-allow-localhost')}</p>
           </>
         ) : null}
       </div>

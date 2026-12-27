@@ -24,6 +24,7 @@ export const uiOnboarding = {
     title: 'Install the tracker',
     description: 'Pick your stack and paste the snippet. We will tell you when the first event arrives.',
     tabsLabel: 'Installation method',
+    localTest: fmt('By default, visits from localhost and automated browsers don’t count. To test locally, allow localhost in the project’s domains, add {attribute} to the HTML script tag and open the site in a regular browser.', (attribute: string) => ({ attribute })),
     siteIdLabel: 'Project ID',
     whereLabel: 'Where',
     copySnippet: 'Copy snippet',

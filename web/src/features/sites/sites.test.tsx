@@ -79,6 +79,20 @@ describe('SiteForm', () => {
     }
   })
 
+  it('summarizes the current retention and currency only while advanced options are closed', async () => {
+    const { rerender } = render(<SiteForm submitLabel="Add project" onSubmit={vi.fn()} />)
+    const summary = screen.getByText('Advanced options')
+    expect(summary).toHaveTextContent('Raw data · 30 days · No revenue currency set')
+    rerender(<SiteForm submitLabel="Add project" onSubmit={vi.fn()} retention={{ defaultDays: 90, forever: true }} />)
+    expect(summary).toHaveTextContent('Raw data · 90 days')
+    fireEvent.click(summary)
+    await waitFor(() => expect(summary).not.toHaveTextContent('Raw data'))
+    fireEvent.change(screen.getByLabelText('Raw data retention'), { target: { value: '0' } })
+    fireEvent.change(screen.getByLabelText('Revenue currency (optional)'), { target: { value: 'eur' } })
+    fireEvent.click(summary)
+    await waitFor(() => expect(summary).toHaveTextContent('Raw data · Keep forever · Revenue in EUR (permanent)'))
+  })
+
   it('keeps retention and the permanent currency under advanced options', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     render(<SiteForm submitLabel="Add project" onSubmit={onSubmit} retention={{ defaultDays: 90, forever: false }} />)

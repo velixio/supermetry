@@ -39,7 +39,12 @@ describe('SiteInstallStep', () => {
       expect.arrayContaining(['HTML', 'Next.js', 'Astro', 'WordPress', 'Google Tag Manager']),
     )
     expect(await screen.findByLabelText('HTML snippet')).toHaveTextContent('data-site="pub_1"')
+    const panel = screen.getByRole('tabpanel')
+    expect(panel).toHaveTextContent('visits from localhost and automated browsers don’t count')
+    expect(panel).toHaveTextContent('allow localhost in the project’s domains, add data-allow-localhost')
+    expect(screen.getByLabelText('HTML snippet')).not.toHaveTextContent('data-allow-localhost')
     fireEvent.click(screen.getByRole('tab', { name: 'Next.js' }))
+    expect(panel).toHaveTextContent('regular browser')
     expect(screen.getByLabelText('Next.js snippet')).toBeInTheDocument()
     expect(screen.getByLabelText('Next.js install command')).toHaveTextContent('npm install @supermetry/nextjs')
   })
