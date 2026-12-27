@@ -4,6 +4,16 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Fixed
+
+- Visits and custom events no longer go missing after an unexpected server shutdown.
+- Web Vitals no longer change bounce rates and event counts after a restart when the daily limit of event names was reached.
+- Empty visits no longer stay in reports after a profile is erased when only Web Vitals were left.
+- Late reports no longer lower saved performance, metric and app totals after their raw data expired.
+- Each project gets only the mapping UUIDs it asked for in a shared ProGuard upload, also when several uploads run at once.
+
 ## v0.2.4 (2026-12-27)
 
 ### Fixed
