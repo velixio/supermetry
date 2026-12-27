@@ -45,16 +45,18 @@ func (s *Service) Unmerge(ctx context.Context, siteID int32, targetID int64, has
 }
 
 type mergeRow struct {
-	id        int64
-	mergedTo  *int64
-	count     int64
-	firstSeen time.Time
-	lastSeen  time.Time
+	id           int64
+	mergedTo     *int64
+	count        int64
+	firstSeen    time.Time
+	lastSeen     time.Time
+	firstRelease string
+	lastRelease  string
 }
 
 // lockIssues locks the rows in id order and returns them by id.
 func lockIssues(ctx context.Context, tx pgx.Tx, siteID int32, ids []int64) (map[int64]mergeRow, error) {
-	rows, err := tx.Query(ctx, `select id, merged_into, event_count, first_seen, last_seen
+	rows, err := tx.Query(ctx, `select id, merged_into, event_count, first_seen, last_seen, first_release, last_release
 from app_issues where site_id = $1 and id = any($2) order by id for update`, siteID, ids)
 	if err != nil {
 		return nil, fmt.Errorf("lock issues: %w", err)
@@ -63,38 +65,10 @@ from app_issues where site_id = $1 and id = any($2) order by id for update`, sit
 	out := map[int64]mergeRow{}
 	for rows.Next() {
 		var r mergeRow
-		if err := rows.Scan(&r.id, &r.mergedTo, &r.count, &r.firstSeen, &r.lastSeen); err != nil {
+		if err := rows.Scan(&r.id, &r.mergedTo, &r.count, &r.firstSeen, &r.lastSeen, &r.firstRelease, &r.lastRelease); err != nil {
 			return nil, err
 		}
 		out[r.id] = r
-	}
-	return out, rows.Err()
-}
-
-// historyRemainder is the part of an issue's event_count that its stored
-// events no longer account for (events dropped by retention). It is kept on
-// the issue that owns it, so a merge or unmerge never loses history.
-func historyRemainder(ctx context.Context, tx pgx.Tx, siteID int32, issues map[int64]mergeRow) (map[int64]int64, error) {
-	ids := make([]int64, 0, len(issues))
-	for id := range issues {
-		ids = append(ids, id)
-	}
-	rows, err := tx.Query(ctx, `select issue_id, sum(occurrences)::bigint from app_events
-where site_id = $1 and issue_id = any($2) and kind <> 'session' group by issue_id`, siteID, ids)
-	if err != nil {
-		return nil, fmt.Errorf("sum issue events: %w", err)
-	}
-	defer rows.Close()
-	out := map[int64]int64{}
-	for id, r := range issues {
-		out[id] = r.count
-	}
-	for rows.Next() {
-		var id, n int64
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, err
-		}
-		out[id] = max(0, issues[id].count-n)
 	}
 	return out, rows.Err()
 }
@@ -137,13 +111,13 @@ func (s *Service) MergeTx(ctx context.Context, tx pgx.Tx, siteID int32, targetID
 	if err != nil {
 		return err
 	}
-	first, last := target.firstSeen, target.lastSeen
-	for _, id := range all {
-		if f := issues[id].firstSeen; f.Before(first) {
-			first = f
+	first, last := target, target
+	for _, id := range srcs {
+		if issues[id].firstSeen.Before(first.firstSeen) {
+			first = issues[id]
 		}
-		if l := issues[id].lastSeen; l.After(last) {
-			last = l
+		if !issues[id].lastSeen.Before(last.lastSeen) {
+			last = issues[id]
 		}
 	}
 	// Chains: the sources' own sources now point at the new target.
@@ -159,8 +133,8 @@ func (s *Service) MergeTx(ctx context.Context, tx pgx.Tx, siteID int32, targetID
 	if _, err := tx.Exec(ctx, `update app_events set issue_id = $2 where site_id = $1 and issue_id = any($3)`, siteID, targetID, srcs); err != nil {
 		return fmt.Errorf("move events: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `update app_issues set first_seen = $2, last_seen = $3, event_count = $4
-where id = $1`, targetID, first, last, count); err != nil {
+	if _, err := tx.Exec(ctx, `update app_issues set first_seen = $2, last_seen = $3, event_count = $4, first_release = $5, last_release = $6
+where id = $1`, targetID, first.firstSeen, last.lastSeen, count, first.firstRelease, last.lastRelease); err != nil {
 		return fmt.Errorf("recount target: %w", err)
 	}
 	now := s.now()
@@ -224,34 +198,47 @@ where site_id = $1 and merged_into = $2 and sha256(convert_to(fingerprint, 'UTF8
 			sources = append(sources, sc)
 		}
 	}
-	remainder, err := historyRemainder(ctx, tx, siteID, target)
-	if err != nil {
-		return 0, err
-	}
 	ids := []int64{targetID}
+	var fingerprints []string
+	var keys [][]byte
 	for _, sc := range sources {
-		if _, err := tx.Exec(ctx, `update app_events set issue_id = $3 where site_id = $1 and issue_id = $2 and fingerprint = $4`, siteID, targetID, sc.id, sc.fingerprint); err != nil {
-			return 0, fmt.Errorf("move events back: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `update app_issue_hashes set issue_id = $3 where site_id = $1 and issue_id = $2 and hash = $4`, siteID, targetID, sc.id, sc.hash); err != nil {
-			return 0, fmt.Errorf("re-point issue hash: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `update app_issues set merged_into = null,
-  event_count = coalesce((select sum(occurrences) from app_events where site_id = $1 and issue_id = $2 and kind <> 'session'), 0),
-  first_seen = least(first_seen, coalesce((select min(ts) from app_events where site_id = $1 and issue_id = $2 and kind <> 'session'), first_seen)),
-  last_seen = greatest(last_seen, coalesce((select max(ts) from app_events where site_id = $1 and issue_id = $2 and kind <> 'session'), last_seen))
-where id = $2`, siteID, sc.id); err != nil {
-			return 0, fmt.Errorf("reinstate issue: %w", err)
-		}
 		ids = append(ids, sc.id)
+		fingerprints = append(fingerprints, sc.fingerprint)
+		keys = append(keys, sc.hash)
 	}
-	// The target's history older than its stored events stays with it.
-	if _, err := tx.Exec(ctx, `update app_issues set
-  event_count = coalesce((select sum(occurrences) from app_events where site_id = $1 and issue_id = $2 and kind <> 'session'), 0) + $3,
-  first_seen = case when $3 > 0 then first_seen else coalesce((select min(ts) from app_events where site_id = $1 and issue_id = $2 and kind <> 'session'), first_seen) end,
-  last_seen = coalesce((select max(ts) from app_events where site_id = $1 and issue_id = $2 and kind <> 'session'), last_seen)
-where id = $2`, siteID, targetID, remainder[targetID]); err != nil {
-		return 0, fmt.Errorf("recount target: %w", err)
+	back := ids[1:]
+	if _, err := tx.Exec(ctx, `update app_events e set issue_id = s.id
+from unnest($3::bigint[], $4::text[]) s(id, fingerprint)
+where e.site_id = $1 and e.issue_id = $2 and e.fingerprint = s.fingerprint`, siteID, targetID, back, fingerprints); err != nil {
+		return 0, fmt.Errorf("move events back: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `update app_issue_hashes h set issue_id = s.id
+from unnest($3::bigint[], $4::bytea[]) s(id, hash)
+where h.site_id = $1 and h.issue_id = $2 and h.hash = s.hash`, siteID, targetID, back, keys); err != nil {
+		return 0, fmt.Errorf("re-point issue hashes: %w", err)
+	}
+	// A report can name an intermediate target in a merge chain. Event
+	// bodies expire separately, so use the retained events themselves.
+	if _, err := tx.Exec(ctx, `
+with reports as materialized (
+  select f.id, f.event_id, f.issue_id from app_feedback f
+  where f.site_id = $1 and f.event_id is not null and f.issue_id in (
+    select id from app_issues where site_id = $1 and merged_into = $2
+    union all select $2::bigint
+  )
+), matches as materialized (
+  select event_id, issue_id from app_events
+  where exists (select from reports) and site_id = $1 and issue_id = any($3)
+    and (event_id in (select event_id from reports)) is true
+)
+update app_feedback f set issue_id = e.issue_id
+from reports r join matches e on e.event_id = r.event_id
+where f.id = r.id and r.issue_id <> e.issue_id
+  and (r.issue_id = any($4) or e.issue_id = any($4))`, siteID, targetID, ids, back); err != nil {
+		return 0, fmt.Errorf("move feedback back: %w", err)
+	}
+	if err := recountSplit(ctx, tx, siteID, targetID, ids, target[targetID].count); err != nil {
+		return 0, err
 	}
 	if err := s.rebuildRollups(ctx, tx, siteID, ids); err != nil {
 		return 0, err
@@ -260,10 +247,6 @@ where id = $2`, siteID, targetID, remainder[targetID]); err != nil {
 		return 0, err
 	}
 	now := s.now()
-	back := make([]int64, 0, len(sources))
-	for _, sc := range sources {
-		back = append(back, sc.id)
-	}
 	if err := record(ctx, tx, siteID, targetID, now, actor.id(), KindUnmerged, map[string]any{"sources": back}); err != nil {
 		return 0, err
 	}
@@ -273,6 +256,43 @@ where id = $2`, siteID, targetID, remainder[targetID]); err != nil {
 		}
 	}
 	return sources[0].id, nil
+}
+
+// Count all retained occurrences together so only the target keeps the
+// excess. Keep an expired first occurrence unless it belongs to a source
+// being split out. Look up releases at the two boundary timestamps by index instead
+// of sorting or collecting all the events of a large issue.
+func recountSplit(ctx context.Context, tx pgx.Tx, siteID int32, targetID int64, ids []int64, count int64) error {
+	_, err := tx.Exec(ctx, `
+with retained as materialized (
+  select issue_id, sum(occurrences)::bigint as n, min(ts) as first_ts, max(ts) as last_ts
+  from app_events where site_id = $1 and issue_id = any($3) and kind <> 'session'
+  group by issue_id
+), history as (
+  select greatest(0, $4::bigint - coalesce(sum(n), 0)) as older, min(first_ts) as oldest
+  from retained
+), bounds as (
+  select i.id, coalesce(r.n, 0) + case when i.id = $2 then h.older else 0 end as n,
+    case when h.older > 0 and i.first_seen < h.oldest and (i.id <> $2 or not exists (
+      select from app_issues s where s.site_id = $1 and s.id = any($3) and s.id <> $2
+        and s.first_seen = i.first_seen and s.first_release = i.first_release
+    )) then null else r.first_ts end as first_ts,
+    r.last_ts
+  from app_issues i cross join history h left join retained r on r.issue_id = i.id
+  where i.site_id = $1 and i.id = any($3)
+)
+update app_issues i set merged_into = null, event_count = b.n,
+  first_seen = coalesce(b.first_ts, i.first_seen),
+  first_release = coalesce((select release from app_events where site_id = $1 and issue_id = b.id
+    and ts = b.first_ts and kind <> 'session' order by received_at, event_id limit 1), i.first_release),
+  last_seen = coalesce(b.last_ts, i.last_seen),
+  last_release = coalesce((select release from app_events where site_id = $1 and issue_id = b.id
+    and ts = b.last_ts and kind <> 'session' order by received_at desc, event_id desc limit 1), i.last_release)
+from bounds b where i.id = b.id`, siteID, targetID, ids, count)
+	if err != nil {
+		return fmt.Errorf("recount split issues: %w", err)
+	}
+	return nil
 }
 
 // MergedSource is one issue merged into a target, identified by the hash of

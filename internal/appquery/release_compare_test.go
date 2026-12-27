@@ -60,3 +60,58 @@ func TestFindRegressionRelease(t *testing.T) {
 		t.Fatalf("hit = %+v err %v", hit, err)
 	}
 }
+
+func TestCompareReleasesFiltersBothSides(t *testing.T) {
+	f := appfixture.New(t)
+	q, scope := detailQuerier(f)
+	for _, tc := range []struct{ env, platform string }{
+		{"beta", ""}, {"", "macos"}, {"beta", "linux"},
+	} {
+		fl := appquery.Filter{From: d("2026-11-14"), To: d("2026-11-15"), Environment: tc.env, Platform: tc.platform}
+		got, err := q.CompareReleases(t.Context(), scope, fl, "1.9.0", "1.10.0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// I2 occurs in A on production/linux, and in B on beta/linux and production/macos.
+		var events int64
+		for _, issue := range got.OnlyInB {
+			if issue.ID == f.Issues["I2"] {
+				events = issue.Events
+			}
+		}
+		want, newB := int64(3), int64(0)
+		if tc.platform == "macos" {
+			want, newB = 1, 1
+		}
+		if events != want || got.A.Health.NewIssues != 0 || len(got.A.NewIssues) != 0 || got.B.Health.NewIssues != newB || int64(len(got.B.NewIssues)) != newB || got.Delta.NewIssues != newB || got.B.Health.RegressedIssues != 0 || len(got.B.RegressedIssues) != 0 {
+			t.Errorf("%+v: comparison = %+v", tc, got)
+		}
+	}
+}
+
+func TestCompareReleasesCountsBeforeLimitingFilteredIssues(t *testing.T) {
+	f := appfixture.New(t)
+	q, scope := detailQuerier(f)
+	_, err := f.Pool.Exec(t.Context(), `
+with added as (
+ insert into app_issues(site_id,fingerprint,kind,title,first_seen,last_seen,first_release,last_release,event_count)
+ select $1,'added-'||g,'error','added',$2,$2,'1.10.0','1.10.0',1 from generate_series(1,51) g
+ returning id, fingerprint
+)
+insert into app_events(site_id,ts,received_at,event_id,issue_id,kind,fingerprint,release,environment,platform)
+select $1,$2,$2,fingerprint,id,'error',fingerprint,'1.10.0','production','linux' from added`, f.SiteID, f.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fl := appquery.Filter{From: d("2026-11-14"), To: d("2026-11-15"), Environment: "production", Platform: "linux"}
+	got, err := q.CompareReleases(t.Context(), scope, fl, "1.9.0", "1.10.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.A.Health.NewIssues != 2 || got.B.Health.NewIssues != 51 || len(got.B.NewIssues) != 50 || got.Delta.NewIssues != 49 || len(got.OnlyInB) != 50 {
+		t.Errorf("new A=%d B=%d, B list=%d, delta=%d, only B=%d", got.A.Health.NewIssues, got.B.Health.NewIssues, len(got.B.NewIssues), got.Delta.NewIssues, len(got.OnlyInB))
+	}
+	if got.B.Health.RegressedIssues != 1 || len(got.B.RegressedIssues) != 1 || got.B.RegressedIssues[0].ID != f.Issues["I1"] {
+		t.Errorf("regressions = %+v", got.B.RegressedIssues)
+	}
+}

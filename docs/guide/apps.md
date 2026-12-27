@@ -739,10 +739,11 @@ An issue can carry one link to an existing GitHub issue, `https://github.com/<ow
 
 Two issues that are really the same bug can be merged. Open the issue you want to keep, type the numbers of the others in "Merged issues" (each issue page shows its own, such as #123) and choose Merge. Owners, admins and editors can merge; viewers can read the list.
 
-- The merged issues' events, fingerprints and daily and hourly counts move to the kept issue, whose counts are recomputed from its events. The merged issues disappear from the issue list, and their detail page says which issue they were merged into.
+- The merged issues' events, fingerprints and daily and hourly counts move to the kept issue, whose counts are recomputed from its events. The earliest and latest events determine the first and last releases. The combined issue counts as new in its first release. The merged issues disappear from the issue list, and their detail page says which issue they were merged into.
 - New events that arrive with a merged issue's fingerprint land on the kept issue; they never create the old issue again. Merging a kept issue into a third one moves everything to the third, so a merge is always one level deep.
 - All issues must belong to the same project. A merged issue cannot be merged again until it is unmerged.
-- **Unmerge** splits one merged issue back out by its fingerprint hash, shown beside it in the list. Its events, including those that arrived after the merge, return to it, it reappears in the list, and both issues' counts and rollups are recomputed from events. Counts older than your retention period cannot be attributed to a fingerprint and stay with the kept issue.
+- **Unmerge** restores the issue you select by its fingerprint hash. Its retained events and their feedback return to it, including events and feedback received during the merge. Supermetry recalculates counts, daily and hourly totals, and the first and last releases for both issues.
+- Counts for expired events stay with the kept issue. Once events expire, Supermetry cannot reliably separate their feedback or recover each issue's original first and last releases. If the event details expire, feedback can still follow a retained event but loses its release and environment labels.
 - Both issues get a "merged" or "unmerged" row on their activity timeline.
 
 Through the private API: `POST .../issues/{issue}/merge` with `{"source_ids": [..]}`, `GET .../issues/{issue}/merged`, and `POST .../issues/{issue}/unmerge` with `{"hashes": ["<64 hex characters>"]}`.
@@ -829,6 +830,7 @@ A project's pages, its export and the suspect commits always use one release for
 In the dashboard:
 
 - **Releases** lists every release with adoption and crash-free rates. Click a release for its page: adoption and crash-free sessions per day, its deploys, the issues first seen in it and the issues that regressed in it, and its commit count. Tick two releases and choose **Compare selected** to see them side by side with the change in crash-free sessions and users (in percentage points) and the issues that appear only in the second.
+- **Only in** compares both releases over the same period, environment and platform. When you select an environment or platform, the comparison also limits new and regressed issues to those with a matching event in that release during the period. The totals include every matching issue even when a list shows only the top 50. Without either filter, new and regressed issues cover the release history, as on the individual release page.
 - On a release page, choose another release to open it or **All releases** to return to the list. Both choices keep the period and other filters.
 - **Regressed issues** counts an issue once per release where the activity history records that it reopened. Later events from another release and resolving the issue again leave that history in place.
 - With an environment selected, the rollout chart only shows days with sessions for that release in that environment. Clear the environment filter to include older daily totals that combine all environments.
