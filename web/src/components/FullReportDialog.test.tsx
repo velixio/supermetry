@@ -9,7 +9,7 @@ import { shellDashboard } from '@/messages/shellDashboard'
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { POST: post } }))
 vi.mock('@/lib/authorization', () => ({ useCapability: () => true }))
-vi.mock('@/lib/stats', () => ({ useStats: () => ({ data: { rows: [{ page: '/a', visitors: 1 }], next_cursor: null } }) }))
+vi.mock('@/lib/stats', () => ({ useStats: () => ({ data: { rows: [{ page: '/a', visitors: 1, total_revenue: 1.234 }], next_cursor: null } }) }))
 import { FullReportDialog } from './FullReportDialog'
 
 const query: StatsQuery = { siteId: 1, dateRange: { from: '2026-10-01', to: '2026-10-02' }, metrics: ['visitors'], filters: [] }
@@ -23,6 +23,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+})
+
+it('shows the project currency precision in the expanded breakdown', () => {
+  render(<QueryClientProvider client={new QueryClient()}>
+    <FullReportDialog dimension="page" query={{ ...query, metrics: ['total_revenue'] }} revenueCurrency="KWD" title="Pages" onClose={() => undefined} />
+  </QueryClientProvider>)
+  expect(screen.getByRole('cell', { name: 'KWD\u00a01.234' })).toBeDefined()
 })
 
 async function download(button: string, text: string) {

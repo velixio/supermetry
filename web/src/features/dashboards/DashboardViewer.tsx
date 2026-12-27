@@ -8,7 +8,7 @@ import type { StatsQuery } from '@/lib/stats'
 import { en } from '@/messages/en'
 
 import { useDashboards } from './api'
-import { readingOrder, widgetQuery } from './layout'
+import { dashboardCompare, readingOrder, widgetQuery } from './layout'
 import { WidgetBody, WidgetBoundary, widgetTitle } from './widgets'
 
 const t = en.dashView
@@ -62,7 +62,7 @@ export function DashboardViewer(props: DashboardViewerProps) {
       </section>
     )
   }
-  const compare: Compare = props.compare !== 'off' ? props.compare : (layout.compare ?? 'off')
+  const compare = dashboardCompare(layout, props.compare) ?? 'off'
   const context = { base: props.base, period: props.period, from: props.from, to: props.to, timezone: props.timezone }
   return (
     <div aria-label={t.widgetGrid} className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2 lg:grid-cols-12" data-dashboard-id={dashboard.id} role="group">

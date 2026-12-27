@@ -7,7 +7,7 @@ import { ErrorState } from '@/components/ErrorState'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { breakdownLabel } from '@/lib/breakdown-labels'
 import { currentBucketKey } from '@/lib/chart'
-import { fmt } from '@/lib/format'
+import { currencyFormatter, fmt } from '@/lib/format'
 import { useSourcesKept } from '@/lib/sources-kept'
 import type { Compare, Filter } from '@/lib/search'
 import { useStats, type StatsQuery } from '@/lib/stats'
@@ -33,10 +33,6 @@ type RevenueReportProps = {
 }
 
 type BreakdownDimension = 'source' | 'channel' | 'utm_campaign'
-
-function currencyFormatter(currency: string): Intl.NumberFormat {
-  return new Intl.NumberFormat(activeLocale(), { style: 'currency', currency })
-}
 
 function numeric(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
@@ -74,7 +70,7 @@ function MetricCard({
 
 const TREND_LIMIT = 400
 
-function Trend({ query, currency, dateRange, timezone }: { query: ReturnType<typeof useStats>; currency: string; dateRange: StatsQuery['dateRange']; timezone: string }) {
+function Trend({ query, currency, dateRange, timezone, compare }: { compare: Compare; query: ReturnType<typeof useStats>; currency: string; dateRange: StatsQuery['dateRange']; timezone: string }) {
   const t = pagesReportRevenue.trend
   const formatter = currencyFormatter(currency)
   const axis = new Intl.NumberFormat(activeLocale(), { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 })
@@ -84,7 +80,7 @@ function Trend({ query, currency, dateRange, timezone }: { query: ReturnType<typ
   const comparing = (previous?.rows.length ?? 0) > 0
   const days = revenueDays({
     rows, range: dateRange, limit: TREND_LIMIT, timezone, now: new Date(),
-    comparison: previous && comparing ? { rows: previous.rows, range: previous.date_range } : undefined,
+    comparison: previous && comparing ? { rows: previous.rows, range: previous.date_range, mode: compare } : undefined,
   })
   const tick = { fontSize: 12, fill: 'var(--muted-foreground)' }
   return <Card aria-busy={query.isPending} aria-label={t.title}>
@@ -110,7 +106,7 @@ function Trend({ query, currency, dateRange, timezone }: { query: ReturnType<typ
       {comparing ? <p className="mt-2 text-xs text-muted-foreground">{t.mutedBars}</p> : null}
       <ScreenReaderTable aria-label={t.title}>
         <thead><tr><th scope="col">{t.date}</th><th scope="col">{t.revenue}</th>{comparing ? <th scope="col">{t.comparisonRevenue}</th> : null}</tr></thead>
-        <tbody>{days.map((item) => <tr key={item.day}><th scope="row">{fmt.date(item.day, 'UTC')}</th><td>{formatter.format(item.revenue)}</td>{comparing ? <td>{formatter.format(item.comparison ?? 0)}</td> : null}</tr>)}</tbody>
+        <tbody>{days.map((item) => <tr key={item.day}><th scope="row">{fmt.date(item.day, 'UTC')}</th><td>{formatter.format(item.revenue)}</td>{comparing ? <td>{item.comparison === undefined ? '—' : formatter.format(item.comparison)}</td> : null}</tr>)}</tbody>
       </ScreenReaderTable>
     </CardContent>
   </Card>
@@ -200,7 +196,7 @@ export function RevenueReport(props: RevenueReportProps) {
       <MetricCard label={pagesReportRevenue.metrics.total} value={numeric(totals?.total_revenue)} previous={numeric(comparison?.total_revenue)} formatter={formatter} compare={compare} note={note} />
       <MetricCard label={pagesReportRevenue.metrics.average} value={numeric(totals?.average_revenue)} previous={numeric(comparison?.average_revenue)} formatter={formatter} compare={compare} note={note} />
     </div>
-    <Trend query={trend} currency={props.currency} dateRange={props.dateRange} timezone={props.timezone} />
+    <Trend query={trend} compare={compare} currency={props.currency} dateRange={props.dateRange} timezone={props.timezone} />
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
       <Breakdown title={pagesReportRevenue.breakdown.source} dimension="source" query={source} currency={props.currency} />
       <Breakdown title={pagesReportRevenue.breakdown.channel} dimension="channel" query={channel} currency={props.currency} />

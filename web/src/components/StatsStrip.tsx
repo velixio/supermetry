@@ -3,11 +3,10 @@ import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronUpIcon, MinusIcon }
 
 import { ErrorState } from './ErrorState'
 import { Button } from '@/components/ui/button'
-import { activeLocale } from '@/lib/i18n/intl'
 import { rangeLengthDays } from '@/lib/chart'
 import { dashboardView } from '@/messages/dashboardView'
 
-import { fmt } from '../lib/format'
+import { fmt, isRevenueMetric } from '../lib/format'
 import { resolveRange, type Compare } from '../lib/search'
 import { useStats, type StatsQuery } from '../lib/stats'
 
@@ -23,7 +22,6 @@ export const statMetrics = [
 
 type Metric = Exclude<StatsQuery['metrics'][number], 'exit_rate' | 'time_on_page'>
 export type StatMetric = (typeof statMetrics)[number]
-export const isRevenueMetric = (value: string) => value === 'total_revenue' || value === 'average_revenue'
 export const isStatMetric = (value: string): value is StatMetric => (statMetrics as readonly string[]).includes(value)
 
 type StatsStripProps = {
@@ -88,9 +86,7 @@ function metricLabel(metric: Metric): string {
 
 export function metricValue(metric: Metric, value: number, currency?: string): string {
   if (metric === 'engagement_time' && value <= 0) return '—'
-  if (isRevenueMetric(metric)) {
-    return currency ? new Intl.NumberFormat(activeLocale(), { style: 'currency', currency }).format(value) : fmt.full(value)
-  }
+  if (isRevenueMetric(metric)) return fmt.revenue(value, currency)
   if (metric === 'bounce_rate' || metric === 'scroll_depth' || metric === 'conversion_rate') return fmt.percent(value)
   if (metric === 'visit_duration' || metric === 'engagement_time') {
     return fmt.duration(value)

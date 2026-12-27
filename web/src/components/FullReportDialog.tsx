@@ -31,6 +31,7 @@ export type FullReportDialogProps = {
   dimension: string
   query: StatsQuery
   title: string
+  revenueCurrency?: string
   allowSearch?: boolean
   onClose: () => void
   returnFocusRef?: RefObject<HTMLElement | null>
@@ -44,7 +45,7 @@ function rowLabel(dimension: string, row: Row, sourcesAreKept: boolean, goalName
   return dimension === 'country' ? countryLabel(raw) : raw
 }
 
-export function FullReportDialog({ dimension, query, title, allowSearch = true, onClose, returnFocusRef }: FullReportDialogProps) {
+export function FullReportDialog({ dimension, query, title, revenueCurrency, allowSearch = true, onClose, returnFocusRef }: FullReportDialogProps) {
   const canExport = useCapability('data.export')
   const noteId = useId()
   const sourcesAreKept = useSourcesKept()
@@ -211,7 +212,7 @@ export function FullReportDialog({ dimension, query, title, allowSearch = true, 
                   <tr key={`${String(row[dimension])}:${String(row.country ?? '')}:${index}`} tabIndex={-1} className="scroll-mt-10 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid">
                     <td className="max-w-[16rem] px-3 py-2"><span className="block truncate" title={rowLabel(dimension, row, sourcesAreKept, goalName)}>{rowLabel(dimension, row, sourcesAreKept, goalName)}</span></td>
                     {metrics.map((metric) => (
-                      <td key={metric} className="px-3 py-2 text-end tabular-nums">{formatBreakdownMetric(metric, row)}</td>
+                      <td key={metric} className="px-3 py-2 text-end tabular-nums">{formatBreakdownMetric(metric, row, revenueCurrency)}</td>
                     ))}
                   </tr>
                 ))}

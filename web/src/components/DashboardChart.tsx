@@ -11,6 +11,7 @@ export function DashboardChart({
   canEdit,
   compare,
   metric,
+  revenueCurrency,
   query,
   siteId,
   interval,
@@ -23,6 +24,7 @@ export function DashboardChart({
   canEdit: boolean
   compare: Compare
   metric: DashboardMetric
+  revenueCurrency?: string
   query: StatsQuery
   siteId: number
   interval?: ChartInterval
@@ -32,7 +34,7 @@ export function DashboardChart({
   controls?: ReactNode
   controlsPinned?: boolean
 }) {
-  if (anonymous) return <MainChart embedded={embedded} controls={controls} controlsPinned={controlsPinned} query={query} metric={metric} compare={compare} interval={interval} onIntervalChange={onIntervalChange} />
+  if (anonymous) return <MainChart embedded={embedded} controls={controls} controlsPinned={controlsPinned} query={query} metric={metric} revenueCurrency={revenueCurrency} compare={compare} interval={interval} onIntervalChange={onIntervalChange} />
   return (
     <AnnotationManager siteId={siteId} dateRange={query.dateRange} canEdit={canEdit}>
       {({ addButton, annotations, onEdit, onDelete }) => (
@@ -42,6 +44,7 @@ export function DashboardChart({
           controlsPinned={controlsPinned}
           query={query}
           metric={metric}
+          revenueCurrency={revenueCurrency}
           compare={compare}
           interval={interval}
           onIntervalChange={onIntervalChange}

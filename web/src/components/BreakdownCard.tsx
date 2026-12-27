@@ -8,7 +8,6 @@ import { breakdownLabel } from '@/lib/breakdown-labels'
 import { inspectTargetFor, sameInspect, type InspectControl } from '@/lib/inspect'
 import { InspectButton } from './InspectButton'
 import { formatBreakdownMetric, metricLabel } from '@/lib/breakdown-metrics'
-import { fmt } from '@/lib/format'
 import { useGoalName } from '@/features/goals/goalNames'
 import { useSourcesKept } from '@/lib/sources-kept'
 import type { Filter } from '@/lib/search'
@@ -35,6 +34,7 @@ type BreakdownCardProps = {
   title: string
   tabs: BreakdownTab[]
   limit?: number
+  revenueCurrency?: string
   visibleMetrics?: StatsQuery['metrics']
   query: StatsQuery
   onFilter: (filter: Filter) => void
@@ -53,7 +53,7 @@ function filterAccessibleLabel(dimension: string, label: string, display: string
   return label
 }
 
-export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, query, onFilter, allowSearch = true, allowFilter = true, verifiedPaths = false, description, inspect, allowedHosts }: BreakdownCardProps) {
+export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, revenueCurrency, query, onFilter, allowSearch = true, allowFilter = true, verifiedPaths = false, description, inspect, allowedHosts }: BreakdownCardProps) {
   const filterDescriptionId = useId()
   const sourcesAreKept = useSourcesKept()
   const panelId = useId()
@@ -62,9 +62,10 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, query, 
   const [fullReportOpen, setFullReportOpen] = useState(false)
   const [activeKey, setActiveKey] = useState(tabs[0]?.key ?? '')
   const activeTab = tabs.find((tab) => tab.key === activeKey) ?? tabs[0]
+  const metrics = activeTab ? (activeTab.metrics ?? [activeTab.metric]) : query.metrics
   const cardQuery: StatsQuery = {
     ...query,
-    metrics: activeTab ? (activeTab.metrics ?? [activeTab.metric]) : query.metrics,
+    metrics: metrics.includes('exit_rate') && !metrics.includes('pageviews') ? [...metrics, 'pageviews'] : metrics,
     dimensions: activeTab
       ? activeTab.dimension === 'region' || activeTab.dimension === 'city'
         ? [activeTab.dimension, 'country']
@@ -203,7 +204,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, query, 
                     </td>
                     {displayedMetrics.map((metric) => (
                       <td key={metric} className="px-3 py-2 text-end tabular-nums text-muted-foreground">
-                        {formatBreakdownMetric(metric, row)}
+                        {formatBreakdownMetric(metric, row, revenueCurrency)}
                       </td>
                     ))}
                   </tr>
@@ -221,6 +222,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, query, 
             const placeWithoutCountry = (activeTab.dimension === 'region' || activeTab.dimension === 'city') && country === ''
             const rawValue = Number(row[activeTab.metric] ?? 0)
             const value = Number.isFinite(rawValue) ? rawValue : 0
+            const formatted = formatBreakdownMetric(activeTab.metric, row, revenueCurrency)
             const width = barWidth(value, maximum)
             const accessible = filterAccessibleLabel(activeTab.dimension, label, display, country)
             const icon = leading(activeTab.dimension, label, country)
@@ -234,7 +236,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, query, 
                         {icon}
                         <RowLabel className="text-foreground" dimension={activeTab.dimension} value={label} display={display} />
                       </span>
-                      <span className="relative text-end text-sm tabular-nums">{fmt.number(value)}</span>
+                      <span className="relative text-end text-sm tabular-nums">{formatted}</span>
                     </div>
                     {rowActions(activeTab.dimension, label, country, accessible, false)}
                   </div>
@@ -264,7 +266,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, query, 
                         <span dir="auto" className="min-w-0 truncate" title={display}>{display}</span>
                       </span>
                       <span className="relative text-end text-sm tabular-nums text-foreground">
-                        {fmt.number(value)}
+                        {formatted}
                       </span>
                     </button>
                     {rowActions(activeTab.dimension, label, country, accessible)}
@@ -279,7 +281,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, query, 
       </div>
       {fullReportOpen && activeTab ? (
         <Suspense fallback={null}>
-          <FullReportDialog dimension={activeTab.dimension} query={cardQuery} title={title} allowSearch={allowSearch} returnFocusRef={fullReportRef} onClose={() => setFullReportOpen(false)} />
+          <FullReportDialog revenueCurrency={revenueCurrency} dimension={activeTab.dimension} query={cardQuery} title={title} allowSearch={allowSearch} returnFocusRef={fullReportRef} onClose={() => setFullReportOpen(false)} />
         </Suspense>
       ) : null}
     </section>

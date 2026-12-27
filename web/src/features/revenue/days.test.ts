@@ -20,6 +20,17 @@ describe('revenueDays', () => {
     expect(days.map((day) => day.comparison)).toEqual([0, 0, 0, 9])
   })
 
+  it('skips a leap day in the comparison year', () => {
+    const days = revenueDays({
+      ...base, rows: [], range: { from: '2025-02-28', to: '2025-03-01' },
+      comparison: {
+        mode: 'previous_year', range: { from: '2024-02-28', to: '2024-03-01' },
+        rows: [{ time: '2024-02-29', total_revenue: 9 }, { time: '2024-03-01', total_revenue: 17 }],
+      },
+    })
+    expect(days.map((day) => day.comparison)).toEqual([0, 17])
+  })
+
   it('ends today in the time zone of the project', () => {
     const now = new Date('2026-03-08T20:00:00Z')
     expect(revenueDays({ ...base, rows: [], now }).at(-1)?.day).toBe('2026-03-08')
