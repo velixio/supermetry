@@ -20,7 +20,6 @@ campaign must be 1 to 64 letters, digits, dot, underscore, colon or hyphen
 capabilities must be an array or null
 channel is invalid
 client address is invalid
-compare must be previous_period
 cursor is invalid
 cursor or limit is invalid
 custom period requires valid date_from and date_to dates
