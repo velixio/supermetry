@@ -332,3 +332,30 @@ func decodeMCPResponse(t *testing.T, response *httptest.ResponseRecorder, target
 		t.Fatalf("decode %q: %v", response.Body.String(), err)
 	}
 }
+
+func TestMCPTimeseriesFullYear(t *testing.T) {
+	query := &mcpQueryStub{}
+	handler := NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified, Query: query})
+	response := callAuthorizedMCP(t, handler, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_timeseries","arguments":{"site":1,"period":"12mo","interval":"day","metrics":["pageviews"]}}}`)
+	if len(query.queries) != 1 {
+		t.Fatal(response.Body.String())
+	}
+	if limit := query.queries[0].Limit; limit == nil || *limit != 366 {
+		t.Fatalf("expected a bounded leap year of daily rows, got limit %v", limit)
+	}
+}
+
+type pagedMCPQuery struct{ mcpQueryStub }
+
+func (*pagedMCPQuery) Query(context.Context, QueryRequest) (QueryResponse, error) {
+	cursor := "more"
+	return QueryResponse{NextCursor: &cursor}, nil
+}
+
+func TestMCPReportsOmittedRows(t *testing.T) {
+	handler := NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified, Query: &pagedMCPQuery{}})
+	response := callAuthorizedMCP(t, handler, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_breakdown","arguments":{"site":1,"period":"12mo","dimension":"page","metrics":["pageviews"],"limit":1}}}`)
+	if !strings.Contains(response.Body.String(), "rows omitted") || !strings.Contains(response.Body.String(), "next_cursor") {
+		t.Fatal(response.Body.String())
+	}
+}

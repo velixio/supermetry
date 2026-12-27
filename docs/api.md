@@ -190,11 +190,13 @@ curl -X POST https://supermetry.com/api/public/v1/events \
 
 - `list_sites`
 - `get_summary`
-- `get_timeseries`
+- `get_timeseries` returns daily rows for the full range, up to 366 days.
 - `get_breakdown`
 - `get_realtime`
 - `list_goals`
 - `run_funnel`
+
+When a query has more rows than the tool returns, a second text item flags the omission. The totals still cover the full query.
 
 When a query by hour starts before the [raw data still kept](#explore-raw-data), the tool returns an error whose text names the first possible date; there is no separate field for it.
 
@@ -310,7 +312,7 @@ Connect a site to Google Search Console and read the imported queries and pages.
 | GET | `/api/private/sites/{site}/integrations` | Catalog of configured providers with each connection (owner, admin, editor). Never returns tokens |
 | POST | `/api/private/sites/{site}/integrations/{provider}/connect` | Body `property` (for example `sc-domain:supermetry.com`) and optional `backfill_days` (1 to 485, default 28). Returns `authorization_url` (owner or admin; audited; 10 per 10 minutes per user) |
 | GET | `/api/private/integrations/{provider}/callback` | OAuth redirect target; consumes the one-time `state` and answers `303` to `/sites/{site}/settings/integrations?integration=...&status=connected\|denied\|error` |
-| POST | `/api/private/sites/{site}/integrations/{provider}/backfill` | Body `days` (1 to 485); re-imports in bounded windows (owner or admin; audited; 5 per 10 minutes) |
+| POST | `/api/private/sites/{site}/integrations/{provider}/backfill` | Body `days` (1 to 485); re-imports in bounded windows starting on the next sync, even if a sync is already running (owner or admin; audited; 5 per 10 minutes) |
 | DELETE | `/api/private/sites/{site}/integrations/{provider}` | Disconnect: deletes the stored tokens and every imported row, revokes the grant (owner or admin; audited) |
 | GET | `/api/private/sites/{site}/search-console/top` | `dimension` = `query` or `page`, `from`..`to` (at most 366 days), `limit` (1 to 500, default 50): clicks, impressions, CTR and impression-weighted position, plus totals (any site member except share links) |
 
@@ -330,13 +332,13 @@ Record Stripe payments as revenue through a per-site webhook. Setup, attribution
 | POST | `/api/private/sites/{site}/integrations/stripe` | Enable: creates the webhook endpoint, idempotent (owner or admin; audited) |
 | PATCH | `/api/private/sites/{site}/integrations/stripe` | Body `signing_secret` (`whsec_…`, write-only) and/or `record_payment_intents` (owner or admin; audited) |
 | DELETE | `/api/private/sites/{site}/integrations/stripe` | Disconnect: deletes the endpoint, the sealed secret, customer channels, the refund ledger and handled event ids. Recorded revenue stays (owner or admin; audited) |
-| POST | `/api/public/v1/integrations/stripe/webhook/{endpoint}` | Stripe webhook target. Verifies `Stripe-Signature` (HMAC-SHA256, 5 minute tolerance), body at most 256 KiB, 20 requests per second per address. `200` when handled or ignored, `400` for an unknown endpoint or a bad signature, `413`, `503` when the event queue is full (Stripe retries) |
+| POST | `/api/public/v1/integrations/stripe/webhook/{endpoint}` | Stripe webhook target. Verifies `Stripe-Signature` (HMAC-SHA256, 5 minute tolerance), body at most 256 KiB, 20 requests per second per address. `200` when handled or ignored, `400` for an unknown endpoint, a bad signature or a revenue event outside the 30-day window (up to 5 minutes of future clock skew allowed), `413`, `500` on processing failure, `503` when the event queue is full (Stripe retries) |
 | POST | `/api/public/v1/attribution` | Browser call with `{"site": "<public id>"}`. Returns `{"id": "sm1_…"}`, a 24 hour attribution id for the visitor's current session, or `{"id": null}`. CORS for the site's allowed hosts, no cookies, 1 per second per address |
 
 Rules worth knowing:
 
 - Handled: `checkout.session.completed` (paid, `amount_total`) as `Stripe: Purchase`; `invoice.paid` renewals (`amount_paid`, not the first invoice) as `Stripe: Renewal`; `charge.refunded` into the refund ledger; `payment_intent.succeeded` as `Stripe: Payment` only when `record_payment_intents` is on. Other types are acknowledged and ignored.
-- Each Stripe event id is handled once per site. Test-mode events update the status only. Payments in a currency other than the site's revenue currency are skipped and reported in `last_error`.
+- Revenue and the Stripe event ID are committed together before acknowledgement. Delivery IDs are kept for 30 days per connection. Test-mode events update the status only. Payments in a currency other than the site's revenue currency are skipped and reported in `last_error`.
 - Attribution comes from `client_reference_id` or `metadata.supermetry_id`; `metadata.supermetry_user_id` sets the profile, `metadata.supermetry_product` the `product` property. Renewals reuse the channel stored for the Stripe customer. In anonymous mode or without profiles, payments are unattributed.
 - Storage keeps the top 5,000 rows per day, 490 days and 3,000,000 rows per site (oldest days are dropped first). Search queries are never shown through public share links.
 ## Imports (session endpoints, owner or admin)
