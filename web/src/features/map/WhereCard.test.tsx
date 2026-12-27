@@ -54,6 +54,23 @@ describe('WhereCard', () => {
     expect(screen.getByRole('table', { name: 'Country visitors' })).toBeInTheDocument()
   })
 
+  it('uses the same five violet steps for countries and the legend, leaving empty countries neutral', async () => {
+    const codes = ['IN', 'US', 'BR', 'DE', 'AU']
+    useBreakdown.mockReturnValue(result(codes.map((country, index) => ({ country, visitors: index + 1 }))))
+    const { container } = render(<WhereCard metric="visitors" query={query} onFilter={vi.fn()} />)
+
+    const legend = await screen.findByLabelText('Map legend')
+    const swatches = legend.querySelectorAll('.bg-current')
+    expect(swatches).toHaveLength(5)
+    const colors = Array.from(swatches, (swatch) => [...swatch.classList].find((name) => name.startsWith('text-chart-1')))
+    expect(new Set(colors).size).toBe(5)
+    codes.forEach((code, index) => {
+      expect(colors[index]).toBeDefined()
+      expect(container.querySelector(`[data-country="${code}"]`)).toHaveClass('fill-current', colors[index]!)
+    })
+    expect(container.querySelector('[data-country="CA"]')).toHaveClass('fill-foreground/15')
+  })
+
   it('counts one visitor as one, and names no leader when the country is not known', () => {
     useBreakdown.mockImplementation(() => result([{ country: 'IN', visitors: 1, pageviews: 1 }]))
     const { unmount } = render(<WhereCard metric="visitors" query={query} onFilter={vi.fn()} />)
@@ -75,6 +92,7 @@ describe('WhereCard', () => {
     expect(screen.getByText('India leads with 100 visitors.')).toBeVisible()
     const map = await screen.findByRole('group', { name: 'World map' })
     expect(map).toHaveAttribute('aria-describedby', summary.id)
+    expect(map.closest('[class*="grid-cols"]')).toHaveClass('px-4')
     expect(container.querySelector('[data-map-column]')).toHaveClass('lg:min-h-[260px]')
     expect(map).toHaveClass('lg:min-h-[260px]')
     expect(map.closest('[class*="grid-cols"]')).toHaveClass('xl:grid-cols-[minmax(60%,1fr)_minmax(14rem,40%)]')

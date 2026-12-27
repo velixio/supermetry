@@ -75,7 +75,7 @@ export function WhereCard({ query, metric, onFilter, inspect }: WhereCardProps) 
         ) : !ranked.some((row) => normalizeCountryCode(row.country)) ? (
           <p role="status" className="p-4 text-sm text-muted-foreground">{pagesReportMap.where.unknown}</p>
         ) : (
-          <div className="grid min-h-80 min-w-0 items-start gap-4 p-4 xl:grid-cols-[minmax(60%,1fr)_minmax(14rem,40%)]">
+          <div className="grid min-w-0 items-start gap-4 px-4 xl:grid-cols-[minmax(60%,1fr)_minmax(14rem,40%)]">
             <div className="min-w-0 lg:min-h-[260px]" data-map-column>
               <Suspense fallback={<Skeleton className="aspect-2/1 w-full" />}>
                 <WorldMap

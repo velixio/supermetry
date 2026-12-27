@@ -14,7 +14,8 @@ import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 import { pagesReportMap } from '@/messages/pagesReportMap'
 import { shellDashboard } from '@/messages/shellDashboard'
 
-const stepClasses = ['fill-muted/40', 'fill-accent/20', 'fill-accent/40', 'fill-accent/60', 'fill-accent/80', 'fill-accent'] as const
+// Keep even the lightest step above 3:1 against the card in both themes.
+const stepClasses = ['text-chart-1/65', 'text-chart-1/74', 'text-chart-1/83', 'text-chart-1/92', 'text-chart-1'] as const
 
 type WorldMapProps = {
   rows: { country: string; visitors: number; pageviews?: number }[]
@@ -81,8 +82,8 @@ export function WorldMap({ rows, metric = 'visitors', selectedCountry, activeCou
             aria-describedby={interactive ? describedBy : undefined}
             aria-pressed={interactive ? selected : undefined}
             className={cn(
-              'stroke-border stroke-[0.75] transition-colors outline-none',
-              stepClasses[step],
+              'stroke-card stroke-[0.75] transition-colors outline-none',
+              step === 0 ? 'fill-foreground/15' : ['fill-current', stepClasses[step - 1]],
               interactive ? 'cursor-pointer hover:stroke-ring hover:stroke-[2] focus-visible:stroke-ring focus-visible:stroke-[2]' : null,
               active ? 'stroke-ring stroke-[2]' : null,
               selected ? 'stroke-ring stroke-[2]' : null,
@@ -133,8 +134,8 @@ export function WorldMap({ rows, metric = 'visitors', selectedCountry, activeCou
       </ChartTooltip> : null}
       {showLegend ? <div aria-label={en.map.legend} className="flex items-center gap-2 pt-2 text-xs text-muted-foreground">
         <span className="tabular-nums">0</span>
-        <span aria-hidden="true" className="flex flex-1 overflow-hidden rounded-sm">
-          {stepClasses.slice(1).map((stepClass) => <span key={stepClass} className={cn('h-2 flex-1', stepClass.replace('fill-', 'bg-'))} />)}
+        <span aria-hidden="true" className="flex flex-1 gap-px overflow-hidden rounded-sm">
+          {stepClasses.map((stepClass) => <span key={stepClass} className={cn('h-2 flex-1 bg-current', stepClass)} />)}
         </span>
         <span>{metricLabel}</span>
         <span className="tabular-nums">{fullNumber.format(maximum)}</span>
