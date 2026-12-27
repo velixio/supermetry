@@ -4,6 +4,28 @@
  */
 
 export interface paths {
+    "/api/embed/error-page/": {
+        parameters: {
+            query: {
+                /** @description Public Sentry DSN for the app */
+                dsn: string;
+                eventId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load the Sentry browser crash report dialog */
+        get: operations["getCrashDialog"];
+        put?: never;
+        /** Queue feedback for an event that may still be in transit */
+        post: operations["submitCrashReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/private/admin/users": {
         parameters: {
             query?: never;
@@ -9504,6 +9526,146 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getCrashDialog: {
+        parameters: {
+            query: {
+                /** @description Public Sentry DSN for the app */
+                dsn: string;
+                eventId: string;
+                lang?: string;
+                title?: string;
+                subtitle?: string;
+                subtitle2?: string;
+                labelName?: string;
+                labelEmail?: string;
+                labelComments?: string;
+                labelClose?: string;
+                labelSubmit?: string;
+                name?: string;
+                email?: string;
+                errorGeneric?: string;
+                errorFormEntry?: string;
+                successMessage?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dialog script */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/javascript": string;
+                };
+            };
+            /** @description Invalid event ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid DSN */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client rate limit reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    submitCrashReport: {
+        parameters: {
+            query: {
+                /** @description Public Sentry DSN for the app */
+                dsn: string;
+                eventId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    comments: string;
+                    /** @description Kept only as a keyed hash when available */
+                    email?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Report queued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Invalid form or event ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid DSN */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Report exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client or project rate limit reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Intake busy */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     adminListUsers: {
         parameters: {
             query?: {

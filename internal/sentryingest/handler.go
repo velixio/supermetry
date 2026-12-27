@@ -60,7 +60,7 @@ type GeoLookup interface {
 	Country(netip.Addr) string
 }
 
-// Handler serves POST /api/{id}/envelope/, /store/ and /security/.
+// Handler serves Sentry intake and the browser crash dialog.
 type Handler struct {
 	sites     sites.DSNRegistry
 	intake    *appingest.Intake
@@ -256,7 +256,7 @@ func (h *Handler) Stats() *Stats { return h.stats }
 
 type route struct {
 	siteID int32
-	kind   string // "envelope", "store", "security" or "minidump"
+	kind   string // "envelope", "store", "security", "minidump" or "dialog"
 }
 
 // parseRoute matches /api/{numeric id}/{envelope|store|security}[/].
@@ -280,9 +280,8 @@ func parseRoute(path string) (route, bool) {
 	return route{siteID: int32(id), kind: kind}, true
 }
 
-// Matches reports whether the request is for this handler. The router checks
-// it before its mux, because /api/{id}/... cannot be registered next to the
-// fixed /api/private/ subtree.
+// Matches picks out numeric routes before the mux, because /api/{id}/... cannot
+// be registered next to /api/private/. The fixed dialog path uses the mux.
 func (h *Handler) Matches(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
@@ -303,7 +302,8 @@ func writeJSON(w http.ResponseWriter, status int, body string) {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
+	dialog := r.URL.Path == DialogPath
+	if !ok && !dialog {
 		http.NotFound(w, r)
 		return
 	}
@@ -316,7 +316,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hdr.Set("Access-Control-Expose-Headers", "x-sentry-error, x-sentry-rate-limits, retry-after")
 	now := h.now()
 
-	if r.Method == http.MethodOptions {
+	if dialog {
+		hdr.Set("Cache-Control", "no-store")
+		hdr.Set("X-Content-Type-Options", "nosniff")
+		if r.Method != http.MethodGet && r.Method != http.MethodPost && r.Method != http.MethodOptions {
+			hdr.Set("Allow", "GET, POST, OPTIONS")
+			h.fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+	} else if r.Method == http.MethodOptions {
 		// A preflight carries no credentials; only a key in the query can
 		// narrow the allowed origin.
 		if _, key, err := authenticate(authParamsFromQuery(r), rt.siteID, h.sites, now); err == nil {
@@ -327,8 +335,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		hdr.Set("Access-Control-Max-Age", "3600")
 		w.WriteHeader(http.StatusNoContent)
 		return
-	}
-	if r.Method != http.MethodPost {
+	} else if r.Method != http.MethodPost {
 		hdr.Set("Allow", "POST, OPTIONS")
 		h.fail(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -347,13 +354,33 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Authenticate early when a header or query parameter carries a key (or a
 	// bad version), so unauthenticated senders cost no body read. Only an
 	// envelope can carry its key in the body instead.
-	p := collectAuth(r, EnvelopeHeader{})
+	var env Envelope
+	if dialog {
+		rt.kind = "dialog"
+		rt.siteID, env.Header = dialogTarget(r)
+		if rt.siteID == 0 {
+			h.authFailure(w, 0, now, ErrAuthMismatch)
+			return
+		}
+	}
+	p := collectAuth(r, env.Header)
 	mayFollow := len(p.keys) == 0 && rt.kind == "envelope"
 	// site stays empty, and is not counted, until a key has proven the project.
-	site, _, err := authenticate(p, rt.siteID, h.sites, now)
+	site, key, err := authenticate(p, rt.siteID, h.sites, now)
 	if err != nil && !(mayFollow && errors.Is(err, ErrAuthMissing)) {
 		h.authFailure(w, rt.siteID, now, err)
 		return
+	}
+
+	if dialog {
+		if env.Header.EventID == "" {
+			h.fail(w, http.StatusBadRequest, "invalid event id")
+			return
+		}
+		if r.Method != http.MethodPost {
+			h.serveDialogScript(w, r, site, key, now)
+			return
+		}
 	}
 
 	slots := h.inflight
@@ -383,7 +410,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	lease := h.bodyMem.lease()
 	defer lease.close()
 	var body []byte
-	if len(p.keys) > 0 {
+	if dialog {
+		body, err = decodeBodyCaps(r, MaxFeedbackBytes, MaxFeedbackBytes, lease)
+	} else if len(p.keys) > 0 {
 		body, err = decodeBodyCaps(r, MaxEnvelopeBytes, MaxEnvelopeBytes, lease)
 	} else {
 		var header EnvelopeHeader
@@ -404,8 +433,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var env Envelope
 	switch rt.kind {
+	case "dialog":
+		payload, err := dialogReport(body, env.Header.EventID)
+		if err != nil {
+			h.bodyFailure(w, site, now, err)
+			return
+		}
+		if err := lease.reserve(int64(cap(payload))); err != nil {
+			h.bodyFailure(w, site, now, err)
+			return
+		}
+		env.Items = []Item{{Type: "user_report", Payload: payload}}
 	case "envelope":
 		if env, err = parseEnvelopeBytes(body, Limits{MaxItems: MaxItems}); err != nil {
 			h.bodyFailure(w, site, now, err)
@@ -423,7 +462,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	release() // the body is read and parsed; the lease still covers its memory
 	// Re-check with the envelope header's dsn: a second, different key is an error.
-	site, key, err := Authenticate(r, env.Header, rt.siteID, h.sites, now)
+	site, key, err = Authenticate(r, env.Header, rt.siteID, h.sites, now)
 	if err != nil {
 		h.authFailure(w, rt.siteID, now, err)
 		return
@@ -500,6 +539,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			hdr.Set("X-Sentry-Rate-Limits", limits)
 		}
 		h.fail(w, http.StatusServiceUnavailable, "ingest queue full")
+	case dialog && out.reports == 0:
+		h.fail(w, http.StatusBadRequest, "invalid feedback")
 	case out.accepted == 0 && out.rateLimited > 0:
 		hdr.Set("Retry-After", "60")
 		if out.rateLimited == out.spanLimited {

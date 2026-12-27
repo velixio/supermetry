@@ -1,6 +1,15 @@
 import { fmt, registerCatalogue } from '@/lib/i18n'
 
 export const en = {
+  crashDialog: {
+    title: 'Something went wrong',
+    subtitle: 'Tell us what happened so we can fix it.',
+    labelComments: 'What happened? (required)',
+    labelSubmit: 'Send report',
+    errorGeneric: 'Could not send the report. Please try again.',
+    errorFormEntry: 'Please describe what happened.',
+    successMessage: 'Thank you for your report.',
+  },
   pixels: {
     measureTitle: 'What do you want to measure?',
     website: 'Website',

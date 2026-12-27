@@ -114,6 +114,7 @@ describe('FeedbackPage', () => {
     expect(screen.getByText(/feedbackIntegration/)).toBeInTheDocument()
     expect(screen.getByText(/captureFeedback/)).toBeInTheDocument()
     expect(screen.getByText('showReportDialog')).toBeInTheDocument()
+    expect(screen.getByText(/also sends feedback from the browser/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Set up the SDK' })).toHaveAttribute('href', '/app/acme/desk/settings/installation')
   })
 

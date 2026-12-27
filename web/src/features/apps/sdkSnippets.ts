@@ -150,7 +150,7 @@ Sentry.captureFeedback({
   associatedEventId: eventId,
   url: location.href, // browser only
 });`,
-  unsupportedDialog: 'showReportDialog', // loads its form from the server, which Supermetry does not serve
+  dialog: 'showReportDialog',
 } as const
 
 /** The OTLP/HTTP traces endpoint of a project: exporters append `/v1/traces` themselves. */

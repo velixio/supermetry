@@ -726,7 +726,7 @@ Send feedback with the Sentry JavaScript SDK:
 
 The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetry reads the `feedback` and `user_report` envelope items. Reports count toward spike protection. Items over 64 KiB are dropped.
 
-**The older report dialog is not supported.** `Sentry.showReportDialog()` loads its form from the server (`/api/embed/error-page/`), and Supermetry answers 404, so no dialog opens. Use the widget or your own form instead.
+The browser SDK can also open the [crash report dialog](migrate-from-sentry.md#crash-report-dialog) with `Sentry.showReportDialog({ eventId })`.
 
 - The message is scrubbed like event text (emails, tokens, card numbers and the like are replaced) and limited to 5,000 bytes of UTF-8 text. Messages with multibyte characters fit fewer than 5,000 characters. The page URL is reduced to its path.
 - The reporter's **email address is never stored**: only a keyed hash, so the list can show that a contact address was given. Their **name is not stored** either.

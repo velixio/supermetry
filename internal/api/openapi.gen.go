@@ -7766,6 +7766,43 @@ type ServiceUnavailable = Problem
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Problem
 
+// GetCrashDialogParams defines parameters for GetCrashDialog.
+type GetCrashDialogParams struct {
+	Lang           *string `form:"lang,omitempty" json:"lang,omitempty"`
+	Title          *string `form:"title,omitempty" json:"title,omitempty"`
+	Subtitle       *string `form:"subtitle,omitempty" json:"subtitle,omitempty"`
+	Subtitle2      *string `form:"subtitle2,omitempty" json:"subtitle2,omitempty"`
+	LabelName      *string `form:"labelName,omitempty" json:"labelName,omitempty"`
+	LabelEmail     *string `form:"labelEmail,omitempty" json:"labelEmail,omitempty"`
+	LabelComments  *string `form:"labelComments,omitempty" json:"labelComments,omitempty"`
+	LabelClose     *string `form:"labelClose,omitempty" json:"labelClose,omitempty"`
+	LabelSubmit    *string `form:"labelSubmit,omitempty" json:"labelSubmit,omitempty"`
+	Name           *string `form:"name,omitempty" json:"name,omitempty"`
+	Email          *string `form:"email,omitempty" json:"email,omitempty"`
+	ErrorGeneric   *string `form:"errorGeneric,omitempty" json:"errorGeneric,omitempty"`
+	ErrorFormEntry *string `form:"errorFormEntry,omitempty" json:"errorFormEntry,omitempty"`
+	SuccessMessage *string `form:"successMessage,omitempty" json:"successMessage,omitempty"`
+
+	// Dsn Public Sentry DSN for the app
+	Dsn     string `form:"dsn" json:"dsn"`
+	EventId string `form:"eventId" json:"eventId"`
+}
+
+// SubmitCrashReportFormdataBody defines parameters for SubmitCrashReport.
+type SubmitCrashReportFormdataBody struct {
+	Comments string `form:"comments" json:"comments"`
+
+	// Email Kept only as a keyed hash when available
+	Email *string `form:"email,omitempty" json:"email,omitempty"`
+}
+
+// SubmitCrashReportParams defines parameters for SubmitCrashReport.
+type SubmitCrashReportParams struct {
+	// Dsn Public Sentry DSN for the app
+	Dsn     string `form:"dsn" json:"dsn"`
+	EventId string `form:"eventId" json:"eventId"`
+}
+
 // AdminListAuditParams defines parameters for AdminListAudit.
 type AdminListAuditParams struct {
 	Limit *AdminLimit `form:"limit,omitempty" json:"limit,omitempty"`
@@ -8789,6 +8826,9 @@ type TrackingPixelParams struct {
 // TrackingPixelParamsStyle defines parameters for TrackingPixel.
 type TrackingPixelParamsStyle string
 
+// SubmitCrashReportFormdataRequestBody defines body for SubmitCrashReport for application/x-www-form-urlencoded ContentType.
+type SubmitCrashReportFormdataRequestBody SubmitCrashReportFormdataBody
+
 // AdminUpdateEmailJSONRequestBody defines body for AdminUpdateEmail for application/json ContentType.
 type AdminUpdateEmailJSONRequestBody = AdminEmailSettingsInput
 
@@ -9525,6 +9565,12 @@ func (t *ManagedTrackingPixelInput_Tag) UnmarshalJSON(b []byte) error {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetCrashDialog Load the Sentry browser crash report dialog
+	// (GET /api/embed/error-page/)
+	GetCrashDialog(w http.ResponseWriter, r *http.Request, params GetCrashDialogParams)
+	// SubmitCrashReport Queue feedback for an event that may still be in transit
+	// (POST /api/embed/error-page/)
+	SubmitCrashReport(w http.ResponseWriter, r *http.Request, params SubmitCrashReportParams)
 	// AdminListAudit List instance administration audit entries, newest first, with filters and keyset paging
 	// (GET /api/private/admin/audit)
 	AdminListAudit(w http.ResponseWriter, r *http.Request, params AdminListAuditParams)
@@ -10423,6 +10469,280 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetCrashDialog operation middleware
+func (siw *ServerInterfaceWrapper) GetCrashDialog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCrashDialogParams
+
+	// ------------- Optional query parameter "lang" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lang", r.URL.Query(), &params.Lang, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lang"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lang", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "title" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "title", r.URL.Query(), &params.Title, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "title"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "title", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "subtitle" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "subtitle", r.URL.Query(), &params.Subtitle, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "subtitle"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subtitle", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "subtitle2" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "subtitle2", r.URL.Query(), &params.Subtitle2, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "subtitle2"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subtitle2", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "labelName" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "labelName", r.URL.Query(), &params.LabelName, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "labelName"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "labelName", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "labelEmail" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "labelEmail", r.URL.Query(), &params.LabelEmail, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "labelEmail"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "labelEmail", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "labelComments" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "labelComments", r.URL.Query(), &params.LabelComments, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "labelComments"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "labelComments", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "labelClose" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "labelClose", r.URL.Query(), &params.LabelClose, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "labelClose"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "labelClose", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "labelSubmit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "labelSubmit", r.URL.Query(), &params.LabelSubmit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "labelSubmit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "labelSubmit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "email" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "email", r.URL.Query(), &params.Email, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "email"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "email", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "errorGeneric" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "errorGeneric", r.URL.Query(), &params.ErrorGeneric, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "errorGeneric"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "errorGeneric", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "errorFormEntry" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "errorFormEntry", r.URL.Query(), &params.ErrorFormEntry, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "errorFormEntry"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "errorFormEntry", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "successMessage" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "successMessage", r.URL.Query(), &params.SuccessMessage, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "successMessage"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "successMessage", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "dsn" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "dsn", r.URL.Query(), &params.Dsn, runtime.BindQueryParameterOptions{Type: "string", Format: "uri"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "dsn"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dsn", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "eventId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "eventId", r.URL.Query(), &params.EventId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "eventId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "eventId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCrashDialog(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubmitCrashReport operation middleware
+func (siw *ServerInterfaceWrapper) SubmitCrashReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SubmitCrashReportParams
+
+	// ------------- Required query parameter "dsn" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "dsn", r.URL.Query(), &params.Dsn, runtime.BindQueryParameterOptions{Type: "string", Format: "uri"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "dsn"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dsn", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "eventId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "eventId", r.URL.Query(), &params.EventId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "eventId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "eventId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubmitCrashReport(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // AdminListAudit operation middleware
 func (siw *ServerInterfaceWrapper) AdminListAudit(w http.ResponseWriter, r *http.Request) {
@@ -23046,6 +23366,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/embed/error-page/{$}", wrapper.GetCrashDialog)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/embed/error-page/{$}", wrapper.SubmitCrashReport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/admin/users", wrapper.AdminListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/admin/users", wrapper.AdminCreateUser)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/admin/users/{user}", wrapper.AdminDeleteUser)

@@ -87,3 +87,48 @@ test('app project: feedback with and without an issue, filter, paging and access
   await expect(page).toHaveURL(/\/issues\/\d+/)
   await expect(page.getByRole('list', { name: 'User feedback' })).toContainText('Checkout froze')
 })
+
+test('browser crash dialog returns focus on Escape and after sending an unlinked report', async ({ page, owner }) => {
+  await owner.login(page, `/app/${owner.orgSlug}/sites`)
+  const created = await page.request.post('/api/private/sites', {
+    headers: owner.apiHeaders, data: { name: 'Crash dialog', kind: 'app', timezone: 'UTC', retention_days: 365 },
+  })
+  expect(created.status()).toBe(201)
+  const site = await created.json()
+  const key = await page.request.post(`/api/private/sites/${site.id}/app/dsn-keys`, {
+    headers: owner.apiHeaders, data: { label: 'dialog', allowed_origins: [new URL(page.url()).origin] },
+  })
+  expect(key.status()).toBe(201)
+  const dsn = new URL(`/${site.id}`, page.url())
+  dsn.username = (await key.json()).public_key
+  const title = '<img src=x onerror=alert(1)>'
+  const params = new URLSearchParams({ dsn: dsn.href, eventId: EVENT_ID, title, lang: 'en' })
+  await page.setContent('<!doctype html><html lang="en"><title>Shop</title><main><h1>Shop</h1><button>Checkout</button></main></html>')
+  const trigger = page.getByRole('button', { name: 'Checkout' })
+  const dialog = page.getByRole('dialog', { name: title })
+  await trigger.focus()
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await page.addScriptTag({ url: `/api/embed/error-page/?${params}` })
+    await expect(dialog.getByLabel('Name')).toBeFocused()
+    await expect(dialog.locator('img')).toHaveCount(0)
+    const violations = blocking(await runAxe(page))
+    expect(violations, describeViolations(violations)).toEqual([])
+    if (colorScheme === 'light') {
+      await page.keyboard.press('Escape')
+      await expect(trigger).toBeFocused()
+    }
+  }
+  await dialog.getByLabel(/What happened/).fill('Checkout froze for visitor@example.test')
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Send report' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByRole('status')).toHaveText('Thank you for your report.')
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(trigger).toBeFocused()
+  await expect(async () => {
+    await page.goto(`/app/${owner.orgSlug}/${site.slug}/feedback?show=unlinked`)
+    await expect(page.getByText('Checkout froze for [email]')).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+})

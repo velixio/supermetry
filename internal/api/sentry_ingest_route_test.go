@@ -36,3 +36,14 @@ func TestSentryIngestIsDispatchedBeforeTheMux(t *testing.T) {
 		t.Errorf("private route reached the sentry handler: code=%d hits=%d", w.Code, f.hits)
 	}
 }
+
+func TestCrashDialogUsesSentryIntake(t *testing.T) {
+	router := api.NewRouter(api.Deps{Config: config.Config{AdminAPIKey: "test-key"}, SentryIngest: &fakeSentry{}})
+	for _, method := range []string{"GET", "POST", "OPTIONS"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(method, "/api/embed/error-page/", nil))
+		if w.Code != http.StatusTeapot {
+			t.Errorf("%s dialog = %d", method, w.Code)
+		}
+	}
+}
