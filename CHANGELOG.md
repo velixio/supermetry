@@ -9,6 +9,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - Journeys show busier paths with thicker lines. Hover over a page or focus it with the keyboard to highlight its connections.
+- New demo visits without a source or medium now appear under Direct instead of Other, including in revenue reports.
 - The cards of the overview have clear edges and line up without holes, and phones show less empty space. Tabs wrap onto more lines when space is tight. The card **Location** opens on the cities where they are available, because the map shows the countries.
 - Well-known sources such as Google, Reddit and GitHub have their own icon.
 - The projects page uses the width of the window and shows the change next to the visitor count. It refreshes every minute while visible if you have access to 20 projects or fewer. The table shows your role even if you belong to one organization.

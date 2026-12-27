@@ -141,7 +141,10 @@ function Breakdown({
         <table className="w-full min-w-72 text-sm">
           <thead><tr className="text-start text-muted-foreground"><th className="pb-2 font-medium" scope="col">{title}</th><th className="pb-2 ps-3 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.revenue}</th><th className="pb-2 ps-3 text-end font-medium" scope="col">{pagesReportRevenue.breakdown.average}</th></tr></thead>
           <tbody>{(query.data?.rows ?? []).map((row, index) => {
-            const label = typeof row[dimension] === 'string' && row[dimension] ? breakdownLabel(dimension, String(row[dimension]), sourcesAreKept) : pagesReportRevenue.breakdown.unknown
+            const value = row[dimension]
+            const label = typeof value === 'string' && (value || dimension === 'source')
+              ? breakdownLabel(dimension, value, sourcesAreKept)
+              : pagesReportRevenue.breakdown.unknown
             return <tr key={`${label}-${index}`}><th className="py-2 text-start font-normal" scope="row">{label}</th><td className="py-2 ps-3 text-end tabular-nums">{formatter.format(numeric(row.total_revenue))}</td><td className="py-2 ps-3 text-end tabular-nums">{formatter.format(numeric(row.average_revenue))}</td></tr>
           })}</tbody>
         </table>
