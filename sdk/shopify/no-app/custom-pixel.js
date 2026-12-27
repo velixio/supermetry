@@ -164,6 +164,8 @@ function toPayload(event, rawSettings) {
     referrer: cleanUrl(event?.context?.document?.referrer ?? ""),
     props: name === "pageview" ? {} : compact(eventProps(event.name, event.data)),
   };
+  // URL.href percent-encodes non-ASCII characters, so its length is the byte count.
+  if (payload.referrer.length > 2000) delete payload.referrer;
   const width = Number(event?.context?.window?.screen?.width);
   if (Number.isInteger(width) && width > 0 && width <= 32767) payload.screen_width = width;
   if (event.name === "checkout_completed") {

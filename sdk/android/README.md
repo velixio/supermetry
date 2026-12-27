@@ -2,11 +2,12 @@
 
 Kotlin library `com.supermetry:supermetry-android:0.1.0` for sending events to
 [Supermetry](../../README.md) (self-hosted web analytics) from Android apps. minSdk 21, no
-third-party dependencies (`HttpURLConnection`, a single background thread, no coroutines).
+third-party dependencies (`HttpURLConnection`, separate queue and upload threads, no coroutines).
 
 - Screen views (`pageview` events for `appUrl/<screen>`), custom events with props and revenue,
   identify / reset.
-- Events are persisted to a small file queue (`noBackupFilesDir/supermetry/`) and retried with
+- The SDK timestamps events when you call it and saves them to a small file queue
+  (`noBackupFilesDir/supermetry/`) even during an upload. It retries events with
   the same `id`/`ts` on network errors, 408, 429 and 5xx (exponential backoff, honours
   `Retry-After`); other 4xx are dropped.
 - Flushes when the app goes to the background (last activity stopped). `optOut()` / `optIn()`

@@ -69,6 +69,21 @@ test("checkout_completed maps to Purchase with revenue and a stable order ID", (
   });
 });
 
+test("purchases keep revenue and omit only referrers over 2000 bytes after URL encoding", () => {
+  const event = structuredClone(completed);
+  const referrer = "https://shop.example.com/cart?q=".padEnd(2000, "a");
+  event.context.document.referrer = referrer + "#fragment";
+  assert.equal(toPayload(event, settings).referrer, referrer);
+
+  for (const oversized of [referrer + "a", referrer.slice(0, -1) + "é"]) {
+    event.context.document.referrer = oversized;
+    const payload = JSON.parse(toRequest(event, settings).init.body);
+    assert.equal(payload.referrer, undefined);
+    assert.equal(payload.name, "Purchase");
+    assert.deepEqual(payload.revenue, { amount: "49.9", currency: "EUR" });
+  }
+});
+
 test("checkout_completed without an order keeps the Shopify event ID", () => {
   const event = structuredClone(completed);
   delete event.data.checkout.order;

@@ -20,10 +20,15 @@ theme snippet and a custom pixel ([No-app setup](#no-app-setup)).
 | `checkout_started` | `Checkout Started` | `items`, `value` |
 | `checkout_completed` | `Purchase` | `order_id`, `items`, `coupon`; revenue = `checkout.totalPrice` |
 
-`Purchase` uses the event id `shopify_order_<order id>`, so Supermetry counts
-an order once even if the thank-you page is reloaded. Revenue is only stored
-when the order currency matches the site currency in Supermetry (the event is
-still counted otherwise).
+When Shopify supplies an order ID, the pixel uses `shopify_order_<order id>`
+as the event ID. Each Supermetry server process remembers event IDs per site
+for up to 15 minutes. If Shopify sends the same purchase again after that,
+after a restart or cache eviction, or to a different process, both the order
+and its revenue can be counted again.
+
+The pixel omits referrers longer than 2,000 bytes after URL cleanup.
+Supermetry stores revenue only when the order currency matches the site
+currency. It still counts the purchase if the currencies differ.
 
 **Page views.** The pixel's `pageviews` setting avoids double counting:
 `checkout` (default) counts only checkout pages because the theme embed counts

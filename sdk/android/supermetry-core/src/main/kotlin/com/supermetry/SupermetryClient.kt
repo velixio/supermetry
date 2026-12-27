@@ -4,7 +4,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 
 /**
@@ -47,8 +46,15 @@ class SupermetryClient @JvmOverloads constructor(
 
     private val executor: ScheduledExecutorService?
 
+    private val uploader = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "supermetry-upload").apply { isDaemon = true }
+    }
+
     // State below is only touched on the executor thread.
     private val pending = ArrayList<QueuedEvent>()
+    private var sending = false
+    private var flushAfterSend = false
+    private val flushCallbacks = ArrayList<() -> Unit>()
     private var retryFuture: ScheduledFuture<*>? = null
     private var currentScreenUrl: String? = null
 
@@ -66,9 +72,9 @@ class SupermetryClient @JvmOverloads constructor(
         isEnabled = !config.disabled && problem == null
         if (problem != null) report(SupermetryError.InvalidConfiguration(problem))
         executor = if (isEnabled) {
-            Executors.newSingleThreadScheduledExecutor(ThreadFactory { runnable ->
+            Executors.newSingleThreadScheduledExecutor { runnable ->
                 Thread(runnable, "supermetry").apply { isDaemon = true }
-            })
+            }
         } else {
             null
         }
@@ -91,16 +97,20 @@ class SupermetryClient @JvmOverloads constructor(
     /** Track a custom event, attributed to the last screen (or `appUrl`). */
     @JvmOverloads
     fun track(name: String, props: Map<String, Any?> = emptyMap(), revenue: Revenue? = null) {
-        submit { enqueue(name, currentScreenUrl ?: config.appUrl, props, revenue, null) }
+        if (!isEnabled) return
+        val ts = clock()
+        submit { enqueue(ts, name, currentScreenUrl ?: config.appUrl, props, revenue, null) }
     }
 
     /** Track a screen view: a `pageview` with `url = appUrl + "/" + name`. */
     @JvmOverloads
     fun screen(name: String, props: Map<String, Any?> = emptyMap()) {
+        if (!isEnabled) return
+        val ts = clock()
         submit {
             val url = Validation.screenUrl(config.appUrl, name)
             currentScreenUrl = url
-            enqueue("pageview", url, props, null, null)
+            enqueue(ts, "pageview", url, props, null, null)
         }
     }
 
@@ -119,10 +129,11 @@ class SupermetryClient @JvmOverloads constructor(
             report(SupermetryError.InvalidEvent("profile id must be 1-128 characters"))
             return
         }
+        val ts = clock()
         submit {
             profileIdValue = profileId
             keyValueStore.putString(prefix + "profileId", profileId)
-            enqueue("identify", currentScreenUrl ?: config.appUrl, emptyMap(), null, Validation.cleanTraits(traits))
+            enqueue(ts, "identify", currentScreenUrl ?: config.appUrl, emptyMap(), null, Validation.cleanTraits(traits))
         }
     }
 
@@ -168,8 +179,9 @@ class SupermetryClient @JvmOverloads constructor(
             executor.execute {
                 retryFuture?.cancel(false)
                 retryFuture = null
+                if (onComplete != null) flushCallbacks.add(onComplete)
+                if (sending) flushAfterSend = true
                 drain()
-                onComplete?.invoke()
             }
         } catch (_: Exception) {
             onComplete?.invoke()
@@ -193,8 +205,13 @@ class SupermetryClient @JvmOverloads constructor(
         }
     }
 
-    /** Stop the worker thread. Queued events stay persisted for the next launch. */
+    /** Stop the queue and upload threads. Queued events stay persisted for the next launch. */
     fun shutdown() {
+        submit {
+            retryFuture?.cancel(false)
+            uploader.shutdown()
+            completeFlush()
+        }
         executor?.shutdown()
     }
 
@@ -244,10 +261,9 @@ class SupermetryClient @JvmOverloads constructor(
         return body
     }
 
-    private fun enqueue(name: String, url: String, props: Map<String, Any?>, revenue: Revenue?, traits: Map<String, String>?) {
+    private fun enqueue(ts: Long, name: String, url: String, props: Map<String, Any?>, revenue: Revenue?, traits: Map<String, String>?) {
         if (optedOutValue) return
         val id = Validation.newEventId()
-        val ts = clock()
         val body = buildBody(name, url, props, revenue, traits, id, ts) ?: return
         pending.add(QueuedEvent(id, ts, body))
         while (pending.size > config.maxQueueSize.coerceAtLeast(1)) pending.removeAt(0)
@@ -257,6 +273,7 @@ class SupermetryClient @JvmOverloads constructor(
 
     /** Deliver queued events in order. Runs on the executor thread. */
     private fun drain() {
+        if (sending) return
         val endpoint = endpoint ?: return
         while (!optedOutValue && pending.isNotEmpty()) {
             val event = pending[0]
@@ -265,20 +282,31 @@ class SupermetryClient @JvmOverloads constructor(
                 queueStore.save(pending)
                 continue
             }
-            val result = try {
-                transport.send(endpoint, event.body, userAgent)
-            } catch (e: Exception) {
-                TransportResult(null, null, e)
+            sending = true
+            uploader.execute {
+                val result = try {
+                    transport.send(endpoint, event.body, userAgent)
+                } catch (e: Exception) {
+                    TransportResult(null, null, e)
+                }
+                submit { delivered(event, result) }
             }
+            return
+        }
+        completeFlush()
+    }
+
+    private fun delivered(event: QueuedEvent, result: TransportResult) {
+        sending = false
+        val flushRequested = flushAfterSend
+        flushAfterSend = false
+        // Opt-out or queue overflow may have removed the event during the upload.
+        if (pending.firstOrNull() === event) {
             val status = result.status
             when {
-                result.error == null && status != null && status in 200..299 -> {
-                    pending.removeAt(0)
-                    queueStore.save(pending)
-                }
+                result.error == null && status != null && status in 200..299 -> pending.removeAt(0)
                 result.error == null && status != null && status in 400..499 && status != 408 && status != 429 -> {
                     pending.removeAt(0)
-                    queueStore.save(pending)
                     report(SupermetryError.Rejected(status))
                 }
                 else -> {
@@ -286,11 +314,30 @@ class SupermetryClient @JvmOverloads constructor(
                     pending[0] = event.copy(attempts = attempts)
                     queueStore.save(pending)
                     report(SupermetryError.Retrying(status, result.error))
-                    scheduleRetry(attempts, result.retryAfterSeconds)
+                    // A flush queued behind an automatic attempt bypasses its first backoff.
+                    if (flushRequested) {
+                        drain()
+                    } else {
+                        scheduleRetry(attempts, result.retryAfterSeconds)
+                        completeFlush()
+                    }
                     return
                 }
             }
+            queueStore.save(pending)
         }
+        drain()
+    }
+
+    private fun completeFlush() {
+        for (callback in flushCallbacks) {
+            try {
+                callback()
+            } catch (_: Exception) {
+                // One caller must not prevent other flushes from completing.
+            }
+        }
+        flushCallbacks.clear()
     }
 
     private fun scheduleRetry(attempts: Int, retryAfterSeconds: Long?) {
