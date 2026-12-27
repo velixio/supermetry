@@ -82,6 +82,14 @@ describe('RevenueReport', () => {
     }
   })
 
+  it.each([['KWD', 'KWD 1.234'], ['JPY', '¥1']])('uses %s precision for totals', (currency, expected) => {
+    const data = response()
+    data.totals.total_revenue = 1.234
+    useStats.mockReturnValue({ data })
+    render(<RevenueReport {...base} currency={currency} />)
+    expect(screen.getByText(expected)).toBeVisible()
+  })
+
   it('formats currency, comparisons, trend, and breakdown values', () => {
     render(<RevenueReport {...base} />)
     expect(screen.getByRole('heading', { name: 'Revenue' })).toBeVisible()

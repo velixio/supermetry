@@ -3,6 +3,7 @@ package stripe
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -152,10 +153,7 @@ type subscriptionDetails struct {
 // MapEvent turns a verified Stripe event into an Action. Only allow-listed
 // fields are read; unknown types are ignored.
 func MapEvent(e Envelope, options MapOptions) (Action, error) {
-	switch e.Type {
-	case "checkout.session.completed", "checkout.session.async_payment_succeeded",
-		"invoice.paid", "charge.refunded", "payment_intent.succeeded":
-	default:
+	if !slices.Contains(HandledEvents, e.Type) && !slices.Contains(OptionalEvents, e.Type) {
 		return Action{Skip: "event type is not used"}, nil
 	}
 	var object stripeObject

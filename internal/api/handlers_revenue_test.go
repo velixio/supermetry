@@ -189,3 +189,18 @@ func TestRevenueFilters(t *testing.T) {
 		}
 	}
 }
+
+func TestRevenueCSVPrecision(t *testing.T) {
+	exporter := api.Principal{OrgID: 7, Scopes: []string{"stats:read", "data:export"}, SiteIDs: []int32{1}}
+	const header = "source,orders,revenue,average_order_value,unique_customers,repeat_customers,repeat_rate\n"
+	for _, currency := range []string{"BHD", "JOD", "KWD", "OMR", "TND", "JPY", "USD", ""} {
+		stub := &revenueStub{report: api.RevenueReport{Currency: currency, Breakdown: "source", Rows: []api.RevenueReportRow{{Key: "news", Orders: 1234, Revenue: 1.234, AverageOrderValue: 0.001}}}}
+		want := header + "news,1234,1.234,0.001,,,\n"
+		if currency == "JPY" || currency == "USD" || currency == "" {
+			want = header + "news,1234,1.23,0.00,,,\n"
+		}
+		if got := revenueRequest(t, stub, exporter, revenueQuery, "Accept", "text/csv").Body.String(); got != want {
+			t.Errorf("%q: got %q, want %q", currency, got, want)
+		}
+	}
+}

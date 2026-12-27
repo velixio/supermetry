@@ -395,7 +395,7 @@ func (s *Service) Test(ctx context.Context, orgID, id int64) error {
 
 // Job runs due schedules once a minute.
 func (s *Service) Job() scheduler.Job {
-	return scheduler.Job{Name: "export-schedules", Every: time.Minute, Run: s.RunDue}
+	return scheduler.Job{Name: "export-schedules", Every: time.Minute, Run: s.runDue}
 }
 
 // siteActive is true while neither the project s nor its organization o is deleted.
@@ -404,30 +404,37 @@ const siteActive = `s.deleted_at is null and o.deleted_at is null`
 // RunDue runs every enabled schedule whose time has come, one after another. The
 // schedules of deleted projects and organizations stay due until a restore.
 func (s *Service) RunDue(ctx context.Context) error {
+	return scheduler.RunOnce(ctx, s.pool, s.Job())
+}
+
+type queuedSchedule struct {
+	id      int64
+	version string
+}
+
+func (s *Service) runDue(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, `update export_runs set status='failed',error='interrupted',finished_at=now()
 		where status='running' and started_at < now()-interval '6 hours'`); err != nil {
 		return err
 	}
-	rows, err := s.pool.Query(ctx, `select e.id from export_schedules e join orgs o on o.id=e.org_id left join sites s on s.id=e.site_id
+	rows, err := s.pool.Query(ctx, `select e.id,e.xmin::text from export_schedules e join orgs o on o.id=e.org_id left join sites s on s.id=e.site_id
 		where e.enabled and e.next_run_at <= $1 and `+siteActive+` order by e.next_run_at limit 20`, s.now())
 	if err != nil {
 		return err
 	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
+	queue, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (queuedSchedule, error) {
+		var q queuedSchedule
+		err := row.Scan(&q.id, &q.version)
+		return q, err
+	})
+	if err != nil {
+		return err
 	}
-	rows.Close()
-	for _, id := range ids {
+	for _, item := range queue {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		s.runSchedule(ctx, id)
+		s.runSchedule(ctx, item)
 	}
 	return nil
 }

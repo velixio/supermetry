@@ -689,3 +689,59 @@ func TestFullExportIncludesEarlierEventOnlyImport(t *testing.T) {
 		t.Fatalf("calls = %v, want %v", r.exp.calls, want)
 	}
 }
+
+func TestQueuedScheduleChanges(t *testing.T) {
+	for name, change := range map[string]string{
+		"paused":      "update export_schedules set enabled=false where site_id=8",
+		"deleted":     "delete from export_schedules where site_id=8",
+		"rescheduled": "update export_schedules set next_run_at='2026-10-12' where site_id=8",
+		"edited":      "update export_schedules set prefix='changed/' where site_id=8",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, nil)
+			for _, id := range []int32{7, 8} {
+				if _, err := r.svc.Create(r.ctx, 1, 11, r.input(&id)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.exec(t, "update export_schedules set next_run_at='2026-10-10'::date + site_id * interval '1 hour'")
+			r.exp.onWrite = func() {
+				r.exp.onWrite = nil
+				if _, err := r.pool.Exec(r.ctx, change); err != nil {
+					t.Errorf("change schedule: %v", err)
+				}
+			}
+			if err := r.svc.RunDue(r.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(r.exp.calls) != 1 || r.exp.calls[0].site != 7 {
+				t.Fatalf("exports %v", r.exp.calls)
+			}
+			var n int
+			if err := r.pool.QueryRow(r.ctx, "select count(*) from export_runs where site_id=8").Scan(&n); err != nil || n != 0 {
+				t.Fatalf("queued attempts %d, %v", n, err)
+			}
+		})
+	}
+}
+
+func TestConcurrentScheduleRuns(t *testing.T) {
+	r := newRig(t, nil)
+	input := r.input(i32(7))
+	input.Incremental = false
+	sc, err := r.svc.Create(r.ctx, 1, 11, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := New(r.pool, r.svc.box, r.exp, Options{AllowPrivate: true, Now: r.svc.now, S3: S3Options{TLSConfig: r.s3.tlsConfig()}})
+	r.exp.onWrite = func() {
+		r.exp.onWrite = nil
+		if err := other.RunDue(r.ctx); err != nil {
+			t.Errorf("second server: %v", err)
+		}
+	}
+	r.runNow(t, sc.ID)
+	if len(r.exp.calls) != 1 {
+		t.Fatalf("exports %v", r.exp.calls)
+	}
+}

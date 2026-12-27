@@ -21,10 +21,10 @@ function reply(status: number, body: unknown) {
   return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
 }
 
-function mount() {
+function mount(currency = 'USD') {
   const client = new QueryClient()
   return render(<QueryClientProvider client={client}>
-    <RevenueBreakdown siteId={7} orgId={3} currency="USD" timezone="UTC" from="2026-03-01" to="2026-03-09" />
+    <RevenueBreakdown siteId={7} orgId={3} currency={currency} timezone="UTC" from="2026-03-01" to="2026-03-09" />
   </QueryClientProvider>)
 }
 
@@ -32,6 +32,16 @@ describe('RevenueBreakdown', () => {
   const fetchMock = vi.fn()
   beforeEach(() => { vi.stubGlobal('fetch', fetchMock); fetchMock.mockReset() })
   afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+  it('keeps thousandths in averages, rows and customer revenue', async () => {
+    fetchMock.mockImplementation((url: string) => url.includes('/customers')
+      ? reply(200, { data: [{ ...customers.data[0], revenue: 3.456 }] })
+      : reply(200, { ...identified, currency: 'KWD', average_order_value: 0.001, rows: [{ ...report.rows[0], revenue: 1.234 }] }))
+    mount('KWD')
+    expect(await screen.findByText('KWD 0.001')).toBeVisible()
+    expect(screen.getByText('KWD 1.234')).toBeVisible()
+    expect(await screen.findByText('KWD 3.456')).toBeVisible()
+  })
 
   it('builds a bounded report path', () => {
     expect(reportPath(7, { from: 'a', to: 'b', breakdown: 'page', attribution: 'last_click', lookbackDays: 500 })).toBe(

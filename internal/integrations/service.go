@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -249,7 +250,18 @@ func (s *Service) Start(ctx context.Context, p authz.Principal, siteID int32, in
 	}), nil
 }
 
-func (s *Service) seal(tokens Tokens) ([]byte, error) {
+// During a longer import the cursor moves back. Keep the ranges ahead of
+// it with the connection so even days with no rows survive a restart.
+type storedCredentials struct {
+	Tokens
+	Imported []importedRange `json:"imported,omitempty"`
+}
+
+type importedRange struct {
+	From, Through time.Time
+}
+
+func (s *Service) seal(tokens storedCredentials) ([]byte, error) {
 	raw, err := json.Marshal(tokens)
 	if err != nil {
 		return nil, errors.New("encode credentials")
@@ -257,14 +269,14 @@ func (s *Service) seal(tokens Tokens) ([]byte, error) {
 	return s.box.Seal(raw), nil
 }
 
-func (s *Service) open(sealed []byte) (Tokens, error) {
+func (s *Service) open(sealed []byte) (storedCredentials, error) {
 	raw, err := s.box.Open(sealed)
 	if err != nil {
-		return Tokens{}, errors.New("decrypt credentials")
+		return storedCredentials{}, errors.New("decrypt credentials")
 	}
-	var tokens Tokens
+	var tokens storedCredentials
 	if err := json.Unmarshal(raw, &tokens); err != nil {
-		return Tokens{}, errors.New("decode credentials")
+		return storedCredentials{}, errors.New("decode credentials")
 	}
 	return tokens, nil
 }
@@ -320,10 +332,6 @@ func (s *Service) Callback(ctx context.Context, p authz.Principal, providerID, c
 	if tokens.RefreshToken == "" {
 		return siteID, ErrNoRefreshToken
 	}
-	sealed, err := s.seal(tokens)
-	if err != nil {
-		return 0, err
-	}
 	now := s.now().UTC()
 	from := dateOnly(now).AddDate(0, 0, -backfillDays)
 	err = s.store.Tx(ctx, func(tx pgx.Tx) error {
@@ -331,7 +339,10 @@ func (s *Service) Callback(ctx context.Context, p authz.Principal, providerID, c
 			return err
 		}
 		var oldProperty string
-		err := tx.QueryRow(ctx, `select property from integration_connections where site_id=$1 and provider=$2 for update`, siteID, provName).Scan(&oldProperty)
+		var oldFrom time.Time
+		var through *time.Time
+		var previous []byte
+		err := tx.QueryRow(ctx, `select property,backfill_from,synced_through,credentials from integration_connections where site_id=$1 and provider=$2 for update`, siteID, provName).Scan(&oldProperty, &oldFrom, &through, &previous)
 		existing := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("load connection: %w", err)
@@ -340,14 +351,38 @@ func (s *Service) Callback(ctx context.Context, p authz.Principal, providerID, c
 			if _, err := tx.Exec(ctx, `delete from search_console_rows where site_id=$1`, siteID); err != nil {
 				return fmt.Errorf("clear data of previous property: %w", err)
 			}
-			if _, err := tx.Exec(ctx, `update integration_connections set synced_through=null where site_id=$1 and provider=$2`, siteID, provName); err != nil {
-				return fmt.Errorf("reset sync cursor: %w", err)
+		}
+		credentials := storedCredentials{Tokens: tokens}
+		if existing && oldProperty == property {
+			// A shorter request leaves the old days in place. Keep their
+			// starting date in case a later request includes them again.
+			old, _ := s.open(previous) // unreadable credentials must not prevent reconnection
+			for _, span := range old.Imported {
+				if span.Through.Before(now.AddDate(0, 0, -RetentionDays)) {
+					continue
+				}
+				if through != nil && !span.Through.After(*through) && !span.Through.AddDate(0, 0, 1).Before(oldFrom) {
+					if span.From.Before(oldFrom) {
+						oldFrom = span.From
+					}
+					continue
+				}
+				credentials.Imported = append(credentials.Imported, span)
 			}
+			if through != nil && !through.Before(oldFrom) {
+				credentials.Imported = append(credentials.Imported, importedRange{oldFrom, *through})
+			}
+		}
+		sealed, err := s.seal(credentials)
+		if err != nil {
+			return err
 		}
 		var id int64
 		if err := tx.QueryRow(ctx, `insert into integration_connections(org_id,site_id,provider,property,status,credentials,connected_by,backfill_from,next_attempt_at)
 			values ($1,$2,$3,$4,'active',$5,$6,$7,$8)
 			on conflict (site_id,provider) do update set property=excluded.property,status='active',credentials=excluded.credentials,connected_by=excluded.connected_by,
+				synced_through=case when integration_connections.property=excluded.property
+					and excluded.backfill_from>=integration_connections.backfill_from then integration_connections.synced_through end,
 				backfill_from=excluded.backfill_from,last_error='',failure_count=0,next_attempt_at=excluded.next_attempt_at,
 				updated_at=greatest(excluded.next_attempt_at,integration_connections.updated_at+interval '1 microsecond')
 			returning id`, p.OrgID, siteID, provName, property, sealed, p.UserID, from, now).Scan(&id); err != nil {
@@ -411,14 +446,25 @@ func (s *Service) Backfill(ctx context.Context, p authz.Principal, siteID int32,
 	now := s.now().UTC()
 	return s.store.Tx(ctx, func(tx pgx.Tx) error {
 		var id int64
+		var sealed []byte
 		err := tx.QueryRow(ctx, `update integration_connections set backfill_from=$4,synced_through=null,next_attempt_at=$5,
 			updated_at=greatest($5,updated_at+interval '1 microsecond')
-			where site_id=$1 and provider=$2 and org_id=$3 and status='active' returning id`, siteID, providerID, p.OrgID, dateOnly(now).AddDate(0, 0, -days), now).Scan(&id)
+			where site_id=$1 and provider=$2 and org_id=$3 and status='active' returning id,credentials`, siteID, providerID, p.OrgID, dateOnly(now).AddDate(0, 0, -days), now).Scan(&id, &sealed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("request backfill: %w", err)
+		}
+		if credentials, err := s.open(sealed); err == nil && len(credentials.Imported) > 0 {
+			credentials.Imported = nil
+			sealed, err = s.seal(credentials)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `update integration_connections set credentials=$2 where id=$1`, id, sealed); err != nil {
+				return err
+			}
 		}
 		return audit.Write(ctx, tx, p, "integration.backfill_requested", "integration_connection", id, map[string]any{"provider": providerID, "days": days})
 	})
@@ -550,6 +596,38 @@ func (s *Service) Sync(ctx context.Context) error {
 	return nil
 }
 
+func (c dueConnection) syncDays(target time.Time, imported []importedRange) ([]time.Time, time.Time) {
+	start := dateOnly(c.backfillFrom)
+	extending := slices.ContainsFunc(imported, func(span importedRange) bool {
+		return !span.Through.Before(start) && (c.syncedThrough == nil || span.Through.After(*c.syncedThrough))
+	})
+	if c.syncedThrough != nil {
+		offset := 1 - RefetchDays
+		if extending {
+			offset = 1
+		}
+		if resume := dateOnly(*c.syncedThrough).AddDate(0, 0, offset); resume.After(start) {
+			start = resume
+		}
+	}
+	var days []time.Time
+	end := start.AddDate(0, 0, -1)
+	for day := start; !day.After(target); day = day.AddDate(0, 0, 1) {
+		if extending && slices.ContainsFunc(imported, func(span importedRange) bool {
+			return !day.Before(span.From) && !day.After(span.Through)
+		}) {
+			end = day
+			continue
+		}
+		if len(days) == MaxDaysPerRun {
+			break
+		}
+		days = append(days, day)
+		end = day
+	}
+	return days, end
+}
+
 func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 	provider, ok := s.providers[c.provider]
 	if !ok || !provider.Configured() {
@@ -580,7 +658,7 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 		if refreshed.RefreshToken == "" {
 			refreshed.RefreshToken = tokens.RefreshToken
 		}
-		tokens = refreshed
+		tokens.Tokens = refreshed
 		sealed, err := s.seal(tokens)
 		if err != nil {
 			s.recordFailure(ctx, c, err)
@@ -596,17 +674,8 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 		}
 	}
 	target := dateOnly(now).AddDate(0, 0, -dataLagDays)
-	start := dateOnly(c.backfillFrom)
-	if c.syncedThrough != nil {
-		if resume := dateOnly(*c.syncedThrough).AddDate(0, 0, -(RefetchDays - 1)); resume.After(start) {
-			start = resume
-		}
-	}
-	end := start.AddDate(0, 0, MaxDaysPerRun-1)
-	if end.After(target) {
-		end = target
-	}
-	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+	days, end := c.syncDays(target, tokens.Imported)
+	for _, day := range days {
 		rows, err := provider.Fetch(ctx, tokens.AccessToken, c.property, day, MaxRowsPerDay)
 		if err != nil {
 			s.recordFailure(ctx, c, err)
@@ -625,7 +694,8 @@ func (s *Service) syncOne(ctx context.Context, c dueConnection) {
 		next = now // more backfill windows remain
 	}
 	if _, err := s.store.Pool.Exec(ctx, `update integration_connections set last_sync_at=$2,last_error='',failure_count=0,next_attempt_at=$3,
-		updated_at=greatest($2,updated_at+interval '1 microsecond') where id=$1 and updated_at=$4`, c.id, now, next, c.generation); err != nil {
+		synced_through=greatest(synced_through,case when $5::date>=backfill_from then $5 end),
+		updated_at=greatest($2,updated_at+interval '1 microsecond') where id=$1 and updated_at=$4`, c.id, now, next, c.generation, end); err != nil {
 		slog.WarnContext(ctx, "record integration sync failed", "connection_id", c.id)
 	}
 }

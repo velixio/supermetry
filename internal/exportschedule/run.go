@@ -27,8 +27,18 @@ const noticeTimeout = 2 * time.Minute
 // runSchedule exports every site of a schedule and records the outcome. When ctx
 // ends first, as at a server stop, the schedule stays due and runs again; a site
 // that had failed before is recorded all the same.
-func (s *Service) runSchedule(ctx context.Context, id int64) {
+func (s *Service) runSchedule(ctx context.Context, queued queuedSchedule) {
+	id := queued.id
 	dest, sc, err := s.destination(ctx, id)
+	// An edit can leave a schedule due. Only start the version we queued.
+	var due bool
+	if checkErr := s.pool.QueryRow(ctx, `select exists(select 1 from export_schedules e join orgs o on o.id=e.org_id left join sites s on s.id=e.site_id
+		where e.id=$1 and e.xmin::text=$2 and e.enabled and e.next_run_at<=$3 and `+siteActive+`)`, id, queued.version, s.now()).Scan(&due); checkErr != nil || !due {
+		if checkErr != nil && ctx.Err() == nil {
+			s.log.Error("check due export schedule", "schedule_id", id, "error", checkErr)
+		}
+		return
+	}
 	var errs, causes []string // for people, and for the log
 	skipped, done, interrupted := 0, 0, false
 	destination := false // an error is about the storage or its settings

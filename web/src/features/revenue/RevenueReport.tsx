@@ -35,12 +35,7 @@ type RevenueReportProps = {
 type BreakdownDimension = 'source' | 'channel' | 'utm_campaign'
 
 function currencyFormatter(currency: string): Intl.NumberFormat {
-  return new Intl.NumberFormat(activeLocale(), {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+  return new Intl.NumberFormat(activeLocale(), { style: 'currency', currency })
 }
 
 function numeric(value: unknown): number {

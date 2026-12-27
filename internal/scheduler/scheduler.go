@@ -108,6 +108,29 @@ func New(pool *pgxpool.Pool, clk Clock, jobs ...Job) *Scheduler {
 	}
 }
 
+func (s *Scheduler) coordinationPool(ctx context.Context) (*pgxpool.Pool, error) {
+	config := s.pool.Config()
+	config.MaxConns = min(db.SecondPoolConns(config), int32(len(s.jobs)))
+	config.MinConns, config.MinIdleConns = 0, 0
+	if config.ConnConfig.RuntimeParams == nil {
+		config.ConnConfig.RuntimeParams = make(map[string]string)
+	}
+	config.ConnConfig.RuntimeParams["application_name"] += "/scheduler"
+	return pgxpool.NewWithConfig(ctx, config)
+}
+
+// RunOnce uses the same lock as a periodic run when a job is invoked directly.
+func RunOnce(ctx context.Context, pool *pgxpool.Pool, job Job) error {
+	s := New(pool, nil, job)
+	locks, err := s.coordinationPool(ctx)
+	if err != nil {
+		return err
+	}
+	defer locks.Close()
+	_, err = s.tryRun(ctx, locks, job)
+	return err
+}
+
 // Run starts one goroutine per job and blocks until ctx is cancelled.
 // Advisory locks use a private coordination pool: retaining application-pool
 // connections while callbacks acquire from that same pool can exhaust it.
@@ -118,14 +141,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		<-ctx.Done()
 		return nil
 	}
-	config := s.pool.Config()
-	config.MaxConns = min(db.SecondPoolConns(config), int32(len(s.jobs)))
-	config.MinConns, config.MinIdleConns = 0, 0
-	if config.ConnConfig.RuntimeParams == nil {
-		config.ConnConfig.RuntimeParams = make(map[string]string)
-	}
-	config.ConnConfig.RuntimeParams["application_name"] += "/scheduler"
-	locks, err := pgxpool.NewWithConfig(ctx, config)
+	locks, err := s.coordinationPool(ctx)
 	if err != nil {
 		return fmt.Errorf("open scheduler coordination pool: %w", err)
 	}
