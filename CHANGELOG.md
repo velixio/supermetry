@@ -12,6 +12,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.
+- Release charts show only sessions from the selected environment.
+- Switching releases opens the selected release and keeps the period and filters. Choosing All releases returns to the list.
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)

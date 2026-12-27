@@ -18,8 +18,16 @@ function ReleaseDetailRoute() {
   if (!site || site.kind !== 'app') return <p className="text-sm text-muted-foreground">{routePages.appsOnly}</p>
   return (
     <ReleaseDetail
-      org={org} site={slug} siteId={site.id} timezone={site.timezone ?? 'UTC'} search={search} release={release}
-      onSearch={(next) => void navigate({ search: appSearchInput({ ...next }) })}
+      org={org} site={slug} siteId={site.id} timezone={site.timezone ?? 'UTC'} search={{ ...search, release }} release={release}
+      onSearch={({ release: selected, ...filters }) => {
+        const params = { org, site: slug }
+        const search = appSearchInput(filters)
+        if (selected) {
+          void navigate({ to: '/app/$org/$site/releases/$release', params: { ...params, release: selected }, search })
+        } else {
+          void navigate({ to: '/app/$org/$site/releases', params, search })
+        }
+      }}
     />
   )
 }

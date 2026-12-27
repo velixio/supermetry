@@ -119,20 +119,11 @@ or exists(select 1 from app_release_daily where site_id = $1 and release = $2 an
 	if out.RegressedIssues, err = q.releaseIssues(ctx, scope.SiteID, release, true, maxReleaseIssues); err != nil {
 		return out, err
 	}
-	var newCount, regressedCount int64
-	if err := q.db.QueryRow(ctx, `
-select count(*) filter (where first_release = $2), count(*) filter (where last_release = $2 and status = 'regressed')
-from app_issues where site_id = $1 and merged_into is null and (first_release = $2 or last_release = $2)`,
-		scope.SiteID, release).Scan(&newCount, &regressedCount); err != nil {
-		return out, fmt.Errorf("count release issues: %w", err)
-	}
-	out.Health.NewIssues, out.Health.RegressedIssues = newCount, regressedCount
 	return out, nil
 }
 
-// releaseHealth is the release's row of the releases table; a release without
-// events in the range (rollup rows only, or nothing) gets the session numbers
-// alone.
+// A release without events in the range has no table row, but can still
+// have session rollups and issue history.
 func (q *Querier) releaseHealth(ctx context.Context, w window, scope Scope, release string) (ReleaseRow, error) {
 	rows, err := q.Releases(ctx, scope, w.f)
 	if err != nil {
@@ -151,14 +142,12 @@ func (q *Querier) releaseHealth(ctx context.Context, w window, scope Scope, rele
 	if st := stats[release]; st != nil {
 		applySessionStats(&row.Sessions, &row.Users, &row.AbnormalSessions, &row.ErroredSessions, &row.CrashFreeSessions, &row.CrashFreeUsers, &row.HealthSource, st)
 	}
-	return row, nil
+	err = q.releaseIssueCounts(ctx, scope.SiteID, []string{release}, map[string]*ReleaseRow{release: &row})
+	return row, err
 }
 
-// rollout reads the per-day adoption and crash-free series in two statements:
-// app_session_daily for the days the site has session rollups, and
-// app_release_daily (v1 pings) for the other days. The source is "sessions"
-// when any day came from the session rollup, else "events" when any day came
-// from v1, else empty.
+// rollout prefers session rollups and fills missing days with v1 pings
+// when no environment is selected. A mixed series has source "sessions".
 func (q *Querier) rollout(ctx context.Context, w window, release string) ([]RolloutPoint, string, error) {
 	rows, err := q.db.Query(ctx, `
 select day,
@@ -200,6 +189,10 @@ group by day order by day`, w.scope.SiteID, w.fromDay, w.toDay, w.cutoffDay, w.f
 	source := ""
 	if len(points) > 0 {
 		source = HealthSessions
+	}
+	if w.f.Environment != "" {
+		// The v1 totals combine all environments.
+		return points, source, nil
 	}
 	v1, err := q.db.Query(ctx, `
 select day,
@@ -253,15 +246,18 @@ func sortPoints(p []RolloutPoint) {
 }
 
 // releaseIssues lists the site's issues that first appeared in the release
-// (or, with regressed, regressed issues last seen in it), most events first.
+// (or, with regressed, issues that reopened in it), most events first.
 func (q *Querier) releaseIssues(ctx context.Context, siteID int32, release string, regressed bool, limit int) ([]TopIssue, error) {
-	col, extra := "first_release", ""
+	condition := "first_release = $2"
 	if regressed {
-		col, extra = "last_release", " and status = 'regressed'"
+		condition = `id in (
+  select issue_id from app_issue_activity
+  where site_id = $1 and kind = 'regressed' and data->>'release' = $2
+)`
 	}
 	rows, err := q.db.Query(ctx, `
 select id, title, event_count from app_issues
-where site_id = $1 and merged_into is null and `+col+` = $2`+extra+`
+where site_id = $1 and merged_into is null and `+condition+`
 order by event_count desc, id limit $3`, siteID, release, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read release issues: %w", err)

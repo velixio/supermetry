@@ -142,6 +142,10 @@ values(7,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`, i.fp, i.kind, i.errT
 		}
 		f.Issues[i.key] = id
 	}
+	if _, err := pool.Exec(ctx, `insert into app_issue_activity(site_id,issue_id,at,kind,data)
+values(7,$1,$2,'regressed','{"release":"1.10.0"}')`, f.Issues["I1"], utc(11, 15, 9, 0)); err != nil {
+		t.Fatal(err)
+	}
 	lin := func(e Event) Event { e.Platform, e.OS, e.Arch, e.Device = "linux", "22.04", "x64", "cuda"; return e }
 	lin24 := func(e Event) Event { e.Platform, e.OS, e.Arch, e.Device = "linux", "24.04", "x64", "cpu"; return e }
 	mac := func(e Event) Event { e.Platform, e.OS, e.Arch, e.Device = "macos", "14.5", "arm64", "cpu"; return e }
