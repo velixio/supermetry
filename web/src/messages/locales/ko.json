@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "리플레이 세부 정보",
   "main.liveAccuracy.definition": "최근 5분 동안 페이지뷰 또는 이벤트가 있는 방문자입니다.",
   "main.liveAccuracy.exclusions": "봇, 개인정보 신호, 제외 설정은 집계되지 않습니다.",
-  "main.liveAccuracy.badgeDescription": "최근 5분 방문자 {count}명, 최근 30분 {thirty}명. 봇, 개인정보 신호, 제외 설정은 집계되지 않습니다.",
+  "main.liveAccuracy.badgeDescription": "최근 5분 {count, plural, other {방문자 #명}}, 최근 30분 {thirty}명. 봇, 개인정보 신호, 제외 설정은 집계되지 않습니다.",
   "main.setupStrip.progress": "설정 {done}/{total}",
   "main.setupStrip.next": "다음: {step}",
   "main.setupStrip.showAll": "모두 보기",

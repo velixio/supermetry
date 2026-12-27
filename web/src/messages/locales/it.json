@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "Dettagli del replay",
   "main.liveAccuracy.definition": "Visitatori con una visualizzazione di pagina o un evento negli ultimi 5 minuti.",
   "main.liveAccuracy.exclusions": "Bot, segnali di privacy ed esclusioni non vengono conteggiati.",
-  "main.liveAccuracy.badgeDescription": "{count} visitatori negli ultimi 5 minuti, {thirty} negli ultimi 30. Bot, segnali di privacy ed esclusioni non vengono conteggiati.",
+  "main.liveAccuracy.badgeDescription": "{count, plural, one {# visitatore} other {# visitatori}} negli ultimi 5 minuti, {thirty} negli ultimi 30. Bot, segnali di privacy ed esclusioni non vengono conteggiati.",
   "main.setupStrip.progress": "Configurazione {done}/{total}",
   "main.setupStrip.next": "Avanti: {step}",
   "main.setupStrip.showAll": "Mostra tutto",

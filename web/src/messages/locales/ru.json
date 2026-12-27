@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "Сведения о записи",
   "main.liveAccuracy.definition": "Посетители с просмотром страницы или событием за последние 5 минут.",
   "main.liveAccuracy.exclusions": "Боты, сигналы приватности и исключения не учитываются.",
-  "main.liveAccuracy.badgeDescription": "Посетителей за последние 5 минут: {count}, за последние 30: {thirty}. Боты, сигналы приватности и исключения не учитываются.",
+  "main.liveAccuracy.badgeDescription": "{count, plural, one {# посетитель} few {# посетителя} many {# посетителей} other {# посетителя}} за последние 5 минут, за последние 30: {thirty}. Боты, сигналы приватности и исключения не учитываются.",
   "main.setupStrip.progress": "Настройка {done}/{total}",
   "main.setupStrip.next": "Далее: {step}",
   "main.setupStrip.showAll": "Показать все",

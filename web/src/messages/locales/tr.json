@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "Oturum tekrarı ayrıntıları",
   "main.liveAccuracy.definition": "Son 5 dakikada sayfa görüntülemesi veya olayı olan ziyaretçiler.",
   "main.liveAccuracy.exclusions": "Botlar, gizlilik sinyalleri ve hariç tutulanlar sayılmaz.",
-  "main.liveAccuracy.badgeDescription": "Son 5 dakikada {count} ziyaretçi, son 30 dakikada {thirty}. Botlar, gizlilik sinyalleri ve hariç tutulanlar sayılmaz.",
+  "main.liveAccuracy.badgeDescription": "Son 5 dakikada {count, plural, one {# ziyaretçi} other {# ziyaretçi}}, son 30 dakikada {thirty}. Botlar, gizlilik sinyalleri ve hariç tutulanlar sayılmaz.",
   "main.setupStrip.progress": "Kurulum {done}/{total}",
   "main.setupStrip.next": "Sıradaki: {step}",
   "main.setupStrip.showAll": "Tümünü göster",

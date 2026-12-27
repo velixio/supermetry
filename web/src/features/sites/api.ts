@@ -12,6 +12,7 @@ export type OverviewSite = {
   org_id: number
   public_id: string
   slug?: string
+  is_demo?: boolean
   kind?: 'web' | 'pixel' | 'app'
   name: string
   domain: string
@@ -45,8 +46,17 @@ export type SitesOverviewResponse = {
   next_cursor?: string | null
 }
 
-export function listSitesOverview(period: OverviewPeriod): Promise<SitesOverviewResponse> {
-  return privateRequest('GET', `/api/private/sites/overview?period=${period}&limit=200`)
+export async function listSitesOverview(period: OverviewPeriod): Promise<SitesOverviewResponse> {
+  const path = `/api/private/sites/overview?period=${period}&limit=200`
+  let page = await privateRequest<SitesOverviewResponse>('GET', path)
+  if (!page.next_cursor) return page
+
+  const data = [...page.data]
+  while (page.next_cursor) {
+    page = await privateRequest<SitesOverviewResponse>('GET', `${path}&cursor=${encodeURIComponent(page.next_cursor)}`)
+    data.push(...page.data)
+  }
+  return { data, next_cursor: page.next_cursor }
 }
 
 export function createSite(input: SiteInput, orgId: number): Promise<ManagedSite> {

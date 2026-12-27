@@ -7392,12 +7392,15 @@ type SitesOverviewItem struct {
 	Id      int32   `json:"id"`
 
 	// InstallStatus Tracking state (waiting, receiving, or quiet).
-	InstallStatus string     `json:"install_status"`
-	LastEventAt   *time.Time `json:"last_event_at"`
-	LiveVisitors  int        `json:"live_visitors"`
-	Name          string     `json:"name"`
-	OrgId         int64      `json:"org_id"`
-	Organization  struct {
+	InstallStatus string `json:"install_status"`
+
+	// IsDemo Demo projects cannot be restored after deletion.
+	IsDemo       *bool      `json:"is_demo,omitempty"`
+	LastEventAt  *time.Time `json:"last_event_at"`
+	LiveVisitors int        `json:"live_visitors"`
+	Name         string     `json:"name"`
+	OrgId        int64      `json:"org_id"`
+	Organization struct {
 		Id   int64  `json:"id"`
 		Name string `json:"name"`
 		Slug string `json:"slug"`

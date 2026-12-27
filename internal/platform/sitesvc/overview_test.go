@@ -68,7 +68,7 @@ func TestOverviewListsOnlyMembershipSitesWithTimezoneBucketsAndPagination(t *tes
 	if _, err := pool.Exec(ctx, `update sites set created_at=$2 where id=$1`, siteA, now.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `update sites set created_at=$2 where id=$1`, siteB, now.Add(-time.Hour)); err != nil {
+	if _, err := pool.Exec(ctx, `update sites set created_at=$2,is_demo=true where id=$1`, siteB, now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `insert into memberships(org_id,user_id,role,site_ids) values($1,$2,'viewer',array[$3::int]),($4,$2,'editor',null),($5,$6,'owner',null)`, orgA, userID, siteA, orgB, foreignOrg, adminID); err != nil {
@@ -112,6 +112,9 @@ func TestOverviewListsOnlyMembershipSitesWithTimezoneBucketsAndPagination(t *tes
 	}
 	if len(second) != 1 || second[0].ID != siteB || next != "" {
 		t.Fatalf("second page=%+v next=%q; hidden=%d foreign=%d", second, next, hidden, foreign)
+	}
+	if first[0].IsDemo || !second[0].IsDemo {
+		t.Fatal("expected only the second project to be a demo")
 	}
 	adminSites, _, err := service.List(ctx, adminID, Overview24Hours, "", OverviewMaxLimit)
 	if err != nil || len(adminSites) != 1 || adminSites[0].ID != foreign {

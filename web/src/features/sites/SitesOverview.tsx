@@ -22,6 +22,8 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { isReauthRequired } from '@/lib/reauth'
+import { useReauth } from '@/lib/useReauth'
 import { ApiProblem } from '@/lib/apiProblem'
 import { copyWithToast } from '@/lib/copyWithToast'
 import { fmt, knownZone } from '@/lib/format'
@@ -171,7 +173,7 @@ function SitesTable({ sites, multipleOrganizations, onDelete }: { sites: Overvie
   )
 }
 
-export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, view, onSearchChange, onPeriodChange, onSortChange, onOrgChange, onViewChange }: {
+export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, view, onSearchChange, onPeriodChange, onSortChange, onOrgChange, onClearFilters, onViewChange }: {
   canAdd: boolean
   orgs: Array<{ id: number; name: string; slug: string; canCreate?: boolean }>
   org?: string
@@ -183,6 +185,7 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
   onPeriodChange(value: OverviewPeriod): void
   onSortChange(value: SitesOverviewSort): void
   onOrgChange(value: string): void
+  onClearFilters?(): void
   onViewChange?(value: SitesOverviewView): void
 }) {
   const t = pagesSiteSites.overview
@@ -192,7 +195,15 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
   const queryClient = useQueryClient()
   useEffect(() => setEnabled(true), [])
   const overview = useQuery({ queryKey: sitesOverviewKey(period), queryFn: () => loadOverview(queryClient, period), enabled })
-  const deletion = useMutation({ mutationFn: (site: OverviewSite) => deleteSite(site.id, site.org_id), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sites', 'overview'] }), onError: toastError })
+  const { withReauth, reauthDialog } = useReauth()
+  const deletion = useMutation({
+    mutationFn: (site: OverviewSite) => withReauth(() => deleteSite(site.id, site.org_id)),
+    onSuccess: () => {
+      setPendingDelete(undefined)
+      return queryClient.invalidateQueries({ queryKey: ['sites', 'overview'] })
+    },
+    onError: (error) => { if (!isReauthRequired(error)) toastError(error) },
+  })
   const viewPreference = useMutation({
     mutationFn: (sitesView: SitesOverviewView) => privateRequest('PATCH', '/api/private/me', { body: { preferences: { sites_view: sitesView } } }),
     onError: toastError,
@@ -235,10 +246,11 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
       {!enabled || overview.isPending ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label={t.loading}>{Array.from({ length: 6 }, (_, index) => <Skeleton className="h-80 rounded-lg" key={index} />)}</div>
         : overview.isError && !overview.data ? <ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} />
           : (overview.data?.data.length ?? 0) === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.emptyTitle}</EmptyTitle><EmptyDescription>{t.emptyDescription}</EmptyDescription></EmptyHeader>{canAdd && addOrg ? <Button asChild><Link to="/app/$org/sites/new" params={{ org: addOrg.slug }}>{t.addFirstProject}</Link></Button> : null}</Empty>
-            : filtered.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.noMatchTitle}</EmptyTitle><EmptyDescription>{t.noMatchDescription}</EmptyDescription></EmptyHeader><Button variant="outline" onClick={() => { onSearchChange(''); onOrgChange('') }}>{t.clearFilters}</Button></Empty>
+            : filtered.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.noMatchTitle}</EmptyTitle><EmptyDescription>{t.noMatchDescription}</EmptyDescription></EmptyHeader><Button variant="outline" onClick={onClearFilters ?? (() => onSearchChange(''))}>{t.clearFilters}</Button></Empty>
               : view === 'cards' ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filtered.map((site) => <SiteCard key={site.id} site={site} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />)}</div>
                 : <SitesTable sites={filtered} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />}
-      <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open) setPendingDelete(undefined) }}><DialogContent role="alertdialog"><DialogHeader><DialogTitle>{t.deleteTitle(pendingDelete?.name ?? '')}</DialogTitle><DialogDescription>{t.deleteDescription}</DialogDescription></DialogHeader><DialogFooter><DialogClose asChild><Button variant="outline">{t.cancel}</Button></DialogClose><Button variant="destructive" disabled={deletion.isPending} onClick={async () => { if (!pendingDelete) return; await deletion.mutateAsync(pendingDelete); setPendingDelete(undefined) }}>{t.deleteProject}</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open) setPendingDelete(undefined) }}><DialogContent role="alertdialog"><DialogHeader><DialogTitle>{t.deleteTitle(pendingDelete?.name ?? '')}</DialogTitle><DialogDescription>{pendingDelete?.is_demo ? pagesSiteSites.list.deleteDemoDescription : t.deleteDescription}</DialogDescription></DialogHeader><DialogFooter><DialogClose asChild><Button variant="outline">{t.cancel}</Button></DialogClose><Button variant="destructive" disabled={deletion.isPending} onClick={() => { if (pendingDelete) deletion.mutate(pendingDelete) }}>{t.deleteProject}</Button></DialogFooter></DialogContent></Dialog>
+      {reauthDialog}
     </PageContainer>
   )
 }

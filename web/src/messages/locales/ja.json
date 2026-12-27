@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "リプレイの詳細",
   "main.liveAccuracy.definition": "過去5分間にページビューまたはイベントがあった訪問者です。",
   "main.liveAccuracy.exclusions": "ボット、プライバシーシグナル、除外設定の対象はカウントされません。",
-  "main.liveAccuracy.badgeDescription": "過去5分間の訪問者は{count}人、過去30分間は{thirty}人です。ボット、プライバシーシグナル、除外設定の対象はカウントされません。",
+  "main.liveAccuracy.badgeDescription": "過去5分間の訪問者は{count, plural, other {#人}}、過去30分間は{thirty}人です。ボット、プライバシーシグナル、除外設定の対象はカウントされません。",
   "main.setupStrip.progress": "セットアップ {done}/{total}",
   "main.setupStrip.next": "次：{step}",
   "main.setupStrip.showAll": "すべて表示",

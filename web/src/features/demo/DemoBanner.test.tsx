@@ -63,6 +63,15 @@ describe('DemoBanner', () => {
     expect(demoSiteRefetchInterval({ state: { data: failed } })).toBe(false)
   })
 
+  it('asks for identity confirmation when removing the demo', async () => {
+    deleteSite.mockRejectedValueOnce({ code: 'reauth_required' })
+    renderBanner({ ...demo, demo_ready: true })
+    fireEvent.click(screen.getByRole('button', { name: "You're viewing demo data" }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove demo project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove demo' }))
+    expect(await screen.findByLabelText('Password')).toBeVisible()
+  })
+
   it('shows the ready state and removes the project only after confirmation', async () => {
     renderBanner({ ...demo, demo_ready: true })
     fireEvent.click(screen.getByRole('button', { name: "You're viewing demo data" }))
