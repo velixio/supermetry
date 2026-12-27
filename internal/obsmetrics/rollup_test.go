@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/rawcoverage"
 	"supermetry/internal/sites"
 	"supermetry/internal/spanrollup"
 )
@@ -542,6 +544,11 @@ func TestLateMetricKeepsHourAcrossExpiredDay(t *testing.T) {
 	if err := RecomputeHour(ctx, pool, 8, loc, h); err != nil {
 		t.Fatal(err)
 	}
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return rawcoverage.Expire(ctx, tx, "metric_points", cut)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pool.Exec(ctx, "drop table metric_points_20261117"); err != nil {
 		t.Fatal(err)
 	}
@@ -557,5 +564,36 @@ func TestLateMetricKeepsHourAcrossExpiredDay(t *testing.T) {
 	}
 	if rows, sum := hourlyRows(t, pool, id); rows != 1 || sum != 12 || r.size != 0 {
 		t.Fatalf("rows %d sum %v pending %d, want 1, 12, 0", rows, sum, r.size)
+	}
+}
+
+func TestFirstKathmanduMetricHour(t *testing.T) {
+	pool := rollFixture(t)
+	ctx := t.Context()
+	loc, err := time.LoadLocation("Asia/Kathmandu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "drop table metric_points_20261117"); err != nil {
+		t.Fatal(err)
+	}
+	id := addSeries(t, pool, 8, "temp", "gauge", "{}", nil)
+	at := wallHour(2026, 11, 18, 0)
+	for i := range 2 {
+		if i == 1 {
+			if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+				return rawcoverage.Expire(ctx, tx, "metric_points", at.Add(2*time.Hour))
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := at.Add(time.Duration(i) * time.Hour)
+		addValue(t, pool, 8, id, ts, 1)
+		if err := RecomputeHour(ctx, pool, 8, loc, spanrollup.Wall(ts.In(loc))); err != nil {
+			t.Fatal(err)
+		}
+		if rows, sum := hourlyRows(t, pool, id); rows != i+1 || sum != float64(i+1) {
+			t.Fatalf("hour %v rows %d sum %v", ts, rows, sum)
+		}
 	}
 }

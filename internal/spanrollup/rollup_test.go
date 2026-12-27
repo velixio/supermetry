@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
@@ -709,6 +710,11 @@ func TestLateSpanAfterBeforeExpiry(t *testing.T) {
 				// More surviving rows than the finished count.
 				e.write(t, nil, span(cut), span(cut.Add(time.Minute)))
 			}
+			if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+				return rawcoverage.Expire(ctx, tx, "spans", cut)
+			}); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := e.pool.Exec(ctx, "drop table spans_20261117"); err != nil {
 				t.Fatal(err)
 			}
@@ -780,5 +786,33 @@ func TestDirtySpanHourInClockGapFinishes(t *testing.T) {
 	}
 	if open, err := spanrollup.OpenHours(ctx, e.pool, 7, h, h.Add(time.Hour)); err != nil || len(open) != 0 {
 		t.Fatalf("open hours %v: %v", open, err)
+	}
+}
+
+func TestFirstKathmanduSpanHour(t *testing.T) {
+	e := setup(t, "Asia/Kathmandu")
+	ctx := t.Context()
+	at := e.hour("2026-11-18T00:00")
+	if _, err := e.pool.Exec(ctx, "drop table spans_20261117"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if i == 1 {
+			if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+				return rawcoverage.Expire(ctx, tx, "spans", at.Add(2*time.Hour))
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ts := at.Add(time.Duration(i) * time.Hour)
+		e.write(t, nil, mk(ts, 100, "items", "http.server", "", "ok", true))
+		hour := spanrollup.Wall(ts.In(e.loc))
+		if err := spanrollup.RecomputeHour(ctx, e.pool, 7, e.loc, hour); err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		if err := e.pool.QueryRow(ctx, "select count from span_hourly where site_id = 7 and local_hour = $1", hour).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("hour %v count %d: %v", hour, count, err)
+		}
 	}
 }

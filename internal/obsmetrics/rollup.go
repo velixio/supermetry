@@ -94,11 +94,16 @@ func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *t
 			return nil
 		}
 		lo, hi := bounds[0][0], bounds[len(bounds)-1][1]
-		complete, err := rawcoverage.Complete(ctx, tx, "metric_points", lo, hi)
-		if err != nil || !complete {
+		complete, err := rawcoverage.Complete(ctx, tx, "metric_points", lo)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `delete from metric_hourly where site_id = $1 and hour = $2`, siteID, hour); err != nil {
+		if !complete {
+			var saved bool
+			if err := tx.QueryRow(ctx, `select exists(select from metric_hourly where site_id = $1 and hour = $2)`, siteID, hour).Scan(&saved); err != nil || saved {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `delete from metric_hourly where site_id = $1 and hour = $2`, siteID, hour); err != nil {
 			return fmt.Errorf("clear metric hour: %w", err)
 		}
 		if _, err := tx.Exec(ctx, rollupSQL, siteID, hour, lo, hi); err != nil {

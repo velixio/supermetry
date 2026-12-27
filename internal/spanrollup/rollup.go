@@ -92,7 +92,7 @@ func recomputeArgs(siteID int32, hour time.Time, b [][2]time.Time) ([]any, bool)
 }
 
 // RecomputeHour marks one site-local hour done and replaces its totals
-// only while all its raw partitions are available.
+// unless expiry has made existing totals irreplaceable.
 func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Location, hour time.Time) error {
 	return recomputeHour(ctx, pool, siteID, loc, hour, true)
 }
@@ -122,11 +122,16 @@ where $3::boolean or span_hour_state.status = 'dirty'`, siteID, hour, force)
 		if !exists {
 			return nil
 		}
-		complete, err := rawcoverage.Complete(ctx, tx, "spans", bounds[0][0], bounds[len(bounds)-1][1])
-		if err != nil || !complete {
+		complete, err := rawcoverage.Complete(ctx, tx, "spans", bounds[0][0])
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `delete from span_hourly where site_id = $1 and local_hour = $2`, siteID, hour); err != nil {
+		if !complete {
+			var saved bool
+			if err := tx.QueryRow(ctx, `select exists(select from span_hourly where site_id = $1 and local_hour = $2)`, siteID, hour).Scan(&saved); err != nil || saved {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `delete from span_hourly where site_id = $1 and local_hour = $2`, siteID, hour); err != nil {
 			return fmt.Errorf("clear span hour: %w", err)
 		}
 		for _, stmt := range recomputeStatements {

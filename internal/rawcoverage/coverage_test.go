@@ -1,27 +1,60 @@
-package rawcoverage
+package rawcoverage_test
 
 import (
-	"slices"
 	"testing"
 	"time"
+
+	"supermetry/internal/appfixture"
+	"supermetry/internal/approllup"
+	"supermetry/internal/db"
+	"supermetry/internal/rawcoverage"
 )
 
-func TestPartitionsAcrossUTCBoundaries(t *testing.T) {
-	midnight := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		table      string
-		start, end time.Duration
-		want       []string
-	}{
-		{"spans", -time.Hour, 0, []string{"spans_20261031"}},
-		{"spans", -45 * time.Minute, 15 * time.Minute, []string{"spans_20261031", "spans_20261101"}},
-		{"metric_points", 0, time.Hour, []string{"metric_points_20261101"}},
-		{"app_events", -6 * time.Hour, 18 * time.Hour, []string{"app_events_202610", "app_events_202611"}},
-		{"app_sessions", 0, 25 * time.Hour, []string{"app_sessions_202611"}},
-	} {
-		parents, got := partitions(tc.table, midnight.Add(tc.start), midnight.Add(tc.end))
-		if len(parents) != len(got) || !slices.Equal(got, tc.want) {
-			t.Errorf("%s: got %v, want %v", tc.table, got, tc.want)
+func TestSeedAfterUnrecordedExpiry(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := t.Context()
+	d := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	event := appfixture.Event{ID: "old", At: d, Issue: "I1", Kind: "crash", Occ: 5}
+	f.Insert(t, event)
+	roll := func() {
+		t.Helper()
+		if err := approllup.RecomputeDay(ctx, f.Pool, f.SiteID, d); err != nil {
+			t.Fatal(err)
+		}
+		var events int
+		if err := f.Pool.QueryRow(ctx, "select events from app_issue_daily where day = $1", d).Scan(&events); err != nil || events != 5 {
+			t.Fatalf("events %d, want 5: %v", events, err)
 		}
 	}
+	roll()
+	if _, err := f.Pool.Exec(ctx, "drop table app_events_202610"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want time.Time) {
+		t.Helper()
+		if err := rawcoverage.Seed(ctx, f.Pool); err != nil {
+			t.Fatal(err)
+		}
+		var mark int64
+		if err := f.Pool.QueryRow(ctx, "select (settings->>'raw_expired_app_events')::bigint from instance_settings where id").Scan(&mark); err != nil || mark != want.Unix() {
+			t.Fatalf("mark %v, want %v: %v", time.Unix(mark, 0), want, err)
+		}
+	}
+	if err := db.EnsureAppEventPartitions(ctx, f.Pool, d, d.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	check(november)
+	event.ID, event.Occ = "late", 1
+	f.Insert(t, event)
+	roll()
+	if _, err := f.Pool.Exec(ctx, "truncate app_events"); err != nil {
+		t.Fatal(err)
+	}
+	check(november)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	if _, err := f.Pool.Exec(ctx, "update app_issue_daily set day = $1", today.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	check(today)
 }

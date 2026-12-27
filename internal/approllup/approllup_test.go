@@ -8,8 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"supermetry/internal/appfixture"
 	"supermetry/internal/approllup"
+	"supermetry/internal/rawcoverage"
 )
 
 func day(s string) time.Time {
@@ -218,6 +221,11 @@ func TestRecomputeDayKeepsTotalsAcrossExpiredMonth(t *testing.T) {
 					t.Fatalf("no rows for %s", q)
 				}
 			}
+			if err := pgx.BeginFunc(ctx, f.Pool, func(tx pgx.Tx) error {
+				return rawcoverage.Expire(ctx, tx, table, d)
+			}); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := f.Pool.Exec(ctx, "drop table "+table+"_202610"); err != nil {
 				t.Fatal(err)
 			}
@@ -230,5 +238,59 @@ func TestRecomputeDayKeepsTotalsAcrossExpiredMonth(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFirstKathmanduAppDay(t *testing.T) {
+	f := appfixture.New(t)
+	ctx := t.Context()
+	d := day("2026-11-01")
+	if _, err := f.Pool.Exec(ctx, "drop table app_events_202610, app_sessions_202610"); err != nil {
+		t.Fatal(err)
+	}
+	f.Insert(t, appfixture.Event{ID: "first", At: d, Kind: "crash", Issue: "I1", Release: "1", Platform: "linux"})
+	insertSessions(t, f, "1", []sess{{"first", "A", "crashed", d}})
+	if err := approllup.RecomputeDay(ctx, f.Pool, f.SiteID, d); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{sessionDaily, releaseDaily, "select * from app_issue_daily", "select * from app_issue_hourly"} {
+		if got := dump(t, f, q); len(got) != 1 {
+			t.Fatalf("%s: %v", q, got)
+		}
+	}
+	if err := rawcoverage.Seed(ctx, f.Pool); err != nil {
+		t.Fatal(err)
+	}
+	if got := dump(t, f, "select k from instance_settings, jsonb_object_keys(settings) k where k like 'raw_expired_%'"); len(got) != 0 {
+		t.Fatalf("unexpected marks: %v", got)
+	}
+	f.Insert(t, appfixture.Event{ID: "same-hour", At: d.Add(time.Minute), Kind: "crash", Issue: "I1", Release: "1", Platform: "linux"})
+	if err := approllup.RecomputeDay(ctx, f.Pool, f.SiteID, d); err != nil {
+		t.Fatal(err)
+	}
+	if got := dump(t, f, "select events from app_issue_daily"); len(got) != 1 || got[0] != "2" {
+		t.Fatalf("first day missed late event: %v", got)
+	}
+	if err := pgx.BeginFunc(ctx, f.Pool, func(tx pgx.Tx) error {
+		return rawcoverage.Expire(ctx, tx, "app_events", d.AddDate(0, 1, 0))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Pool.Exec(ctx, "delete from app_release_daily; delete from app_session_daily"); err != nil {
+		t.Fatal(err)
+	}
+	f.Insert(t, appfixture.Event{ID: "later", At: d.Add(time.Hour), Kind: "crash", Issue: "I1", Release: "1", Platform: "linux"})
+	if err := approllup.RecomputeDay(ctx, f.Pool, f.SiteID, d); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{
+		"select events from app_issue_daily":     "2",
+		"select events from app_release_daily":   "3",
+		"select sessions from app_session_daily": "1",
+		"select count(*) from app_issue_hourly":  "2",
+	} {
+		if got := dump(t, f, q); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: %v, want %s", q, got, want)
+		}
 	}
 }

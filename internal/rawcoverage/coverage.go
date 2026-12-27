@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
-	"supermetry/internal/db"
 )
 
 const lockKey = "hashtext('supermetry:raw:' || current_schema() || ':' || $1::text)"
@@ -50,43 +48,8 @@ func Start(ctx context.Context, tx pgx.Tx, table string) (time.Time, error) {
 	return time.Unix(*start, 0).UTC(), nil
 }
 
-// Complete also checks every partition touched by [from,to), including gaps
-// left by retention before the first recorded expiry.
-func Complete(ctx context.Context, tx pgx.Tx, table string, from, to time.Time) (bool, error) {
+// Complete reports whether raw rows from this instant on are all still there.
+func Complete(ctx context.Context, tx pgx.Tx, table string, from time.Time) (bool, error) {
 	start, err := Start(ctx, tx, table)
-	if err != nil || from.Before(start) {
-		return false, err
-	}
-	parents, children := partitions(table, from, to)
-	var ok bool
-	err = tx.QueryRow(ctx, `
-select not exists (
-  select from unnest($1::text[], $2::text[]) p(parent, child)
-  where not exists (select from pg_inherits i
-    where i.inhparent = to_regclass(p.parent) and i.inhrelid = to_regclass(p.child)
-      and not i.inhdetachpending)
-)`, parents, children).Scan(&ok)
-	return ok, err
-}
-
-func partitions(table string, from, to time.Time) (parents, children []string) {
-	for d := from.UTC().Truncate(24 * time.Hour); d.Before(to); {
-		switch table {
-		case "events":
-			for _, class := range db.RetentionClasses() {
-				parents = append(parents, db.RawParentName(table, class))
-				children = append(children, db.RawPartitionName(table, class, d))
-			}
-			d = d.AddDate(0, 0, 1)
-		case "app_events", "app_sessions":
-			parents = append(parents, table)
-			children = append(children, table+"_"+d.Format("200601"))
-			d = time.Date(d.Year(), d.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-		default:
-			parents = append(parents, table)
-			children = append(children, table+"_"+d.Format("20060102"))
-			d = d.AddDate(0, 0, 1)
-		}
-	}
-	return parents, children
+	return err == nil && !from.Before(start), err
 }

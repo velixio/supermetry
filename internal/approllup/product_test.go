@@ -10,6 +10,7 @@ import (
 	"supermetry/internal/appfixture"
 	"supermetry/internal/approllup"
 	"supermetry/internal/db"
+	"supermetry/internal/rawcoverage"
 )
 
 const activeDay = `select day, visitor_id, release, platform, country, device, events, screens, sessions, engagement_ms from app_active_day order by 1,2`
@@ -351,6 +352,24 @@ func TestRecomputeDayKeepsInstallsAfterPartitionDrop(t *testing.T) {
 	recomputeDays(t, p, "2026-10-06")
 	if _, err := p.Pool.Exec(t.Context(), "drop table events_r90_20261006"); err != nil {
 		t.Fatal(err)
+	}
+	// A local day just before the oldest UTC day is within the zone margin.
+	if err := rawcoverage.Seed(t.Context(), p.Pool); err != nil {
+		t.Fatal(err)
+	}
+	var marked bool
+	if err := p.Pool.QueryRow(t.Context(), "select settings ? 'raw_expired_events' from instance_settings where id").Scan(&marked); err != nil || marked {
+		t.Fatalf("unexpected events mark %v: %v", marked, err)
+	}
+	if _, err := p.Pool.Exec(t.Context(), "drop table events_r90_20261007"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rawcoverage.Seed(t.Context(), p.Pool); err != nil {
+		t.Fatal(err)
+	}
+	var mark int64
+	if err := p.Pool.QueryRow(t.Context(), "select (settings->>'raw_expired_events')::bigint from instance_settings where id").Scan(&mark); err != nil || mark != day("2026-10-08").Unix() {
+		t.Fatalf("events mark %v, want October 8: %v", time.Unix(mark, 0), err)
 	}
 	recomputeDays(t, p, "2026-10-06")
 	if n := countByDay(t, p)["2026-10-06"]; n != 3 {
