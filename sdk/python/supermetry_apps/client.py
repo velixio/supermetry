@@ -1,4 +1,5 @@
 import json
+import math
 import platform as _platform
 import random as _random
 import re
@@ -24,10 +25,10 @@ DAY_MS = 86_400_000
 Transport = Callable[[str, Dict[str, str], str], Tuple[int, str]]
 
 
-def _urllib_transport(url: str, headers: Dict[str, str], body: str) -> Tuple[int, str]:
+def _urllib_transport(url: str, headers: Dict[str, str], body: str, timeout: float) -> Tuple[int, str]:
     req = urllib.request.Request(url, data=body.encode("utf-8"), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=10) as res:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
             return res.status, res.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, ""
@@ -71,7 +72,7 @@ def _clean_tags(tags: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
             while len(v.encode("utf-8")) > 200:
                 v = v[:-1]
             out[_clip(str(k), 64)] = v
-        elif isinstance(v, (bool, int, float)):
+        elif isinstance(v, (bool, int)) or (isinstance(v, float) and math.isfinite(v)):
             out[_clip(str(k), 64)] = v
     return out or None
 
@@ -129,7 +130,7 @@ class Client:
         self.device_class = device_class
         self._enabled = enabled
         self._closed = False
-        self._transport = transport or _urllib_transport
+        self._transport = transport
         self._sleep = sleep or time.sleep
         self._random = random or _random.random
         self._now = now or (lambda: int(time.time() * 1000))
@@ -145,8 +146,13 @@ class Client:
         self._stop = threading.Event()
         if storage is not None and enabled:
             try:
-                loaded = [e for e in storage.load() if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("ts"), int)]
+                loaded = [e.copy() for e in storage.load() if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("ts"), int)]
                 self._queue = loaded[-max_queue:]
+                for event in self._queue:
+                    if isinstance(event.get("tags"), dict):
+                        tags = _clean_tags(event.pop("tags"))
+                        if tags:
+                            event["tags"] = tags
             except Exception:
                 pass
         self._thread: Optional[threading.Thread] = None
@@ -165,10 +171,10 @@ class Client:
 
     def start_session(self) -> None:
         with self._lock:
-            if self._session_id:
+            if not self._enabled or self._closed or self._session_id:
                 return
             self._session_id = secrets.token_hex(16)
-        self._enqueue("session")
+            self._enqueue("session")
 
     def capture_exception(self, err: BaseException, handled: bool = True, level: Optional[str] = None, tags: Optional[dict] = None) -> None:
         """Sends the class name and scrubbed frames. The exception message is never read."""
@@ -214,24 +220,33 @@ class Client:
 
     def flush(self, timeout: float = 10.0) -> bool:
         """Sends everything queued. Returns True when the queue is empty, False if it timed out or sending stopped."""
-        if not self._enabled:
-            return True
         deadline = time.monotonic() + timeout
-        if not self._drain_lock.acquire(timeout=max(0.0, timeout)):
+        if not self._enabled or not self._queue:
+            return True
+        if self._closed or timeout <= 0 or not self._drain_lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
             return False
+
+        # A custom transport may block indefinitely. Keep ownership of the
+        # batch until it returns, even when the caller has stopped waiting.
+        def run() -> None:
+            try:
+                self._drain(deadline, True)
+            finally:
+                self._drain_lock.release()
+
+        worker = threading.Thread(target=run, daemon=True, name="supermetry-flush")
         try:
-            self._drain(deadline, True)
-        finally:
-            self._drain_lock.release()
-        with self._lock:
-            return not self._queue
+            worker.start()
+        except RuntimeError:
+            run()  # While the program ends, Python 3.12 and later start no threads.
+        else:
+            worker.join(max(0.0, deadline - time.monotonic()))
+        return not self._queue
 
     def shutdown(self, timeout: float = 10.0) -> None:
-        self.flush(timeout)
-        with self._lock:
-            self._closed = True
-            self._queue = []
         self._stop.set()
+        self.flush(timeout)
+        self._closed = True
 
     # internals
 
@@ -338,6 +353,7 @@ class Client:
                 if not events:
                     self._queue.remove(e)
                     self._drop([e], "too_large")
+                    self._persist()
                     return self._next_batch()
                 break
             size += add
@@ -352,9 +368,9 @@ class Client:
         return min(BACKOFF_CAP_S, base * (1 + (self._random() - 0.5) * 0.5))
 
     def _drain(self, deadline: float, wait: bool) -> None:
-        while True:
+        while not wait or time.monotonic() < deadline:
             with self._lock:
-                if not self._enabled or not self._queue:
+                if self._closed or not self._enabled or not self._queue:
                     return
                 cutoff = self._now() - self.max_age_days * DAY_MS
                 old = [e for e in self._queue if e["ts"] < cutoff]
@@ -363,19 +379,24 @@ class Client:
                     self._drop(old, "too_old")
                     self._persist()
                 batch = self._next_batch()
-            if batch is None:
+            remaining = deadline - time.monotonic() if wait else 10.0
+            if batch is None or remaining <= 0:
                 return
             events, body = batch
             ids = {e["id"] for e in events}
             status, reply = 0, ""
+            url = self.host + "/api/public/v1/app-events"
+            headers = {"Content-Type": "application/json", "X-Supermetry-Key": self.ingest_key, "User-Agent": "supermetry-python/" + __version__}
             try:
-                status, reply = self._transport(
-                    self.host + "/api/public/v1/app-events",
-                    {"Content-Type": "application/json", "X-Supermetry-Key": self.ingest_key, "User-Agent": "supermetry-python/" + __version__},
-                    body,
-                )
+                if self._transport is None:
+                    status, reply = _urllib_transport(url, headers, body, min(10.0, remaining))
+                else:
+                    status, reply = self._transport(url, headers, body)
             except Exception:
                 status = 0
+
+            if self._closed:
+                return  # A replacement client may already own the storage.
 
             def remove() -> None:
                 with self._lock:

@@ -864,10 +864,13 @@ for example in `/opt/supermetry`, open a root shell with `sudo -i` and go to tha
 folder first, for the backup and for the restore:
 
 ```sh
-docker compose exec supermetry /supermetry backup --out /data/backup.tar.gz
-docker compose cp supermetry:/data/backup.tar.gz "./backup-$(date +%Y%m%d-%H%M%S).tar.gz" &&
-  docker compose exec supermetry rm /data/backup.tar.gz
+archive="backup-$(date +%Y%m%d-%H%M%S)-$$.tar.gz" &&
+  docker compose exec supermetry /supermetry backup --out "/data/$archive" &&
+  docker compose cp "supermetry:/data/$archive" "./$archive" &&
+  docker compose exec supermetry rm "/data/$archive"
 ```
+
+If the copy fails, the new archive stays in the container at `/data/$archive`. Retry the copy with the same filename before removing it.
 
 The archive contains the PostgreSQL dump and a manifest, but not GeoIP databases,
 replay files or `SUPERMETRY_SECRET_KEY`. Save the settings file (`supermetry.env` or
@@ -1189,8 +1192,10 @@ replay turned on in each project's settings. Apply the server setting as describ
   those files, so restart soon.
   After a downgrade, a version up to 0.1.39 does not see the parts of recordings that wait for their
   upload; they are uploaded after the next update.
-- **Limits:** 15% of sessions sampled, 30-day retention and a 5 GB quota per site by
-  default (oldest deleted first). Any `SUPERMETRY_REPLAY_*` value set in the environment wins
+- **Limits:** 15% of sessions sampled, 30-day retention and a 5 GiB quota per site by
+  default. Hourly quota cleanup works from oldest to newest. It keeps recordings
+  active in the last 30 minutes, even across midnight. If these alone exceed the
+  quota, the server logs a warning and tries again next hour. Any `SUPERMETRY_REPLAY_*` value set in the environment wins
   over the dashboard; see `.env.example`.
 - **Backups:** `supermetry backup` leaves replay files out; back up the replay directory or
   bucket separately if you need them. After you restore an older backup, recordings made

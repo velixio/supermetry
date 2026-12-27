@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/appmonitors"
+	"supermetry/internal/sites"
 )
 
 const (
@@ -802,6 +803,7 @@ func TestMonitorRuleChangedDuringAnOutage(t *testing.T) {
 		"kind":        `jsonb_set(rule, '{trigger,monitor,on}', '["missed"]')`,
 		"monitor":     `jsonb_set(rule, '{trigger,monitor,slugs}', '["other"]')`,
 		"environment": `jsonb_set(rule, '{filters}', '{"environments":["staging"]}')`,
+		"release":     `jsonb_set(rule, '{filters}', '{"releases":["2.0"]}')`,
 	} {
 		// The rule looks at the events of a day, so it no longer sees the start of the second.
 		for _, outage := range []time.Duration{h, 26 * h} {
@@ -839,5 +841,73 @@ func TestLastFiredKeyAfterTheClockWasSetBack(t *testing.T) {
 	}
 	if key, _, err := store.LastFiredKey(ctx, p.alert.ID, "monitor:9:"); err != nil || key != "monitor:9:event10:error" {
 		t.Errorf("last key = %q, %v", key, err)
+	}
+}
+
+type monitorQueryRecorder struct{ query appmonitors.AlertQuery }
+
+func (r *monitorQueryRecorder) AlertEvents(_ context.Context, q appmonitors.AlertQuery) ([]appmonitors.AlertEvent, error) {
+	r.query = q
+	return nil, nil
+}
+
+func TestMonitorReleaseQuery(t *testing.T) {
+	src := &monitorQueryRecorder{}
+	e := RuleEvaluator{monitors: src, app: &fakeAppSource{}}
+	rule := monitorRule(&ruleFixture{}, "failed")
+	rule.Filters.Releases = []string{"2.0"}
+	if _, err := e.monitorCandidates(t.Context(), Alert{Rule: &rule}, sites.Site{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(src.query.Releases, rule.Filters.Releases) {
+		t.Fatalf("missing release filter in %+v", src.query)
+	}
+}
+
+func TestMonitorReleaseFilterAndRecovery(t *testing.T) {
+	f := newRuleFixture(t)
+	rule := monitorRule(f, "failed")
+	rule.Filters.Releases = []string{"2.0"}
+	f.newRule(t, "Nightly", rule)
+	store := appmonitors.NewStore(f.pool, func() time.Time { return f.now })
+	record := func(status, release string) {
+		t.Helper()
+		f.now = f.now.Add(time.Minute)
+		if err := store.Record(t.Context(), appmonitors.CheckIn{
+			SiteID: f.siteID, Slug: "nightly", Environment: "production", At: f.now,
+			ID: appmonitors.NewUUID(), Status: status, Release: release,
+			Config: &appmonitors.Config{ScheduleType: appmonitors.ScheduleInterval, Schedule: "1 hour", FailureThreshold: 1},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(want int) {
+		t.Helper()
+		if err := f.evaluator().WithMonitors(store).Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(f.deliverer.notifications); got != want {
+			t.Fatalf("deliveries = %d, want %d", got, want)
+		}
+	}
+	record("ok", "1.0")
+	record("error", "1.0")
+	run(0)
+	record("ok", "2.0")
+	record("error", "")
+	record("ok", "2.0")
+	run(0)
+	record("error", "2.0")
+	run(1)
+	record("ok", "3.0")
+	run(2)
+	if f.lastRule(t).Status != "resolved" {
+		t.Fatal("missing recovery on another release")
+	}
+	record("error", "2.0")
+	record("ok", "")
+	run(4)
+	if f.lastRule(t).Status != "resolved" {
+		t.Fatal("missing recovery in the same evaluation")
 	}
 }

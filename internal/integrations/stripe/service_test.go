@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
@@ -46,15 +47,15 @@ func (s *captureSink) Reserve() (Slot, bool) {
 	return &captureSlot{sink: s}, true
 }
 
-func (s *captureSlot) Commit(e writer.Event) bool {
+func (s *captureSlot) Store(_ context.Context, _ pgx.Tx, e writer.Event, _ time.Time) (bool, error) {
 	if s.done {
-		return false
+		return false, errors.New("reservation already used")
 	}
 	s.done = true
 	s.sink.mu.Lock()
 	s.sink.events = append(s.sink.events, e)
 	s.sink.mu.Unlock()
-	return true
+	return true, nil
 }
 
 func (s *captureSlot) Cancel() { s.done = true }
@@ -600,5 +601,168 @@ func TestRestrictedPaymentsAddNoTextAboutTheVisit(t *testing.T) {
 				t.Errorf("event keeps source %d, medium %d, campaign %d", got.Source, got.Medium, got.Campaign)
 			}
 		})
+	}
+}
+
+func TestWebhookDurableBeforeAcknowledgement(t *testing.T) {
+	f := newServiceFixture(t)
+	ctx := context.Background()
+	if err := db.EnsurePartitions(ctx, f.pool, f.now.AddDate(0, 0, -1), f.now.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := f.connect(t)
+	body := stripeEvent("evt_restart", "checkout.session.completed", f.now, map[string]any{
+		"id": "cs_restart", "object": "checkout.session", "payment_status": "paid", "amount_total": 1234, "currency": "eur",
+	})
+	for range 2 {
+		// Discard each writer without ever running or draining its queue.
+		w := writer.New(f.pool, session.NewMemory(4, nil), 1, time.Hour, time.Hour)
+		w.SetTrackingPolicy(privacy.Identified, f.registry)
+		f.svc.sink = WriterSink{Writer: w}
+		if code := f.deliver(t, endpoint, body); code != http.StatusOK {
+			t.Fatalf("delivery: %d", code)
+		}
+		var count int
+		if err := f.pool.QueryRow(ctx, `select count(*) from events where site_id=$1 and revenue_micros=12340000`, f.site.ID).Scan(&count); err != nil || count != 1 || f.status(t).RevenueEvents != 1 {
+			t.Fatalf("stored purchases = %d, err = %v", count, err)
+		}
+	}
+}
+
+func TestWebhookResendAfterDataPurge(t *testing.T) {
+	f, endpoint := newPaymentFixture(t)
+	created := f.now.Add(-time.Hour)
+	if _, err := f.pool.Exec(context.Background(), `
+		with purge as (
+			insert into data_purge_requests(site_id,from_day,to_day,country,status,requested_by,completed_at)
+			values ($1,$2,$2,'DE','done','user:1',now()) returning id
+		)
+		insert into data_purge_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts)
+		select id,77,88,$2,$3,$3 from purge`, f.site.ID, created.UTC().Truncate(24*time.Hour), created); err != nil {
+		t.Fatal(err)
+	}
+	f.checkDeletedPayment(t, endpoint, created)
+}
+
+func TestWebhookLatePaymentAfterProfileErasure(t *testing.T) {
+	f, endpoint := newPaymentFixture(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `
+		with tombstone as (
+			insert into profile_tombstones(site_id,external_hash,erased_at) values ($1,sha256('buyer'),now())
+		)
+		insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at)
+		values ($1,7,sha256('buyer'),'done','user:1',now()-interval '1 hour')`, f.site.ID); err != nil {
+		t.Fatal(err)
+	}
+	created := f.now.Add(-3 * 24 * time.Hour)
+	f.checkDeletedPayment(t, endpoint, created)
+
+	body := stripeEvent("evt_other", "checkout.session.completed", created, map[string]any{
+		"id": "cs_other", "object": "checkout.session", "payment_status": "paid", "amount_total": 2500, "currency": "eur",
+		"metadata": map[string]any{"supermetry_user_id": "other"},
+	})
+	before := writer.Written.Load()
+	if code := f.deliver(t, endpoint, body); code != http.StatusOK {
+		t.Fatalf("other payment: %d", code)
+	}
+	var count int
+	if err := f.pool.QueryRow(ctx, `select count(*) from events e join profiles p on p.id=e.profile_id
+		where e.site_id=$1 and e.revenue_micros=25000000 and p.external_id='other'`, f.site.ID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	status := f.status(t)
+	if count != 1 || writer.Written.Load() != before+1 || status.EventsReceived != 2 || status.RevenueEvents != 1 {
+		t.Fatalf("other payment: rows=%d written=%d received=%d revenue=%d", count, writer.Written.Load()-before, status.EventsReceived, status.RevenueEvents)
+	}
+}
+
+func TestWebhookLatePaymentDuringProjectErasure(t *testing.T) {
+	f, endpoint := newPaymentFixture(t)
+	if _, err := f.pool.Exec(context.Background(), `update sites set erasure_started_at=now() where id=$1`, f.site.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.checkDeletedPayment(t, endpoint, f.now.Add(-time.Hour))
+}
+
+func newPaymentFixture(t *testing.T) (*serviceFixture, string) {
+	t.Helper()
+	f := newServiceFixture(t)
+	f.now = time.Now().UTC().Truncate(time.Second)
+	if err := db.EnsurePartitions(context.Background(), f.pool, f.now.AddDate(0, 0, -3), f.now.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	w := writer.New(f.pool, session.NewMemory(4, nil), 1, time.Hour, time.Hour)
+	w.SetTrackingPolicy(privacy.Identified, f.registry)
+	f.svc.sink = WriterSink{Writer: w}
+	return f, f.connect(t)
+}
+
+func (f *serviceFixture) checkDeletedPayment(t *testing.T, endpoint string, created time.Time) {
+	t.Helper()
+	token := f.svc.tokens.Seal(Attribution{SiteID: f.site.ID, SessionID: 77, VisitorID: 88, Country: "DE", IssuedAt: created})
+	body := stripeEvent("evt_deleted", "checkout.session.completed", created, map[string]any{
+		"id": "cs_deleted", "object": "checkout.session", "payment_status": "paid", "amount_total": 1234, "currency": "eur",
+		"client_reference_id": token, "customer": "cus_deleted", "metadata": map[string]any{"supermetry_user_id": "buyer"},
+	})
+	before := writer.Written.Load()
+	for range 2 {
+		if code := f.deliver(t, endpoint, body); code != http.StatusOK {
+			t.Fatalf("covered payment: %d", code)
+		}
+	}
+	var receipts, rows int
+	if err := f.pool.QueryRow(context.Background(), `select
+		(select count(*) from stripe_webhook_events where site_id=$1 and event_id='evt_deleted'),
+		(select count(*) from events where site_id=$1) + (select count(*) from profiles where site_id=$1)
+		+ (select count(*) from site_last_event where site_id=$1) + (select count(*) from stripe_customers where site_id=$1)`,
+		f.site.ID).Scan(&receipts, &rows); err != nil {
+		t.Fatal(err)
+	}
+	status := f.status(t)
+	if receipts != 1 || rows != 0 || writer.Written.Load() != before || status.EventsReceived != 1 || status.RevenueEvents != 0 {
+		t.Fatalf("covered payment: receipts=%d rows=%d written=%d received=%d revenue=%d",
+			receipts, rows, writer.Written.Load()-before, status.EventsReceived, status.RevenueEvents)
+	}
+}
+
+func TestWebhookRetryAfterWriteFailure(t *testing.T) {
+	f := newServiceFixture(t)
+	ctx := context.Background()
+	if err := db.EnsurePartitions(ctx, f.pool, f.now.AddDate(0, 0, -1), f.now.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := f.connect(t)
+	body := stripeEvent("evt_retry", "checkout.session.completed", f.now, map[string]any{
+		"id": "cs_retry", "object": "checkout.session", "payment_status": "paid", "amount_total": 1234, "currency": "eur",
+	})
+	w := writer.New(f.pool, session.NewMemory(4, nil), 1, time.Hour, time.Hour)
+	f.svc.sink = WriterSink{Writer: w}
+	// The writer has not yet received the site's currency configuration.
+	w.SetTrackingPolicy(privacy.Identified, registry{})
+	if code := f.deliver(t, endpoint, body); code < 500 || f.status(t).EventsReceived != 0 {
+		t.Fatalf("failed write: %d", code)
+	}
+	w.SetTrackingPolicy(privacy.Identified, f.registry)
+	if code := f.deliver(t, endpoint, body); code != http.StatusOK || f.status(t).RevenueEvents != 1 {
+		t.Fatalf("retry: %d", code)
+	}
+}
+
+func TestWebhookReplayAfterReceiptExpires(t *testing.T) {
+	f := newServiceFixture(t)
+	endpoint := f.connect(t)
+	body := stripeEvent("evt_replay", "checkout.session.completed", f.now, map[string]any{
+		"id": "cs_replay", "object": "checkout.session", "payment_status": "paid", "amount_total": 1234, "currency": "eur",
+	})
+	if code := f.deliver(t, endpoint, body); code != http.StatusOK {
+		t.Fatalf("delivery: %d", code)
+	}
+	f.now = f.now.Add(EventRetention + time.Hour)
+	if err := f.svc.Retention(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code := f.deliver(t, endpoint, body); code != http.StatusBadRequest || len(f.sink.events) != 1 || f.status(t).RevenueEvents != 1 {
+		t.Fatalf("expired replay: %d, events=%d", code, len(f.sink.events))
 	}
 }

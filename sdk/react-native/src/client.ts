@@ -149,6 +149,8 @@ class Client implements SupermetryClient {
   private profileTouched = false;
   private optOutTouched = false;
   private currentUrl: string | undefined;
+  private queueWrite = Promise.resolve();
+  private writePending = false;
   private flushing: Promise<void> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -230,7 +232,7 @@ class Client implements SupermetryClient {
     this.optedOut = true;
     this.queue = [];
     await this.write(this.keys.optOut, "1");
-    await this.write(this.keys.queue, undefined);
+    await this.persistQueue();
   }
 
   async optIn(): Promise<void> {
@@ -294,6 +296,7 @@ class Client implements SupermetryClient {
       this.queue.push({ event, attempts: 0, early: !this.loaded && !this.profileTouched });
       const max = this.options.maxQueueSize ?? 500;
       if (this.queue.length > max) this.queue.splice(0, this.queue.length - max);
+      if (this.loaded) void this.persistQueue();
       this.scheduleFlush();
     } catch (error) {
       this.report(error);
@@ -310,6 +313,7 @@ class Client implements SupermetryClient {
 
   private async load(): Promise<void> {
     const storage = this.options.storage;
+    let captured = false;
     try {
       if (!storage) return;
       const [profile, optOut, queued] = await Promise.all([
@@ -319,7 +323,8 @@ class Client implements SupermetryClient {
       ]);
       if (!this.profileTouched && profile && validProfileId(profile)) this.currentProfile = profile;
       if (!this.optOutTouched) this.optedOut = optOut === "1";
-      if (queued && !this.optedOut) {
+      captured = this.queue.length > 0;
+      if (queued && !this.optedOut && !this.options.disabled) {
         try {
           const restored = (JSON.parse(queued) as EventPayload[])
             .filter((event) => event && typeof event.id === "string" && typeof event.ts === "number")
@@ -328,7 +333,6 @@ class Client implements SupermetryClient {
         } catch {
           // Corrupt queue: ignore.
         }
-        await storage.removeItem(this.keys.queue);
       }
     } catch (error) {
       this.report(error);
@@ -339,31 +343,30 @@ class Client implements SupermetryClient {
         if (item.early && this.currentProfile && !item.event.profile_id) item.event.profile_id = this.currentProfile;
         item.early = false;
       }
+      if (captured && !this.optedOut) void this.persistQueue();
+      if (this.queue.length && !this.flushing) this.scheduleFlush();
     }
   }
 
   private async drain(): Promise<void> {
     await this.ready;
-    while (this.queue.length > 0 && !this.optedOut) {
+    while (this.queue.length > 0 && !this.optedOut && !this.destroyed) {
       const item = this.queue[0]!;
-      if (Date.now() - item.event.ts > MAX_AGE_MS) {
-        this.queue.shift();
-        continue;
+      if (Date.now() - item.event.ts <= MAX_AGE_MS) {
+        const outcome = await this.send(item.event);
+        if (this.destroyed) return;
+        if (this.queue[0] !== item) continue; // queue was cleared (opt-out) meanwhile
+        if (!outcome.done) {
+          item.attempts++;
+          if (item.attempts < (this.options.maxAttempts ?? 10)) {
+            this.scheduleRetry(item.attempts, outcome.retryAfter);
+            return;
+          }
+          this.report(outcome.error ?? new Error("Supermetry event dropped after retries"));
+        }
       }
-      const outcome = await this.send(item.event);
-      if (this.queue[0] !== item) continue; // queue was cleared (opt-out) meanwhile
-      if (outcome.done) {
-        this.queue.shift();
-        continue;
-      }
-      item.attempts++;
-      if (item.attempts >= (this.options.maxAttempts ?? 10)) {
-        this.queue.shift();
-        this.report(outcome.error ?? new Error("Supermetry event dropped after retries"));
-        continue;
-      }
-      this.scheduleRetry(item.attempts, outcome.retryAfter);
-      return;
+      this.queue.shift();
+      await this.persistQueue();
     }
   }
 
@@ -403,16 +406,20 @@ class Client implements SupermetryClient {
   }
 
   private onAppState(state: AppStateStatus): void {
-    if (state === "background" || state === "inactive") {
-      void this.flush().then(() => this.persistQueue());
-    } else if (state === "active" && this.queue.length > 0) {
-      void this.flush().then(() => this.persistQueue());
+    if (state === "background" || state === "inactive" || (state === "active" && this.queue.length > 0)) {
+      void this.flush();
     }
   }
 
-  private async persistQueue(): Promise<void> {
-    if (!this.options.storage || this.optedOut) return;
-    await this.write(this.keys.queue, this.queue.length > 0 ? JSON.stringify(this.queue.map((item) => item.event)) : undefined);
+  private persistQueue(): Promise<void> {
+    if (!this.options.storage || this.writePending) return this.queueWrite;
+    this.writePending = true;
+    this.queueWrite = this.queueWrite.then(() => {
+      this.writePending = false;
+      const value = this.queue.length ? JSON.stringify(this.queue.map((item) => item.event)) : undefined;
+      return this.write(this.keys.queue, value);
+    });
+    return this.queueWrite;
   }
 
   private persist(key: string, value: string | undefined): void {

@@ -234,3 +234,20 @@ func TestStoredDatesBeyondJSONAreLimited(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestSweepCorrectsStoredSteppedDay(t *testing.T) {
+	f := newFixture(t)
+	f.now = ts("2027-01-01T09:00:00Z")
+	f.mustCheckin(t, "2027-01-01T09:00:00Z", id1, StatusOK, crontabCfg("0 9 */2 * *", "UTC", 1))
+	f.wantNext(t, "2027-01-03T09:00:00Z")
+	if _, err := f.pool.Exec(t.Context(), "update app_monitors set next_expected_at=$1 where site_id=7", ts("2027-01-02T09:00:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	if missed, _ := f.sweep(t, "2027-01-02T09:02:00Z"); missed != 0 || len(f.events(t)) != 0 {
+		t.Fatal("reported a miss for an old, unscheduled slot")
+	}
+	f.wantNext(t, "2027-01-03T09:00:00Z")
+	if missed, _ := f.sweep(t, "2027-01-03T09:02:00Z"); missed != 1 {
+		t.Fatalf("missed = %d, want 1", missed)
+	}
+}

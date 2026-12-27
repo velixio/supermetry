@@ -37,6 +37,28 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The System and System update pages now tell you when they cannot compare your build with the latest release.
 - If the setup check fails, you can retry with the same link.
 - New Docker installs with nginx or Caddy on the host now count visitors from different networks separately and use their own addresses for country lookup. Existing installs can follow the [reverse proxy guide](deploy/README.md#reverse-proxy).
+- Cron monitors honor steps such as `*/2` in day fields and skip incorrect due dates saved before the update.
+- Cron monitor rules respect release filters and still send recovery notices when the release changes.
+- The first metric alert after maintenance shows the current severity and threshold.
+- Full-day maintenance windows now last the full 24 hours when clocks move forward.
+
+- The Projects page counts each website visitor once per local day, even before the day ends.
+- The Docker backup instructions stop if the backup fails, so an old archive cannot pass for a new one.
+- The Helm chart and upgrade example now use Supermetry 0.2.2.
+- React Native now retries offline events automatically on launch and keeps them saved until delivery or permanent rejection.
+- The TypeScript kit preserves saved crashes during startup and retries failed background uploads during shutdown.
+- Python and TypeScript now count sessions started after consent and ignore invalid numeric tags without losing reports.
+- Python, TypeScript and Ruby now respect the time you give them to finish sending reports.
+- Recordings that continue past midnight now stay intact when the project exceeds its storage quota.
+- If cleanup stops after detaching an expired database partition, a later run can finish removing it.
+- Stripe retries no longer restore payments covered by a data purge, profile erasure or project deletion.
+- Stripe saves payments before confirming delivery, so a restart cannot lose an acknowledged payment. Revenue events older than 30 days are rejected to prevent double counting.
+- MCP returns up to 366 days of daily data and flags query results that leave out rows.
+- Search Console now honours backfill requests made during a sync.
+- Daily limits on distinct values now hold even when two projects are two calendar dates apart.
+- Data health shows the average number of events accepted per second over the last minute. It returns to zero after a minute without traffic.
+- Data health and `/metrics` now show queued events during retries and how late day closes are. Metrics also show how long the last successful event write and day close took.
+
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)

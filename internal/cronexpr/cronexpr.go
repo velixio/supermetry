@@ -126,16 +126,10 @@ func has(set uint64, v int) bool { return set&(1<<uint(v)) != 0 }
 
 func (s Schedule) dayMatches(t time.Time) bool {
 	domOK, dowOK := has(s.dom, t.Day()), has(s.dow, int(t.Weekday()))
-	switch {
-	case s.domStar && s.dowStar:
-		return true
-	case s.domStar:
-		return dowOK
-	case s.dowStar:
-		return domOK
-	default: // both restricted: classic cron ORs them
-		return domOK || dowOK
+	if s.domStar || s.dowStar {
+		return domOK && dowOK
 	}
+	return domOK || dowOK
 }
 
 // Next returns the first matching minute strictly after the given time, in loc

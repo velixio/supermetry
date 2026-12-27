@@ -110,6 +110,10 @@ A site's script (`/js/<site>.js` by default) uses the neutral paths when loaded 
 
 Neutral paths do not help when a filter list blocks the Supermetry host itself. A first-party proxy on your own domain, or server-side events, avoids that: see [Ad blockers](ad-blockers.md).
 
+### Visitors on the Projects page
+
+On **Projects**, each website visitor counts once per day in the project’s time zone, including today. The 7-day and 30-day totals add up the daily counts. In the 24-hour view, the chart counts a visitor in the hour of their first visit each day within the window. The preceding 24 hours are counted separately.
+
 ### Refused hosts
 
 A project counts only events from its allowed domains. When the server refuses events from another host, **Settings, Installation** and the page after creating a project show its name for 24 hours after the last refused event, with a button to allow it. Only people who may change the project see this.
@@ -170,6 +174,18 @@ Defaults suit most installs. Durations use Go syntax (`500ms`, `2s`, `1m`) and m
 | `SUPERMETRY_INGEST_RATE_GLOBAL` | Events per second accepted by this process. Burst is twice the rate. If the three values are not ordered ip <= site <= global, the larger ones are clamped and a warning is logged. | `10000` | `20000` |
 
 On Linux, Supermetry reads how much memory its container, service or machine has and collects garbage more often as use nears three quarters of it. To choose the soft limit yourself, set `GOMEMLIMIT`, for example `GOMEMLIMIT=700MiB`, or `GOMEMLIMIT=off` for none. It must be in the environment when the process starts: the `.env` of the Docker Compose setup and the env file of the systemd service both work, but an env file that Supermetry loads itself is read too late. If PostgreSQL runs on the same machine, choose a lower limit. When Supermetry chooses the limit, it writes it to the server log at start.
+
+### Reading Data health
+
+Each server reports its own figures, even when several servers share PostgreSQL.
+
+- **Events per second** counts events accepted in the last minute and divides by 60, even in the first minute after startup. On `/metrics`, `supermetry_ingest_accepted_total` keeps counting from startup.
+- **Queue depth** counts event slots in use, including reservations, writes in progress and events waiting for retry. A retry keeps its slot.
+- **Day-close lag** counts seconds since the oldest outstanding close was due. A day is due 45 minutes after the next day begins in the project's time zone. Lag grows while a close waits for retry and returns to zero when the server catches up.
+
+On `/metrics`, `supermetry_copy_seconds` and `supermetry_close_duration_seconds` give the durations of the last successful event batch write and project day close. Both start at zero.
+
+Daily limits on distinct values such as browser versions apply separately to each project and follow its local calendar, even when projects are two dates apart.
 
 ## App Monitoring intake
 

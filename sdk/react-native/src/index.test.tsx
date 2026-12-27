@@ -347,3 +347,80 @@ describe("live HTTP", () => {
     sm.destroy();
   });
 });
+
+test("restored events retry automatically and survive a second restart until acknowledged", async () => {
+  const event = { v: 1, id: "a".repeat(32), ts: Date.now(), name: "offline", site: base.site, url: base.appUrl };
+  const key = "supermetry:queue";
+  const storage = memoryStorage({ [key]: JSON.stringify([event]) });
+  const offline = fakeFetch([503]);
+  const first = createSupermetry({ ...base, storage, fetch: offline.fn, retryDelay: 60000 });
+  await first.ready;
+  await tick();
+  first.destroy();
+  expect(offline.calls.map((c) => c.body)).toEqual([event]);
+  expect(JSON.parse(storage.data.get(key)!)).toEqual([event]);
+  const online = fakeFetch();
+  const second = createSupermetry({ ...base, storage, fetch: online.fn });
+  await second.ready;
+  await tick();
+  second.destroy();
+  expect(online.calls.map((c) => c.body)).toEqual([event]);
+  expect(storage.data.has(key)).toBe(false);
+});
+
+test("backgrounding saves the queue before a pending upload finishes", async () => {
+  const storage = memoryStorage();
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => (finish = resolve));
+  const client = createSupermetry({ ...base, storage, fetch: (() => pending) as unknown as typeof fetch });
+  client.track("pending");
+  emitAppState("background");
+  await tick();
+  const saved = storage.data.get("supermetry:queue");
+  finish(new Response(null, { status: 202 }));
+  await client.flush();
+  client.destroy();
+  expect(JSON.parse(saved ?? "[]")).toMatchObject([{ name: "pending" }]);
+  expect(storage.data.has("supermetry:queue")).toBe(false);
+});
+
+test("disabled launches leave restored events untouched", async () => {
+  const key = "supermetry:queue";
+  const saved = JSON.stringify([{ id: "a".repeat(32), ts: Date.now() }]);
+  const storage = memoryStorage({ [key]: saved });
+  const { fn, calls } = fakeFetch();
+  const client = createSupermetry({ ...base, storage, fetch: fn, disabled: true });
+  await client.flush();
+  client.destroy();
+  expect(calls).toHaveLength(0);
+  expect(storage.data.get(key)).toBe(saved);
+});
+
+test("an upload completing after destroy cannot erase a newer queue", async () => {
+  const storage = memoryStorage();
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => (finish = resolve));
+  const client = createSupermetry({ ...base, storage, fetch: (() => pending) as unknown as typeof fetch });
+  client.track("pending");
+  const sending = client.flush();
+  await tick();
+  client.destroy();
+  storage.data.set("supermetry:queue", "newer");
+  finish(new Response(null, { status: 202 }));
+  await sending;
+  expect(storage.data.get("supermetry:queue")).toBe("newer");
+});
+
+test("early capture and destroy preserve both the restored and new events", async () => {
+  const key = "supermetry:queue";
+  const saved = { id: "a".repeat(32), ts: Date.now(), name: "restored" };
+  const storage = memoryStorage({ [key]: JSON.stringify([saved]) });
+  const { fn, calls } = fakeFetch();
+  const client = createSupermetry({ ...base, storage, fetch: fn });
+  client.track("early");
+  client.destroy();
+  await client.ready;
+  await tick();
+  expect(calls).toHaveLength(0);
+  expect(JSON.parse(storage.data.get(key)!)).toMatchObject([saved, { name: "early" }]);
+});

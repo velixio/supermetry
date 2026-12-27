@@ -109,8 +109,8 @@ func storeUndeleted[T any](ctx, work context.Context, once dbretry.Once, lockWai
 			// Before any other lock: a transaction that waits here must not hold one
 			// that the transaction in front of it, or the job that closes days, needs.
 			if alone {
-				if err := lockWithin(ctx, tx, lockWait, `select pg_advisory_xact_lock($1)`, lateRowsLockID); err != nil {
-					return fmt.Errorf("lock late rows: %w", err)
+				if err := lockLateRows(ctx, tx, lockWait); err != nil {
+					return err
 				}
 			}
 			if len(deleted) > 0 {
@@ -193,6 +193,13 @@ func ownVisits(rows []deletedRow, sharedBy func([]deletedRow) map[int]bool) []de
 		}
 	}
 	return own
+}
+
+func lockLateRows(ctx context.Context, tx pgx.Tx, wait time.Duration) error {
+	if err := lockWithin(ctx, tx, wait, `select pg_advisory_xact_lock($1)`, lateRowsLockID); err != nil {
+		return fmt.Errorf("lock late rows: %w", err)
+	}
+	return nil
 }
 
 // lockDayClose keeps a day from being closed until the transaction ends. Take it

@@ -26,13 +26,21 @@ var conditionsOfEvents = map[string]bool{"exploreBaseSQL": true, "profileTimelin
 
 // Queries that cannot name a class.
 var allowed = map[string]string{
-	"internal/imports/days.go ChosenDaysSQL":           "its callers pass the class of both tables",
-	"internal/query/raw_range.go rawSamplesSQL":        "finds the class of a visit, within one month",
-	"internal/query/retention.go appRetentionSQL":      "its caller puts the class into where",
-	"internal/query/retention.go buildRetentionSQLFor": "two queries share one where with the class",
-	"internal/deletedvisits/rows.go DeleteRows":        "a deletion must reach all classes, within a few days",
-	"internal/deletedvisits/rows.go Shared":            "a deletion must reach all classes, within a few days",
-	"internal/writer/writer.go storedEvent":            "looks for one row that was just written, with its class",
+	"internal/imports/days.go ChosenDaysSQL":                  "its callers pass the class of both tables",
+	"internal/query/raw_range.go rawSamplesSQL":               "finds the class of a visit, within one month",
+	"internal/query/retention.go appRetentionSQL":             "its caller puts the class into where",
+	"internal/query/retention.go buildRetentionSQLFor":        "two queries share one where with the class",
+	"internal/deletedvisits/rows.go DeleteRows":               "a deletion must reach all classes, within a few days",
+	"internal/deletedvisits/rows.go Shared":                   "a deletion must reach all classes, within a few days",
+	"internal/writer/writer.go storedEvent":                   "looks for one row that was just written, with its class",
+	"internal/platform/sitesvc/overview.go loadHourlyFigures": "reads projects of several classes, within a few days",
+	"internal/platform/sitesvc/overview.go loadDailyFigures":  "reads projects of several classes, within the days shown",
+	"internal/query/raw_range.go rawSamplesSQL":               "finds the class of a visit, within one month",
+	"internal/query/retention.go appRetentionSQL":             "its caller puts the class into where",
+	"internal/query/retention.go buildRetentionSQLFor":        "two queries share one where with the class",
+	"internal/deletedvisits/rows.go DeleteRows":               "a deletion must reach all classes, within a few days",
+	"internal/deletedvisits/rows.go Shared":                   "a deletion must reach all classes, within a few days",
+	"internal/writer/writer.go storedEvent":                   "looks for one row that was just written, with its class",
 }
 
 var (

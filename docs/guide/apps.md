@@ -521,6 +521,8 @@ Metric and monitor rules open an **incident** when the condition starts and reso
 
 Environment, release, platform, level and issue kind (and, for issue and event triggers, tags and owner). A filter with no values matches everything.
 
+For cron monitors, a release filter checks the check-in that starts the outage. A missed run has no release, so it cannot match a specific release. If the rule reported the outage and recovery notices are enabled, it still reports recovery even if the release changes or is missing.
+
 ### Actions
 
 - **Send to channels** and **Call a webhook** deliver the notice to the chosen channels.
@@ -542,7 +544,9 @@ Titles come from your app's events. Webhook bodies carry them unchanged, so esca
 
 ### Silences and maintenance windows
 
-Settings, Silences mutes rules, one rule or all of them, for a one-off period or on a weekly schedule in a time zone (for example Sundays 02:00 for two hours, Europe/Berlin; the window keeps its length across a clock change). A muted notice is recorded in the delivery history as **Suppressed** and is never sent later. An incident still open when a silence ends is announced once; one that opens and resolves inside a silence sends nothing.
+In Settings, Silences, mute one rule or all rules for a one-off period or on a weekly schedule in a time zone. A weekly window lasts the specified number of elapsed minutes. For example, in `Europe/Berlin`, a 1,440-minute window starting Saturday at 23:30 before the spring clock change ends Monday at 00:30.
+
+Muted notices appear in delivery history as **Suppressed**. A metric incident that still crosses a firing threshold when the silence ends is announced at its current severity and threshold. An incident that opens and resolves during the silence sends nothing. Muted cron failures are never sent later.
 
 ### Alert history
 
@@ -574,6 +578,8 @@ sentry_sdk.init(dsn="https://<key>@<your-host>/<project>")
 def nightly_export():
     ...
 ```
+
+In a crontab, either day of the month or day of the week can match when neither field starts with `*`. If either starts with `*`, both must match, including any steps. For example, `0 9 */2 * *` runs at 09:00 on odd days of the month. With `0 9 */2 * mon`, it runs only on Mondays that fall on odd dates.
 
 A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status and next expected check-in. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. When the database could not be used for a while, received check-ins are stored first, for up to two minutes, and only then missed ones are reported. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
 

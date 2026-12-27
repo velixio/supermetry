@@ -816,7 +816,7 @@ func dataHealthHandler(progressProvider RollupBackfillProgressFunc, failedProfil
 			ClockSkewClamps:       int64(snapshot["ingest_clock_skew_total"]),
 			Duplicates:            int64(snapshot["ingest_duplicates_total"]),
 			Drops503:              int64(snapshot["ingest_dropped_total"]),
-			IngestRate:            snapshot["ingest_accepted_total"],
+			IngestRate:            health.IngestAccepted.Rate(),
 			LateDrops:             int64(snapshot["ingest_late_dropped_total"]),
 			QueueDepth:            int64(snapshot["writer_queue_depth"]),
 			FailedProfileErasures: failedErasures[0],
