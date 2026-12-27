@@ -69,3 +69,27 @@ func TestAnyExtension(t *testing.T) {
 		})
 	}
 }
+
+func TestEmptyProjectSettings(t *testing.T) {
+	raw := []byte("{}")
+	if n := testing.AllocsPerRun(100, func() {
+		tracker, err := ParseTrackerSettings(raw)
+		if err != nil || tracker != (TrackerSettingsInput{}) {
+			t.Fatal("empty tracker settings changed")
+		}
+		replay, err := ParseReplaySiteInput(raw)
+		if err != nil || replay.Enabled || replay.SampleRate != nil || replay.Mask != nil {
+			t.Fatal("empty replay settings changed")
+		}
+	}); n != 0 {
+		t.Fatalf("empty settings allocated %v times per project", n)
+	}
+	for _, invalid := range []string{"{}{}", "{}x", "\u00a0{}"} {
+		if _, err := ParseTrackerSettings([]byte(invalid)); err == nil {
+			t.Fatal("accepted invalid tracker settings")
+		}
+		if _, err := ParseReplaySiteInput([]byte(invalid)); err == nil {
+			t.Fatal("accepted invalid replay settings")
+		}
+	}
+}

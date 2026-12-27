@@ -765,9 +765,20 @@ func retentionClass(days int) (db.RetentionClass, bool) {
 }
 
 func coreSite(row store.Site) (coresites.Site, error) {
-	location, err := time.LoadLocation(row.Timezone)
-	if err != nil {
-		return coresites.Site{}, fmt.Errorf("load timezone for site %d: %w", row.ID, err)
+	return coreSiteWithZones(row, nil)
+}
+
+func coreSiteWithZones(row store.Site, zones map[string]*time.Location) (coresites.Site, error) {
+	location := zones[row.Timezone]
+	if location == nil {
+		var err error
+		location, err = time.LoadLocation(row.Timezone)
+		if err != nil {
+			return coresites.Site{}, fmt.Errorf("load timezone for site %d: %w", row.ID, err)
+		}
+		if zones != nil {
+			zones[row.Timezone] = location
+		}
 	}
 	retention, ok := retentionClass(int(row.RetentionClass))
 	if !ok {
