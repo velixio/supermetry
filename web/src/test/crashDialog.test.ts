@@ -72,6 +72,15 @@ it('treats SDK options as text and submits only feedback to the script host', as
   comments.value = '崩'.repeat(2000)
   comments.dispatchEvent(new Event('input'))
   expect(comments.value).toBe('崩'.repeat(1666))
+  // Text added at the start of a full comment is refused, the end stays.
+  comments.setRangeText('新', 0, 0, 'end')
+  comments.dispatchEvent(new Event('input'))
+  expect(comments.value).toBe('崩'.repeat(1666))
+  expect(comments.selectionEnd).toBe(0)
+  comments.setRangeText('ab新', 0, 0, 'end')
+  comments.dispatchEvent(new Event('input'))
+  expect(comments.value).toBe('ab' + '崩'.repeat(1666))
+  expect(comments.selectionEnd).toBe(2)
   comments.value = 'Crash & burn'
   comments.dispatchEvent(new Event('input'))
   submit.click()

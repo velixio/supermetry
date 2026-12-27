@@ -55,9 +55,18 @@
     comments.rows = 4
     comments.required = true
     // The server keeps 5000 bytes, and most scripts need more than one byte for a letter.
+    // What was just inserted ends at the caret: shorten that and keep the text behind it.
+    comments.maxLength = 5000
     const limit = () => {
-      const bytes = new TextEncoder().encode(comments.value)
-      if (bytes.length > 5000) comments.value = new TextDecoder().decode(bytes.slice(0, 5000)).replace(/\uFFFD+$/, '')
+      const caret = comments.selectionEnd
+      const bytes = value => new TextEncoder().encode(value)
+      const after = comments.value.slice(caret)
+      const before = bytes(comments.value.slice(0, caret))
+      const room = Math.max(0, 5000 - bytes(after).length)
+      if (before.length <= room) return
+      const kept = new TextDecoder().decode(before.slice(0, room)).replace(/\uFFFD+$/, '')
+      comments.value = kept + after
+      comments.setSelectionRange(kept.length, kept.length)
     }
     const error = add(form, 'div')
     error.setAttribute('role', 'alert')
