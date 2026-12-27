@@ -272,6 +272,7 @@ func NewRouter(deps Deps) http.Handler {
 		mux.Handle("PUT /api/replay/css/{hash}", deps.ReplayCSS)
 		mux.Handle("OPTIONS /api/replay/css/{hash}", deps.ReplayCSS)
 	}
+	var rootScripts http.Handler
 	if deps.Config.TrackerPath != "" {
 		mux.Handle("GET "+deps.Config.TrackerPath, tracker.Handler())
 		mux.Handle("GET "+tracker.FullPath(deps.Config.TrackerPath), tracker.FullHandler())
@@ -282,16 +283,30 @@ func NewRouter(deps Deps) http.Handler {
 			} else {
 				tracker.SetNeutralBase("")
 			}
-			tracker.SetScriptDir(path.Dir(deps.Config.TrackerPath))
-			mux.Handle("GET "+path.Dir(deps.Config.TrackerPath)+"/", tracker.SiteHandlerWithPolicy(deps.Sites, deps.Config.Replay, deps.Config.Tracking.Mode))
+			dir := path.Dir(deps.Config.TrackerPath)
+			tracker.SetScriptDir(dir)
+			scripts := tracker.SiteHandlerWithPolicy(deps.Sites, deps.Config.Replay, deps.Config.Tracking.Mode)
+			if dir == "/" {
+				rootScripts = scripts
+			} else {
+				mux.Handle("GET "+dir+"/", scripts)
+			}
 		}
 	}
 	mux.Handle("GET /replay.js", neutral.recorder)
 	mux.HandleFunc("GET /api/public/openapi.json", serveOpenAPI)
-	if deps.UI != nil {
+	if deps.UI != nil || rootScripts != nil {
 		// Least specific pattern: API, intake, tracker and ops routes above take precedence.
 		mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				http.NotFound(w, r)
+				return
+			}
+			if rootScripts != nil && tracker.IsRootSitePath(r.URL.Path) {
+				rootScripts.ServeHTTP(w, r)
+				return
+			}
+			if deps.UI == nil {
 				http.NotFound(w, r)
 				return
 			}

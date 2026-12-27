@@ -10169,6 +10169,9 @@ type ServerInterface interface {
 	// GetSearchConsoleTop Top queries or pages from imported Search Console data
 	// (GET /api/private/sites/{site}/search-console/top)
 	GetSearchConsoleTop(w http.ResponseWriter, r *http.Request, site int32, params GetSearchConsoleTopParams)
+	// GetSiteSnippet Get the project installation snippet and configured tracking paths
+	// (GET /api/private/sites/{site}/snippet)
+	GetSiteSnippet(w http.ResponseWriter, r *http.Request, site int32)
 
 	// (GET /api/private/sites/{site}/tracking-pixels)
 	ListManagedTrackingPixels(w http.ResponseWriter, r *http.Request, site int32)
@@ -19725,6 +19728,32 @@ func (siw *ServerInterfaceWrapper) GetSearchConsoleTop(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetSiteSnippet operation middleware
+func (siw *ServerInterfaceWrapper) GetSiteSnippet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "site" -------------
+	var site int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "site", r.PathValue("site"), &site, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSiteSnippet(w, r, site)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListManagedTrackingPixels operation middleware
 func (siw *ServerInterfaceWrapper) ListManagedTrackingPixels(w http.ResponseWriter, r *http.Request) {
 
@@ -23035,6 +23064,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/overview", wrapper.GetSitesOverview)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/sites/{site_id}", wrapper.DeletePrivateSite)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/sites/{site_id}/restore", wrapper.RestoreSite)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site}/snippet", wrapper.GetSiteSnippet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/sites/{site}/demo/heartbeat", wrapper.HeartbeatDemoProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/me/email", wrapper.StartCurrentUserEmailChange)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/auth/email-change/confirm", wrapper.ConfirmCurrentUserEmailChangeLink)

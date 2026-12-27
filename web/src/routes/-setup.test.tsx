@@ -62,7 +62,8 @@ describe('setup route', () => {
   it('fails closed when setup availability cannot be checked', async () => {
     const fetch = setupFetch({ status: 503 })
 
-    await expect(setupRouteDestination('setup-token', fetch)).resolves.toBe('invalid')
+    await expect(setupRouteDestination('setup-token', fetch)).resolves.toBe('unavailable')
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it.each([

@@ -201,6 +201,16 @@ describe("init", () => {
     expect(calls).toEqual([["Late", undefined, undefined]]);
   });
 
+  for (const option of ["manual", "consent", "forms", "outbound", "downloads"] as const) {
+    test(`selects the full build only when ${option} is enabled`, () => {
+      for (const enabled of [true, false]) {
+        const { script } = installBrowser();
+        init({ site: "site-id", host: "", [option]: enabled });
+        expect(script.src).toBe(enabled ? "/js/script.full.js" : "/js/script.js");
+      }
+    });
+  }
+
   test("derives script and endpoint from host", () => {
     const { script } = installBrowser();
 

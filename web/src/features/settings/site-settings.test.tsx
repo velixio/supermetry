@@ -141,10 +141,12 @@ describe('site settings', () => {
 
   it('holds the snippet space while it loads and offers a retry when it fails', () => {
     const { rerender } = render(<InstallGuide publicId="site-public" snippetLoading />)
+    expect(screen.queryByLabelText('HTML snippet')).toBeNull()
     expect(screen.getByRole('status', { name: 'Loading your snippet…' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Copy tracking snippet' })).not.toBeInTheDocument()
     const onRetry = vi.fn()
     rerender(<InstallGuide publicId="site-public" snippetFailed onRetrySnippet={onRetry} />)
+    expect(screen.queryByLabelText('AI install prompt')).toBeNull()
     expect(screen.getByText('Your tracking snippet could not be loaded.')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(onRetry).toHaveBeenCalled()

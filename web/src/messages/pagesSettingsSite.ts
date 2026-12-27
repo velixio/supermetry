@@ -7,7 +7,7 @@ export const pagesSettingsSite = {
     title: 'Project settings',
     name: 'Name',
     slug: 'URL name',
-    slugTip: "Used in this project's address. Lowercase letters, digits and single hyphens. Older links by project id keep working.",
+    slugTip: "Used in this project's address. Lowercase letters, digits and single hyphens. If this name matches another project’s ID, links with that ID open this project.",
     hosts: 'Allowed hosts',
     hostsTip: 'Separate multiple hosts with commas.',
     save: 'Save changes',

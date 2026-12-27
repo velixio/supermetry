@@ -1245,3 +1245,9 @@ func TestSiteSlugIsDerivedFromTheHostAndEditable(t *testing.T) {
 		t.Fatalf("rename kept slug = %q, %v", renamed.Slug, err)
 	}
 }
+
+func TestRootSnippet(t *testing.T) {
+	if got := Snippet("https://stats.example/", "/tracker.js", "/a/e", "abc123def456", false); got != `<script defer src="https://stats.example/abc123def456.js"></script>` {
+		t.Fatal(got)
+	}
+}

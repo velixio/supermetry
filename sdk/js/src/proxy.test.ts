@@ -208,3 +208,21 @@ describe("createProxyHandler", () => {
     expect(response.status).toBe(502);
   });
 });
+
+test("maps first-party SDK routes to configured tracking paths", async () => {
+  const { sent, fetch } = upstream(() => new Response(null, { status: 200 }));
+  const handler = createProxyHandler({ host: "https://stats.example", trackerPath: "/a/t.js", eventPath: "/collect", fetch });
+  for (const path of ["/js/script.js?full=1", "/js/script.full.js", "/js/abc123def456.js"]) {
+    await handler(new Request("https://shop.example" + path));
+  }
+  await handler(new Request("https://shop.example/api/public/v1/events", { method: "POST", body: "{}" }));
+  expect(sent.map(item => item.url)).toEqual(["https://stats.example/a/t.js?full=1", "https://stats.example/a/t.full.js", "https://stats.example/a/abc123def456.js", "https://stats.example/collect"]);
+});
+
+test("a root tracker only forwards SDK and project scripts", async () => {
+  const { sent, fetch } = upstream(() => new Response(null, { status: 200 }));
+  const handler = createProxyHandler({ host: "https://stats.example", trackerPath: "/tracker.js", fetch });
+  await handler(new Request("https://shop.example/js/abc123def456.js?m=v"));
+  expect((await handler(new Request("https://shop.example/js/app.js"))).status).toBe(404);
+  expect(sent.map(item => item.url)).toEqual(["https://stats.example/abc123def456.js?m=v"]);
+});

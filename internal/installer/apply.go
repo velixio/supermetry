@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"supermetry/internal/config"
 	"supermetry/internal/updatehelper"
 )
 
@@ -191,7 +192,12 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		}
 		opts.Listen = listen
 	}
-	settings, err := planSettings(plan, installed)
+	settingsPlan := plan
+	settingsPlan.Options.Listen = opts.Listen
+	if sys.GOOS != "linux" {
+		settingsPlan.Options.Proxy = "none"
+	}
+	settings, err := planSettings(settingsPlan, installed)
 	if err != nil {
 		return err
 	}
@@ -201,6 +207,7 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 	if err := checkLoopback(opts.Listen, true); err != nil {
 		return err
 	}
+	composeArgs := []string{"compose", "--project-directory", opts.Dir}
 	host, port := composeAddress(opts.Listen)
 	managed := managedDocker(opts, sys.GOOS)
 	if managed {
@@ -297,7 +304,6 @@ func applyDocker(ctx context.Context, plan installPlan, interactive bool, p *Pro
 		// Compose reads .env, which only root can open.
 		command = "sudo " + command
 	}
-	composeArgs := []string{"compose", "--project-directory", opts.Dir}
 	fetch := "pull"
 	if opts.Image == "build" {
 		fetch = "build"
@@ -409,7 +415,7 @@ func planSettings(plan installPlan, installed settingsFile) (settingsFile, error
 		}
 	}
 	if !installed.exists {
-		values := EnvValues{BaseURL: opts.BaseURL, Listen: ":8787", TrustedProxies: trustedProxies(opts.Proxy), SecretKey: secrets[0].value, Docker: docker}
+		values := EnvValues{BaseURL: opts.BaseURL, Listen: ":8787", TrustedProxies: trustedProxies(opts), SecretKey: secrets[0].value, Docker: docker}
 		if docker {
 			values.PostgresPassword = secrets[1].value
 		} else {
@@ -418,15 +424,16 @@ func planSettings(plan installPlan, installed settingsFile) (settingsFile, error
 		fresh := settingsFile{path: installed.path, reader: installed.reader, exists: true, data: RenderEnv(values)}
 		return fresh, fresh.parse()
 	}
-	settings := append(secrets,
-		setting{key: keyBaseURL, value: opts.BaseURL, given: plan.BaseURLGiven},
-		setting{key: keyTrustedProxies, value: addTrustedProxy(installed.value(keyTrustedProxies), trustedProxies(opts.Proxy)), given: true},
-	)
+	settings := append(secrets, setting{key: keyBaseURL, value: opts.BaseURL, given: plan.BaseURLGiven})
 	if docker {
+		if strings.TrimSpace(installed.value(keyTrustedProxies)) == config.DockerGateway && !dockerLoopback(opts.Listen) {
+			return settingsFile{}, fmt.Errorf("cannot publish the port beyond loopback with %s=%s. Nothing was changed. Keep --listen 127.0.0.1:8787 or set %s=none in %s first", keyTrustedProxies, config.DockerGateway, keyTrustedProxies, installed.path)
+		}
 		// The container always listens on 8787; the published address is in the Compose file.
 		settings = append(settings, setting{key: keyListen, value: ":8787"})
 	} else {
 		settings = append(settings,
+			setting{key: keyTrustedProxies, value: addTrustedProxy(installed.value(keyTrustedProxies), trustedProxies(opts)), given: true},
 			setting{key: keyDatabaseURL, value: opts.DB.ConnString(), given: true},
 			setting{key: keyListen, value: opts.Listen, given: plan.ListenGiven},
 		)

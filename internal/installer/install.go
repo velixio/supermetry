@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"supermetry/internal/config"
 	"supermetry/internal/updatehelper"
 )
 
@@ -434,11 +435,23 @@ func defaultString(value, fallback string) string {
 	return fallback
 }
 
-func trustedProxies(proxy string) string {
-	if proxy == "nginx" || proxy == "caddy" {
+func dockerLoopback(listen string) bool {
+	host, _, err := net.SplitHostPort(listen)
+	return err == nil && (host == "localhost" || net.ParseIP(host).IsLoopback())
+}
+
+func trustedProxies(opts Options) string {
+	managed := opts.Proxy == "nginx" || opts.Proxy == "caddy"
+	switch {
+	case !managed:
+		return "" // The default covers a proxy that the owner runs, also in another container.
+	case opts.Mode != "docker":
 		return "127.0.0.1"
+	case dockerLoopback(opts.Listen):
+		return config.DockerGateway
+	default:
+		return "none" // Outside clients can reach the port past the proxy.
 	}
-	return ""
 }
 
 // proxyPath is the configuration file the installer manages for proxy.

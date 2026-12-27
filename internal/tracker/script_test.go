@@ -635,3 +635,9 @@ func TestGeneratedScriptsEvictOldest(t *testing.T) {
 		t.Fatal("cache exceeded its bound")
 	}
 }
+
+func TestRootSitePath(t *testing.T) {
+	if got := SitePath("/tracker.js", "abc123def456"); got != "/abc123def456.js" {
+		t.Fatal(got)
+	}
+}

@@ -62,3 +62,22 @@ func TestTrackerUsesConfiguredPathAndHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestRootTrackerRoutes(t *testing.T) {
+	router := api.NewRouter(api.Deps{
+		Config: config.Config{TrackerPath: "/tracker.js", EventPath: "/a/e"},
+		Sites:  routerScriptSites{"abc123def456": {PublicID: "abc123def456"}},
+		UI:     http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) }),
+	})
+	for path, want := range map[string]int{
+		"/tracker.js": 200, "/tracker.full.js": 200,
+		"/abc123def456.js": 200, "/abc123def456.js?full=1": 200, "/abc123def457.js": 404,
+		"/": 299, "/login": 299, "/assets/app.js": 299, "/healthz": 200,
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != want {
+			t.Errorf("%s: got %d, want %d", path, w.Code, want)
+		}
+	}
+}

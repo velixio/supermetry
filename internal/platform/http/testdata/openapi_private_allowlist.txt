@@ -119,7 +119,6 @@ DELETE /api/private/sites/{site}/reports/{report}  # Dashboard or account flow; 
 GET /api/private/sites/{site}/segments  # Dashboard or account flow; session/private UI contract.
 POST /api/private/sites/{site}/segments  # Dashboard or account flow; session/private UI contract.
 GET /api/private/sites/{site}/sessions  # Dashboard or account flow; session/private UI contract.
-GET /api/private/sites/{site}/snippet  # Dashboard or account flow; session/private UI contract.
 GET /api/private/sites/{site}/suggestions  # Dashboard or account flow; session/private UI contract.
 GET /api/private/stats/breakdown  # Dashboard or account flow; session/private UI contract.
 GET /api/private/stats/summary  # Dashboard or account flow; session/private UI contract.

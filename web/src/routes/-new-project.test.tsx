@@ -30,7 +30,7 @@ function server(names: string[]) {
     return json({ data: [] })
   })
   vi.stubGlobal('fetch', fetch)
-  return { posts }
+  return { posts, sites }
 }
 
 function open(path: string) {
@@ -47,6 +47,13 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 })
 afterEach(() => { cleanup(); queryClient.clear(); vi.unstubAllGlobals() })
+
+it('opens the project whose slug matches before an earlier numeric ID', async () => {
+  const { sites } = server(['alpha.example.com', 'zulu.example.com'])
+  sites[1].slug = String(sites[0].id)
+  open('/app/acme/1/install')
+  expect(await screen.findByLabelText('HTML snippet', undefined, { timeout: 5_000 })).toHaveTextContent('pub_2')
+})
 
 it.each([
   ['another project', ['docs.example'], '/app/acme/sites/new', 'Add project'],

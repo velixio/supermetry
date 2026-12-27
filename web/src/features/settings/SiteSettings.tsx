@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { InfoTip } from '@/components/InfoTip'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { refetchSiteIcon } from '@/features/sites/api'
+import type { TrackingPaths } from './installRecipes'
 import { AdBlockerSetup, AiInstallPrompt, InstallRecipes, SiteDetails, type VerifyResult } from './InstallRecipes'
 import { TrackingSnippet } from './TrackingSnippet'
 import { InstallStatusCard, InstallTroubleshooting, type InstallStatus } from '@/features/sites/InstallStatus'
@@ -168,8 +169,8 @@ function FeatureSetup({ currency }: { currency?: string }) {
   )
 }
 
-export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, installStatus, lastSeenAt, revenueCurrency, verify, now = new Date(), dashboardHref, domainsHref, snippetLoading = false, snippetFailed = false, onRetrySnippet, managed = false, refusedHosts }: {
-  publicId: string; allowedHosts?: string[]; snippet?: string; fullSnippet?: string; installStatus?: InstallStatus; lastSeenAt?: string | null; revenueCurrency?: string
+export function InstallGuide({ publicId, allowedHosts, snippet, paths, fullSnippet, installStatus, lastSeenAt, revenueCurrency, verify, now = new Date(), dashboardHref, domainsHref, snippetLoading = false, snippetFailed = false, onRetrySnippet, managed = false, refusedHosts }: {
+  publicId: string; allowedHosts?: string[]; snippet?: string; paths?: TrackingPaths; fullSnippet?: string; installStatus?: InstallStatus; lastSeenAt?: string | null; revenueCurrency?: string
   /** Managed (Cloud) instance: the proxy recipes use the site's proxy key. */
   managed?: boolean
   verify?: () => Promise<VerifyResult | undefined>; now?: Date
@@ -181,6 +182,7 @@ export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, ins
 }) {
   const renderLink = (href: string, label: string) => <Link className="font-medium text-foreground underline underline-offset-4" to={href}>{label}</Link>
   const troubleshooting = <InstallTroubleshooting domainsHref={domainsHref} renderLink={renderLink} />
+  const showRecipes = Boolean(snippet) || (!snippetLoading && !snippetFailed)
   return (
     <div className="flex flex-col gap-6">
       <InstallStatusCard
@@ -193,16 +195,18 @@ export function InstallGuide({ publicId, allowedHosts, snippet, fullSnippet, ins
       {refusedHosts}
       <LocalServerNotice snippet={snippet} allowedHosts={allowedHosts} />
       <TrackingSnippet publicId={publicId} snippet={snippet} fullSnippet={fullSnippet} loading={snippetLoading} failed={snippetFailed} onRetry={onRetrySnippet} />
-      <SiteDetails publicId={publicId} snippet={snippet} />
-      <AiInstallPrompt publicId={publicId} snippet={snippet} />
-      <InstallRecipes publicId={publicId} allowedHosts={allowedHosts} snippet={snippet} verify={verify} troubleshooting={troubleshooting} />
+      {showRecipes && <>
+        <SiteDetails publicId={publicId} snippet={snippet} />
+        <AiInstallPrompt paths={paths} publicId={publicId} snippet={snippet} />
+        <InstallRecipes paths={paths} publicId={publicId} allowedHosts={allowedHosts} snippet={snippet} verify={verify} troubleshooting={troubleshooting} />
+      </>}
       <FeatureSetup currency={revenueCurrency} />
       <aside className="rounded-md bg-muted/50 p-3 text-sm">
         <p className="font-medium">{pagesSettingsTracking.customClicks.title}</p>
         <p className="text-muted-foreground">{pagesSettingsTracking.customClicks.body}</p>
         <pre dir="ltr" className="mt-2 overflow-x-auto rounded-md bg-background p-3 text-xs select-all" tabIndex={0}><code>{'<button data-supermetry-event="Signup" data-supermetry-prop-plan="pro">Start free trial</button>'}</code></pre>
       </aside>
-      <AdBlockerSetup publicId={publicId} snippet={snippet} managed={managed} />
+      {showRecipes && <AdBlockerSetup paths={paths} publicId={publicId} snippet={snippet} managed={managed} />}
     </div>
   )
 }
