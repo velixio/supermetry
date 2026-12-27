@@ -9,6 +9,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - Crash-free session and user alerts no longer count abnormal sessions as crashes. Existing alerts may fire less often.
+- App Monitoring: merging into an issue with a very large number of events takes about half the time.
 - Servers with many projects use less memory while idle, especially when projects share a time zone.
 
 ### Fixed
