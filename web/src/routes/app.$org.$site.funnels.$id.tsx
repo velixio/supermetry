@@ -27,6 +27,8 @@ function FunnelRoute() {
   const dateRange = resolveRange(search.period, timezone, new Date(), search.from, search.to)
   return (
     <FunnelsPage
+      key={`${site.id}:${funnelId}`}
+      onSelect={(id) => void navigate({ to: '/app/$org/$site/funnels/$id', params: { org, site: siteSlug, id: String(id) }, search: true })}
       toolbar={<DatePicker timezone={timezone} dateRange={dateRange} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: next })} />}
       app={site.kind === 'app'}
       dateRange={dateRange}

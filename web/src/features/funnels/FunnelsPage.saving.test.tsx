@@ -26,6 +26,7 @@ it('stays on the funnel that was opened while a new one was saved', async () => 
   create.mockReturnValue(new Promise((resolve) => { done = resolve }))
   render(<FunnelsPage siteId={7} dateRange={range} />)
 
+  fireEvent.click(screen.getByRole('button', { name: 'New funnel' }))
   let saving: Promise<void> | undefined
   act(() => { saving = builder.submit!([]) })
   fireEvent.click(screen.getByRole('button', { name: 'Second' }))
@@ -39,6 +40,7 @@ it('lets a viewer look at a funnel without saving it', async () => {
   render(<FunnelsPage siteId={7} dateRange={range} canEdit={false} />)
   expect(screen.queryByRole('button', { name: /delete/i })).toBeNull()
   expect(screen.queryByLabelText('Funnel name')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Steps' }))
   expect(builder.label).toBe('Show result')
   await act(async () => { await builder.submit!([]) })
   expect(create).not.toHaveBeenCalled()

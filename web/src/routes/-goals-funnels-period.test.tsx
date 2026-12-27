@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
@@ -52,7 +52,7 @@ describe('period of goals and funnels', () => {
     vi.useFakeTimers({ now, toFake: ['Date'] })
     get.mockImplementation((path: string) => Promise.resolve({
       data: path === '/api/private/me' ? me
-        : path.endsWith('/funnels') ? [{ id: 4, site_id: 7, name: 'Checkout', steps }]
+        : path.endsWith('/funnels') ? [{ id: 4, site_id: 7, name: 'Checkout', steps }, { id: 8, site_id: 7, name: 'Join', steps }]
           : path.endsWith('/goals') ? [{ id: 11, site_id: 7, kind: 'page', match: 'exact', value: '/thanks', name: 'Signup' }] : [],
       response: new Response(null, { status: 200 }),
     }))
@@ -79,6 +79,20 @@ describe('period of goals and funnels', () => {
     expect(router.state.location.search).toMatchObject({ period: '7d' })
     expect(router.state.location.href).toContain('period=7d')
     expect(router.state.location.href).not.toContain('country')
+  })
+
+  it.each([
+    ['funnels', 'Checkout', 'Join', 8],
+    ['funnels/8', 'Join', 'Checkout', 4],
+  ] as const)('keeps the period and restores the selection on Back from %s', async (path, initial, next, id) => {
+    const router = await renderPath(`/app/acme/example/${path}?period=7d`)
+    const selected = (name: string) => expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true')
+    selected(initial)
+    fireEvent.click(screen.getByRole('button', { name: next }))
+    await waitFor(() => expect(router.state.location.href).toBe(`/app/acme/example/funnels/${id}?period=7d&compare=off&metric=visitors&include_imported=true`))
+    selected(next)
+    act(() => router.history.back())
+    await waitFor(() => selected(initial))
   })
 
   it('starts with 30 days and says so', async () => {

@@ -140,9 +140,9 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
         ) : null}
       </FieldGroup>
       {error ? <FieldError>{error}</FieldError> : null}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button disabled={pending} type="submit">{goal ? pagesReportGoals.editor.save : pagesReportGoals.editor.create}</Button>
-        {goal ? <Button type="button" variant="ghost" onClick={onCancel}>{pagesReportGoals.editor.cancel}</Button> : null}
+        {onCancel ? <Button type="button" variant="ghost" onClick={onCancel}>{pagesReportGoals.editor.cancel}</Button> : null}
       </div>
     </form>
   )

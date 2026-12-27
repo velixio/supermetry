@@ -16,6 +16,8 @@ import { useCreateFunnel, useDeleteFunnel, useFunnelResult, useFunnels, useUpdat
 import { FunnelBuilder } from './FunnelBuilder'
 import { FunnelChart } from './FunnelChart'
 import type { FunnelCountBy, FunnelStep, FunnelWindow } from './types'
+import { mainJourneys } from '@/messages/mainJourneys'
+import { pagesReportGoals } from '@/messages/pagesReportGoals'
 import { pagesReportFunnels } from '@/messages/pagesReportFunnels'
 
 type FunnelsPageProps = {
@@ -24,6 +26,7 @@ type FunnelsPageProps = {
   orgId?: number
   dateRange: { from: string; to: string }
   funnelId?: number
+  onSelect?: (id: number) => void
   /** App project: installs instead of visitors. */
   app?: boolean
   /** Date control, placed in the page header row. */
@@ -32,14 +35,18 @@ type FunnelsPageProps = {
   canEdit?: boolean
 }
 
-export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false, toolbar, canEdit = true }: FunnelsPageProps) {
+export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app = false, toolbar, canEdit = true }: FunnelsPageProps) {
   const funnels = useFunnels(siteId)
   const create = useCreateFunnel(siteId)
   const update = useUpdateFunnel(siteId)
   const remove = useDeleteFunnel(siteId)
   const [name, setName] = useState('')
-  const [selectedId, setSelectedId] = useState(funnelId)
-  const selected = funnels.data?.find((funnel) => funnel.id === selectedId)
+  const [choice, setChoice] = useState<number | 'new'>()
+  const [editing, setEditing] = useState(false)
+  const selected = choice === 'new' ? undefined
+    : funnels.data?.find((funnel) => funnel.id === (choice ?? funnelId)) ?? funnels.data?.[0]
+  const selectedId = selected?.id
+  const showBuilder = editing || funnels.data?.length === 0
   // Changes when the person opens another funnel, not when a new one gets its id: the builder and the focus stay.
   const [draft, setDraft] = useState(0)
   const openDraft = useRef(0)
@@ -50,26 +57,27 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false, t
   const result = useFunnelResult(siteId, dateRange, steps, countBy, window)
 
   useEffect(() => {
-    if (selected) setName(selected.name)
-  }, [selected])
+    if (editing && draft > 0) document.getElementById(canEdit ? 'funnel-name' : 'funnel-step-0')?.focus()
+  }, [editing, draft, canEdit])
 
-  function open(id?: number) {
-    setSelectedId(id)
+  function open(id?: number | 'new', edit = false) {
+    setChoice(id)
+    setEditing(edit)
     setPreviewSteps([])
     openDraft.current += 1
     setDraft(openDraft.current)
-    if (id === undefined) setName('')
+    setName(edit && id !== 'new' ? selected?.name ?? '' : '')
   }
 
   return (
     <PageContainer>
       <PageHeader title={pagesReportFunnels.page.title} description={app ? pagesReportFunnels.page.descriptionApp : pagesReportFunnels.page.description} actions={toolbar} />
-      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.5fr)]">
+      <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.5fr)]">
         <section className="flex min-w-0 flex-col gap-4 rounded-lg bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-medium">{pagesReportFunnels.page.saved}</h2>
-            {canEdit && (funnels.data?.length || selectedId !== undefined) ? (
-              <Button size="sm" type="button" variant="outline" className="max-sm:min-h-11" onClick={() => { open(); document.getElementById('funnel-name')?.focus() }}>
+            {canEdit && funnels.data?.length ? (
+              <Button size="sm" type="button" variant="outline" className="max-sm:min-h-11" onClick={() => open('new', true)}>
                 <PlusIcon data-icon="inline-start" />
                 {pagesReportFunnels.page.create}
               </Button>
@@ -84,7 +92,10 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false, t
                     className="min-w-0 flex-1 justify-start max-sm:min-h-11"
                     type="button"
                     variant={funnel.id === selected?.id ? 'secondary' : 'ghost'}
-                    onClick={() => open(funnel.id)}
+                    onClick={() => {
+                      open(funnel.id)
+                      onSelect?.(funnel.id)
+                    }}
                   >
                     <span className="truncate">{funnel.name}</span>
                   </Button>
@@ -106,6 +117,24 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false, t
           ) : funnels.isPending ? <p className="text-sm text-muted-foreground" role="status">{pagesReportFunnels.page.loading}</p> : <FeatureEmptyState kind="funnels" noAction={!canEdit} onAction={() => document.getElementById('funnel-name')?.focus()} />}
         </section>
         <section className="flex min-w-0 flex-col gap-5 rounded-lg bg-card p-4">
+          {selected && !showBuilder ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="min-w-0 font-medium wrap-anywhere"><bdi>{selected.name}</bdi></h2>
+              <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" onClick={() => open(selected.id, true)}>
+                {canEdit ? pagesReportGoals.page.edit : mainJourneys.steps}
+              </Button>
+            </div>
+          ) : null}
+          {result.isError ? <ErrorState detail={result.error.message} error={result.error} onRetry={() => void result.refetch()} /> : null}
+          {result.data && !result.isError ? (
+            <FunnelChart
+              countLabel={result.data.count_by === 'visitors' ? (app ? 'Installs' : 'Visitors') : 'Sessions'}
+              steps={result.data.steps.map((step, index) => ({
+                label: steps[index]?.value ?? pagesReportFunnels.page.stepFallback(step.step),
+                count: step.count,
+              }))}
+            />
+          ) : null}
           <Field>
             <FieldLabel htmlFor="funnel-count-by">{pagesReportFunnels.page.countBy}</FieldLabel>
             <Select value={countBy} onValueChange={(value) => setCountBy(value as FunnelCountBy)}>
@@ -139,39 +168,33 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false, t
               </SelectContent>
             </Select>
           </Field>
-          {canEdit ? <Field>
-            <FieldLabel htmlFor="funnel-name">{pagesReportFunnels.page.name}</FieldLabel>
-            <Input id="funnel-name" value={name} onChange={(event) => setName(event.target.value)} />
-          </Field> : null}
-          <FunnelBuilder
-            key={draft}
-            initialSteps={selected?.steps}
-            suggest={orgId === undefined ? undefined : { siteId, orgId, dateRange }}
-            pending={create.isPending || update.isPending}
-            saveLabel={!canEdit ? pagesReportFunnels.page.showResult : selectedId === undefined ? undefined : pagesReportFunnels.builder.saveChanges}
-            onSubmit={async (nextSteps) => {
-              setPreviewSteps(nextSteps)
-              if (!canEdit) return
-              const input = { name: name.trim() || pagesReportFunnels.page.untitled, steps: nextSteps }
-              // From here on saving changes this funnel; "New funnel" starts another one.
-              if (selectedId !== undefined) await update.mutateAsync({ id: selectedId, ...input })
-              else {
-                const saved = await create.mutateAsync(input)
-                // Another funnel was opened while this one was saved: stay there.
-                if (openDraft.current === draft) setSelectedId(saved.id)
-              }
-            }}
-          />
-          {result.isError ? <ErrorState detail={result.error.message} error={result.error} onRetry={() => void result.refetch()} /> : null}
-          {result.data && !result.isError ? (
-            <FunnelChart
-              countLabel={result.data.count_by === 'visitors' ? (app ? 'Installs' : 'Visitors') : 'Sessions'}
-              steps={result.data.steps.map((step, index) => ({
-                label: steps[index]?.value ?? pagesReportFunnels.page.stepFallback(step.step),
-                count: step.count,
-              }))}
+          {showBuilder ? <>
+            {canEdit ? <Field>
+              <FieldLabel htmlFor="funnel-name">{pagesReportFunnels.page.name}</FieldLabel>
+              <Input id="funnel-name" value={name} onChange={(event) => setName(event.target.value)} />
+            </Field> : null}
+            <FunnelBuilder
+              key={draft}
+              initialSteps={selected?.steps}
+              suggest={orgId === undefined ? undefined : { siteId, orgId, dateRange }}
+              pending={create.isPending || update.isPending}
+              saveLabel={!canEdit ? pagesReportFunnels.page.showResult : selectedId === undefined ? undefined : pagesReportFunnels.builder.saveChanges}
+              onSubmit={async (nextSteps) => {
+                setPreviewSteps(nextSteps)
+                if (!canEdit) return
+                const input = { name: name.trim() || pagesReportFunnels.page.untitled, steps: nextSteps }
+                // From here on saving changes this funnel; "New funnel" starts another one.
+                if (selectedId !== undefined) await update.mutateAsync({ id: selectedId, ...input })
+                else {
+                  setChoice('new')
+                  setEditing(true)
+                  const saved = await create.mutateAsync(input)
+                  // Another funnel was opened while this one was saved: stay there.
+                  if (openDraft.current === draft) setChoice(saved.id)
+                }
+              }}
             />
-          ) : null}
+          </> : null}
         </section>
       </div>
     </PageContainer>

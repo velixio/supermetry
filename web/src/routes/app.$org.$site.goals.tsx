@@ -26,6 +26,7 @@ function GoalsRoute() {
   const dateRange = resolveRange(search.period, timezone, new Date(), search.from, search.to)
   return (
     <GoalsPage
+      key={site.id}
       toolbar={<DatePicker timezone={timezone} dateRange={dateRange} labels={en.dashboard} search={search} onChange={(next) => void navigate({ search: next })} />}
       dateRange={dateRange}
       siteId={site.id}

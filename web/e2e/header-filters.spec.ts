@@ -250,6 +250,16 @@ test('a filter by a goal: deleted, and on pages that cannot use it', async ({ pa
   const main = page.locator('main')
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 
+  await page.goto(`${site}/goals`)
+  await expect(main.getByRole('rowheader', { name: `Goal ${run}` })).toBeVisible()
+  await expect(main.getByLabel('Goal name')).toHaveCount(0)
+  const create = main.getByRole('button', { name: 'Create a goal' })
+  await create.press('Enter')
+  await expect(main.getByLabel('Goal name')).toBeFocused()
+  await fits()
+  await main.getByRole('button', { name: 'Cancel' }).click()
+  await expect(create).toBeFocused()
+
   for (const path of ['sessions', 'events', 'journeys', 'retention', 'vitals']) {
     await page.goto(`${site}/${path}?${query}`)
     await expect(main.getByText('This page cannot filter by a goal. Remove the filter to see its numbers.')).toBeVisible()

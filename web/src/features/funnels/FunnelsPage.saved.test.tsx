@@ -43,6 +43,20 @@ function renderPage() {
 const button = (name: string) => screen.getByRole('button', { name })
 const value = (index: number, text: string) => fireEvent.change(document.getElementById(`funnel-step-${index}`)!, { target: { value: text } })
 
+it('shows the first report before opening the saved steps for editing', async () => {
+  saved = [{ id: 7, name: 'Checkout', steps: [step('/cart'), step('/paid')] }]
+  renderPage()
+  expect(await screen.findByRole('region', { name: 'Funnel results' })).toBeVisible()
+  expect(button('Checkout')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByLabelText('Funnel name')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull()
+  fireEvent.click(button('Edit'))
+  expect(screen.getByLabelText('Funnel name')).toHaveFocus()
+  expect(screen.getByLabelText('Funnel name')).toHaveValue('Checkout')
+  expect(document.getElementById('funnel-step-1')).toHaveValue('/paid')
+  expect(button('Save changes')).toBeVisible()
+})
+
 it('changes the funnel it has just saved, and starts another one on request', async () => {
   renderPage()
   await screen.findByRole('button', { name: 'Save funnel' })
