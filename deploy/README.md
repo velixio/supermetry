@@ -430,8 +430,9 @@ change. They also:
 
 **From 0.3.1 to 0.3.0 you need no backup** and there is nothing to do first. 0.3.1 does not change
 the structure of the database, and everything recorded since the update stays. Visits to real
-projects can again be split in two while someone watches a demo project. Use the commands below with
-`0.3.0` in place of `0.2.0`.
+projects can again be split in two while someone watches a demo project. Reload dashboards that are still open in a
+browser afterwards: until then, **Retention** shows an error, and the page for a new funnel is empty.
+Use the commands below with `0.3.0` in place of `0.2.0`.
 
 **From 0.3.1 or 0.3.0 to 0.2.4 or older**, stop writes and changes to settings on every server.
 Use the new binary for these checks before starting any older server, even by hand.
