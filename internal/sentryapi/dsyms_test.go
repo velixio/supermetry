@@ -200,7 +200,7 @@ func TestDsymsAuth(t *testing.T) {
 		token, project string
 		status         int
 	}{
-		{"", "10", 401}, {noScope, "10", 403}, {key, "20", 403}, {key, "30", 404}, {key, "unknown", 404},
+		{"", "10", 401}, {noScope, "10", 403}, {key, "20", 404}, {key, "30", 404}, {key, "unknown", 404},
 	} {
 		for _, suffix := range []string{"files/dsyms/", "files/proguard-artifact-releases"} {
 			if s, _ := e.do(t, "POST", projBase+tc.project+"/"+suffix, tc.token, nil); s != tc.status {

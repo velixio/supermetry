@@ -18,6 +18,7 @@ import (
 
 const (
 	maxMappingEntries = 64
+	mappingWait       = 2 * time.Minute
 	mappingHelp       = "expected a zip containing only ProGuard mappings named proguard/<uuid>.txt. For other debug files use sentry-cli debug-files upload"
 )
 
@@ -68,7 +69,9 @@ func (h *Handler) dsyms(w http.ResponseWriter, r *http.Request, c *call) {
 		}
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	// The answer waits for the conversion, which can take longer than the server's write timeout.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(mappingWait + 10*time.Second))
+	ctx, cancel := context.WithTimeout(r.Context(), mappingWait)
 	defer cancel()
 	r = r.WithContext(ctx)
 	out := make([]difInfo, 0, len(mappings))

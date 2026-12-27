@@ -82,15 +82,13 @@ type difResponse struct {
 	Dif           *difInfo `json:"dif,omitempty"`
 }
 
+// difProject finds the project of a debug file request. A project that the token may not
+// use gets the same answer as one that does not exist.
 func (h *Handler) difProject(next func(http.ResponseWriter, *http.Request, *call)) http.HandlerFunc {
 	return h.org(func(w http.ResponseWriter, r *http.Request, c *call) {
 		site, ok := h.findSite(c.orgID, r.PathValue("project"))
-		if !ok {
-			writeDetail(w, http.StatusNotFound, "project not found")
-			return
-		}
-		if !authz.Can(c.principal, authz.ActionReleasesWrite, site.ID) {
-			writeDetail(w, http.StatusForbidden, "the token may not use this project")
+		if !ok || !authz.Can(c.principal, authz.ActionReleasesWrite, site.ID) {
+			writeDetail(w, http.StatusNotFound, "project not found, or the token may not use it")
 			return
 		}
 		c.site = site.ID
