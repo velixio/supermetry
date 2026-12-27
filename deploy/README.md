@@ -1152,8 +1152,8 @@ Live counts come from the memory of one Supermetry process. Run a single instanc
 
 In instance settings, **Show session replay in the interface** controls the Replays
 menu, links to recordings and each project’s replay settings. Hiding them leaves
-recording and API access unchanged. Until you set the switch, it follows
-`SUPERMETRY_REPLAY_ENABLED`.
+recording and API access unchanged. Session replay stays visible until an
+administrator hides it, even when recording is off.
 
 Recording is off by default. It needs both `SUPERMETRY_REPLAY_ENABLED=true` on the server and session
 replay turned on in each project's settings. Apply the server setting as described for

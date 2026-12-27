@@ -67,3 +67,10 @@ docker() {
 		}
 	}
 }
+
+func TestReplayVisibilityDefault(t *testing.T) {
+	guide := strings.Join(strings.Fields(deploymentText(t, "deploy/README.md")), " ")
+	if !strings.Contains(guide, "Session replay stays visible until an administrator hides it, even when recording is off.") {
+		t.Fatal("deployment guide must explain the default visibility of session replay")
+	}
+}
