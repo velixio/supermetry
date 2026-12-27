@@ -12,7 +12,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Well-known sources such as Google, Reddit and GitHub have their own icon.
 - The projects page uses the width of the window and shows the change next to the visitor count. It refreshes every minute while visible if you have access to 20 projects or fewer. The table shows your role even if you belong to one organization.
 - The sign-in page says what Supermetry is.
-- Demo traffic follows a weekly rhythm, has launches that fade over some days, and includes longer visits. A demo project from before this update can show some profiles without a signup until its old visits have expired; a new demo project does not.
+- Demo traffic follows a weekly rhythm, has launches that fade over some days, and includes longer visits.
 
 ### Fixed
 

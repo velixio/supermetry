@@ -323,7 +323,7 @@ func TestOverviewBatchesLiveVisitors(t *testing.T) {
 	} {
 		sessions.RecordActivity(activity)
 	}
-	items := []OverviewSite{{ID: 2, Name: "Docs", Visitors: 5}, {ID: 3, Role: "owner"}, {ID: 1, Domain: "shop.example"}}
+	items := []OverviewSite{{ID: 2, Name: "Docs", Visitors: 5}, {ID: 3, Role: "owner"}, {ID: 1, Domain: "shop.example"}, {ID: 2, Role: "viewer"}}
 	want := append([]OverviewSite(nil), items...)
 	for i := range want {
 		want[i].LiveVisitors = realtime.RichSnapshot(sessions, want[i].ID, now).ActiveVisitors
