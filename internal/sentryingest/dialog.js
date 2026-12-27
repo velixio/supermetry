@@ -54,7 +54,11 @@
     const comments = add(add(form, 'label', text('labelComments')), 'textarea')
     comments.rows = 4
     comments.required = true
-    comments.maxLength = 5000
+    // The server keeps 5000 bytes, and most scripts need more than one byte for a letter.
+    const limit = () => {
+      const bytes = new TextEncoder().encode(comments.value)
+      if (bytes.length > 5000) comments.value = new TextDecoder().decode(bytes.slice(0, 5000)).replace(/\uFFFD+$/, '')
+    }
     const error = add(form, 'div')
     error.setAttribute('role', 'alert')
     const submit = add(form, 'button', text('labelSubmit'))
@@ -68,7 +72,10 @@
       window.postMessage('__sentry_reportdialog_closed__', location.origin)
     })
     comments.addEventListener('invalid', () => comments.setCustomValidity(text('errorFormEntry')))
-    comments.addEventListener('input', () => comments.setCustomValidity(''))
+    comments.addEventListener('input', event => {
+      comments.setCustomValidity('')
+      if (!event.isComposing) limit()
+    })
     form.addEventListener('submit', async event => {
       event.preventDefault()
       if (!comments.value.trim()) {
@@ -78,6 +85,8 @@
       }
       if (submit.hasAttribute('aria-disabled')) return
       submit.setAttribute('aria-disabled', 'true')
+      limit()
+      for (const input of [name, email, comments]) input.readOnly = true
       error.textContent = ''
       try {
         const response = await fetch(endpoint, {
@@ -92,6 +101,7 @@
         close.focus()
       } catch {
         submit.removeAttribute('aria-disabled')
+        for (const input of [name, email, comments]) input.readOnly = false
         error.textContent = text('errorGeneric')
         if (dialog.open) submit.focus()
       }
