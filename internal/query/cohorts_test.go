@@ -14,6 +14,7 @@ import (
 	"github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
+	"supermetry/internal/closer"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/privacy"
@@ -500,6 +501,77 @@ insert into day_close(site_id,day,status,version) values (1,'2026-09-20','done',
 	if got := cohortVisits(t, engine, idText(lastSeen), "2026-09-20", "2026-09-20"); got != 1 {
 		t.Fatalf("planned visits for the active cohort = %v, want 1", got)
 	}
+}
+
+func TestCustomCohortSQLBoundsSessionMembership(t *testing.T) {
+	payload, err := json.Marshal(cohortFilterPayload{SiteID: 1, Definition: definition("all", 7, condEvent("signup", 1)), AsOf: cohortAsOf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Normalized{
+		SiteID: 1, classes: []int16{7, 30}, Dimensions: []string{"event"},
+		Filters: []api.Filter{{Dimension: "cohort", Operator: api.Is, Values: []string{string(payload)}}},
+	}
+	part := Part{From: dateForTest("2026-10-04"), To: dateForTest("2026-10-09")}
+	for _, tt := range []struct {
+		name  string
+		build closedSQLBuilder
+		want  []string
+	}{
+		{"live", buildCustomHotSQL, []string{"e.ts>=", "e.ts<", "e.kind=1", "cs.retention_class=any(", "cs.ts>=", "cs.ts<", "cs.local_day,cs.session_id"}},
+		{"closed", buildCustomClosedSQL, []string{"cs.day between", "cs.day,cs.session_id"}},
+		{"unattributed", buildUnattributedSQL, []string{"cs.day between", "cs.day,cs.session_id"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sql, _, err := tt.build(req, part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, fragment := range append(tt.want, "cs.site_id=", "cs.profile_id in (select p.id", "e.retention_class=any(") {
+				if !strings.Contains(sql, fragment) {
+					t.Fatalf("missing %q in %s", fragment, sql)
+				}
+			}
+		})
+	}
+}
+
+func TestCohortCustomEventsHotAndClosed(t *testing.T) {
+	pool, engine := setupCohortFixture(t, privacy.Identified, true, nil)
+	ctx := context.Background()
+	id := saveCohort(t, pool, 1, "Buyers", definition("all", 7, condEvent("purchase", 1)))
+	// Only Alice purchased. Her signup session identifies on the pageview.
+	if _, err := pool.Exec(ctx, "update events set profile_id=null where site_id=1 and retention_class=30 and session_id=11 and kind=1"); err != nil {
+		t.Fatal(err)
+	}
+	from, to := dateForTest("2026-10-04"), dateForTest("2026-10-09")
+	filters := []api.Filter{
+		{Dimension: "cohort", Operator: api.Is, Values: []string{strconv.FormatInt(id, 10)}},
+		{Dimension: "event", Operator: api.Is, Values: []string{"signup"}},
+	}
+	dimensions := []string{"event"}
+	req := api.QueryRequest{
+		SiteId: 1, DateRange: &api.DateRange{From: types.Date{Time: from}, To: types.Date{Time: to}},
+		Metrics: []api.Metric{api.Events}, Dimensions: &dimensions, Filters: &filters,
+	}
+	check := func(route Route) {
+		t.Helper()
+		got, err := engine.WithForcedRoute(route).Query(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Rows) != 1 || got.Rows[0]["event"] != "signup" || got.Rows[0]["events"] != float64(1) {
+			t.Fatalf("route %v rows = %+v", route, got.Rows)
+		}
+	}
+	check(RouteHot)
+	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
+		if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	engine.closeMemo.InvalidateSite(1)
+	check(RouteClosed)
 }
 
 func TestCohortFilterNarrowsTheSessionsList(t *testing.T) {

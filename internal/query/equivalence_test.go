@@ -579,7 +579,8 @@ func TestQueryAddsPreviousPeriodComparison(t *testing.T) {
 }
 
 func TestEventAndPropertyFilters(t *testing.T) {
-	_, engine := setupTiny(t)
+	pool, engine := setupTiny(t)
+	pinTinyClock(engine)
 	tests := []struct {
 		name   string
 		filter api.Filter
@@ -587,16 +588,28 @@ func TestEventAndPropertyFilters(t *testing.T) {
 	}{
 		{name: "event", filter: filter("event", api.Is, "signup"), visits: 2},
 		{name: "goal", filter: filter("goal", api.Is, "signup"), visits: 2},
-		{name: "property", filter: filter("prop:plan", api.Is, "pro"), visits: 3},
+		{name: "property", filter: filter("prop:plan", api.Is, "pro"), visits: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := queryRequest([]string{"country"}, []api.Filter{tt.filter})
 			got := mustQuery(t, engine.WithForcedRoute(query.RouteClosed), req)
+			hot := mustQuery(t, engine.WithForcedRoute(query.RouteHot), req)
+			if !equivalent(got, hot) {
+				t.Fatalf("closed = %+v, hot = %+v", got, hot)
+			}
 			if got.Totals["visitors"] != 2 || got.Totals["visits"] != tt.visits {
 				t.Fatalf("totals = %v", got.Totals)
 			}
 		})
+	}
+	if _, err := pool.Exec(context.Background(), "update custom_closed set session_id=null where site_id=1 and session_id=101"); err != nil {
+		t.Fatal(err)
+	}
+	req := queryRequest(nil, []api.Filter{filter("prop:plan", api.Is, "pro")})
+	legacy := mustQuery(t, engine.WithForcedRoute(query.RouteClosed), req)
+	if legacy.Totals["visitors"] != 2 || legacy.Totals["visits"] != 3 {
+		t.Fatalf("legacy totals = %v", legacy.Totals)
 	}
 }
 

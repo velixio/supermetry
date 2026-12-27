@@ -22,10 +22,10 @@ export const eventKeys = {
   site: (siteId: number) => ['sites', siteId, 'events'] as const,
   list: (siteId: number, range: DateRange, filters: Filter[], name: string, cursor?: string) =>
     [...eventKeys.site(siteId), 'list', { range, filters, name, cursor }] as const,
-  properties: (siteId: number, range: DateRange, event: string) =>
-    [...eventKeys.site(siteId), 'properties', { range, event }] as const,
-  propertyValues: (siteId: number, key: string, range: DateRange, event: string) =>
-    [...eventKeys.site(siteId), 'properties', key, 'values', { range, event }] as const,
+  properties: (siteId: number, range: DateRange, event: string, filters: Filter[]) =>
+    [...eventKeys.site(siteId), 'properties', { range, event, filters }] as const,
+  propertyValues: (siteId: number, key: string, range: DateRange, event: string, filters: Filter[]) =>
+    [...eventKeys.site(siteId), 'properties', key, 'values', { range, event, filters }] as const,
   suggestions: (siteId: number, dimension: string, query: string, range: DateRange) =>
     [...eventKeys.site(siteId), 'suggestions', { dimension, query, range }] as const,
 }
@@ -49,20 +49,20 @@ export function useEvents(siteId: number, orgId: number, range: DateRange, filte
   })
 }
 
-export function useProperties(siteId: number, orgId: number, range: DateRange, event: string) {
+export function useProperties(siteId: number, orgId: number, range: DateRange, event: string, filters: Filter[]) {
   return useQuery<PropertyKeyCount[], Error>({
-    queryKey: eventKeys.properties(siteId, range, event),
+    queryKey: eventKeys.properties(siteId, range, event, filters),
     queryFn: () => request(`/api/private/sites/${siteId}/properties`, orgId, {
-      from: range.from, to: range.to, event: event || undefined,
+      from: range.from, to: range.to, event: event || undefined, filter: serializeFilters(filters),
     }),
   })
 }
 
-export function usePropertyValues(siteId: number, orgId: number, key: string, range: DateRange, event: string) {
+export function usePropertyValues(siteId: number, orgId: number, key: string, range: DateRange, event: string, filters: Filter[]) {
   return useQuery<PropertyValueCount[], Error>({
-    queryKey: eventKeys.propertyValues(siteId, key, range, event),
+    queryKey: eventKeys.propertyValues(siteId, key, range, event, filters),
     queryFn: () => request(`/api/private/sites/${siteId}/properties/${encodeURIComponent(key)}/values`, orgId, {
-      from: range.from, to: range.to, event: event || undefined,
+      from: range.from, to: range.to, event: event || undefined, filter: serializeFilters(filters),
     }),
     enabled: key !== '',
   })

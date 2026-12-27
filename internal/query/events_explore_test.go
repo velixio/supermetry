@@ -123,6 +123,40 @@ func TestEngine_EventsExploreNameAndPropertyReports(t *testing.T) {
 	}
 }
 
+func TestEngine_PropertyPanelsFollowEventFilters(t *testing.T) {
+	pool, engine := setupEventsExplore(t)
+	seedEventsExplore(t, pool)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `update events set props='{"plan":"free"}' where site_id=1 and retention_class=30 and country='IN'`); err != nil {
+		t.Fatal(err)
+	}
+	day := exploreDay("2026-10-07")
+	filters := []api.Filter{{Dimension: "country", Operator: api.Is, Values: []string{"IN"}}}
+	check := func() {
+		t.Helper()
+		keys, err := engine.Properties(ctx, api.PropertyExploreRequest{SiteID: 1, From: day, To: day, Event: "signup", Filters: filters})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(keys) != 1 || keys[0].Key != "plan" || keys[0].Events != 1 {
+			t.Fatalf("keys = %+v", keys)
+		}
+		values, err := engine.PropertyValues(ctx, api.PropertyValueExploreRequest{SiteID: 1, From: day, To: day, Event: "signup", Key: "plan", Filters: filters})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(values) != 1 || values[0].Value != "free" || values[0].Events != 1 {
+			t.Fatalf("values = %+v", values)
+		}
+	}
+	check()
+	if _, err := pool.Exec(ctx, "insert into day_close(site_id,day,status,version) values (1,'2026-10-07','done',1)"); err != nil {
+		t.Fatal(err)
+	}
+	engine.closeMemo.InvalidateSite(1)
+	check()
+}
+
 func TestEngine_EventsExploreSuggestions(t *testing.T) {
 	pool, engine := setupEventsExplore(t)
 	seedEventsExplore(t, pool)

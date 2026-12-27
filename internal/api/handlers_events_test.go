@@ -18,7 +18,8 @@ import (
 
 type eventsExploreStub struct {
 	queryStub
-	eventsRequests []api.EventExploreRequest
+	eventsRequests  []api.EventExploreRequest
+	propertyFilters [][]api.Filter
 }
 
 func (s *eventsExploreStub) Events(_ context.Context, request api.EventExploreRequest) (api.EventExploreList, error) {
@@ -29,11 +30,13 @@ func (s *eventsExploreStub) Events(_ context.Context, request api.EventExploreRe
 	}}}, nil
 }
 
-func (*eventsExploreStub) Properties(context.Context, api.PropertyExploreRequest) ([]api.PropertyKeyCount, error) {
+func (s *eventsExploreStub) Properties(_ context.Context, req api.PropertyExploreRequest) ([]api.PropertyKeyCount, error) {
+	s.propertyFilters = append(s.propertyFilters, req.Filters)
 	return []api.PropertyKeyCount{{Key: "plan", Events: 3}}, nil
 }
 
-func (*eventsExploreStub) PropertyValues(context.Context, api.PropertyValueExploreRequest) ([]api.PropertyValueCount, error) {
+func (s *eventsExploreStub) PropertyValues(_ context.Context, req api.PropertyValueExploreRequest) ([]api.PropertyValueCount, error) {
+	s.propertyFilters = append(s.propertyFilters, req.Filters)
 	return []api.PropertyValueCount{{Value: "pro", Events: 2}}, nil
 }
 
@@ -66,6 +69,29 @@ func TestEventsExploreRoutesReturnAllResources(t *testing.T) {
 	request := service.eventsRequests[0]
 	if request.Name != "signup" || request.Limit != 25 || len(request.Filters) != 1 || request.Filters[0].Dimension != "country" {
 		t.Fatalf("events request = %+v", request)
+	}
+}
+
+func TestPropertyRoutesUseEventFilters(t *testing.T) {
+	service := &eventsExploreStub{}
+	router := newEventsExploreRouter(service, api.Principal{OrgID: 7, Scopes: []string{"stats:read"}, SiteIDs: []int32{1}})
+	for _, path := range []string{"/api/public/v1/sites/1/properties", "/api/private/sites/1/properties/plan/values"} {
+		for query, want := range map[string]int{"country:is:DE&filter=page:is:/pricing": 200, "broken": 400, "visitor_id:is:1": 400} {
+			request := httptest.NewRequest(http.MethodGet, path+"?from=2026-10-01&to=2026-10-08&filter="+query, nil)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != want {
+				t.Fatalf("%s %s: status %d, want %d", path, query, response.Code, want)
+			}
+		}
+	}
+	if len(service.propertyFilters) != 2 {
+		t.Fatalf("requests = %v", service.propertyFilters)
+	}
+	for _, filters := range service.propertyFilters {
+		if len(filters) != 2 || filters[0].Dimension != "country" || filters[0].Values[0] != "DE" || filters[1].Dimension != "page" {
+			t.Fatalf("filters = %+v", filters)
+		}
 	}
 }
 

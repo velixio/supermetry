@@ -15,19 +15,21 @@ type EventExploreRequest struct {
 
 // PropertyExploreRequest is the query-engine contract behind property-key exploration.
 type PropertyExploreRequest struct {
-	SiteID int32
-	From   time.Time
-	To     time.Time
-	Event  string
+	SiteID  int32
+	From    time.Time
+	To      time.Time
+	Event   string
+	Filters []Filter
 }
 
 // PropertyValueExploreRequest is the query-engine contract behind property-value exploration.
 type PropertyValueExploreRequest struct {
-	SiteID int32
-	Key    string
-	From   time.Time
-	To     time.Time
-	Event  string
+	SiteID  int32
+	Key     string
+	From    time.Time
+	To      time.Time
+	Event   string
+	Filters []Filter
 }
 
 // SuggestionExploreRequest is the query-engine contract behind filter suggestions.
