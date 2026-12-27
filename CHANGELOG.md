@@ -14,6 +14,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Deleting a project now asks you to confirm your identity when needed and retries after confirmation.
+- Search, filters and sorting on Projects now include projects beyond the first 200.
+- Clear filters on Projects clears both the search and organization while keeping the period and sort order.
+- Projects now warns that deleting a demo project is permanent.
+- The live visitor tooltip and screen reader description now use the correct singular and plural forms.
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.

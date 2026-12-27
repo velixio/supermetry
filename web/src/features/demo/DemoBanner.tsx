@@ -17,6 +17,8 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { deleteSite, getSite } from '@/features/sites/api'
+import { isReauthRequired } from '@/lib/reauth'
+import { useReauth } from '@/lib/useReauth'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { heartbeatDemo } from './api'
 
@@ -78,8 +80,9 @@ export function DemoBanner({
     queryClient.removeQueries({ queryKey: ['site', site.id] })
     void navigate({ to: '/app/$org', params: { org: org.slug } })
   }, [current.error, navigate, org.slug, queryClient, site.id])
+  const { withReauth, reauthDialog } = useReauth()
   const remove = useMutation({
-    mutationFn: () => deleteSite(site.id, org.id),
+    mutationFn: () => withReauth(() => deleteSite(site.id, org.id)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['me'] })
       queryClient.removeQueries({ queryKey: ['site', site.id] })
@@ -135,9 +138,10 @@ export function DemoBanner({
               {t.removeProject}
             </Button>
           </div>
-          {remove.isError ? <p role="alert" className="text-destructive">{t.removeFailed}</p> : null}
+          {remove.isError && !isReauthRequired(remove.error) ? <p role="alert" className="text-destructive">{t.removeFailed}</p> : null}
         </PopoverContent>
       </Popover>
+      {reauthDialog}
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
           <DialogHeader>
@@ -152,7 +156,7 @@ export function DemoBanner({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {remove.isError && !open ? <span role="alert" className="sr-only">{t.removeFailed}</span> : null}
+      {remove.isError && !isReauthRequired(remove.error) && !open ? <span role="alert" className="sr-only">{t.removeFailed}</span> : null}
     </>
   )
 }

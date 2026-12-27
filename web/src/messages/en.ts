@@ -276,7 +276,7 @@ export const en = {
   liveAccuracy: {
     definition: 'Visitors with a pageview or event in the last 5 minutes.',
     exclusions: 'Bots, privacy signals and exclusions are not counted.',
-    badgeDescription: '{count} visitors in the last 5 minutes, {thirty} in the last 30. Bots, privacy signals and exclusions are not counted.',
+    badgeDescription: '{count, plural, one {# visitor} other {# visitors}} in the last 5 minutes, {thirty} in the last 30. Bots, privacy signals and exclusions are not counted.',
   },
 
   setupStrip: {

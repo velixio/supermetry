@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "Szczegóły nagrania",
   "main.liveAccuracy.definition": "Odwiedzający z wyświetleniem strony lub zdarzeniem w ciągu ostatnich 5 minut.",
   "main.liveAccuracy.exclusions": "Boty, sygnały prywatności i wykluczenia nie są liczone.",
-  "main.liveAccuracy.badgeDescription": "Odwiedzający w ciągu ostatnich 5 minut: {count}, w ciągu ostatnich 30: {thirty}. Boty, sygnały prywatności i wykluczenia nie są liczone.",
+  "main.liveAccuracy.badgeDescription": "{count, plural, one {# odwiedzający} few {# odwiedzających} many {# odwiedzających} other {# odwiedzających}} w ciągu ostatnich 5 minut, w ciągu ostatnich 30: {thirty}. Boty, sygnały prywatności i wykluczenia nie są liczone.",
   "main.setupStrip.progress": "Konfiguracja {done}/{total}",
   "main.setupStrip.next": "Dalej: {step}",
   "main.setupStrip.showAll": "Pokaż wszystko",

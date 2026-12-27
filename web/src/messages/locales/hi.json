@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "रीप्ले का ब्योरा",
   "main.liveAccuracy.definition": "पिछले 5 मिनट में पेजव्यू या इवेंट वाले विज़िटर।",
   "main.liveAccuracy.exclusions": "बॉट, प्राइवेसी सिग्नल और बहिष्करण नहीं गिने जाते।",
-  "main.liveAccuracy.badgeDescription": "पिछले 5 मिनट में {count} विज़िटर, पिछले 30 में {thirty}। बॉट, प्राइवेसी सिग्नल और बहिष्करण नहीं गिने जाते।",
+  "main.liveAccuracy.badgeDescription": "पिछले 5 मिनट में {count, plural, one {# विज़िटर} other {# विज़िटर}}, पिछले 30 में {thirty}। बॉट, प्राइवेसी सिग्नल और बहिष्करण नहीं गिने जाते।",
   "main.setupStrip.progress": "सेटअप {done}/{total}",
   "main.setupStrip.next": "अगला: {step}",
   "main.setupStrip.showAll": "सभी दिखाएं",

@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "تفاصيل إعادة التشغيل",
   "main.liveAccuracy.definition": "الزوار الذين لديهم مشاهدة صفحة أو حدث في آخر 5 دقائق.",
   "main.liveAccuracy.exclusions": "لا تُحتسب الروبوتات وإشارات الخصوصية والاستثناءات.",
-  "main.liveAccuracy.badgeDescription": "{count} زائر في آخر 5 دقائق، و{thirty} في آخر 30. لا تُحتسب الروبوتات وإشارات الخصوصية والاستثناءات.",
+  "main.liveAccuracy.badgeDescription": "{count, plural, zero {لا زوار} one {زائر واحد} two {زائران} few {# زوار} many {# زائرًا} other {# زائر}} في آخر 5 دقائق، و{thirty} في آخر 30. لا تُحتسب الروبوتات وإشارات الخصوصية والاستثناءات.",
   "main.setupStrip.progress": "الإعداد {done}/{total}",
   "main.setupStrip.next": "التالي: {step}",
   "main.setupStrip.showAll": "عرض الكل",

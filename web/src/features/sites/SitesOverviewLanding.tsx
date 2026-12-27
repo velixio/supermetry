@@ -32,6 +32,7 @@ export function SitesOverviewLanding({ me }: { me: Me }) {
       sort={search.sort ?? 'visitors'}
       view={me.preferences?.sites_view ?? 'cards'}
       onSearchChange={(q) => void navigate({ search: { ...search, q } })}
+      onClearFilters={() => void navigate({ search: { ...search, q: undefined, org: undefined } })}
       onOrgChange={(org) => void navigate({ search: { ...search, org } })}
       onPeriodChange={(period) => void navigate({ search: { ...search, period } })}
       onSortChange={(sort) => void navigate({ search: { ...search, sort } })}

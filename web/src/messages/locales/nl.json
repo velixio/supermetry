@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "Opnamedetails",
   "main.liveAccuracy.definition": "Bezoekers met een paginaweergave of gebeurtenis in de afgelopen 5 minuten.",
   "main.liveAccuracy.exclusions": "Bots, privacysignalen en uitsluitingen worden niet meegeteld.",
-  "main.liveAccuracy.badgeDescription": "{count} bezoekers in de afgelopen 5 minuten, {thirty} in de afgelopen 30. Bots, privacysignalen en uitsluitingen worden niet meegeteld.",
+  "main.liveAccuracy.badgeDescription": "{count, plural, one {# bezoeker} other {# bezoekers}} in de afgelopen 5 minuten, {thirty} in de afgelopen 30. Bots, privacysignalen en uitsluitingen worden niet meegeteld.",
   "main.setupStrip.progress": "Installatie {done}/{total}",
   "main.setupStrip.next": "Volgende: {step}",
   "main.setupStrip.showAll": "Alles tonen",

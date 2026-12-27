@@ -5,6 +5,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { deleteSite } from '@/features/sites/api'
 import type { Membership, Site } from '@/lib/me'
+import { isReauthRequired } from '@/lib/reauth'
+import { useReauth } from '@/lib/useReauth'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 
 function storageKey(orgId: number, publicId: string): string {
@@ -31,8 +33,9 @@ export function RemoveDemoBanner({
   const hasRealSite = membership.sites.some((site) => !site.is_demo)
   const [hidden, setHidden] = useState(() => demo ? keptDemo(membership.org.id, demo.public_id ?? String(demo.id)) : false)
   const queryClient = useQueryClient()
+  const { withReauth, reauthDialog } = useReauth()
   const remove = useMutation({
-    mutationFn: () => deleteSite(demo!.id, membership.org.id),
+    mutationFn: () => withReauth(() => deleteSite(demo!.id, membership.org.id)),
     onSuccess: async () => {
       setHidden(true)
       await queryClient.invalidateQueries({ queryKey: ['me'] })
@@ -52,6 +55,7 @@ export function RemoveDemoBanner({
 
   return (
     <Alert className="mb-4">
+      {reauthDialog}
       <AlertTitle>{t.title}</AlertTitle>
       <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
         <span>{t.description}</span>
@@ -61,7 +65,7 @@ export function RemoveDemoBanner({
           </Button>
           <Button type="button" size="sm" variant="outline" disabled={remove.isPending} onClick={keep}>{t.keep}</Button>
         </div>
-        {remove.isError ? <span role="alert">{t.failed}</span> : null}
+        {remove.isError && !isReauthRequired(remove.error) ? <span role="alert">{t.failed}</span> : null}
       </AlertDescription>
     </Alert>
   )

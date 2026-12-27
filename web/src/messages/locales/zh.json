@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "回放详情",
   "main.liveAccuracy.definition": "最近 5 分钟内有页面浏览或事件的访客。",
   "main.liveAccuracy.exclusions": "不统计机器人、隐私信号和排除项。",
-  "main.liveAccuracy.badgeDescription": "最近 5 分钟有 {count} 位访客，最近 30 分钟有 {thirty} 位。不统计机器人、隐私信号和排除项。",
+  "main.liveAccuracy.badgeDescription": "最近 5 分钟有 {count, plural, other {# 位访客}}，最近 30 分钟有 {thirty} 位。不统计机器人、隐私信号和排除项。",
   "main.setupStrip.progress": "设置 {done}/{total}",
   "main.setupStrip.next": "下一步：{step}",
   "main.setupStrip.showAll": "显示全部",

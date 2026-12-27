@@ -7340,6 +7340,7 @@ components:
         id: { type: integer, format: int32 }
         org_id: { type: integer, format: int64 }
         public_id: { type: string }
+        is_demo: { type: boolean, description: Demo projects cannot be restored after deletion. }
         slug: { type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', minLength: 1, maxLength: 63, description: Readable per-organization URL segment; public_id resolves too. }
         name: { type: string }
         domain: { type: string }

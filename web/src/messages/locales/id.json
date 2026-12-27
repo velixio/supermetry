@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "Detail replay",
   "main.liveAccuracy.definition": "Pengunjung dengan tayangan halaman atau peristiwa dalam 5 menit terakhir.",
   "main.liveAccuracy.exclusions": "Bot, sinyal privasi, dan pengecualian tidak dihitung.",
-  "main.liveAccuracy.badgeDescription": "{count} pengunjung dalam 5 menit terakhir, {thirty} dalam 30 menit terakhir. Bot, sinyal privasi, dan pengecualian tidak dihitung.",
+  "main.liveAccuracy.badgeDescription": "{count, plural, other {# pengunjung}} dalam 5 menit terakhir, {thirty} dalam 30 menit terakhir. Bot, sinyal privasi, dan pengecualian tidak dihitung.",
   "main.setupStrip.progress": "Penyiapan {done}/{total}",
   "main.setupStrip.next": "Berikutnya: {step}",
   "main.setupStrip.showAll": "Tampilkan semua",

@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "Replay details",
   "main.liveAccuracy.definition": "Visitors with a pageview or event in the last 5 minutes.",
   "main.liveAccuracy.exclusions": "Bots, privacy signals and exclusions are not counted.",
-  "main.liveAccuracy.badgeDescription": "{count} visitors in the last 5 minutes, {thirty} in the last 30. Bots, privacy signals and exclusions are not counted.",
+  "main.liveAccuracy.badgeDescription": "{count, plural, one {# visitor} other {# visitors}} in the last 5 minutes, {thirty} in the last 30. Bots, privacy signals and exclusions are not counted.",
   "main.setupStrip.progress": "Setup {done}/{total}",
   "main.setupStrip.next": "Next: {step}",
   "main.setupStrip.showAll": "Show all",

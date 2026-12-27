@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "রিপ্লের বিস্তারিত",
   "main.liveAccuracy.definition": "গত 5 মিনিটে পেজভিউ বা ইভেন্ট আছে এমন দর্শনার্থী।",
   "main.liveAccuracy.exclusions": "বট, গোপনীয়তার সংকেত ও বর্জন গণনা হয় না।",
-  "main.liveAccuracy.badgeDescription": "গত 5 মিনিটে {count} জন, গত 30 মিনিটে {thirty} জন দর্শনার্থী। বট, গোপনীয়তার সংকেত ও বর্জন গণনা হয় না।",
+  "main.liveAccuracy.badgeDescription": "গত 5 মিনিটে {count, plural, one {# জন দর্শনার্থী} other {# জন দর্শনার্থী}}, গত 30 মিনিটে {thirty} জন দর্শনার্থী। বট, গোপনীয়তার সংকেত ও বর্জন গণনা হয় না।",
   "main.setupStrip.progress": "সেটআপ {done}/{total}",
   "main.setupStrip.next": "পরবর্তী: {step}",
   "main.setupStrip.showAll": "সব দেখুন",

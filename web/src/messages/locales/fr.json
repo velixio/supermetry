@@ -261,7 +261,7 @@
   "main.a11y2.replayDetails": "Détails du replay",
   "main.liveAccuracy.definition": "Visiteurs ayant généré une page vue ou un événement au cours des 5 dernières minutes.",
   "main.liveAccuracy.exclusions": "Les robots, les signaux de confidentialité et les exclusions ne sont pas comptés.",
-  "main.liveAccuracy.badgeDescription": "{count} visiteurs au cours des 5 dernières minutes, {thirty} au cours des 30 dernières. Les robots, les signaux de confidentialité et les exclusions ne sont pas comptés.",
+  "main.liveAccuracy.badgeDescription": "{count, plural, one {# visiteur} other {# visiteurs}} au cours des 5 dernières minutes, {thirty} au cours des 30 dernières. Les robots, les signaux de confidentialité et les exclusions ne sont pas comptés.",
   "main.setupStrip.progress": "Configuration {done}/{total}",
   "main.setupStrip.next": "Suivant : {step}",
   "main.setupStrip.showAll": "Tout afficher",

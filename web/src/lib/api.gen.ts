@@ -6400,6 +6400,8 @@ export interface components {
             /** Format: int64 */
             org_id: number;
             public_id: string;
+            /** @description Demo projects cannot be restored after deletion. */
+            is_demo?: boolean;
             /** @description Readable per-organization URL segment; public_id resolves too. */
             slug: string;
             name: string;
