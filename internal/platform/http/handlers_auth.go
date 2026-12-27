@@ -233,7 +233,7 @@ func (h *handler) effectiveSignupMode(r *http.Request) (string, error) {
 	if h.deps.Admin == nil {
 		return mode, nil
 	}
-	settings, err := h.deps.Admin.EffectiveSettings(r.Context(), mode, h.deps.ReplayEnv.Enabled)
+	settings, err := h.deps.Admin.EffectiveSettings(r.Context(), mode)
 	return settings.SignupMode, err
 }
 

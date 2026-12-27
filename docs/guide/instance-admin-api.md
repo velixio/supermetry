@@ -58,7 +58,9 @@ project is the time of its latest retained app event. Pageviews count web traffi
 
 `PATCH /api/private/admin/settings` with `{"replay_visible":false}` hides the Replays
 menu, recording links and project replay settings. Recording and API permissions
-stay the same. Each membership in `GET /api/private/me` reports `replay_visible`.
+stay the same. Each membership in `GET /api/private/me` reports `replay_visible`. It is `true` until an
+administrator hides replay, also while recording is off for the whole server: the replay settings
+then say so.
 
 ## Cap an organization's replay retention
 
