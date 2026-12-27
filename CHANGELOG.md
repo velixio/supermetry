@@ -4,7 +4,7 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
-## Unreleased
+## v0.2.3 (2026-12-27)
 
 ### Changed
 
@@ -14,84 +14,80 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- The general script `/js/script.js` works again with `data-manual`, `data-consent` and `data-before-send`. Before, it recorded nothing with these options; the script with your project's ID in its address was not affected. Calls made while the script loads its full version are kept.
+- The script tag and JavaScript SDK now track downloads, outbound links and form submissions when you enable them individually.
+- Supermetry now starts with a tracker at the site root, such as `/tracker.js`, and serves project scripts there.
+- Installation examples now use your custom tracker and event paths for frameworks, server-side events and first-party proxies.
+- New Docker installs with nginx or Caddy on the host now count visitors from different networks separately and use their own addresses for country lookup. Existing installs can follow the [reverse proxy guide](deploy/README.md#reverse-proxy).
+- The Umami migration guide now sends events to the correct host when Supermetry runs on another domain.
+- API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
+- Weekly and monthly charts now average revenue across purchases in each interval.
+- All-time statistics and CSV filenames now cover the latest 366 days.
+- Live reports now use the deepest scroll on each pageview, so hiding and reopening a tab no longer changes the average when the day closes.
+- Timed funnels now work with event property filters.
+- Revenue filters now apply to the breakdown, its CSV export and the customer list.
+- The Projects page counts each website visitor once per local day, even before the day ends.
+- Daily limits on distinct values now hold even when two projects are two calendar dates apart.
 - Manual pageviews now keep clicks on the right page and load timings on the first page.
 - Web Vitals now counts pages with no layout shifts when the browser supports CLS.
 - Web Vitals now reports FCP and TTFB even when no other measurements are available.
 - New heatmap clicks use the same device type as scroll depth, even in narrow windows.
-- The feedback guide now gives the message limit in bytes (5,000).
+- Heatmaps show an empty state or a retry button when no pages are available or the page list fails to load.
+- Heatmap hotspots stay aligned with the page when the preview is wider than the dashboard.
+- Short session recordings now show their duration and match duration filters even with a single upload.
+- Recordings that continue past midnight now stay intact when the project exceeds its storage quota.
+- Incremental exports now wait for a day’s data to be ready before moving past it.
+- Scheduled exports now include older imports containing only custom events.
+- ZIP exports now use the newest completed import for each day without live data, just like reports.
+- ZIP exports now list imported custom events in `custom_events.csv` and keep them out of `pages.csv`.
+- CSV exports now include saved dashboard filters.
+- Time series CSV exports keep the selected interval and fill gaps with `limit=all`.
+- Import previews now flag days with collected traffic even before the day ends.
+- Matomo breakdowns now use pageviews when available, and the preview explains when action counts are used.
+- You can review and undo completed imports even when the source returned no data.
+- Stripe retries no longer restore payments covered by a data purge, profile erasure or project deletion.
+- Stripe saves payments before confirming delivery, so a restart cannot lose an acknowledged payment. Revenue events older than 30 days are rejected to prevent double counting.
+- MCP returns up to 366 days of daily data and flags query results that leave out rows.
+- Search Console now honors backfill requests made during a sync.
+- Saved KPI widgets now show selected metrics such as events and revenue and flag unsupported page metrics.
+- Funnel widgets now explain when active filters do not apply.
+- If cleanup stops after detaching an expired database partition, a later run can finish removing it.
+- The Docker backup instructions stop if the backup fails, so an old archive cannot pass for a new one.
+- Data health shows the average number of events accepted per second over the last minute. It returns to zero after a minute without traffic.
+- Data health and `/metrics` now show queued events during retries and how late day closes are. Metrics also show how long the last successful event write and day close took.
 - Project ZIP and settings bundle downloads resume after you confirm your identity.
 - Settings imports show which projects were created or failed, along with any warnings.
-- You can review and undo completed imports even when the source returned no data.
 - Changing one notification switch no longer undoes a previous change on a slow connection.
 - Today’s reports use the new project time zone as soon as you save it.
 - If copying an emailed invitation fails, you can select and copy the link manually.
-- Incremental exports now wait for a day’s data to be ready before moving past it.
-- The Umami migration guide now sends events to the correct host when Supermetry runs on another domain.
-- Matomo breakdowns now use pageviews when available, and the preview explains when action counts are used.
-- Scheduled exports now include older imports containing only custom events.
-- Import previews now flag days with collected traffic even before the day ends.
-- Short session recordings now show their duration and match duration filters even with a single upload.
-- Heatmaps show an empty state or a retry button when no pages are available or the page list fails to load.
-- Heatmap hotspots stay aligned with the page when the preview is wider than the dashboard.
 - Deleting a project now asks you to confirm your identity when needed and retries after confirmation.
 - Search, filters and sorting on Projects now include projects beyond the first 200.
 - Clear filters on Projects clears both the search and organization while keeping the period and sort order.
 - Projects now warns that deleting a demo project is permanent.
 - The live visitor tooltip and screen reader description now use the correct singular and plural forms.
-- Weekly and monthly charts now average revenue across purchases in each interval.
-- All-time statistics and CSV filenames now cover the latest 366 days.
-- Time series CSV exports keep the selected interval and fill gaps with `limit=all`.
-- Short-link guidance explains why multiple servers can exceed a click limit.
 - API headers now show how many requests remain and when the full allowance returns.
-- CSV exports now include saved dashboard filters.
-- Funnel widgets now explain when active filters do not apply.
-- Saved KPI widgets now show selected metrics such as events and revenue and flag unsupported page metrics.
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.
 - Release charts show only sessions from the selected environment.
 - Switching releases opens the selected release and keeps the period and filters. Choosing All releases returns to the list.
-- ZIP exports now use the newest completed import for each day without live data, just like reports.
-- ZIP exports now list imported custom events in `custom_events.csv` and keep them out of `pages.csv`.
 - Delayed counter and histogram readings no longer cause spikes in App Monitoring metrics.
 - A fast device clock no longer makes one crashed session count as two sessions.
 - JavaScript stack traces now use the exact bundle URL first when several debug images share a path.
-- Live reports now use the deepest scroll on each pageview, so hiding and reopening a tab no longer changes the average when the day closes.
-- Timed funnels now work with event property filters.
-- Revenue filters now apply to the breakdown, its CSV export and the customer list.
-- The general script `/js/script.js` works again with `data-manual`, `data-consent` and `data-before-send`. Before, it recorded nothing with these options; the script with your project's ID in its address was not affected. Calls made while the script loads its full version are kept.
-- Supermetry now starts with a tracker at the site root, such as `/tracker.js`, and serves project scripts there.
-- Installation examples now use your custom tracker and event paths for frameworks, server-side events and first-party proxies.
-- The script tag and JavaScript SDK now track downloads, outbound links and form submissions when you enable them individually.
 - A numeric project URL name now opens the right dashboard, settings and installation snippet even when it matches another project’s ID.
 - New projects keep the retention period you select while the instance settings load, as long as the instance allows it.
 - If the connection drops as you start an update, the dashboard checks for the running update automatically.
 - The System and System update pages now tell you when they cannot compare your build with the latest release.
 - If the setup check fails, you can retry with the same link.
-- New Docker installs with nginx or Caddy on the host now count visitors from different networks separately and use their own addresses for country lookup. Existing installs can follow the [reverse proxy guide](deploy/README.md#reverse-proxy).
 - Cron monitors honor steps such as `*/2` in day fields and skip incorrect due dates saved before the update.
 - Cron monitor rules respect release filters and still send recovery notices when the release changes.
 - The first metric alert after maintenance shows the current severity and threshold.
 - Full-day maintenance windows now last the full 24 hours when clocks move forward.
-
-- The Projects page counts each website visitor once per local day, even before the day ends.
-- The Docker backup instructions stop if the backup fails, so an old archive cannot pass for a new one.
-- The Helm chart and upgrade example now use Supermetry 0.2.2.
+- The Helm chart and upgrade example name the current version.
 - React Native now retries offline events automatically on launch and keeps them saved until delivery or permanent rejection.
 - The TypeScript kit preserves saved crashes during startup and retries failed background uploads during shutdown.
 - Python and TypeScript now count sessions started after consent and ignore invalid numeric tags without losing reports.
 - Python, TypeScript and Ruby now respect the time you give them to finish sending reports.
-- Recordings that continue past midnight now stay intact when the project exceeds its storage quota.
-- If cleanup stops after detaching an expired database partition, a later run can finish removing it.
-- Stripe retries no longer restore payments covered by a data purge, profile erasure or project deletion.
-- Stripe saves payments before confirming delivery, so a restart cannot lose an acknowledged payment. Revenue events older than 30 days are rejected to prevent double counting.
-- MCP returns up to 366 days of daily data and flags query results that leave out rows.
-- Search Console now honours backfill requests made during a sync.
-- Daily limits on distinct values now hold even when two projects are two calendar dates apart.
-- Data health shows the average number of events accepted per second over the last minute. It returns to zero after a minute without traffic.
-- Data health and `/metrics` now show queued events during retries and how late day closes are. Metrics also show how long the last successful event write and day close took.
-
-- API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)
 
