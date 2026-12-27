@@ -30,7 +30,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
-    <img src="docs/assets/readme/hero-light.webp" alt="The Supermetry dashboard of a demo website: visitors, visits, pageviews, bounce rate and visit duration for the last 30 days with the change from the 30 days before, a chart of visitors per day with one peak, the top pages and the traffic sources" width="960">
+    <img src="docs/assets/readme/hero-light.webp" alt="The Supermetry dashboard of a demo website: visitors, visits, pageviews, bounce rate and visit duration for the last 30 days with the change from the 30 days before, a chart of visitors per day with two peaks, the top pages and the traffic sources" width="960">
   </picture>
 </p>
 
