@@ -140,7 +140,7 @@ test('short links: create, redirect safely, count clicks, show statistics and pi
   await page.screenshot({ path: `${screenshotDir}/pixel-1440-light.png`, fullPage: true })
   await page.getByLabel('Period', { exact: true }).selectOption('today')
   await expect(page.getByLabel('Group by')).toHaveValue('hour')
-  await expect(page.getByRole('img', { name: /^3 from .* Busiest hour .* with 3\.$/ })).toBeVisible()
+  await expect(page.getByRole('img', { name: /^3 impressions from .* Busiest hour .* with 3\.$/ })).toBeVisible()
   await page.screenshot({ path: `${screenshotDir}/pixel-hourly-1440-light.png`, fullPage: true })
   await page.getByLabel('Period', { exact: true }).selectOption('30d')
   await expect(page.getByLabel('Group by')).toHaveValue('day')
