@@ -33,6 +33,71 @@ describe('JourneyFlow', () => {
     expect(table).toHaveTextContent('/ → Exit')
   })
 
+  it('separates branches in page order and highlights both sides of the focused page', () => {
+    const { container } = render(
+      <JourneyFlow
+        nodes={[
+          { step: 0, path: '/', visitors: 100 },
+          { step: 1, path: 'exit', visitors: 10 },
+          { step: 1, path: '/shop', visitors: 90 },
+          { step: 2, path: '/cart', visitors: 80 },
+          { step: 2, path: 'exit', visitors: 10 },
+        ]}
+        links={[
+          { from_step: 0, from_path: '/', to_path: 'exit', visitors: 10 },
+          { from_step: 0, from_path: '/', to_path: '/shop', visitors: 90 },
+          { from_step: 1, from_path: '/shop', to_path: '/cart', visitors: 80 },
+          { from_step: 1, from_path: '/shop', to_path: 'exit', visitors: 10 },
+        ]}
+      />,
+    )
+
+    const [leave, shop, cart, checkoutExit] = container.querySelectorAll('path')
+    const startY = (path: SVGPathElement) => Number(path.getAttribute('d')!.split(' ')[2])
+    const opacity = (path: SVGPathElement) => Number(path.getAttribute('stroke-opacity'))
+    expect(startY(shop)).toBeLessThan(startY(leave))
+    expect(Number(shop.getAttribute('stroke-width'))).toBeGreaterThan(Number(leave.getAttribute('stroke-width')))
+    expect(opacity(shop)).toBeGreaterThan(opacity(leave))
+    expect(shop).toHaveClass('stroke-chart-1')
+    expect(leave).toHaveClass('stroke-muted-foreground')
+
+    const page = screen.getByText('/shop').closest('g')!
+    expect(page).toHaveAttribute('tabindex', '0')
+    const initial = opacity(shop)
+    fireEvent.focus(page)
+    for (const path of [shop, cart, checkoutExit]) expect(opacity(path)).toBe(1)
+    expect(opacity(leave)).toBeLessThan(opacity(checkoutExit))
+    fireEvent.blur(page)
+    expect(opacity(shop)).toBe(initial)
+    fireEvent.mouseEnter(page)
+    expect(opacity(shop)).toBe(1)
+    fireEvent.mouseLeave(page)
+    expect(opacity(shop)).toBe(initial)
+  })
+
+  it('fits incoming links inside the box even when many pages lead to the same page', () => {
+    const pages = Array.from({ length: 10 }, (_, i) => ({ step: 0, path: `/page-${i}`, visitors: 10 }))
+    const { container } = render(
+      <JourneyFlow
+        nodes={[...pages, { step: 1, path: '/shop', visitors: 100 }]}
+        links={pages.map(({ path }) => ({ from_step: 0, from_path: path, to_path: '/shop', visitors: 10 }))}
+      />,
+    )
+
+    const paths = container.querySelectorAll('path')
+    expect(paths).toHaveLength(10)
+    const box = screen.getByText('/shop').closest('g')!.querySelector('rect')!
+    const top = Number(box.getAttribute('y'))
+    let bottom = top
+    for (const path of paths) {
+      const y = Number(path.getAttribute('d')!.split(' ').at(-1))
+      const half = Number(path.getAttribute('stroke-width')) / 2
+      expect(y - half).toBeGreaterThanOrEqual(bottom - 0.001)
+      bottom = y + half
+    }
+    expect(bottom).toBeLessThan(top + Number(box.getAttribute('height')))
+  })
+
   it('counts one visitor in the singular', () => {
     render(<JourneyFlow nodes={[{ step: 0, path: '/', visitors: 1 }, { step: 1, path: 'exit', visitors: 12_000 }]} links={[]} />)
     expect(screen.getByText('1 visitor')).toBeInTheDocument()
