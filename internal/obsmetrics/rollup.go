@@ -25,9 +25,8 @@ const (
 	// maxDirty bounds the in-memory set of late (site, time) marks; beyond it
 	// the next run recomputes the last 24 hours of every active site.
 	maxDirty = 10_000
-	// lateAfter is how old a written point must be to count as late: the
-	// current and previous local hours are recomputed on every run anyway.
-	lateAfter = 2 * time.Hour
+	// Allow for crossing an hour boundary before the next scheduled run.
+	lateAfter = time.Hour - RollupEvery
 	// dirtyGrain groups late marks; every zone offset is a multiple of it, so
 	// one grain never straddles two local hours.
 	dirtyGrain = 15 * time.Minute
@@ -128,8 +127,7 @@ func NewRollup(pool *pgxpool.Pool, now func() time.Time) *Rollup {
 	return &Rollup{pool: pool, now: now, dirty: map[int32]map[time.Time]struct{}{}}
 }
 
-// NoteLate is the Writer's OnWritten hook: points older than two hours were
-// written into an hour that may already be rolled up, so it is marked dirty.
+// NoteLate marks points that may fall outside the next run's regular hours.
 func (r *Rollup) NoteLate(batch []Point) {
 	cutoff := r.now().Add(-lateAfter)
 	r.mu.Lock()
@@ -221,7 +219,7 @@ func (r *Rollup) Run(ctx context.Context, registry sites.Registry) error {
 		hours := map[time.Time]struct{}{}
 		cur := spanrollup.Wall(now.In(loc))
 		hours[cur] = struct{}{}
-		hours[cur.Add(-time.Hour)] = struct{}{}
+		hours[spanrollup.Wall(now.Add(-time.Hour).In(loc))] = struct{}{}
 		if catch && active[s.ID] {
 			for h := cur.Add(-catchUp); h.Before(cur); h = h.Add(time.Hour) {
 				hours[h] = struct{}{}

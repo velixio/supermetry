@@ -67,6 +67,7 @@ type Point struct {
 	SeriesKey  SeriesKey
 	Hash       []byte // SeriesKey.Hash(), set by Normalise
 	TS         time.Time
+	sender     []byte // resource instance digest, only for cumulative conversion
 	Cumulative bool
 	Start      time.Time
 	Value      *float64
@@ -78,7 +79,7 @@ type Point struct {
 
 // size estimates the bytes a queued point holds.
 func (p *Point) size() int {
-	n := 192 + len(p.Hash) + len(p.SeriesKey.Name) + len(p.SeriesKey.Unit) + 8*len(p.SeriesKey.Bounds) + 8*len(p.Buckets)
+	n := 216 + len(p.sender) + len(p.Hash) + len(p.SeriesKey.Name) + len(p.SeriesKey.Unit) + 8*len(p.SeriesKey.Bounds) + 8*len(p.Buckets)
 	for k, v := range p.SeriesKey.Attrs {
 		n += len(k) + len(v) + 32
 	}

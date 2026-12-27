@@ -272,6 +272,7 @@ func (w *Writer) convert(batch []Point) []Point {
 		p := batch[i]
 		if p.Cumulative {
 			key := append([]byte{byte(p.SiteID >> 24), byte(p.SiteID >> 16), byte(p.SiteID >> 8), byte(p.SiteID)}, p.Hash...)
+			key = append(key, p.sender...)
 			switch {
 			case p.Count != nil:
 				var sum float64

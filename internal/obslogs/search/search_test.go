@@ -91,6 +91,11 @@ func TestCompile(t *testing.T) {
 		{"env:prod release:1.0", "(l.environment = $3) AND (l.release = $4)", []any{"prod", "1.0"}},
 		{"100%_done", `(l.body ILIKE $3)`, []any{`%100\%\_done%`}},
 		{`back\slash`, `(l.body ILIKE $3)`, []any{`%back\\slash%`}},
+		{"attr.ratio:-0.25 attr.retry:false", "(l.attributes @> $3::jsonb OR l.attributes @> $4::jsonb) AND (l.attributes @> $5::jsonb OR l.attributes @> $6::jsonb)", []any{`{"ratio":"-0.25"}`, `{"ratio":-0.25}`, `{"retry":"false"}`, `{"retry":false}`}},
+		{"attr.attempt:3", "(l.attributes @> $3::jsonb OR l.attributes @> $4::jsonb)", []any{`{"attempt":"3"}`, `{"attempt":3}`}},
+		{"!attr.retry:true", "(NOT COALESCE(l.attributes @> $3::jsonb OR l.attributes @> $4::jsonb, false))", []any{`{"retry":"true"}`, `{"retry":true}`}},
+		{"attr.n:9007199254740993", "(l.attributes @> $3::jsonb OR l.attributes @> $4::jsonb)", []any{`{"n":"9007199254740993"}`, `{"n":9007199254740993}`}},
+		{"attr.n:1e999999", "(l.attributes @> $3::jsonb)", []any{`{"n":"1e999999"}`}},
 		{"attr.http.route:/pay", "(l.attributes @> $3::jsonb)", []any{`{"http.route":"/pay"}`}},
 	}
 	for _, c := range cases {

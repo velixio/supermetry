@@ -376,3 +376,15 @@ select 7,$1,$2::timestamp+h*interval '1 hour',1,9223372036854775807,1.7e308,'{92
 		}
 	}
 }
+
+func TestNoteLateOutsidePreviousHour(t *testing.T) {
+	now := testNow.Add(5 * time.Minute)
+	r := NewRollup(nil, func() time.Time { return now })
+	r.takeDirty()
+	ts := now.Add(-70 * time.Minute)
+	r.NoteLate([]Point{{SiteID: 7, TS: ts}})
+	dirty, catch := r.takeDirty()
+	if _, ok := dirty[7][ts.Truncate(dirtyGrain)]; !ok || catch {
+		t.Fatalf("missing late hour: %v", dirty)
+	}
+}

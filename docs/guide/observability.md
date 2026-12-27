@@ -49,7 +49,7 @@ Open **Logs** in the sidebar. Terms are separated by spaces and all must match.
 | `severity:>=warn` | At or above; `>`, `<=` and `<` work too |
 | `service:api`, `env:production`, `release:1.4.0` | Exact match |
 | `trace:<32 hex>` and `span:<16 hex>` | One trace or span |
-| `attr.http.route:/pay` | An attribute value |
+| `attr.http.route:/pay`, `attr.attempt:3`, `attr.retry:true` | An exact text value or its matching JSON number or Boolean |
 | `!service:worker` | Any term with a leading `!` is excluded |
 
 A query has at most 12 terms and 300 characters. A mistake in the query is shown
@@ -62,11 +62,21 @@ retention).
 **Metrics** in the sidebar charts any metric your app sends: pick a metric, an
 aggregation, up to two group-by attributes and filters. Gauges, sums and
 histograms are supported. For cumulative counters and histograms, Supermetry uses
-the first reading of each series as a baseline, including after a server restart.
-It records the change between readings and ignores readings older than the
-latest one it has seen for that series. A newer reading with a different start
-time or a lower counter or histogram count starts a new total.
-Summaries and exponential histograms are counted and dropped.
+the first reading of each series from each instance as a baseline. Set a distinct
+`service.instance.id` resource attribute on each instance. This keeps its readings
+separate during conversion without adding labels or series to reports. Instances
+without an ID share a baseline for the series.
+
+Supermetry records changes between readings and ignores older readings from the
+same instance. A different start time or a lower counter or histogram count
+starts a new total. After a server restart or an hour without readings, the next
+reading establishes a fresh baseline. Summaries and exponential histograms are
+counted and dropped.
+
+Hourly and daily rates use the elapsed seconds in the project's local hour or
+day. A repeated hour on the clock appears once and includes both hours.
+If histogram bounds change, each chart interval uses the bounds with the most
+observations for percentiles. A tie leaves the percentile blank.
 
 ## Limits
 
