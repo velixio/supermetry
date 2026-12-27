@@ -138,11 +138,13 @@ src as (
   group by w.site_id, r.value_id
 ),
 ranked as (
-  select site_id, value_id, visitors, row_number() over (partition by site_id order by visitors desc, value_id) as rn from src
+  select site_id, d.value, visitors, row_number() over (partition by site_id order by visitors desc, value_id) as rn
+  from src join dict d on d.kind=2 and d.id=src.value_id
+  where d.value<>'Other'
 )
-select k.site_id, d.value, k.visitors, t.total
-from ranked k join tot t using (site_id) join dict d on d.kind=2 and d.id=k.value_id
-where k.rn=1 and d.value<>'Other'`
+select k.site_id, k.value, k.visitors, t.total
+from ranked k join tot t using (site_id)
+where k.rn=1`
 
 const newIssuesSQL = `
 select i.site_id, count(*)::bigint

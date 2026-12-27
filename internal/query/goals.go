@@ -326,6 +326,7 @@ func goalRowsJoin(builder *sqlBuilder, req Normalized, alias string) (string, er
 
 func buildGoalBreakdownSQL(req Normalized, part Part, tier tierKind) (string, []any, error) {
 	builder := &sqlBuilder{classes: req.classes}
+	siteArg := builder.site(req.SiteID)
 	ids := make([]int64, 0, len(req.GoalDefinitions))
 	for id := range req.GoalDefinitions {
 		ids = append(ids, id)
@@ -361,7 +362,7 @@ func buildGoalBreakdownSQL(req Normalized, part Part, tier tierKind) (string, []
 	if tier == tierHot {
 		conditions = append(conditions, builder.inClasses("s"))
 	}
-	where := "s.site_id=" + builder.arg(req.SiteID) + " and " + dayColumn + " between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date" + andSQL(conditions) + " and g.matched"
+	where := "s.site_id=" + siteArg + " and " + dayColumn + " between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date" + andSQL(conditions) + " and g.matched"
 	sums := []string{
 		"count(distinct (" + dayColumn + ",s.visitor_id))::int8", "count(*)::int8", "coalesce(sum(" + pageviews + "),0)::int8",
 		"count(*) filter (where " + bounce + ")::int8", "coalesce(sum(" + duration + "),0)::int8", "coalesce(sum(s.engagement_ms),0)::int8",

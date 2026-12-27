@@ -112,6 +112,13 @@ with eligible as (
       where closed.site_id = sites.site_id and closed.day = days.day and closed.status = 'done'
     )
   )
+), cleared as (
+  update detail_totals_day t set sum_caps = nullif(t.sum_caps - array(
+    select key from jsonb_object_keys(t.sum_caps) keys(key) where key like '0:%'
+  ), '{}'::jsonb)
+  from eligible
+  where t.site_id = eligible.site_id and t.kind = '` + SharedNames + `' and t.sum_caps is not null
+    and t.day >= $1 and t.day < ($1::date + interval '1 month')
 )
 delete from rollup_month_dim monthly
 using eligible
@@ -161,6 +168,7 @@ func refreshMonth(ctx context.Context, tx pgx.Tx, siteIDs []int32, day time.Time
 
 // RecomputeRollups rebuilds every completed day's additive rollups from the
 // closed-session tier. It is idempotent and does not require retained raw data.
+// Days whose single visits are removed keep their totals.
 func RecomputeRollups(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	days, err := visitedDays(ctx, pool, nil, nil)
 	if err != nil {
@@ -181,10 +189,14 @@ func RecomputeRollups(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 
 	for _, item := range batches {
 		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			if err := recomputeDayRollups(ctx, tx, item.day, item.siteIDs); err != nil {
+			siteIDs, err := lockClosed(ctx, tx, item.day, item.siteIDs)
+			if err != nil || len(siteIDs) == 0 {
 				return err
 			}
-			return bumpCloseVersions(ctx, tx, item.day, item.siteIDs)
+			if err := recomputeDayRollups(ctx, tx, item.day, siteIDs); err != nil {
+				return err
+			}
+			return bumpCloseVersions(ctx, tx, item.day, siteIDs)
 		}); err != nil {
 			return 0, fmt.Errorf("recompute rollups for %s: %w", item.day.Format(time.DateOnly), err)
 		}
@@ -225,6 +237,9 @@ func recomputeDayRollups(ctx context.Context, tx pgx.Tx, day time.Time, siteIDs 
 		if _, err := tx.Exec(ctx, derived.sql, day, siteIDs); err != nil {
 			return fmt.Errorf("build %s: %w", derived.name, err)
 		}
+	}
+	if _, err := tx.Exec(ctx, `delete from detail_totals_day where day=$1 and site_id=any($2) and kind=$3 and key<>'0'`, day, siteIDs, SharedNames); err != nil {
+		return err
 	}
 	if err := refreshDayBlocks(ctx, tx, siteIDs, day); err != nil {
 		return fmt.Errorf("refresh day blocks: %w", err)

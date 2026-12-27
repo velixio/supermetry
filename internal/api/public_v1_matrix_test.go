@@ -171,7 +171,7 @@ func TestPublicV1MatrixReviewFocusSitesAndRanges(t *testing.T) {
 	if _, err := env.Pool.Exec(context.Background(), `update sites set deleted_at=$2 where id=$1`, deleted.ID, env.Now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Pool.Exec(context.Background(), `update sites set is_demo=true,demo_started_at=$2 where id=$1`, demo.ID, env.Now.Add(-time.Hour)); err != nil {
+	if _, err := env.Pool.Exec(context.Background(), `update sites set is_demo=true,detail_retention='keep',demo_started_at=$2 where id=$1`, demo.ID, env.Now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	env.RefreshSites(t)

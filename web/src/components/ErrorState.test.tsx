@@ -127,3 +127,14 @@ it('gives nothing the focus when nothing had it', async () => {
   await wait(500)
   expect(document.body).toHaveFocus()
 })
+
+it('says that details are no longer kept without the look of a failure, and offers no second try', () => {
+  const { container } = render(<ErrorState detail="Details from Jan 5, 2026." error={{ available_from: '2026-01-05' }} onRetry={() => undefined} level="page" />)
+  expect(screen.getByRole('status')).toHaveTextContent('Details from Jan 5, 2026.')
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(container.querySelector('.text-destructive')).toBeNull()
+  cleanup()
+  render(<ErrorState detail="down" error={new Error('down')} onRetry={() => undefined} />)
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+})

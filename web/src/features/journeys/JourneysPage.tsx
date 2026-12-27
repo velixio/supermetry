@@ -67,7 +67,7 @@ export function JourneysPage({
         <WebJourneyControls {...controls} siteId={siteId} dateRange={dateRange} filters={filters} />
       )}
       {report.isError ? (
-        <ErrorState level="page" detail={report.error?.detail} onRetry={() => void report.refetch()} />
+        <ErrorState level="page" detail={report.error?.detail} error={report.error} onRetry={() => void report.refetch()} />
       ) : report.isPending || report.isLoading ? (
         <div aria-label={t.loading} className="flex flex-col gap-3 rounded-lg bg-card p-4">
           <Skeleton className="h-16 w-full" />

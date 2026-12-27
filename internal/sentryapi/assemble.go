@@ -103,6 +103,9 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 				return errNoProject
 			}
 		}
+		if err := bundleUploads.lock(ctx, tx, c.orgID, req.Checksum); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `
 			insert into app_artifact_bundles as b (org_id, site_ids, release, dist, checksum, chunks)
 			values ($1, $2, $3, $4, $5, $6)

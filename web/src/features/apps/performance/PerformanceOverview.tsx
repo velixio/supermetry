@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { fmt } from '@/lib/format'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
+import { dataErrors } from '@/messages/dataErrors'
 
 import { AppFilters } from '../AppFilters'
 import { AvailableFrom } from '../AvailableFrom'
@@ -39,7 +40,7 @@ export function PerformanceOverview({ org, site, siteId, timezone, search, onSea
   const transactions = useTransactions(siteId, search, timezone)
   const header = <><PageHeader title={t.overview.title} description={t.overview.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={overview.data?.data_available_from} /></>
   if (overview.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.overview.loading}</p></PageContainer>
-  if (overview.isError) return <PageContainer>{header}<ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} /></PageContainer>
+  if (overview.isError) return <PageContainer>{header}<ErrorState level="page" detail={overview.error.message} error={overview.error} onRetry={() => void overview.refetch()} /></PageContainer>
   const data = overview.data
   if (data.transactions === 0) {
     return (
@@ -66,9 +67,11 @@ export function PerformanceOverview({ org, site, siteId, timezone, search, onSea
         <Card>
           <CardHeader><CardTitle>{t.overview.webVitals} <InfoTip label={t.overview.aboutWebVitals}>{t.overview.webVitalsTip}</InfoTip></CardTitle></CardHeader>
           <CardContent className="flex flex-wrap items-center gap-6 text-sm">
-            <span>LCP {vital(link.lcp_p75)}</span>
-            <span>INP {vital(link.inp_p75)}</span>
-            <span>CLS {vital(link.cls_p75, '')}</span>
+            {link.data_available_from ? <p className="text-muted-foreground">{dataErrors.common.rawRange(fmt.date(link.data_available_from, 'UTC'))}</p> : <>
+              <span>LCP {vital(link.lcp_p75)}</span>
+              <span>INP {vital(link.inp_p75)}</span>
+              <span>CLS {vital(link.cls_p75, '')}</span>
+            </>}
             <Link className="font-medium underline" to="/app/$org/$site/vitals" params={{ org, site: String(link.site_id) }} search={{ period: search.period } as never}>{t.overview.openWebVitals}</Link>
           </CardContent>
         </Card>
@@ -86,7 +89,7 @@ export function PerformanceOverview({ org, site, siteId, timezone, search, onSea
       <Card>
         <CardHeader><CardTitle>{t.common.transactions} <InfoTip label={t.overview.aboutTransactions}>{t.overview.transactionsTip}</InfoTip></CardTitle></CardHeader>
         <CardContent>
-          {transactions.isError ? <ErrorState level="page" detail={transactions.error.message} onRetry={() => void transactions.refetch()} /> : null}
+          {transactions.isError ? <ErrorState level="page" detail={transactions.error.message} error={transactions.error} onRetry={() => void transactions.refetch()} /> : null}
           <TransactionsTable org={org} site={site} rows={transactions.data?.transactions ?? data.slowest} search={search} />
         </CardContent>
       </Card>
@@ -96,7 +99,7 @@ export function PerformanceOverview({ org, site, siteId, timezone, search, onSea
           <CardContent><TransactionsTable org={org} site={site} rows={data.most_failing} search={search} label={t.overview.mostFailing} /></CardContent>
         </Card>
       ) : null}
-      {network.isError ? <ErrorState level="page" detail={network.error.message} onRetry={() => void network.refetch()} /> : null}
+      {network.isError ? <ErrorState level="page" detail={network.error.message} error={network.error} onRetry={() => void network.refetch()} /> : null}
       {network.data && network.data.failures.length > 0 ? (
         <Card>
           <CardHeader><CardTitle>{t.overview.networkFailures} <InfoTip label={t.overview.aboutNetworkFailures}>{t.overview.networkFailuresTip}</InfoTip></CardTitle></CardHeader>

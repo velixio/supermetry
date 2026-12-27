@@ -1,6 +1,7 @@
 package profileerasure
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -197,6 +198,7 @@ func (w *Worker) process(ctx context.Context, request Request) error {
 	// Last, because their storage can be away for days. What the next attempt needs does not
 	// hang on the profile row: the request has its own lists of the files and the visits.
 	files := w.deletePendingBlobs(ctx, request.ID)
+	files = bothFileErrors(files, w.deleteLeftRecordings(ctx, request))
 	if erased != nil {
 		return errors.Join(erased, files)
 	}
@@ -230,17 +232,7 @@ func (w *Worker) process(ctx context.Context, request Request) error {
 }
 
 func (w *Worker) rebuildAffectedDays(ctx context.Context, request Request) error {
-	rows, err := w.pool.Query(ctx, `
-		insert into dirty_day(site_id,day,reason)
-		select distinct $2::integer, closed.day, 'profile_erasure'
-		from day_close closed
-		where closed.site_id=$2 and closed.status='done' and exists (
-			select 1 from profile_erasure_sessions affected
-			where affected.request_id=$1
-			  and closed.day between affected.local_day-1 and affected.local_day+1
-		)
-		on conflict (site_id,day) do update set reason=excluded.reason
-		returning day`, request.ID, request.SiteID)
+	rows, err := w.pool.Query(ctx, closeAgainSQL, []int64{request.ID})
 	if err != nil {
 		return fmt.Errorf("mark profile erasure days dirty: %w", err)
 	}
@@ -267,7 +259,7 @@ func (w *Worker) rebuildAffectedDays(ctx context.Context, request Request) error
 			return fmt.Errorf("heartbeat profile erasure: %w", err)
 		}
 	}
-	return nil
+	return closer.DeleteUnmarkedTotals(ctx, w.pool, request.SiteID)
 }
 
 // sharedSessionsSQL lists the recorded sessions in which raw events name another
@@ -800,6 +792,18 @@ func firstStorageError(first, next error) error {
 		return next
 	}
 	return first
+}
+
+// bothFileErrors is a storageError if nothing else went wrong.
+func bothFileErrors(first, second error) error {
+	if first == nil || second == nil {
+		return cmp.Or(first, second)
+	}
+	_, one := first.(storageError)
+	if _, two := second.(storageError); one && two {
+		return firstStorageError(first, second)
+	}
+	return errors.Join(first, second)
 }
 
 // deleteProfileRow leaves the row alone if the erasure was asked for again during

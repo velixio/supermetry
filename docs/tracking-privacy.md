@@ -6,8 +6,10 @@ it off. The first part is for anyone who runs or visits a site. The
 
 ## In short
 
-- No cookies and no fingerprinting script. The browser stores nothing, except one
-  `localStorage` entry when a visitor opts out.
+- The website tracker uses no cookies or fingerprinting script. It saves a visitor's
+  opt-out choice in `localStorage`.
+- Dashboard sign-in uses cookies. [Account sessions](account-session-metadata.md)
+  record the IP address used to sign in.
 - An IP address is used while a request is handled: for the country, for limits and
   exclusions, and to make the visitor ID. It is not stored with visits or app errors. The
   full User-Agent is not stored either, only the browser, operating system and device type.
@@ -26,7 +28,7 @@ it off. The first part is for anyone who runs or visits a site. The
 | Data | Kept |
 |---|---|
 | Each event and visit: time, daily visitor ID, page path and referrer without query string, source and campaign, country, browser, operating system, device type, screen width, language, time on page, scroll depth and event properties. With MaxMind data also region and city. | The project's raw data retention: 30 days for a new project, or 7, 90, 365 days or forever. Whole days are removed, so the last one goes a day or two later |
-| Daily records made from them: one row per visit (daily visitor ID, pages in order, source and campaign, country, browser, operating system, device, and the profile if there is one) and one row per custom event (daily visitor ID, page, source and campaign, country, browser, operating system, device and its properties) | **Until you delete the project, the matching traffic or the profile.** The raw data retention does not remove them. Reports on older periods use them |
+| Daily records made from them: one row per visit (daily visitor ID, pages in order, source and campaign, country, browser, operating system, device, and the profile if there is one) and one row per custom event (daily visitor ID, page, source and campaign, country, browser, operating system, device and its properties) | Projects set to `totals`, which new projects are: until about 10 days after the raw data retention, then only totals stay. Projects from before this setting, and those set to `keep`: **until you delete the project, the matching traffic or the profile**. Nothing is deleted when the retention is "forever", or while the deletion [has to wait](guide/retention.md#when-it-waits) |
 | Totals per day and month | Until the project is deleted |
 | The daily random key for visitor IDs | Until about 48 hours after that day |
 | Profiles, only when your site calls `identify`: the ID and traits it sends | Until you delete the profile or the project |
@@ -131,7 +133,7 @@ case variants, whitespace and an explicitly empty value fail startup validation.
 
 The default is `identified`: when the variable is unset the server collects real page
 paths, referrers and campaigns, and new projects are created with profiles on. Replay stays
-off, and nothing uses cookies or stores raw IP addresses. Set
+off. Website analytics uses no cookies and stores no raw visitor IP addresses. Set
 `SUPERMETRY_TRACKING_MODE=anonymous` for the strictest mode. The server logs the active mode
 at startup and says so when identified comes from the default.
 
@@ -441,19 +443,23 @@ After a project is deleted and the 7 days are over, these remain:
   regions, cities, languages, browsers and operating systems with their versions stay for good. Page paths, referrers, campaigns, UTM content and terms, and event names are
   removed a day or two after nothing uses them any more. The table does not say which project
   or visitor a name came from;
-- recordings that stayed in an old storage when you moved recordings to another one;
+- files in a storage for recordings that the server used before, if an administrator has taken it
+  off the list or has not confirmed it, or if the server has no entry for them;
 - backups, and emails, webhooks and exports that were already sent. The history of sent
   alerts is kept for 30 days by default, and is deleted with the project.
 
-**Delete profile** does not reach recordings in an old storage either. It also leaves the
+The same files remain after **Delete profile**. It also leaves the
 row of a Stripe customer: that row has no name and no link to the profile.
 
 **Delete profile** waits while the storage of the recordings is away: the profile and its
 visits go first, the files last.
 
 While recordings are being moved to another storage, a deletion covers both storages. If the
-old one cannot be reached, the deletion waits until it can be, or until an administrator
-stops using it. What is left there then has to be deleted by hand.
+old one cannot be reached, the deletion waits until it can be. The same holds for each storage
+that the server used before and in which it has left files: see
+[Storages used before](../deploy/README.md#session-replay). If an administrator says that such a
+storage no longer exists, or takes it off the list, no deletion waits for it any more. What is
+left there then has to be deleted by hand.
 
 User feedback that has neither the hash of a user ID nor a stored error event cannot be
 found for one person. It stays until you delete the project.

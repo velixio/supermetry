@@ -61,6 +61,12 @@ type SitePatch struct {
 	BlockedReferrers      *[]string
 	RevenueCurrency       *string
 	Slug                  *string
+	// DetailRetention is store.KeepTotals or store.KeepDetails. Choosing totals, or a shorter
+	// retention period with it, needs Confirmed, and every change of it RecentSignIn,
+	// which says that the caller has checked the sign-in. Without it the answer is ErrRecentSignIn.
+	DetailRetention *string
+	Confirmed       Confirmation
+	RecentSignIn    bool
 }
 
 type Sites struct {
@@ -141,6 +147,9 @@ type CreateInput struct {
 	Timezone        string
 	RetentionDays   int
 	RevenueCurrency string
+	// DetailRetention is store.KeepTotals if it is empty. A new project has nothing to lose, so
+	// it needs neither a confirmation nor a waiting time.
+	DetailRetention string
 }
 
 func (s *Sites) Create(ctx context.Context, principal authz.Principal, input any, legacy ...any) (coresites.Site, error) {
@@ -195,6 +204,12 @@ func (s *Sites) Create(ctx context.Context, principal authz.Principal, input any
 	if err == nil {
 		err = s.checkForever(in.RetentionDays)
 	}
+	if in.DetailRetention == "" {
+		in.DetailRetention = store.KeepTotals
+	}
+	if err == nil {
+		err = validDetailRetention(in.DetailRetention)
+	}
 	if err != nil {
 		return coresites.Site{}, err
 	}
@@ -223,6 +238,7 @@ func (s *Sites) Create(ctx context.Context, principal authz.Principal, input any
 				OrgID: principal.OrgID, PublicID: publicID, Name: name, Kind: in.Kind,
 				AllowedHosts: hosts, Timezone: location.String(), RetentionClass: int16(retention),
 				RespectPrivacySignals: true, RevenueCurrency: in.RevenueCurrency, RevenueCurrencyState: state,
+				DetailRetention: in.DetailRetention,
 			})
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
@@ -236,7 +252,8 @@ func (s *Sites) Create(ctx context.Context, principal authz.Principal, input any
 				}
 			}
 			return audit.Write(ctx, tx, principal, "site.created", "site", int64(created.ID), map[string]any{
-				"name": name, "timezone": location.String(), "retention_days": in.RetentionDays, "revenue_currency": in.RevenueCurrency,
+				"name": name, "timezone": location.String(), "retention_days": int(created.RetentionClass), "revenue_currency": in.RevenueCurrency,
+				"detail_retention": created.DetailRetention,
 			})
 		}
 		return errors.New("generate unique site public ID")
@@ -261,6 +278,11 @@ func (s *Sites) Update(ctx context.Context, principal authz.Principal, id int32,
 	if patch.ProfilesEnabled != nil && *patch.ProfilesEnabled && s.trackingMode != privacy.Identified {
 		return coresites.Site{}, fmt.Errorf("%w: profiles require SUPERMETRY_TRACKING_MODE=identified", ErrInvalid)
 	}
+	if patch.DetailRetention != nil {
+		if err := validDetailRetention(*patch.DetailRetention); err != nil {
+			return coresites.Site{}, err
+		}
+	}
 	var updated store.Site
 	err := s.store.Tx(ctx, func(tx pgx.Tx) error {
 		current, err := store.SiteForUpdate(ctx, tx, principal.OrgID, id)
@@ -270,6 +292,7 @@ func (s *Sites) Update(ctx context.Context, principal authz.Principal, id int32,
 		if err != nil {
 			return err
 		}
+		details := detailChange{from: current.DetailRetention, to: current.DetailRetention, fromDays: int(current.RetentionClass), toDays: int(current.RetentionClass)}
 		if patch.Name != nil {
 			current.Name = *patch.Name
 		}
@@ -349,6 +372,12 @@ func (s *Sites) Update(ctx context.Context, principal authz.Principal, id int32,
 				return fmt.Errorf("%w: invalid revenue currency state", ErrInvalid)
 			}
 		}
+		if patch.DetailRetention != nil {
+			if current.IsDemo && *patch.DetailRetention != store.KeepDetails {
+				return fmt.Errorf("%w: a demo project keeps all details", ErrInvalid)
+			}
+			current.DetailRetention = *patch.DetailRetention
+		}
 		validationHosts := current.AllowedHosts
 		if hostless(current.Kind) {
 			validationHosts = []string{current.Kind + ".invalid"}
@@ -364,6 +393,18 @@ func (s *Sites) Update(ctx context.Context, principal authz.Principal, id int32,
 		}
 		current.Name, current.AllowedHosts = name, hosts
 		current.Timezone, current.RetentionClass = location.String(), int16(retention)
+		details.to, details.toDays = current.DetailRetention, int(retention)
+		if details.matters() {
+			if err := checkDetailRole(ctx, tx, principal); err != nil {
+				return err
+			}
+			if err := details.checkImpersonation(principal); err != nil {
+				return err
+			}
+		}
+		if err := details.check(patch.Confirmed, patch.RecentSignIn); err != nil {
+			return err
+		}
 		exclusions, err := coresites.CompileExclusions(current.ExcludeIPs, current.ExcludePaths, current.ExcludeCountries)
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
@@ -371,7 +412,7 @@ func (s *Sites) Update(ctx context.Context, principal authz.Principal, id int32,
 		current.ExcludeIPs = append([]string(nil), exclusions.IPRules...)
 		current.ExcludePaths = append([]string(nil), exclusions.PathRules...)
 		current.ExcludeCountries = append([]string(nil), exclusions.CountryRules...)
-		updated, err = store.UpdateSite(ctx, tx, current)
+		updated, err = details.update(ctx, tx, current)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "sites_org_slug_key" {
 			return ErrSlugTaken
@@ -380,7 +421,7 @@ func (s *Sites) Update(ctx context.Context, principal authz.Principal, id int32,
 			return err
 		}
 		metadata := map[string]any{
-			"name": name, "timezone": location.String(), "retention_days": int(retention),
+			"name": name, "timezone": location.String(), "retention_days": details.toDays,
 			"heatmaps_enabled":        current.HeatmapsEnabled,
 			"respect_privacy_signals": current.RespectPrivacySignals,
 			"strict_origin":           current.StrictOrigin,
@@ -403,8 +444,20 @@ func (s *Sites) Update(ctx context.Context, principal authz.Principal, id int32,
 		if patch.RevenueCurrency != nil {
 			metadata["revenue_currency"] = current.RevenueCurrency
 		}
+		if details.matters() {
+			if err := audit.Write(ctx, tx, principal, "site.detail_retention_changed", "site", int64(id), details.metadata(updated.DetailRemovalSince)); err != nil {
+				return err
+			}
+		}
 		return audit.Write(ctx, tx, principal, "site.updated", "site", int64(id), metadata)
 	})
+	if errors.Is(err, ErrConfirmDetailRemoval) {
+		// Another server can have stored the change that the person has not seen. The answer asks to
+		// read the project again, so that must not come from an old snapshot.
+		if refreshErr := s.registry.Invalidate(); refreshErr != nil {
+			slog.WarnContext(ctx, "refresh of the project list failed", "error", refreshErr)
+		}
+	}
 	if err != nil {
 		return coresites.Site{}, err
 	}
@@ -420,8 +473,10 @@ func (s *Sites) Update(ctx context.Context, principal authz.Principal, id int32,
 // AdminSetRetention changes a site's retention class on behalf of an instance
 // admin, without an organization principal. It validates and stores the class
 // exactly as an owner edit does and audits the change on the instance log. It
-// returns store.ErrNotFound for a missing or deleted site.
-func (s *Sites) AdminSetRetention(ctx context.Context, actorUserID int64, siteID int32, days int) (store.Site, error) {
+// returns store.ErrNotFound for a missing or deleted site. With a project that keeps only totals,
+// a shorter period needs what SitePatch says about it, and has the same waiting time. A list of many
+// projects can be old, so the confirmation has to name both parts of the state that was seen.
+func (s *Sites) AdminSetRetention(ctx context.Context, actorUserID int64, siteID int32, days int, confirmed Confirmation, recentSignIn bool) (store.Site, error) {
 	if _, ok := retentionClass(days); !ok {
 		return store.Site{}, fmt.Errorf("%w: unsupported retention", ErrInvalid)
 	}
@@ -460,13 +515,31 @@ func (s *Sites) AdminSetRetention(ctx context.Context, actorUserID int64, siteID
 			return err
 		}
 		current.RetentionClass = int16(retention)
-		updated, err = store.UpdateSite(ctx, tx, current)
+		details := detailChange{from: current.DetailRetention, to: current.DetailRetention, fromDays: from, toDays: int(retention)}
+		if confirmed.Removal && confirmed.SeenRetention == "" {
+			return ErrConfirmDetailRemoval
+		}
+		if err := details.check(confirmed, recentSignIn); err != nil {
+			return err
+		}
+		updated, err = details.update(ctx, tx, current)
 		if err != nil {
 			return err
 		}
+		metadata := map[string]any{"from": from, "to": details.toDays, "detail_retention": updated.DetailRetention}
+		if details.matters() {
+			metadata["details_removed_from"] = RemovalStarts(updated.DetailRetention, details.toDays, updated.DetailRemovalSince)
+			// The members of the organization see this one.
+			if err := store.WriteAudit(ctx, tx, store.AuditEntry{
+				OrgID: orgID, ActorUserID: actorUserID, Action: "site.detail_retention_changed", TargetType: "site", TargetID: int64(siteID),
+				Metadata: details.metadata(updated.DetailRemovalSince),
+			}); err != nil {
+				return err
+			}
+		}
 		return store.WriteInstanceAudit(ctx, tx, store.InstanceAuditEntry{
 			ActorUserID: actorUserID, Action: "instance.site.retention_changed", TargetType: "site", TargetID: int64(siteID),
-			Metadata: map[string]any{"from": from, "to": days},
+			Metadata: metadata,
 		})
 	})
 	if err != nil {

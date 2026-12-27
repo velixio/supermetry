@@ -55,6 +55,14 @@ describe('PerformanceOverview', () => {
     expect(region).toBeInTheDocument()
   })
 
+  it('says since when the web vitals are available if the range starts earlier', async () => {
+    respond(overview({ vitals_link: { site_id: 3, data_available_from: '2026-10-03' } }))
+    mount()
+    expect(await screen.findByText(/Details for this view are available from .*Oct 3/)).toBeInTheDocument()
+    expect(screen.queryByText(/^LCP/)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Web Vitals' })).toBeInTheDocument()
+  })
+
   it('omits the vitals card without a linked web site', async () => {
     respond(overview())
     mount()

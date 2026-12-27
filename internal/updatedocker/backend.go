@@ -101,6 +101,7 @@ type Probe interface {
 	InspectImage(ctx context.Context, exactRef string) (ImageInfo, error)
 	ReadyVersion(ctx context.Context, readinessURL string) (string, error)
 	Schema(ctx context.Context) (updatehelper.Schema, error)
+	MarkedDays(ctx context.Context) (updatehelper.MarkedDays, error)
 	// Container returns the zero value when Supermetry has no container.
 	Container(ctx context.Context) (Container, error)
 }
@@ -294,6 +295,9 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		}
 		if !before.Same(schema) && (!b.manifest.Schema.RollbackCompatible || schema.Version > b.manifest.Schema.Version) {
 			return unsafe(fmt.Errorf("%s and the release is not rollback compatible", before.Change(schema)))
+		}
+		if err := before.CheckMarks(ctx, schema, "the previous version", b.probe.MarkedDays); err != nil {
+			return err
 		}
 	}
 	var compose []byte

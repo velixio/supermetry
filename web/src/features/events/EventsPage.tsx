@@ -130,7 +130,7 @@ export function EventsPage({
         ) : null}
       </section>
       {events.isError ? (
-        <ErrorState level="page" detail={events.error.message} onRetry={() => void events.refetch()} />
+        <ErrorState level="page" detail={events.error.message} error={events.error} onRetry={() => void events.refetch()} />
       ) : events.isPending ? (
         <div aria-label={t.loading} className="flex flex-col gap-3">
           <Skeleton className="h-10 w-full" /><Skeleton className="h-64 w-full" />

@@ -384,6 +384,8 @@ func upTo(version int64) updatehelper.Schema {
 }
 
 type fakeProbe struct {
+	marked       updatehelper.MarkedDays
+	markedErr    error
 	applied      func() updatehelper.Schema // instead of every migration up to schema
 	inspected    string
 	image        updatedocker.ImageInfo
@@ -401,6 +403,10 @@ type fakeProbe struct {
 type readyResult struct {
 	version string
 	err     error
+}
+
+func (p *fakeProbe) MarkedDays(context.Context) (updatehelper.MarkedDays, error) {
+	return p.marked, p.markedErr
 }
 
 func (p *fakeProbe) InspectImage(_ context.Context, ref string) (updatedocker.ImageInfo, error) {

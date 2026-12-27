@@ -64,8 +64,13 @@ import { nativeSelectClass } from '@/lib/nativeSelect'
 import { AppLinkSetting } from './AppLinkSetting'
 import { uiFlows } from '@/messages/uiFlows'
 import { toastError } from "@/lib/toastError";
+import { ApiProblem } from '@/lib/apiProblem'
+import { isReauthRequired } from '@/lib/reauth'
+import { detailRetention } from '@/messages/detailRetention'
+import { DetailRetentionSettings, mustConfirmRemoval, PointList, useSettingReauth } from './DetailRetentionSettings'
+import { detailRemovalKey, removalPoints, type RetentionSite } from './detailRemoval'
 
-type Site = {
+type Site = Pick<RetentionSite, 'is_demo' | 'detail_retention' | 'detail_removal_starts_at' | 'detail_available_from'> & {
   id: number;
   kind?: string;
   public_id: string;
@@ -211,13 +216,30 @@ export function SiteGeneralPage({
     queryFn: () =>
       privateRequest<Site>("GET", `/api/private/sites/${siteId}`, { orgId }),
   });
+  // The server asks for a recent sign-in when a shorter period lets details be deleted.
+  const { withReauth, reauthDialog } = useSettingReauth();
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      privateRequest<Site>("PATCH", `/api/private/sites/${siteId}`, {
+      withReauth(() => privateRequest<Site>("PATCH", `/api/private/sites/${siteId}`, {
         orgId,
         body,
-      }),
+      })),
+    onError: async (error, body) => {
+      if (!mustConfirmRemoval(error)) return;
+      // Somebody has changed the project since this page was loaded: ask with what the change means now.
+      const { data: now, isError } = await site.refetch();
+      if (!now || isError) return;
+      setChanged(now.retention_days);
+      const next = question(body, now);
+      // Not shorter any more: the form has the new state, and the person decides again.
+      if (!next.lowers) return;
+      setPending(next);
+      setAsks((count) => count + 1);
+      setAsking(true);
+    },
     onSuccess: (value) => {
+      setChanged(undefined);
+      void queryClient.invalidateQueries({ queryKey: detailRemovalKey(siteId) });
       const previous = queryClient.getQueryData<Site>(["site", siteId])?.slug;
       queryClient.setQueryData(["site", siteId], value);
       queryClient.setQueryData<Me>(["me"], (me) => me && {
@@ -240,8 +262,21 @@ export function SiteGeneralPage({
   const isApp = site.data?.kind === "app";
   // A save that needs a question. One dialog names everything that cannot be undone: a second dialog after the first
   // would open with its button under the pointer, and a double click would confirm it unread.
-  const [pending, setPending] = useState<{ body: Record<string, unknown>; currency: string; lowers: boolean } | null>(null);
+  const [pending, setPending] = useState<{ body: Record<string, unknown>; currency: string; lowers: boolean; removes: boolean } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [changed, setChanged] = useState<number>();
+  // Another question is another dialog, which begins at its top: on a phone the person has scrolled down to the button.
+  const [asks, setAsks] = useState(0);
+  // A confirmation is for the period that the page has when it asks, also if the project gets another one before the answer.
+  function question(values: Record<string, unknown>, now: Site | undefined) {
+    const body = { ...values };
+    delete body.confirm_detail_removal;
+    delete body.seen_retention_days;
+    const lowers = now !== undefined && lowersRetention(now.retention_days, Number(body.retention_days));
+    const removes = lowers && now.detail_retention === "totals";
+    if (removes) Object.assign(body, { confirm_detail_removal: true, seen_retention_days: now.retention_days });
+    return { body, currency: String(body.revenue_currency ?? ""), lowers, removes };
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -259,17 +294,22 @@ export function SiteGeneralPage({
       retention_days: Number(data.get("retention")),
       ...(revenueCurrency ? { revenue_currency: revenueCurrency } : {}),
     };
-    const current = site.data?.retention_days;
-    const lowers = current !== undefined && lowersRetention(current, Number(body.retention_days));
-    if (!revenueCurrency && !lowers) {
-      save.mutate(body);
+    setChanged(undefined);
+    const next = question(body, site.data);
+    if (!next.currency && !next.lowers) {
+      save.mutate(next.body);
       return;
     }
-    setPending({ body, currency: revenueCurrency, lowers });
+    setPending(next);
+    setAsks((count) => count + 1);
     setAsking(true);
   }
   const pendingDays = Number(pending?.body.retention_days ?? 0);
   const both = Boolean(pending?.currency) && pending?.lowers === true;
+  // While only totals are kept, a shorter period deletes details. That is not for editors.
+  const shortest = site.data?.detail_retention === "totals" && role !== "owner" && role !== "admin" ? site.data.retention_days : undefined;
+  const changedNote = changed === undefined ? [] : [detailRetention.changedMeanwhile(retentionLabel(changed))];
+  const saveError = save.error && !isReauthRequired(save.error) && !asking && !(changed !== undefined && mustConfirmRemoval(save.error)) ? save.error : null;
   return (
     <Page title={pagesSettingsSite.general.title}>
       <Surface>
@@ -328,11 +368,13 @@ export function SiteGeneralPage({
                     name="retention"
                     defaultValue={site.data.retention_days}
                     className={nativeSelectClass}
+                    aria-describedby={shortest === undefined ? undefined : "site-retention-role"}
                   >
                     {retentionOptions(policy, site.data.retention_days).map((days) => (
-                      <option key={days} value={days}>{retentionLabel(days)}</option>
+                      <option key={days} value={days} disabled={shortest !== undefined && lowersRetention(shortest, days)}>{retentionLabel(days)}</option>
                     ))}
                   </select>
+                  {shortest === undefined ? null : <FieldDescription id="site-retention-role">{detailRetention.periodOwnerOnly}</FieldDescription>}
                 </Field>
                 {isApp ? null : (
                   <ProfilesSettings
@@ -343,7 +385,8 @@ export function SiteGeneralPage({
                   />
                 )}
               </FieldGroup>
-              <Message error={save.error} />
+              <Message error={saveError} />
+              {changed !== undefined && !asking && !save.isPending ? <p role="alert" className="text-sm">{detailRetention.changedMeanwhile(retentionLabel(changed))}</p> : null}
               {save.isSuccess && !save.isPending ? (
                 <p role="status" className="text-sm text-muted-foreground">{uiFlows.site.saved}</p>
               ) : null}
@@ -356,15 +399,20 @@ export function SiteGeneralPage({
               </Button>
             </form>
             <AlertDialog open={asking} onOpenChange={setAsking}>
-              <AlertDialogContent>
+              <AlertDialogContent key={asks}>
                 <AlertDialogHeader>
                   <AlertDialogTitle>
                     {both ? uiFlows.site.bothTitle : pending?.lowers ? uiFlows.site.lowerTitle(pendingDays) : uiFlows.site.currencyTitle(pending?.currency ?? "")}
                   </AlertDialogTitle>
-                  {both ? (
+                  {pending?.removes ? (
+                    <AlertDialogDescription asChild>
+                      <PointList points={[...changedNote, ...(pending.currency ? [uiFlows.site.bothCurrency(pending.currency)] : []), detailRetention.confirm.shorten(pendingDays), ...removalPoints(pendingDays)]} />
+                    </AlertDialogDescription>
+                  ) : both || changedNote.length > 0 ? (
                     <AlertDialogDescription asChild>
                       <ul className="flex list-disc flex-col gap-2 ps-5 text-start">
-                        <li>{uiFlows.site.bothCurrency(pending?.currency ?? "")}</li>
+                        {changedNote.map((note) => <li key={note}>{note}</li>)}
+                        {pending?.currency ? <li>{uiFlows.site.bothCurrency(pending.currency)}</li> : null}
                         <li>{uiFlows.site.bothRetention(pendingDays)}</li>
                       </ul>
                     </AlertDialogDescription>
@@ -381,6 +429,7 @@ export function SiteGeneralPage({
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+            {reauthDialog}
             {site.data.kind === "web" && (role === "owner" || role === "admin") ? (
               <div className="max-w-2xl">
                 <AppLinkSetting orgId={orgId} siteId={siteId} />
@@ -395,6 +444,7 @@ export function SiteGeneralPage({
           </p>
         )}
       </Surface>
+      {site.data ? <Surface><DetailRetentionSettings site={site.data} orgId={orgId} role={role} /></Surface> : null}
     </Page>
   );
 }

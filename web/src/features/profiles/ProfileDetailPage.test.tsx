@@ -55,6 +55,14 @@ function page(role: 'owner' | 'admin' | 'editor' | 'viewer' = 'owner', app = fal
 }
 
 describe('ProfileDetailPage', () => {
+  it('says from which day on all events are there', () => {
+    useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false })
+    const fixture = profileFixture()
+    useProfile.mockReturnValue({ ...fixture, data: { ...fixture.data, data_available_from: '2026-10-03' } })
+    renderPage()
+    expect(screen.getByText('Details for this view are available from Oct 3, 2026. Older details are no longer kept.')).toBeVisible()
+  })
+
   it('names events without a name in the chosen language', () => {
     useDeleteProfile.mockReturnValue({ mutate: vi.fn(), isPending: false })
     const fixture = profileFixture()

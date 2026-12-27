@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -291,13 +292,17 @@ func (s *Store) Complete(ctx context.Context, id int64, aggregate Aggregate, sta
 	}
 	affectedDays = append(affectedDays, inserted...)
 	from, to := aggregateRange(aggregate)
-	var warning *string
+	var notes []string
 	if stats.BadRows > 0 {
 		value := fmt.Sprintf("%d invalid rows skipped", stats.BadRows)
 		if len(stats.Errors) > 0 {
 			value += fmt.Sprintf(" (first: row %d: %s)", stats.Errors[0].Row, stats.Errors[0].Message)
 		}
-		warning = &value
+		notes = append(notes, value)
+	}
+	warning, err := warningOf(ctx, tx, siteID, id, notes)
+	if err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `
 		update imports set status='completed',date_from=$2,date_to=$3,rows=$4,
@@ -359,13 +364,45 @@ func importDaysForFile(ctx context.Context, tx pgx.Tx, siteID int32, fileHash []
 	return days, rows.Err()
 }
 
+// bumpCloseVersions makes the reports of days read them again. The version of a day whose
+// totals are final (day_close.detail_removed_at) cannot change, but one without visits of its
+// own shows imported numbers, see native_days in days.go. The reports
+// go by the sum of all versions of the project, so the latest other day changes in its place.
 func bumpCloseVersions(ctx context.Context, tx pgx.Tx, siteID int32, days []time.Time) error {
 	if len(days) == 0 {
 		return nil
 	}
 	_, err := tx.Exec(ctx, `update day_close set version=version+1,closed_at=clock_timestamp()
-		where site_id=$1 and day=any($2) and status='done'`, siteID, days)
+		where site_id=$1 and status='done' and detail_removed_at is null and (day=any($2) or day=(
+			select max(day) from day_close where site_id=$1 and status='done' and detail_removed_at is null
+				and exists (select 1 from day_close final where final.site_id=$1 and final.day=any($2) and final.detail_removed_at is not null)))`, siteID, days)
 	return err
+}
+
+// warningOf joins what the result of an import has to say: the notes, and how many of its
+// days are not used because the project has visits of its own in their final totals. It is nil if there
+// is nothing to say.
+func warningOf(ctx context.Context, tx pgx.Tx, siteID int32, importID int64, notes []string) (*string, error) {
+	var final int
+	if err := tx.QueryRow(ctx, `select count(*) from day_close final
+		where site_id=$1 and detail_removed_at is not null and (
+			not exists (select 1 from detail_removal_day r where r.site_id=final.site_id and r.day=final.day and (not r.own_day or r.own_until_finished))
+			or exists (select 1 from rollup_day r where r.site_id=final.site_id and r.day=final.day)
+		) and day in (
+			select day from imported_day where import_id=$2 union select day from imported_day_dim where import_id=$2)`, siteID, importID).Scan(&final); err != nil {
+		return nil, fmt.Errorf("count days with final totals: %w", err)
+	}
+	switch {
+	case final == 1:
+		notes = append(notes, "1 day not used: the project has its own final totals for it")
+	case final > 1:
+		notes = append(notes, fmt.Sprintf("%d days not used: the project has its own final totals for them", final))
+	}
+	if len(notes) == 0 {
+		return nil, nil
+	}
+	warning := strings.Join(notes, "; ")
+	return &warning, nil
 }
 
 func (s *Store) invalidate(siteID int32) {

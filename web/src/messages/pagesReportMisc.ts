@@ -41,6 +41,7 @@ export const pagesReportMisc = {
       obs_metric: 'Custom metric',
     },
     restricted: 'Unavailable in anonymous mode because its labels could identify visitors.',
+    cohortFrom: fmt('Activity for the cohort in the filter is available from {date}. Earlier activity is not counted, so people can be missing or included by mistake.', (date: string) => ({ date })),
     funnelStep: fmt('Step {step}', (step: number) => ({ step })),
   },
 }

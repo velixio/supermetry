@@ -12,6 +12,7 @@ import (
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/orgs"
+	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/platform/store"
 )
 
@@ -348,7 +349,7 @@ func (h *handler) adminRestoreOrganization(w http.ResponseWriter, r *http.Reques
 // adminSiteRetentionSetter is implemented by Services; custom MutationService
 // implementations opt in by providing it.
 type adminSiteRetentionSetter interface {
-	AdminSetSiteRetention(ctx context.Context, actorUserID int64, siteID int32, days int) error
+	AdminSetSiteRetention(ctx context.Context, actorUserID int64, siteID int32, days int, confirmed sitesvc.Confirmation, recentSignIn bool) error
 }
 
 func (h *handler) adminSetSiteRetention(w http.ResponseWriter, r *http.Request) {
@@ -362,7 +363,10 @@ func (h *handler) adminSetSiteRetention(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var request struct {
-		RetentionDays *int `json:"retention_days"`
+		RetentionDays        *int   `json:"retention_days"`
+		ConfirmDetailRemoval bool   `json:"confirm_detail_removal"`
+		SeenRetentionDays    *int   `json:"seen_retention_days"`
+		SeenDetailRetention  string `json:"seen_detail_retention"`
 	}
 	if !decodeJSON(w, r, &request) {
 		return
@@ -376,7 +380,19 @@ func (h *handler) adminSetSiteRetention(w http.ResponseWriter, r *http.Request) 
 		unavailable(w, "site")
 		return
 	}
-	if err := setter.AdminSetSiteRetention(r.Context(), principal.UserID, int32(siteID), *request.RetentionDays); err != nil {
+	confirmed := sitesvc.Confirmation{Removal: request.ConfirmDetailRemoval, SeenDays: request.SeenRetentionDays, SeenRetention: request.SeenDetailRetention}
+	set := func(recentSignIn bool) error {
+		return setter.AdminSetSiteRetention(r.Context(), principal.UserID, int32(siteID), *request.RetentionDays, confirmed, recentSignIn)
+	}
+	// The admin API key has no sign-in.
+	err = set(h.deps.AdminServiceUserID != 0 && principal.UserID == h.deps.AdminServiceUserID)
+	if errors.Is(err, sitesvc.ErrRecentSignIn) {
+		if !h.requireRecentAuth(w, r, principal) {
+			return
+		}
+		err = set(true)
+	}
+	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeProblem(w, http.StatusNotFound, "Not found", "resource not found")
 			return

@@ -23,13 +23,15 @@ const erasures = {
   next_cursor: null,
 }
 
+const leftStorages = '/api/private/instance/replay-storage/left'
+
 function open(role: string) {
   const me = {
     user: { id: 1, name: 'Person', email: 'person@example.com' },
     memberships: [{ org: { id: 1, name: 'Acme', slug: 'acme' }, role, sites: [{ id: 7, name: 'Shop', slug: 'shop', timezone: 'UTC' }] }],
   }
   get.mockImplementation((path: string) => Promise.resolve({
-    data: path === '/api/private/health' ? health : path.endsWith('/erasures') ? erasures : me,
+    data: path === '/api/private/health' ? health : path.endsWith('/erasures') ? erasures : path === leftStorages ? { storages: [], earlier: [{ backend: 'disk', place: '/srv/first', left_at: '2026-09-01T10:00:00Z' }] } : me,
     response: new Response(null, { status: 200 }),
   }))
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/app/acme/health'] }), parseSearch, stringifySearch })
@@ -53,4 +55,16 @@ it.each(['editor', 'viewer'])('does not ask for the open deletions of an %s', as
   await screen.findByRole('heading', { name: 'Data health' })
   await vi.waitFor(() => expect(get).toHaveBeenCalledWith('/api/private/health', expect.anything()))
   expect(get).not.toHaveBeenCalledWith(expect.stringContaining('/erasures'), expect.anything())
+})
+
+it('tells an owner of storages that deletions do not reach', async () => {
+  open('owner')
+  expect(await screen.findByRole('link', { name: 'Open Replay storage' })).toHaveAttribute('href', '/app/acme/settings/replay-storage')
+})
+
+it.each(['admin', 'editor', 'viewer'])('does not ask for the storages for an %s', async (role) => {
+  open(role)
+  await screen.findByRole('heading', { name: 'Data health' })
+  await vi.waitFor(() => expect(get).toHaveBeenCalledWith('/api/private/health', expect.anything()))
+  expect(get).not.toHaveBeenCalledWith(leftStorages, expect.anything())
 })

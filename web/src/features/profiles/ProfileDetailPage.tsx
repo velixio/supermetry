@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { Role } from '@/components/Sidebar'
 import { fmt } from '@/lib/format'
+import { dataErrors } from '@/messages/dataErrors'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 import { useDeleteProfile, useProfile, useProfileErasure, useRetryProfileErasure, type ErasureRequest, type ErasureStatus } from './api'
@@ -148,7 +149,7 @@ function ProfileDetailPageContent({
     )
   }
 
-  if (profile.isError) return <ErrorState level="page" detail={profile.error?.message} onRetry={() => void profile.refetch?.()} />
+  if (profile.isError) return <ErrorState level="page" detail={profile.error?.message} error={profile.error} onRetry={() => void profile.refetch?.()} />
   if (profile.isPending || !profile.data) return <Skeleton className="h-72 w-full" />
   if (profile.data.site_id !== siteId) return <AccessDenied subject={t.deniedOtherProjectSubject} />
   const data = profile.data as Paged<typeof profile.data>
@@ -212,6 +213,7 @@ function ProfileDetailPageContent({
           <p className="text-sm text-muted-foreground">{t.recentEventsDescription}</p>
           <TimesIn timeZone={timeZone} />
         </header>
+        {data.data_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{dataErrors.common.rawRange(fmt.date(data.data_available_from, 'UTC'))}</p> : null}
         {profile.data.timeline.length === 0 ? (
           <Empty><EmptyHeader><EmptyTitle>{t.noEventsTitle}</EmptyTitle><EmptyDescription>{t.noEventsDescription}</EmptyDescription></EmptyHeader></Empty>
         ) : (

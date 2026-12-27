@@ -6,7 +6,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { PageContainer } from '@/components/PageContainer'
 import { TimesIn } from '@/components/TimesIn'
 import { PageHeader } from '@/components/PageHeader'
-import { ErrorState } from '@/components/ErrorState'
+import { DetailsGone, detailsGone, ErrorState } from '@/components/ErrorState'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -61,7 +61,7 @@ function ResultPanel({ siteId, timeZone, subject, title }: { siteId: number; tim
       <div aria-live="polite" role="status">
         {evaluation.isPending || evaluation.isFetching ? (
           <p className="text-sm text-muted-foreground">{t.evaluating}</p>
-        ) : evaluation.isError ? (
+        ) : detailsGone(evaluation.error) ? <DetailsGone detail={evaluation.error?.message} /> : evaluation.isError ? (
           <p className="text-sm text-destructive" role="alert">{evaluation.error.message}</p>
         ) : (
           <div className="flex flex-col gap-1">
@@ -207,7 +207,7 @@ function CohortsTab({
       {subject ? <ResultPanel siteId={siteId} timeZone={timeZone} subject={subject.value} title={subject.title} /> : null}
 
       {cohorts.isError ? (
-        <ErrorState level="page" detail={cohorts.error.message} onRetry={() => void cohorts.refetch()} />
+        <ErrorState level="page" detail={cohorts.error.message} error={cohorts.error} onRetry={() => void cohorts.refetch()} />
       ) : cohorts.isPending ? (
         <div aria-label={t.loading} className="flex flex-col gap-3">
           <Skeleton className="h-10 w-full" />

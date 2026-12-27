@@ -15,6 +15,7 @@ import { useStats, type StatsQuery } from '@/lib/stats'
 import { revenueDays } from './days'
 import { RevenueBreakdown } from './RevenueBreakdown'
 import { activeLocale } from '@/lib/i18n/intl'
+import { NamesGrouped } from '@/components/NamesGrouped'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 import { dashboardView } from '@/messages/dashboardView'
 import { pagesReportRevenue } from '@/messages/pagesReportRevenue'
@@ -74,7 +75,7 @@ function Trend({ query, currency, dateRange, timezone, compare }: { compare: Com
   const t = pagesReportRevenue.trend
   const formatter = currencyFormatter(currency)
   const axis = new Intl.NumberFormat(activeLocale(), { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 })
-  if (query.isError) return <Card aria-label={t.title}><ErrorState detail={query.error?.detail} onRetry={() => void query.refetch()} /></Card>
+  if (query.isError) return <Card aria-label={t.title}><ErrorState detail={query.error?.detail} error={query.error} onRetry={() => void query.refetch()} /></Card>
   const rows = query.data?.rows ?? []
   const previous = query.data?.comparison
   const comparing = (previous?.rows.length ?? 0) > 0
@@ -134,7 +135,7 @@ function Breakdown({
       <CardTitle>{title}</CardTitle>
       <CardDescription>{pagesReportRevenue.breakdown.description}</CardDescription>
     </CardHeader>
-    {query.isError ? <ErrorState detail={query.error?.detail} onRetry={() => void query.refetch()} /> : <CardContent className="space-y-3">
+    {query.isError ? <ErrorState detail={query.error?.detail} error={query.error} onRetry={() => void query.refetch()} /> : <CardContent className="space-y-3">
       {limited ? <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground" role="status">{pagesReportRevenue.partial}</p> : null}
       <div className="overflow-x-auto" tabIndex={0}>
         <table className="w-full min-w-72 text-sm">
@@ -145,6 +146,7 @@ function Breakdown({
           })}</tbody>
         </table>
       </div>
+      <NamesGrouped report={query.data} />
     </CardContent>}
   </Card>
 }
@@ -166,9 +168,11 @@ export function RevenueReport(props: RevenueReportProps) {
     includeImported: props.includeImported,
   }
   const trend = useStats({ ...base, dimensions: ['time'], orderBy: [{ column: 'time', direction: 'asc' }], limit: TREND_LIMIT })
-  const source = useStats({ ...base, dimensions: ['source'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
-  const channel = useStats({ ...base, dimensions: ['channel'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
-  const campaign = useStats({ ...base, dimensions: ['utm_campaign'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
+  // The lists show no comparison, and what an answer says about names must be about its own days.
+  const list: StatsQuery = { ...base, compare: undefined }
+  const source = useStats({ ...list, dimensions: ['source'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
+  const channel = useStats({ ...list, dimensions: ['channel'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
+  const campaign = useStats({ ...list, dimensions: ['utm_campaign'], orderBy: [{ column: 'total_revenue', direction: 'desc' }], limit: 10 })
   const formatter = currencyFormatter(props.currency)
   const totals = trend.data?.totals
   const comparison = trend.data?.comparison?.totals
@@ -184,7 +188,7 @@ export function RevenueReport(props: RevenueReportProps) {
   if (trend.isError) {
     return <PageContainer>
       <PageHeader title={pagesReportRevenue.title} description={<>{pagesReportRevenue.description(props.currency)}</>} actions={props.toolbar} />
-      <Card><ErrorState detail={trend.error?.detail} onRetry={() => void trend.refetch()} /></Card>
+      <Card><ErrorState detail={trend.error?.detail} error={trend.error} onRetry={() => void trend.refetch()} /></Card>
     </PageContainer>
   }
 

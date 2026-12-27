@@ -82,7 +82,7 @@ describe('RevenueBreakdown', () => {
   it('says from when data is available instead of showing part of an old range', async () => {
     fetchMock.mockImplementation(() => reply(400, { detail: 'date range must start on 2026-03-05 or later', available_from: '2026-03-05' }))
     mount()
-    expect(await screen.findByText('Data for this view is available from Mar 5, 2026. Older raw data is no longer kept.')).toBeVisible()
+    expect(await screen.findByText('Details for this view are available from Mar 5, 2026. Older details are no longer kept.')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
   })

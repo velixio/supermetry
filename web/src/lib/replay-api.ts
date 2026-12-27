@@ -26,14 +26,14 @@ export type ReplayStorageSettings = Omit<GeneratedReplayStorageSettings, 'backen
 }
 
 export class ReplayApiError extends Error {
-  constructor(public readonly status: number, message: string, public readonly code?: string) {
+  constructor(public readonly status: number, message: string, public readonly code?: string, public readonly available_from?: string) {
     super(message)
   }
 }
 
 function resultError(result: { error?: unknown; response: Response }): ReplayApiError {
   const problem = apiProblem(result.response, result.error)
-  return new ReplayApiError(problem.status, problem.message, problem.code)
+  return new ReplayApiError(problem.status, problem.message, problem.code, problem.available_from)
 }
 
 function requireData<T>(result: { data?: T; error?: unknown; response: Response }): T {
@@ -126,6 +126,43 @@ export async function putReplayStorage(settings: ReplayStorageSettings, migrate:
 /** notCopied is the number of files that the person has seen; null means that it was not known. */
 export async function stopOldReplayStorage(place: string, notCopied: number | null): Promise<ReplayStorageSettings> {
   return requireData(await api.DELETE('/api/private/instance/replay-storage/old', { params: { query: { place, not_copied: notCopied === null ? 'unknown' : String(notCopied) } } })) as ReplayStorageSettings
+}
+
+type Schemas = components['schemas']
+export type LeftStorages = Schemas['ReplayLeftStorages']
+export type LeftStorage = Schemas['ReplayLeftStorage']
+export type EarlierStorage = Schemas['ReplayEarlierStorage']
+export type LeftStorageInput = Schemas['ReplayLeftStorageInput']
+
+/** The storages used before. Each change answers with the new list. */
+export async function getLeftStorages(signal?: AbortSignal): Promise<LeftStorages> {
+  return requireData(await api.GET('/api/private/instance/replay-storage/left', { signal }))
+}
+
+export async function addLeftStorage(body: LeftStorageInput): Promise<LeftStorages> {
+  return requireData(await api.POST('/api/private/instance/replay-storage/left', { body }))
+}
+
+export async function confirmLeftStorage({ id, place }: LeftStorage): Promise<LeftStorages> {
+  return requireData(await api.POST('/api/private/instance/replay-storage/left/{id}/confirm', { params: { path: { id } }, body: { place } }))
+}
+
+/** The kinds are those that the person has seen as missing. */
+export async function confirmLeftStorageFilesGone({ id, place, vanished_kinds }: LeftStorage): Promise<LeftStorages> {
+  return requireData(await api.POST('/api/private/instance/replay-storage/left/{id}/files-gone', { params: { path: { id } }, body: { place, kinds: vanished_kinds } }))
+}
+
+export async function setLeftStorageKeys({ id, place }: LeftStorage, keys: { access_key: string; secret_key: string }): Promise<LeftStorages> {
+  return requireData(await api.PUT('/api/private/instance/replay-storage/left/{id}/keys', { params: { path: { id } }, body: { place, ...keys } }))
+}
+
+/** The number of waiting deletions is the one that the person has seen in `storage`. */
+export async function removeLeftStorage({ id, place, pending_deletions }: LeftStorage): Promise<LeftStorages> {
+  return requireData(await api.DELETE('/api/private/instance/replay-storage/left/{id}', { params: { path: { id } }, body: { place, pending_deletions } }))
+}
+
+export async function dismissEarlierStorage(place: string): Promise<LeftStorages> {
+  return requireData(await api.DELETE('/api/private/instance/replay-storage/earlier', { body: { place } }))
 }
 
 export type ReplayData = { events: unknown[]; truncated: boolean }

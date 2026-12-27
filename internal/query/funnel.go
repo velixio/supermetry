@@ -121,6 +121,9 @@ func (e *Engine) Funnel(ctx context.Context, req api.FunnelRequest) (api.FunnelR
 		})
 	}
 	err = group.Wait()
+	if err == nil {
+		err = e.read(ctx, func(tx pgx.Tx) error { return api.RequireVisits(ctx, tx, req.SiteId, from, to) })
+	}
 	if err != nil {
 		return api.FunnelResponse{}, fmt.Errorf("query funnel: %w", err)
 	}
@@ -187,7 +190,7 @@ func buildFunnelSQL(siteID int32, from, to, closedThrough time.Time, matchers []
 // instead of daily identities or profiles.
 func buildFunnelSQLFor(siteID int32, classes []int16, from, to, closedThrough time.Time, matchers []funnelMatcher, countBy api.FunnelRequestCountBy, window api.FunnelRequestWindow, app bool) (string, []any) {
 	builder := &sqlBuilder{classes: classes}
-	siteArg := builder.arg(siteID)
+	siteArg := builder.site(siteID)
 	propertyCTEs, propertyNames := funnelPropertyCTEs(builder, siteArg, from, to, matchers)
 	if window == api.FunnelWindowSession {
 		return buildSessionFunnelSQL(builder, siteArg, from, to, closedThrough, matchers, countBy, app, propertyCTEs, propertyNames)

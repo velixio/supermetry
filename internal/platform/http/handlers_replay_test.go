@@ -17,6 +17,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,6 +96,7 @@ func newReplayFixture(t *testing.T, replayEnv config.ReplayEnv, modes ...privacy
 			"owner":        {UserID: ownerID, OrgID: orgID, Role: authz.RoleOwner},
 			"foreign":      {UserID: foreignID, OrgID: foreignOrgID, Role: authz.RoleOwner},
 			"viewer":       {UserID: ownerID, OrgID: orgID, Role: authz.RoleViewer},
+			"admin":        {UserID: ownerID, OrgID: orgID, Role: authz.RoleAdmin},
 			"editor":       {UserID: ownerID, OrgID: orgID, Role: authz.RoleEditor},
 			"replay-only":  {UserID: ownerID, OrgID: orgID, Role: authz.RoleViewer, Capabilities: []string{"replay.read"}},
 			"second":       {UserID: secondID, OrgID: orgID, Role: authz.RoleViewer, Capabilities: []string{"replay.read"}},
@@ -582,6 +584,69 @@ func TestInstanceStorageMigrationRecordsSealedEndpoints(t *testing.T) {
 	}
 }
 
+// Each save that changes something has one audit entry, and none of them has a key.
+func TestASavedStorageIsInTheAuditLog(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	const path = "/api/private/instance/replay-storage"
+	dir, second := t.TempDir(), t.TempDir()
+	put := func(body string, status int) {
+		t.Helper()
+		if response := f.request(t, "owner", http.MethodPut, path, body); response.Code != status {
+			t.Fatalf("status=%d body=%s, want %d", response.Code, response.Body.String(), status)
+		}
+	}
+	last := func(count int) (text string) {
+		t.Helper()
+		var got int
+		if err := f.pool.Pool.QueryRow(ctx, `
+			select count(*), coalesce((array_agg(concat_ws(' ', actor_user_id is not null, metadata->>'backend_before', metadata->>'place_before', metadata->>'backend', metadata->>'place',
+				metadata->>'keys_changed', metadata->>'other_settings_changed', metadata->>'files_move') order by id desc))[1], '')
+			from audit_log where org_id is null and action='instance.replay_storage.updated'`).Scan(&got, &text); err != nil {
+			t.Fatal(err)
+		}
+		if got != count {
+			t.Fatalf("%d audit entries, want %d; the last one is %q", got, count, text)
+		}
+		return text
+	}
+	s3 := func(access, secret, region string) string {
+		return fmt.Sprintf(`{"backend":"s3","s3":{"endpoint":"https://user:pass-word@s3.example/","bucket":"replays","region":%q,"access_key":%q,"secret_key":%q,"prefix":"a"}}`, region, access, secret)
+	}
+	const place = "https://s3.example/replays/a"
+	entry := 0
+	for _, step := range []struct{ name, body, want string }{
+		{"another folder", fmt.Sprintf(`{"backend":"disk","dir":%q}`, dir), "disk " + dir + " false false false"},
+		{"the same again", fmt.Sprintf(`{"backend":"disk","dir":%q}`, dir), ""},
+		{"S3", s3("access-one", "secret-one", "r1"), "disk " + dir + " s3 " + place + " true false false"},
+		{"the same again, with the key", s3("access-one", "secret-one", "r1"), ""},
+		{"the same again, without the key", s3("access-one", "", "r1"), ""},
+		{"another secret", s3("access-one", "secret-two", "r1"), "s3 " + place + " s3 " + place + " true false false"},
+		{"another access key", s3("access-two", "", "r1"), "s3 " + place + " s3 " + place + " true false false"},
+		{"another region", s3("access-two", "", "r2"), "s3 " + place + " s3 " + place + " false true false"},
+		{"back, with a move", fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":true}`, second), "s3 " + place + " disk " + second + " false false true"},
+	} {
+		put(step.body, http.StatusOK)
+		if step.want != "" {
+			entry++
+		}
+		if got := last(entry); step.want != "" && !strings.HasPrefix(got, "t ") || !strings.HasSuffix(got, step.want) {
+			t.Errorf("%s: %q, want %q", step.name, got, step.want)
+		}
+	}
+	put(fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":true}`, second+"/inside"), http.StatusConflict)
+	last(entry)
+	var all string
+	if err := f.pool.Pool.QueryRow(ctx, `select string_agg(metadata::text, ' ') from audit_log`).Scan(&all); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"access-one", "access-two", "secret-", "pass-word"} {
+		if strings.Contains(all, key) {
+			t.Errorf("the audit log has %q: %s", key, all)
+		}
+	}
+}
+
 func TestInstanceStorageRefusesAMoveToTheSamePlace(t *testing.T) {
 	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
 	dir := t.TempDir()
@@ -940,8 +1005,19 @@ func TestStopUsingTheOldStorage(t *testing.T) {
 	stop = func(actor, place string) *httptest.ResponseRecorder {
 		return f.request(t, actor, http.MethodDelete, path+"/old?not_copied=2&place="+url.QueryEscape(place), "")
 	}
+	if _, err := f.pool.Pool.Exec(ctx, `
+		insert into old_storage_kinds(storage, kind) select settings->'replay_migration'->>'id', 'replay' from instance_settings where id
+		union all select 'of-no-storage', 'replay'`); err != nil {
+		t.Fatal(err)
+	}
 	if response := stop("owner", from); response.Code != http.StatusOK || strings.Contains(response.Body.String(), "old_storage") {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	var kinds string
+	if err := f.pool.Pool.QueryRow(ctx, `
+		select coalesce(string_agg(coalesce(l->>'reason', 'none'), ', '), '') from old_storage_kinds
+		left join instance_settings on id left join jsonb_array_elements(settings->'replay_left_storages') l on l->>'marker' = storage`).Scan(&kinds); err != nil || kinds != "stopped" {
+		t.Errorf("the kinds of files are kept for %q, %v; want those of the storage", kinds, err)
 	}
 	var stored bool
 	var dir, erasures, audit string
@@ -961,6 +1037,9 @@ func TestStopUsingTheOldStorage(t *testing.T) {
 	}
 	if want := "t " + from + " 2 1 2 t 1"; audit != want {
 		t.Errorf("audit %q, want %q", audit, want)
+	}
+	if got, want := f.leftStorages(t), from+" stopped"; got != want {
+		t.Errorf("list %q, want %q", got, want)
 	}
 	if response := stop("owner", from); response.Code != http.StatusConflict {
 		t.Errorf("again: status=%d body=%s", response.Code, response.Body.String())
@@ -1009,9 +1088,78 @@ func TestLeaveInPlaceEndsTheOldStorage(t *testing.T) {
 	if got, want := entries(), "t "+from+" true 2 1"; got != want {
 		t.Errorf("audit entries %q, want %q", got, want)
 	}
+	if got, want := f.leftStorages(t), to+" left_in_place, "+from+" left_in_place"; got != want { // the second move has taken from off the list
+		t.Errorf("list %q, want %q", got, want)
+	}
 	var states string
 	if err := f.pool.Pool.QueryRow(ctx, `select string_agg(status, ' ' order by profile_id) from profile_erasure_requests`).Scan(&states); err != nil || states != "pending done pending" {
 		t.Errorf("requests %q, %v", states, err)
+	}
+}
+
+// leftStorages returns the folders and reasons of the list of the storages that were left.
+func (f replayFixture) leftStorages(t *testing.T) string {
+	t.Helper()
+	var raw []byte
+	if err := f.pool.Pool.QueryRow(context.Background(), `select settings->'replay_left_storages' from instance_settings where id`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	list, err := replay.DecodeLeft(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, entry := range list {
+		_, place := entry.Describe(f.deps.SecretKey)
+		texts = append(texts, place+" "+entry.Reason)
+	}
+	return strings.Join(texts, ", ")
+}
+
+func TestAStorageThatIsLeftIsKeptOnTheList(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	ctx := context.Background()
+	const path = "/api/private/instance/replay-storage"
+	from, to := t.TempDir(), t.TempDir()
+	running := replay.ResolveStorage(config.ReplayEnv{}, "", replay.StoredStorage{Backend: "disk", Dir: from})
+	f.deps.ReplayRunning = &running
+	blobs, err := replay.NewDiskStore(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deps.ReplayStore = blobs
+	f.handler = platformhttp.New(f.deps)
+	put := func(dir string) string {
+		t.Helper()
+		response := f.request(t, "owner", http.MethodPut, path, fmt.Sprintf(`{"backend":"disk","dir":%q}`, dir))
+		if response.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
+		return response.Body.String()
+	}
+	put(from)
+	if got := f.leftStorages(t); got != "" {
+		t.Errorf("list %q before anything is left", got)
+	}
+	put(to)
+	put(to)
+	if got, want := f.leftStorages(t), from+" left_in_place"; got != want {
+		t.Errorf("list %q, want %q", got, want)
+	}
+	// Without the marker, a disk that is not mounted later would look like one without files.
+	var marker, audit string
+	if err := f.pool.Pool.QueryRow(ctx, `
+		select settings->'replay_left_storages'->0->>'marker',
+		       (select string_agg(concat_ws(' ', actor_user_id is not null, metadata->>'backend', metadata->>'place', metadata->>'reason'), ', ')
+		        from audit_log where org_id is null and action='instance.replay_storage.left')
+		from instance_settings where id`).Scan(&marker, &audit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(from + "/storage-move/" + marker); marker == "" || err != nil {
+		t.Errorf("marker %q: %v", marker, err)
+	}
+	if want := "t disk " + from + " left_in_place"; audit != want {
+		t.Errorf("audit %q, want %q", audit, want)
 	}
 }
 
@@ -1366,6 +1514,56 @@ func TestTheStopIsRefusedWhileFilesAreNotCopied(t *testing.T) {
 	stop(http.StatusOK, `"backend"`)
 	if got, err := store.InstanceReplayMove(ctx, f.pool); err != nil || got != nil {
 		t.Errorf("the request is still there: %s, %v", got, err)
+	}
+}
+
+// A disk that does not answer must not hold the lock on the settings.
+func TestASaveWithADiskThatHangs(t *testing.T) {
+	f := newReplayFixture(t, config.ReplayEnv{Enabled: true})
+	const path = "/api/private/instance/replay-storage"
+	from, hanging, other := t.TempDir(), t.TempDir(), t.TempDir()
+	running := replay.ResolveStorage(config.ReplayEnv{}, "", replay.StoredStorage{Backend: "disk", Dir: from})
+	f.deps.ReplayRunning = &running
+	f.handler = platformhttp.New(f.deps)
+	settingsAreFree := func(when string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := f.pool.Pool.Exec(ctx, `select 1 from instance_settings for update nowait`); err != nil {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
+	var asked atomic.Int32
+	t.Cleanup(replay.HangPaths(300*time.Millisecond, func(absolute string) bool {
+		if absolute != hanging {
+			return false
+		}
+		asked.Add(1)
+		settingsAreFree("while the disk is asked")
+		return true
+	}))
+	for _, step := range []struct {
+		dir    string
+		move   bool
+		status int
+	}{
+		{hanging, true, http.StatusBadRequest}, // it is not known whether it is another place
+		{hanging, false, http.StatusOK},
+		{other, false, http.StatusOK}, // the one that hangs is stored, but not in use
+		{from, false, http.StatusOK},
+	} {
+		began := time.Now()
+		response := f.request(t, "owner", http.MethodPut, path, fmt.Sprintf(`{"backend":"disk","dir":%q,"migrate":%v}`, step.dir, step.move))
+		if response.Code != step.status {
+			t.Errorf("%+v: status=%d body=%s", step, response.Code, response.Body.String())
+		}
+		if took := time.Since(began); took > 10*time.Second {
+			t.Errorf("%+v took %s", step, took)
+		}
+		settingsAreFree("after the save")
+	}
+	if asked.Load() == 0 {
+		t.Error("the disk was not asked, so the test shows nothing")
 	}
 }
 

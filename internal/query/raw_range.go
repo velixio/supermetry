@@ -41,6 +41,13 @@ func (e *Engine) rawStart(ctx context.Context, site sites.Site, from time.Time) 
 	return coverage.availableFrom, nil
 }
 
+// AvailableFrom is the first day from which on all visits and events of the site are there,
+// or zero when none are gone. It may read the database, so do not call it inside another read.
+func (e *Engine) AvailableFrom(ctx context.Context, site sites.Site) (time.Time, error) {
+	coverage, err := e.rawCoverage(ctx, site)
+	return coverage.availableFrom, err
+}
+
 // requireRawRange is the check of the reports that read only raw data.
 func (e *Engine) requireRawRange(ctx context.Context, site sites.Site, from time.Time) error {
 	boundary, err := e.rawStart(ctx, site, from)
@@ -68,8 +75,8 @@ func (e *Engine) RawClasses(ctx context.Context, site sites.Site) ([]int16, erro
 
 // rawCoverage says which raw rows of a site are left.
 type rawCoverage struct {
-	// availableFrom is the civil date after the last one with a closed visit
-	// whose raw rows are gone. It is zero when none is missing.
+	// availableFrom is the civil date after the last one with a visit whose raw rows
+	// are gone. It is zero when none is missing.
 	availableFrom time.Time
 }
 
@@ -147,6 +154,12 @@ func (e *Engine) rawCoverage(ctx context.Context, site sites.Site) (rawCoverage,
 	if err != nil {
 		return rawCoverage{}, fmt.Errorf("find first day with raw data: %w", err)
 	}
+	// Where the closed visits are gone too, there is nothing to miss the raw rows of.
+	metadata, err := e.closeMetadata(ctx, site.ID)
+	if err != nil {
+		return rawCoverage{}, err
+	}
+	coverage.availableFrom = maxTime(coverage.availableFrom, metadata.visitsFrom)
 	return coverage, nil
 }
 
@@ -266,7 +279,7 @@ func lookUp(ctx context.Context, tx pgx.Tx, fn func(pgx.Tx) error) error {
 const rawSampleDays = 31
 
 func (e *Engine) loadRawCoverage(ctx context.Context, site sites.Site, partitions *rawPartitions) (rawCoverage, error) {
-	metadata, err := e.closeMemo.closeMetadata(ctx, e, site.ID)
+	metadata, err := e.closeMetadata(ctx, site.ID)
 	if err != nil {
 		return rawCoverage{}, err
 	}

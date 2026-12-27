@@ -73,6 +73,8 @@ type closeMetadataEntry struct {
 
 type closeMetadata struct {
 	closed      map[time.Time]int64
+	removed     map[time.Time]bool // closed days whose single visits are removed
+	visitsFrom  time.Time          // the day after the last of them
 	blocks      map[dayBlock]bool
 	firstClosed time.Time
 	siteStart   time.Time
@@ -254,8 +256,9 @@ func (c *Cache) closeMetadata(ctx context.Context, engine *Engine, siteID int32)
 
 func (e *Engine) loadCloseMetadata(ctx context.Context, siteID int32) (closeMetadata, error) {
 	metadata := closeMetadata{
-		closed: make(map[time.Time]int64),
-		blocks: make(map[dayBlock]bool),
+		closed:  make(map[time.Time]int64),
+		removed: make(map[time.Time]bool),
+		blocks:  make(map[dayBlock]bool),
 	}
 	err := WithStatementTimeout(ctx, e.pool, queryTimeout, func(tx pgx.Tx) error {
 		var createdAt time.Time
@@ -267,19 +270,24 @@ func (e *Engine) loadCloseMetadata(ctx context.Context, siteID int32) (closeMeta
 		} else {
 			metadata.siteStart = sites.StartDay(createdAt, timezone)
 		}
-		rows, err := tx.Query(ctx, `select day, version from day_close where site_id=$1 and status='done'`, siteID)
+		rows, err := tx.Query(ctx, `select day, version, detail_removed_at is not null from day_close where site_id=$1 and status='done'`, siteID)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var day time.Time
 			var version int64
-			if err := rows.Scan(&day, &version); err != nil {
+			var removed bool
+			if err := rows.Scan(&day, &version, &removed); err != nil {
 				rows.Close()
 				return err
 			}
 			day = civilDate(day)
 			metadata.closed[day] = version
+			if removed {
+				metadata.removed[day] = true
+				metadata.visitsFrom = maxTime(metadata.visitsFrom, day.AddDate(0, 0, 1))
+			}
 			if metadata.firstClosed.IsZero() || day.Before(metadata.firstClosed) {
 				metadata.firstClosed = day
 			}
@@ -360,6 +368,7 @@ func cloneResponse(response api.QueryResponse) api.QueryResponse {
 	cloned.Meta.SourcesUsed = append([]string(nil), response.Meta.SourcesUsed...)
 	cloned.Meta.Privacy = clonePointer(response.Meta.Privacy)
 	cloned.Meta.EventAttribution = clonePointer(response.Meta.EventAttribution)
+	cloned.Meta.NamesGrouped = clonePointer(response.Meta.NamesGrouped)
 	cloned.NextCursor = clonePointer(response.NextCursor)
 	if response.Comparison != nil {
 		comparison := *response.Comparison

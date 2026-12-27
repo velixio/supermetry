@@ -3,6 +3,7 @@ package replay
 import (
 	"compress/gzip"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -37,10 +38,12 @@ func TestErrorKindHasOnlyTheKindOfTheError(t *testing.T) {
 		"time":               {inURL(context.DeadlineExceeded), "the storage did not answer in time"},
 		"stopped":            {inURL(context.Canceled), "stopped"},
 		"not a file":         {errNotRegular, "replay blob is not a regular file"},
+		"a link":             {&fs.PathError{Op: "openat", Path: file, Err: errors.New("path escapes from parent")}, "a link leads out of the folder"},
+		"a listing":          {&xml.SyntaxError{Msg: file}, "the answer of the storage is damaged"},
 		"damaged":            {gzip.ErrHeader, "the file is damaged"},
 		"path":               {errBlobPath, "invalid replay blob path"},
-		"old storage":        {&OldStorageError{&fs.PathError{Op: "unlinkat", Path: file, Err: syscall.EACCES}}, OldStorageFailure + ": " + syscall.EACCES.Error() + " (" + oldStorageWayOut + ")"},
-		"no marker":          {&OldStorageError{errNoMarker}, OldStorageFailure + ": " + errNoMarker.Error() + " (" + oldStorageWayOut + ")"},
+		"old storage":        {&OldStorageError{cause: &fs.PathError{Op: "unlinkat", Path: file, Err: syscall.EACCES}}, OldStorageFailure + ": " + syscall.EACCES.Error() + " (" + oldStorageWayOut + ")"},
+		"no marker":          {&OldStorageError{cause: errNoMarker}, OldStorageFailure + ": " + errNoMarker.Error() + " (" + oldStorageWayOut + ")"},
 		"other":              {errors.New(file), "unknown error"},
 	} {
 		if got := ErrorKind(fmt.Errorf("stat replay S3 object: %w", test.err)); got != test.want {

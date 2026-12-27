@@ -54,7 +54,7 @@ function PowerUsersContent({
         </Field>
       </div>
       {users.isError ? (
-        <ErrorState detail={users.error.message} onRetry={() => void users.refetch()} />
+        <ErrorState detail={users.error.message} error={users.error} onRetry={() => void users.refetch()} />
       ) : users.isPending ? (
         <div aria-label={pagesReportMisc.cohorts.powerUsersLoading} className="flex flex-col gap-3">
           <Skeleton className="h-10 w-full" />

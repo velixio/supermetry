@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 
+// It has tests of its own, and the answers here are only of the project.
+vi.mock('./detailRemoval', async (original) => ({ ...await original<typeof import('./detailRemoval')>(), DetailRemoval: () => null }))
 vi.mock('./privateApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./privateApi')>()),
   privateRequest,
@@ -50,11 +52,11 @@ describe('site URL name', () => {
     privateRequest.mockImplementation(async method => method === 'GET' ? site : saved)
     const { queryClient } = renderPage()
     const other = { id: 9, name: 'Other' }
-    queryClient.setQueryData(['me'], { memberships: [{ org: { id: 3 }, sites: [site, other] }] })
+    queryClient.setQueryData(['me'], { user: { totp_enabled: false }, memberships: [{ org: { id: 3 }, sites: [site, other] }] })
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: saved.name } })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await screen.findByText('Project settings saved.')
-    expect(queryClient.getQueryData(['me'])).toEqual({ memberships: [{ org: { id: 3 }, sites: [saved, other] }] })
+    expect(queryClient.getQueryData(['me'])).toEqual({ user: { totp_enabled: false }, memberships: [{ org: { id: 3 }, sites: [saved, other] }] })
   })
 
   it('shows the current slug and saves a new one, then reports the change', async () => {

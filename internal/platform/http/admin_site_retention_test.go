@@ -133,7 +133,7 @@ func TestAdminMutationsRecheckAdminInTx(t *testing.T) {
 	if err := e.pool.QueryRow(ctx, `update users set is_admin=false where email='root@example.test' returning id`).Scan(&rootID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.sites.AdminSetRetention(ctx, rootID, id, 365); !errors.Is(err, sitesvc.ErrForbidden) {
+	if _, err := e.sites.AdminSetRetention(ctx, rootID, id, 365, sitesvc.Confirmation{}, true); !errors.Is(err, sitesvc.ErrForbidden) {
 		t.Fatalf("retention err=%v, want ErrForbidden", err)
 	}
 	if got := siteRetention(t, e, id); got != 30 {
@@ -162,5 +162,57 @@ func TestAdminSetRetentionRejectsForeverWhenDisabled(t *testing.T) {
 	}
 	if got := siteRetention(t, e, id); got != 30 {
 		t.Fatalf("retention changed to %d", got)
+	}
+}
+
+// With a project that keeps only totals, a shorter period deletes details of more days. An
+// administrator of the server needs the same confirmation, and the project waits the same time.
+func TestAdminShortensThePeriodOfAProjectWithTotals(t *testing.T) {
+	e := newAdminOrgDeleteEnv(t)
+	id := e.addRetentionSite(t) // 30 days, totals from the start
+	state := func(want string) {
+		t.Helper()
+		var got string
+		if err := e.pool.QueryRow(context.Background(), `select concat_ws(' ', retention_class, detail_removal_since>now()-interval '1 minute',
+			(select count(*) from audit_log where action='site.detail_retention_changed' and org_id=$2),
+			(select count(*) from audit_log where action='instance.site.retention_changed')) from sites where id=$1`, id, e.orgID).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("period, waits, audit entries: %s, want %s", got, want)
+		}
+	}
+	if response := patchRetention(e.handler, "admin", id, `{"retention_days":7}`); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "detail_removal_confirmation_required") {
+		t.Fatalf("status = %d body=%s", response.Code, response.Body)
+	}
+	state("30 0 0")
+	// The list can be old, so both parts of what the person saw have to be there and to be right.
+	for _, seen := range []string{``, `,"seen_retention_days":30`, `,"seen_detail_retention":"totals"`, `,"seen_retention_days":90,"seen_detail_retention":"totals"`,
+		`,"seen_retention_days":30,"seen_detail_retention":"keep"`} {
+		if response := patchRetention(e.handler, "admin", id, `{"retention_days":7,"confirm_detail_removal":true`+seen+`}`); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "detail_removal_confirmation_required") {
+			t.Errorf("%s: status = %d body=%s", seen, response.Code, response.Body)
+		}
+		state("30 0 0")
+	}
+	// This handler cannot check a sign-in, so it must not go on.
+	if response := patchRetention(e.handler, "admin", id, `{"retention_days":7,"confirm_detail_removal":true,"seen_retention_days":30,"seen_detail_retention":"totals"}`); response.Code == http.StatusOK || response.Code == http.StatusConflict {
+		t.Fatalf("status = %d without a recent sign-in", response.Code)
+	}
+	state("30 0 0")
+	var admin int64
+	if err := e.pool.QueryRow(context.Background(), `select id from users where is_admin`).Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+	seen := 30
+	confirmed := sitesvc.Confirmation{Removal: true, SeenDays: &seen, SeenRetention: "totals"}
+	if _, err := e.sites.AdminSetRetention(context.Background(), admin, id, 7, confirmed, false); !errors.Is(err, sitesvc.ErrRecentSignIn) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := e.sites.AdminSetRetention(context.Background(), admin, id, 7, confirmed, true); err != nil {
+		t.Fatal(err)
+	}
+	state("7 t 1 1")
+	if list := serveCSRF(e.handler, http.MethodGet, "/api/private/admin/sites", "admin"); !strings.Contains(list.Body.String(), `"detail_retention":"totals"`) {
+		t.Errorf("list: %s", list.Body)
 	}
 }

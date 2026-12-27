@@ -167,14 +167,16 @@ func (s *Store) FinishPull(ctx context.Context, id int64) error {
 			union all select day from imported_day_dim where import_id=$1) d`, id).Scan(&from, &to); err != nil {
 		return err
 	}
-	var warning *string
+	var notes []string
 	switch {
 	case from == nil:
-		text := "the remote service returned no data for this range"
-		warning = &text
+		notes = append(notes, "the remote service returned no data for this range")
 	case bad > 0:
-		text := fmt.Sprintf("%d invalid or skipped rows", bad)
-		warning = &text
+		notes = append(notes, fmt.Sprintf("%d invalid or skipped rows", bad))
+	}
+	warning, err := warningOf(ctx, tx, siteID, id, notes)
+	if err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `
 		update imports set status='completed',date_from=$2,date_to=$3,rows=$4,error=$5,completed_at=now()

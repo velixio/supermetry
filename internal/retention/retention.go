@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log/slog"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -70,6 +71,7 @@ var eraseTables = []string{
 	"sessions_closed", // before the profiles: their delete would change its rows first
 	"profiles",
 	"profile_tombstones",
+	"day_close", // before the totals: see lockClosed in internal/closer and waitForTotals
 	"verified_page_sessions",
 	"verified_page_day",
 	"custom_closed",
@@ -81,13 +83,22 @@ var eraseTables = []string{
 	"rollup_month_done",
 	"rollup_block_dim",
 	"rollup_block_done",
-	"day_close",
+	"detail_totals_day",
+	"detail_removal",
+	"detail_removal_day",
+	"detail_removal_day_kept",
+	"detail_removal_counted",
 	"dirty_day",
 }
 
 // siteRows selects the rows of a table that belong to the projects, or organizations, $1:
 // directly, or by their parent. With set, they are changed and not deleted.
-type siteRows struct{ table, where, set string }
+type siteRows struct {
+	table, where, set string
+	// moving is set for rows that others may change meanwhile. A changed row has a new
+	// place, where the batch that waited for it does not find it.
+	moving bool
+}
 
 func ofSite(table string) siteRows { return siteRows{table: table, where: `site_id = any($1)`} }
 
@@ -163,7 +174,9 @@ func eraseData() []siteRows {
 		{table: "app_issues", where: `site_id = any($1) and merged_into is not null`, set: `merged_into = null`},
 	}
 	for _, table := range eraseTables {
-		tables = append(tables, ofSite(table))
+		rows := ofSite(table)
+		rows.moving = table == "day_close"
+		tables = append(tables, rows)
 	}
 	return tables
 }
@@ -192,6 +205,10 @@ func HeatmapStart(now time.Time) time.Time {
 func RawExpired(class db.RetentionClass, to, now time.Time) bool {
 	return to.Before(now.AddDate(0, 0, -int(class)-1))
 }
+
+// recordingsMonth is the name that the server gives a partition of recordings. Its month is
+// that of the database's time zone, so From in UTC can be a day of another month.
+var recordingsMonth = regexp.MustCompile(`^replay_sessions_[0-9]{6}$`)
 
 // Run drops expired hot-tier leaf partitions. A retention class keeps its
 // configured number of days plus one day of closing slack.
@@ -249,7 +266,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, now time.Time) ([]string, erro
 			return nil, fmt.Errorf("list %s partitions: %w", table, err)
 		}
 		for _, partition := range append(partitions, pending[table]...) {
-			if !partition.To.After(cutoff) {
+			if !partition.To.After(cutoff) && (table != "replay_sessions" || recordingsMonth.MatchString(partition.Name)) {
 				expired = append(expired, partition)
 			}
 		}
@@ -295,6 +312,12 @@ func eraseRows(ctx context.Context, pool *pgxpool.Pool, tables []siteRows, ids a
 	}
 	var failed error
 	for _, rows := range tables {
+		if sites, ok := ids.([]int32); ok && rows.table == "detail_totals_day" {
+			if err := waitForTotals(ctx, pool, sites); err != nil {
+				failed = errors.Join(failed, fmt.Errorf("wait for the totals of days: %w", err))
+				continue
+			}
+		}
 		for _, partition := range partitions[rows.table] {
 			err := eraseFrom(ctx, pool, partition, rows, ids, batch, pause)
 			if ctx.Err() != nil {
@@ -307,6 +330,17 @@ func eraseRows(ctx context.Context, pool *pgxpool.Pool, tables []siteRows, ids a
 		}
 	}
 	return failed
+}
+
+// TotalsLockClass is an advisory lock with the project as its key. Who writes the
+// detail_totals_day rows of a project holds it, and who marks a day or deletes such rows.
+const TotalsLockClass = 7469009
+
+// waitForTotals ends when nobody still writes totals of the projects with what day_close said
+// before its rows were erased. Who begins later finds no closed day.
+func waitForTotals(ctx context.Context, pool *pgxpool.Pool, siteIDs []int32) error {
+	_, err := pool.Exec(ctx, `select pg_advisory_xact_lock($1, site) from unnest($2::int[]) site order by site`, TotalsLockClass, siteIDs)
+	return err
 }
 
 // eraseFrom works on one table or partition: only there can a batch go straight to its
@@ -327,7 +361,15 @@ func eraseFrom(ctx context.Context, pool *pgxpool.Pool, partition string, rows s
 			return err
 		}
 		if tag.RowsAffected() < int64(batch) {
-			return nil
+			left := false
+			if rows.moving {
+				if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+partition+" WHERE "+rows.where+")", ids).Scan(&left); err != nil {
+					return err
+				}
+			}
+			if !left {
+				return nil
+			}
 		}
 		if err := wait(ctx, pause); err != nil {
 			return err
@@ -571,7 +613,10 @@ const appEventsDefaultRetentionDays = 365
 // An error only keeps the app events until the next run.
 func keepForFeedbackCopy(ctx context.Context, pool *pgxpool.Pool, expired []db.Partition, now time.Time) (drop []db.Partition, early int) {
 	needed := func(p db.Partition) bool {
-		parent := partitionParent(p.Name)
+		parent := p.Parent
+		if parent == "" {
+			parent = partitionParent(p.Name)
+		}
 		return parent == "app_events" || parent == "app_event_bodies"
 	}
 	waiting := 0

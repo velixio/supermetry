@@ -24,6 +24,11 @@ var sourceRegistry = []Source{
 	{Table: "data_purge_requests", Category: CategoryAuxiliary},
 	{Table: "data_purge_sessions", Category: CategoryAuxiliary, OwnerTable: "data_purge_requests", OwnerForeignKey: "request_id"},
 	{Table: "day_close", Category: CategoryAuxiliary},
+	{Table: "detail_removal", Category: CategoryAuxiliary},
+	{Table: "detail_removal_counted", Category: CategoryAuxiliary},
+	{Table: "detail_removal_day", Category: CategoryAuxiliary},
+	{Table: "detail_removal_day_kept", Category: CategoryAuxiliary},
+	{Table: "detail_totals_day", Category: CategoryRetained},
 	{Table: "dirty_day", Category: CategoryAuxiliary},
 	{Table: "events", Category: CategoryHot, Partitioned: true},
 	{Table: "funnels", Category: CategoryAuxiliary},
@@ -115,6 +120,9 @@ var sourceRegistry = []Source{
 
 	// Reconciliation metadata is instance overhead. Counting it would make the
 	// estimate recursively depend on the estimate itself.
+	{Table: "old_storage_deletions", ExcludedReason: "names of files to delete in storages used before"},
+	{Table: "old_storage_kinds", ExcludedReason: "kinds of files in the storages used before"},
+	{Table: "old_storage_looks", ExcludedReason: "state of the storages used before"},
 	{Table: "site_storage_usage", ExcludedReason: "published reconciliation metadata"},
 	{Table: "storage_usage_run_sites", ExcludedReason: "reconciliation metadata"},
 	{Table: "storage_usage_stage", ExcludedReason: "temporary reconciliation metadata"},

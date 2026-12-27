@@ -74,14 +74,19 @@ func setupRevenueReport(t *testing.T, mode privacy.Mode, extraEUR bool) (*query.
 		exec(`insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,country,revenue_micros,revenue_currency)
 			values (1,30,'2026-10-05','2026-10-05 12:20+00',31,5,1,'DE',1000000,'EUR')`)
 	}
+	return revenueEngine(t, pool, mode, time.UTC), pool
+}
+
+func revenueEngine(t *testing.T, pool *pgxpool.Pool, mode privacy.Mode, zone *time.Location) *query.Engine {
+	t.Helper()
 	dictionary := dict.New(pool)
-	if err := dictionary.Load(ctx); err != nil {
+	if err := dictionary.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	site := sites.Site{ID: 1, PublicID: "revreport001", TZ: time.UTC, Retention: db.Ret30, ProfilesEnabled: true, RevenueCurrency: "USD", RevenueCurrencyState: sites.RevenueCurrencyConfigured}
+	site := sites.Site{ID: 1, PublicID: "revreport001", TZ: zone, Retention: db.Ret30, ProfilesEnabled: true, RevenueCurrency: "USD", RevenueCurrencyState: sites.RevenueCurrencyConfigured}
 	engine := query.NewEngine(pool, dictionary, registry{site: site})
 	engine.SetTrackingMode(mode)
-	return engine, pool
+	return engine
 }
 
 func TestRevenueReportWithAllRows(t *testing.T) {
@@ -258,5 +263,59 @@ func TestRevenueFiltersOrdersBeforeAttributionAndCustomerGrouping(t *testing.T) 
 	report, err := engine.RevenueReport(ctx, 1, req)
 	if err != nil || report.Orders != 0 {
 		t.Fatalf("report = %+v, err = %v", report, err)
+	}
+}
+
+func TestRevenueLookbackSkipsMarkedTouches(t *testing.T) {
+	engine, pool := setupRevenueReport(t, privacy.Identified, false)
+	ctx := t.Context()
+	// Only the visit of the first pair and the identifying event of the second are marked.
+	if _, err := pool.Exec(ctx, `
+update events set local_day='2026-10-02' where session_id=1;
+update sessions set local_day='2026-10-02' where session_id=2;
+insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,source_id)
+ values (1,30,6,31,'2026-10-01 11:00+00','2026-10-01 11:01+00','2026-10-01',1);
+insert into day_close(site_id,day,status,version,detail_removed_at) values
+ (1,'2026-10-01','done',1,now()),(1,'2026-10-03','done',1,now())`); err != nil {
+		t.Fatal(err)
+	}
+	req := revenueRequest("source", "first_click", 30)
+	req.From = req.To
+	report, err := engine.RevenueReport(ctx, 1, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRows(t, "unmarked touches", report, map[string]float64{"twitter": 60, "": 5})
+	if report.VisitsAvailableFrom == nil || !report.VisitsAvailableFrom.Time.Equal(day("2026-10-04")) {
+		t.Fatalf("visits available from %v", report.VisitsAvailableFrom)
+	}
+}
+
+func TestRevenueAfterTimeZoneChange(t *testing.T) {
+	_, pool := setupRevenueReport(t, privacy.Identified, false)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `
+insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day)
+ values (1,30,6,41,'2026-10-04 23:30+00','2026-10-04 23:31+00','2026-10-04');
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,profile_id,revenue_micros,revenue_currency)
+ values (1,30,'2026-10-04','2026-10-04 23:30+00',41,6,1,1,9000000,'USD');
+insert into day_close(site_id,day,status,version,detail_removed_at) values (1,'2026-10-04','done',1,now());
+update sites set timezone='Europe/Berlin' where id=1`); err != nil {
+		t.Fatal(err)
+	}
+	zone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := revenueEngine(t, pool, privacy.Identified, zone)
+	req := revenueRequest("source", "event", 30)
+	req.From = req.To
+	report, err := engine.RevenueReport(ctx, 1, req)
+	if err != nil || report.Visitors != 3 || report.Orders != 4 || report.Revenue != 65 {
+		t.Fatalf("report %+v, %v", report, err)
+	}
+	customers, err := engine.RevenueCustomers(ctx, 1, req.From, req.To, "cust-a", 10)
+	if err != nil || len(customers) != 1 || customers[0].Orders != 2 || customers[0].Revenue != 40 || customers[0].FirstOrderAt.Before(req.From) {
+		t.Fatalf("customers %+v, %v", customers, err)
 	}
 }

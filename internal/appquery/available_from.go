@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"supermetry/internal/localday"
+	"supermetry/internal/visitdays"
 )
 
 // firstRawDay is the first local day of which the raw rows are complete, or zero if the
@@ -50,6 +51,21 @@ func (q *Querier) availableFrom(ctx context.Context, w window, day time.Time) (s
 		return "", nil
 	}
 	return day.Format(time.DateOnly), nil
+}
+
+// visitsAvailableFrom is availableFrom for a report on single visits. These can be gone for
+// more days than the setting says now, so it also looks for days that have only totals. Call
+// it after the report has read the visits: a day is marked before they are deleted.
+func (q *Querier) visitsAvailableFrom(ctx context.Context, w window) (string, error) {
+	kept, err := q.availableFrom(ctx, w, w.firstRawDay())
+	if err != nil {
+		return "", err
+	}
+	removed, err := visitdays.From(ctx, q.db, w.scope.SiteID, w.fromDay, w.toDay)
+	if err != nil || removed.IsZero() {
+		return kept, err
+	}
+	return max(kept, removed.Format(time.DateOnly)), nil
 }
 
 // DataAvailableFrom returns the first full day (YYYY-MM-DD, in the site's time zone) of

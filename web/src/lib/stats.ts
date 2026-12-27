@@ -3,6 +3,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryKey, type UseQueryOpt
 import { api } from './api'
 import type { components } from './api.gen'
 import { apiProblem, retryQuery, type ApiProblem } from './apiProblem'
+import { useCohortStart } from './cohortStart'
 import { serializeFilters } from './search'
 import { activeLocale } from '@/lib/i18n/intl'
 import { dataErrors } from '@/messages/dataErrors'
@@ -117,6 +118,13 @@ function terminalError(error: ApiProblem | null): boolean {
   return error?.status === 401 || error?.status === 403 || error?.available_from !== undefined
 }
 
+/** A report. The page around learns from which day on a cohort in its filter is complete. */
+function useReport(options: UseQueryOptions<QueryResponse, ApiProblem>): UseQueryResult<QueryResponse, ApiProblem> {
+  const result = useQuery<QueryResponse, ApiProblem>(options)
+  useCohortStart(result.data?.meta?.cohort_available_from)
+  return result
+}
+
 function useStatsRetry(queryKey: QueryKey) {
   const client = useQueryClient()
   const retry = (client.getQueryDefaults(queryKey).retry
@@ -136,7 +144,7 @@ export function useStats(
   const current = includesToday(query)
   const queryKey = ['stats', query.siteId, body, ...(query.trackingMode ? [query.trackingMode] : [])]
   const retry = useStatsRetry(queryKey)
-  return useQuery<QueryResponse, ApiProblem>({
+  return useReport({
     queryKey,
     retry,
     queryFn: async ({ signal }) => {
@@ -164,7 +172,7 @@ export function useTimeseries(
 ): UseQueryResult<QueryResponse, ApiProblem> {
   const options = timeseriesQueryOptions(query, interval)
   const retry = useStatsRetry(options.queryKey)
-  return useQuery<QueryResponse, ApiProblem>({ ...options, enabled, retry })
+  return useReport({ ...options, enabled, retry })
 }
 
 export function timeseriesParams(query: StatsQuery, interval: TimeseriesInterval) {
@@ -223,7 +231,7 @@ export function useBreakdown(query: StatsQuery, enabled = true): UseQueryResult<
   const current = includesToday(query)
   const queryKey = ['stats', query.siteId, 'breakdown', params, ...(query.trackingMode ? [query.trackingMode] : [])]
   const retry = useStatsRetry(queryKey)
-  return useQuery<QueryResponse, ApiProblem>({
+  return useReport({
     queryKey,
     enabled,
     retry,

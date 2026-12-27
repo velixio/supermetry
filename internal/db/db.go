@@ -17,6 +17,18 @@ import (
 
 const pingTimeout = 3 * time.Second
 
+// Knows is a number for what this version understands in the database, for other servers that
+// use it at the same time:
+//
+//	1: a closed day can have only its totals, see day_close.detail_removed_at.
+//
+// ApplicationName is the name of all connections, and has the number. Versions without a number
+// call themselves "supermetry".
+const (
+	Knows           = 1
+	ApplicationName = "supermetry/1"
+)
+
 // connectTimeout is for a new connection of the server, unless the database URL sets
 // connect_timeout. A connection that gets no answer keeps its place in the pool, also when
 // nobody waits for it any more, and the default of the pool is two minutes.
@@ -105,7 +117,7 @@ func poolConfig(dsn string, cpus int) (*pgxpool.Config, error) {
 	if !chosenMaxConns(dsn) {
 		config.MaxConns = smallMaxConns(cpus)
 	}
-	config.ConnConfig.RuntimeParams["application_name"] = "supermetry"
+	config.ConnConfig.RuntimeParams["application_name"] = ApplicationName
 	// The pool asks a connection that was idle for a second whether it still works. Without
 	// a limit, one that has gone silent uses up all the time of the caller.
 	if config.PingTimeout == 0 {

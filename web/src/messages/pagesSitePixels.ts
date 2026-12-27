@@ -85,6 +85,7 @@ export const pagesSitePixels = {
     chartCaption: 'Traffic trend values',
     time: 'Time',
     noData: 'No data in this range.',
+    activityFrom: fmt('Some activity from before {date} is no longer kept. The numbers here depend on it and can be too low or too high.', (date: string) => ({ date })),
     topOf: fmt('Top {shown} of {total}', (shown: string, total: string) => ({ shown, total })),
     topOfMore: fmt('Top {shown} of more than {total}', (shown: string, total: string) => ({ shown, total })),
     metrics: {

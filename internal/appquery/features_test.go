@@ -136,3 +136,19 @@ func TestFeatureSetValidationAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFeatureAdoptionExcludesMarkedInstalls(t *testing.T) {
+	pool, q, scope := featureEnv(t)
+	ctx := t.Context()
+	set, err := q.CreateFeatureSet(ctx, scope, "Purchase", []string{"purchase"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into day_close(site_id,day,status,version,detail_removed_at) values (1,'2026-10-06','done',1,now())`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := q.FeatureAdoption(ctx, scope, appquery.Filter{From: d("2026-10-06"), To: d("2026-10-09")}, set.ID)
+	if err != nil || got.Users != 2 || got.ActiveUsers != 3 || got.DataAvailableFrom != "2026-10-07" {
+		t.Fatalf("adoption %+v, %v", got, err)
+	}
+}

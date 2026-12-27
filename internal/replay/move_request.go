@@ -22,7 +22,8 @@ type MoveRequest struct {
 	run           *moveRun
 	others        int64 // of Left, see migrationCheckpoint
 	otherNames    []string
-	fromKnown     bool // From can be read, apart from its secret
+	fromKnown     bool   // From can be read, apart from its secret
+	marker        string // the ID of the marker in the old storage, which it gets when the move begins
 }
 
 func (r *MoveRequest) is(stored migrationCheckpoint) bool {
@@ -41,7 +42,7 @@ func OpenMoveRequest(masterKey, raw []byte) (*MoveRequest, error) {
 		PendingDelete string `json:"pending_delete"`
 	}
 	err := json.Unmarshal(raw, &wire)
-	unusable := &MoveRequest{raw: raw, from: wire.From, to: wire.To}
+	unusable := &MoveRequest{raw: raw, from: wire.From, to: wire.To, marker: wire.ID}
 	if err != nil || len(wire.From) == 0 || len(wire.To) == 0 {
 		return unusable, errors.New("invalid replay migration request")
 	}
@@ -62,7 +63,7 @@ func OpenMoveRequest(masterKey, raw []byte) (*MoveRequest, error) {
 		run:        wire.Run,
 		others:     wire.Others,
 		otherNames: wire.OtherNames,
-		raw:        raw, from: wire.From, to: wire.To,
+		raw:        raw, from: wire.From, to: wire.To, fromKnown: true, marker: wire.ID,
 	}, nil
 }
 
@@ -153,6 +154,15 @@ type SavedStorage struct {
 	Move    bool
 }
 
+// running returns the storage that the server runs with. The stored settings can have newer
+// credentials than the server.
+func (s SavedStorage) running() StoredStorage {
+	if same, err := IsPlace(s.Running, s.Resolve(s.Current)); err == nil && same {
+		return s.Current
+	}
+	return StoredStorage{Backend: s.Running.Backend.V, Dir: s.Running.Dir.V, S3: s.Running.S3.V}
+}
+
 // Request returns the request to store with the settings, or nil for none. pending is
 // the stored one.
 func (s SavedStorage) Request(masterKey, pending []byte, now time.Time) ([]byte, error) {
@@ -196,12 +206,7 @@ func (s SavedStorage) Request(masterKey, pending []byte, now time.Time) ([]byte,
 			return nil, ErrOldStorageUsed
 		}
 	}
-	// The stored settings can have newer credentials than the running server.
-	from := StoredStorage{Backend: s.Running.Backend.V, Dir: s.Running.Dir.V, S3: s.Running.S3.V}
-	if same, err := IsPlace(s.Running, s.Resolve(s.Current)); err == nil && same {
-		from = s.Current
-	}
-	sealedFrom, err := SealStoredStorage(masterKey, from)
+	sealedFrom, err := SealStoredStorage(masterKey, s.running())
 	if err != nil {
 		return nil, err
 	}

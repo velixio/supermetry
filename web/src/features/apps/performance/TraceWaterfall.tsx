@@ -96,7 +96,7 @@ export function TraceView({ org, site, siteId, traceId, timezone = 'UTC' }: { or
       {trace.data ? <OtherZone timeZone={timezone} /> : null}
       {trace.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.trace.loading}</p> : null}
       {isQueryTimeout(trace.error)
-        ? <ErrorState level="page" detail={trace.error?.message} onRetry={() => void trace.refetch()} />
+        ? <ErrorState level="page" detail={trace.error?.message} error={trace.error} onRetry={() => void trace.refetch()} />
         : trace.isError ? <p role="alert" className="text-sm text-destructive">{t.trace.notFound(trace.error.message)}</p> : null}
       {trace.data ? (
         <Tabs defaultValue="spans">

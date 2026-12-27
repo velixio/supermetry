@@ -124,6 +124,14 @@ describe('MainChart', () => {
     expect(screen.getByText('No comparison: hourly data starts on Sep 30, 2026')).toBeVisible()
   })
 
+  it('says from when on the activity of a filtered cohort counts', () => {
+    const answer = result([{ time: '2026-10-01', visitors: 5 }])
+    useTimeseries.mockReturnValue({ ...answer, data: { ...answer.data, meta: { ...answer.data.meta, cohort_available_from: '2026-09-30' } } })
+    render(<MainChart query={query} metric="visitors" compare="off" interval="day" />)
+
+    expect(screen.getByText('Activity is available from Sep 30, 2026. Earlier activity in this window is not counted.')).toBeVisible()
+  })
+
   it('does not let an extra earlier week replace the first comparison', () => {
     const answer = result([{ time: '2026-10-05', visitors: 5 }, { time: '2026-10-12', visitors: 6 }])
     useTimeseries.mockReturnValue({ ...answer, data: { ...answer.data, comparison: { rows: [

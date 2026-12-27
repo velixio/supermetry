@@ -653,3 +653,87 @@ func TestRestoreKeepsTheEncodingOfTheBackup(t *testing.T) {
 		t.Errorf("broken text: %v", err)
 	}
 }
+
+// A day whose totals are final stays so after each way to restore, also after one from a
+// backup that is older than the rule, once the migrations have run.
+func TestRestoreKeepsFinalTotals(t *testing.T) {
+	d := newRestoreDB(t)
+	d.exec(`insert into day_close(site_id,day,status,version,detail_removed_at) values (7,'2026-11-11','done',3,'2026-12-20T00:00:00Z'), (7,'2026-11-12','done',1,null);
+insert into dirty_day(site_id,day,reason) values (7,'2026-11-12','late_event')`)
+	const days = `select string_agg(day || ' v' || version || ' ' || (detail_removed_at is not null), ', ' order by day) || '; again: ' || (select string_agg(day::text, ',') from dirty_day) from day_close`
+	want := "2026-11-11 v3 true, 2026-11-12 v1 false; again: 2026-11-12"
+	const paused = `select coalesce(pause_reason,'') from detail_removal_state`
+	check := func(name string) {
+		t.Helper()
+		if got := d.text(paused); name != "before" && name != "from an older backup" && got != "restored" {
+			t.Errorf("%s: the removal of single visits is not paused: %q", name, got)
+		}
+		if got := d.text(days); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+		if _, err := d.pool.Exec(t.Context(), `update day_close set version=version+1 where day='2026-11-11'`); err == nil || !strings.Contains(err.Error(), "are final") {
+			t.Errorf("%s: a rebuild of the final day: %v", name, err)
+		}
+		d.exec(`insert into dirty_day(site_id,day,reason) values (7,'2026-11-11','late_event')`)
+		if got := d.text(days); got != want {
+			t.Errorf("%s, after a late event: %q, want %q", name, got, want)
+		}
+	}
+	schema := pgx.Identifier{d.schema}.Sanitize()
+	empty := func() { d.exec("drop schema " + schema + " cascade; create schema " + schema) }
+	check("before")
+	archive := d.backup()
+	d.exec(`alter table day_close disable trigger user; update day_close set detail_removed_at=null, version=9`)
+	d.mustRestore(archive)
+	check("into the database in use")
+	empty()
+	d.mustRestore(archive)
+	check("into an empty database")
+	empty()
+	d.rt.replace = func(ctx context.Context, dsn string, plan restorePlan, output io.Writer) error {
+		plan.locks = 50_000_000
+		return replaceDatabase(ctx, dsn, plan, output)
+	}
+	if output := d.mustRestore(archive); !strings.Contains(output, "in steps") {
+		t.Errorf("not in steps:\n%s", output)
+	}
+	check("in steps")
+
+	d.rt.replace = defaultBackupRuntime().replace
+	d.exec(`drop trigger day_close_keep_totals on day_close; drop trigger dirty_day_skip_final on dirty_day;
+drop function day_close_keep_totals(); drop function dirty_day_skip_final();
+alter table day_close drop column detail_removed_at; drop table detail_removal_counted, detail_removal_day_kept, detail_removal_day, detail_removal, detail_removal_state, server_signs, server_state;
+drop trigger sites_detail_removal_since on sites; drop function sites_detail_removal_since();
+alter table sites drop constraint sites_detail_retention_demo_check, drop column detail_retention, drop column detail_removal_since; delete from schema_migrations where version >= 355`)
+	older := d.backup()
+	empty()
+	if err := db.Migrate(t.Context(), d.pool); err != nil {
+		t.Fatal(err)
+	}
+	d.mustRestore(older)
+	if err := db.Migrate(t.Context(), d.pool); err != nil {
+		t.Fatalf("migrations after an older backup: %v", err)
+	}
+	d.exec(`update day_close set detail_removed_at=now() where day='2026-11-11'`)
+	check("from an older backup")
+}
+
+// The records of marked days come back on a server in any time zone. The 7 days before a
+// deletion are 168 hours, which are not 7 days of a calendar when the clocks change.
+func TestRestoreMarkedDaysInAnotherTimeZone(t *testing.T) {
+	for _, zone := range []string{"Europe/Berlin", "America/New_York"} {
+		t.Run(zone, func(t *testing.T) {
+			d := newRestoreDB(t)
+			d.exec(`insert into detail_removal_day(site_id,day,marked_at,marked_by,due_at,version,program,checksum,marked_with,own_day)
+select 7, at::date, at, 'job', at+interval '168 hours', 1, 'test', '1:', '{}', true from generate_series(timestamptz '2026-10-15 12:00Z', '2026-11-15 12:00Z', '24 hours') at`)
+			const records = `select count(*)||' '||extract(epoch from min(marked_at))||' '||extract(epoch from max(due_at)) from detail_removal_day`
+			want := d.text(records)
+			archive := d.backup()
+			d.exec(`alter database ` + pgx.Identifier{d.name}.Sanitize() + ` set timezone to '` + zone + `'`)
+			d.mustRestore(archive)
+			if got := d.text(records); got != want {
+				t.Errorf("records after the restore: %q, want %q", got, want)
+			}
+		})
+	}
+}

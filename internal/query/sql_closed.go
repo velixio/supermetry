@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	platformgoals "supermetry/internal/platform/goals"
+	"supermetry/internal/visitdays"
 )
 
 var queryTimeout = 10 * time.Second
@@ -24,11 +25,27 @@ type sqlBuilder struct {
 	args     []any
 	classes  []int16 // the retention classes to read (see Engine.rawClasses)
 	classArg string
+	siteArg  string
+}
+
+func (b *sqlBuilder) site(id int32) string {
+	if b.siteArg == "" {
+		b.siteArg = b.arg(id)
+	}
+	return b.siteArg
 }
 
 // inClasses limits a table of raw rows, events or sessions, to the retention
-// classes of the site. A builder without classes reads all of them.
+// classes of the site and the days whose visits are still visible.
 func (b *sqlBuilder) inClasses(alias string) string {
+	day := alias + ".local_day"
+	if alias != "s" && alias != "v" {
+		day = visitdays.EventDaySQL(alias)
+	}
+	return b.classFilter(alias) + " and " + visitdays.VisibleSQL(b.siteArg, day)
+}
+
+func (b *sqlBuilder) classFilter(alias string) string {
 	if b.classArg == "" {
 		if len(b.classes) == 0 {
 			b.classes = allClasses()
@@ -249,6 +266,7 @@ func buildClosedSQL(req Normalized, part Part) (string, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	req.shareRows(builder, dimensions)
 	conditions, err := filterConditions(builder, otherFilters, resolver)
 	if err != nil {
 		return "", nil, err
@@ -258,6 +276,9 @@ func buildClosedSQL(req Normalized, part Part) (string, []any, error) {
 		return "", nil, err
 	}
 	conditions = append(conditions, presentConditions...)
+	if containsAny(req.Dimensions, "entry", "exit") {
+		conditions = append(conditions, "s.pageviews>0")
+	}
 	specialConditions, err := closedSpecialConditions(builder, specialFilters, part, req.GoalDefinitions)
 	if err != nil {
 		return "", nil, err
@@ -315,12 +336,24 @@ func buildClosedSQL(req Normalized, part Part) (string, []any, error) {
 }
 
 func buildCustomClosedSQL(req Normalized, part Part) (string, []any, error) {
+	const visitors = "count(distinct (c.day,c.visitor_id))::int8"
+	return customClosedSQL(req, part, []string{
+		visitors, "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8",
+		"0::int8", "0::int8", "count(*)::int8", visitors,
+		"least(coalesce(sum(c.revenue_micros),0),9223372036854775807)::int8",
+		"count(*) filter (where c.revenue_micros>0)::int8",
+	})
+}
+
+// customClosedSQL calculates sums from the custom events c that a request is about.
+func customClosedSQL(req Normalized, part Part, sums []string) (string, []any, error) {
 	builder := &sqlBuilder{classes: req.classes}
 	resolver := closedCustomResolver(builder, "c")
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)
 	if err != nil {
 		return "", nil, err
 	}
+	req.shareRows(builder, dimensions)
 	conditions, err := customReportConditions(builder, req, resolver, tierClosed, part)
 	if err != nil {
 		return "", nil, err
@@ -334,13 +367,6 @@ func buildCustomClosedSQL(req Normalized, part Part) (string, []any, error) {
 		conditions = append(conditions, eventAttributionAvailable("c"))
 	}
 	where := "c.site_id=" + builder.arg(req.SiteID) + " and c.day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date" + andSQL(conditions)
-	visitors := "count(distinct (c.day,c.visitor_id))::int8"
-	sums := []string{
-		visitors, "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8",
-		"0::int8", "0::int8", "count(*)::int8", visitors,
-		"least(coalesce(sum(c.revenue_micros),0),9223372036854775807)::int8",
-		"count(*) filter (where c.revenue_micros>0)::int8",
-	}
 	from := "custom_closed c"
 	if containsDimension(req.Dimensions, "goal") {
 		join, err := goalRowsJoin(builder, req, "c")
@@ -494,6 +520,15 @@ func hasCustomDimension(dimensions []string) bool {
 }
 
 type dimensionResolver func(string) (column string, kind *dict.Kind, err error)
+
+// sharedRow is the value of the row that the values outside ownRows share.
+const sharedRow = "-1"
+
+func (n Normalized) shareRows(builder *sqlBuilder, dimensions []string) {
+	if n.ownRows != nil {
+		dimensions[0] = "case when " + dimensions[0] + "=any(" + builder.arg(n.ownRows) + "::text[]) then " + dimensions[0] + " else '" + sharedRow + "' end"
+	}
+}
 
 func dimensionExpressions(dimensions []string, resolver dimensionResolver) ([]string, error) {
 	result := make([]string, 0, len(dimensions))
@@ -779,7 +814,7 @@ func (e *Engine) executeAggregate(ctx context.Context, querySQL string, args []a
 			row := resultRow{dimensions: make([]string, dimensionCount)}
 			for i := range dimensionCount {
 				value := fmt.Sprint(values[i])
-				if encoding == dictionaryIDs {
+				if encoding == dictionaryIDs && !e.storedNames {
 					value = e.decodeDimension(dimensions[i], value)
 				}
 				row.dimensions[i] = value
@@ -803,9 +838,47 @@ func (e *Engine) executeAggregate(ctx context.Context, querySQL string, args []a
 			}
 			result = append(result, row)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil || encoding != dictionaryIDs || !e.storedNames {
+			return err
+		}
+		return decodeStoredNames(ctx, tx, dimensions, result)
 	})
 	return result, err
+}
+
+// decodeStoredNames is decodeDimension with the names in the database. Memory has a limited
+// number of them.
+func decodeStoredNames(ctx context.Context, tx pgx.Tx, dimensions []string, rows []resultRow) error {
+	for index, dimension := range dimensions {
+		definition, ok := dimensionDefs[dimension]
+		if !ok || definition.kind == nil {
+			continue
+		}
+		var ids []int32
+		for _, row := range rows {
+			if id, err := strconv.ParseInt(row.dimensions[index], 10, 32); err == nil {
+				ids = append(ids, int32(id))
+			}
+		}
+		found, err := tx.Query(ctx, `select id::text, value from dict where kind=$1 and id=any($2)`, int16(*definition.kind), ids)
+		if err != nil {
+			return fmt.Errorf("read names: %w", err)
+		}
+		names := map[string]string{"0": ""}
+		var id, name string
+		if _, err := pgx.ForEachRow(found, []any{&id, &name}, func() error {
+			names[id] = name
+			return nil
+		}); err != nil {
+			return fmt.Errorf("read names: %w", err)
+		}
+		for _, row := range rows {
+			if name, ok := names[row.dimensions[index]]; ok {
+				row.dimensions[index] = name
+			}
+		}
+	}
+	return nil
 }
 
 func (e *Engine) decodeDimension(dimension, value string) string {

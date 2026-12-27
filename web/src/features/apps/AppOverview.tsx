@@ -44,7 +44,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
   const top = useAppIssues(siteId, search, timezone, { status: 'open', limit: 10 })
   const header = <><PageHeader title={t.title} description={t.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><OtherZone timeZone={timezone} /><AvailableFrom day={overview.data?.data_available_from} /></>
   if (overview.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.loading}</p></PageContainer>
-  if (overview.isError) return <PageContainer>{header}<ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} /></PageContainer>
+  if (overview.isError) return <PageContainer>{header}<ErrorState level="page" detail={overview.error.message} error={overview.error} onRetry={() => void overview.refetch()} /></PageContainer>
   const data = overview.data
   // A healthy app can send sessions (release health) and no error events at all: that is
   // a 100% crash-free app, not an app that was never set up.

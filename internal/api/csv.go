@@ -82,6 +82,12 @@ func writeCSVHeaders(w http.ResponseWriter, response QueryResponse, filename str
 		w.Header().Set("X-Supermetry-Privacy-Imports-Excluded", strconv.FormatBool(scope.ImportsExcluded))
 		filename = strings.TrimSuffix(filename, ".csv") + "-verified-only.csv"
 	}
+	if day := response.Meta.CohortAvailableFrom; day != nil {
+		w.Header().Set("X-Supermetry-Cohort-Available-From", day.Format(time.DateOnly))
+	}
+	if grouped := response.Meta.NamesGrouped; grouped != nil && *grouped {
+		w.Header().Set("X-Supermetry-Names-Grouped", "true")
+	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 }

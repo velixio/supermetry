@@ -228,3 +228,31 @@ select $1,30,(ts at time zone 'UTC')::date,ts,$2,$2,$4,$5,$6 from (select '2026-
 		})
 	}
 }
+
+func TestScrollIgnoresMarkedReportsAcrossMidnight(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := t.Context()
+	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id,scroll_pct) values
+	(1,30,'2026-10-01','2026-10-01 23:59+00',1,1,0,5,0),
+	(1,30,'2026-10-02','2026-10-02 00:01+00',1,1,2,5,90);
+	insert into day_close(site_id,day,status,version,detail_removed_at) values (1,'2026-10-02','done',1,now())`); err != nil {
+		t.Fatal(err)
+	}
+	req := normalizedRequest{siteID: 1, classes: []int16{30}, from: day, to: day, fromTimestamp: day, toTimestamp: day.AddDate(0, 0, 1)}
+	var got api.HeatmapResponse
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return queryScroll(ctx, tx, req, 5, &got) }); err != nil || got.Totals.PageviewsSampled != 1 {
+		t.Fatalf("scroll %+v, %v", got, err)
+	}
+	for _, band := range got.ScrollBands {
+		if band.Share != 0 {
+			t.Errorf("band %+v", band)
+		}
+	}
+}

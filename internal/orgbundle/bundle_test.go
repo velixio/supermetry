@@ -512,3 +512,47 @@ func TestAlertConfigAndDestinationsAreScrubbed(t *testing.T) {
 		t.Fatal("alerts whose destination is missing must arrive disabled")
 	}
 }
+
+// What a project keeps of old days goes along. A file of an older version does not have it.
+func TestDetailRetentionInABundle(t *testing.T) {
+	r := newRig(t)
+	if _, err := r.pool.Exec(r.ctx, `update sites set detail_retention='totals' where slug='shop'`); err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.svc.Export(r.ctx, r.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Sites[0].DetailRetention + " " + b.Sites[1].DetailRetention; got != "keep totals" {
+		t.Errorf("exported: %s", got)
+	}
+	warned := func(report Report) (count int) {
+		for _, text := range report.Warnings {
+			if strings.Contains(text, "keeps all visit details") {
+				count++
+			}
+		}
+		return count
+	}
+	third := b.Sites[1]
+	third.Name, third.Slug, third.DetailRetention = "Old file", "old-file", ""
+	b.Sites = append(b.Sites, third)
+	dry, err := r.svc.Import(r.ctx, r.other, b, ImportOptions{DryRun: true})
+	if err != nil || warned(dry) != 1 {
+		t.Errorf("dry run: %v %+v", err, dry.Warnings)
+	}
+	if _, err := r.svc.Import(r.ctx, r.other, b, ImportOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := r.pool.QueryRow(r.ctx, `select string_agg(name||'='||detail_retention||(detail_removal_since is null),' ' order by name) from sites where org_id=2`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "Docs=keeptrue Old file=keeptrue Shop=totalstrue" {
+		t.Errorf("imported: %s", got)
+	}
+	b.Sites[0].DetailRetention = "all"
+	if err := Validate(b); err == nil {
+		t.Error("an unknown value is imported")
+	}
+}

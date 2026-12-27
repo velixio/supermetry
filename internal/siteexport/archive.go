@@ -60,12 +60,16 @@ type ManifestFile struct {
 
 // Manifest is manifest.json: the entry point of every export.
 type Manifest struct {
-	SchemaVersion int            `json:"schema_version"`
-	GeneratedAt   string         `json:"generated_at"`
-	Generator     string         `json:"generator"`
-	Range         ManifestRange  `json:"range"`
-	Site          ManifestSite   `json:"site"`
-	Files         []ManifestFile `json:"files"`
+	SchemaVersion int           `json:"schema_version"`
+	GeneratedAt   string        `json:"generated_at"`
+	Generator     string        `json:"generator"`
+	Range         ManifestRange `json:"range"`
+	Site          ManifestSite  `json:"site"`
+	// DetailsAvailableFrom is set when the range has days without single visits and events.
+	DetailsAvailableFrom string `json:"details_available_from,omitempty"`
+	// NamesGrouped is set when the files count some names in the range under "Other".
+	NamesGrouped bool           `json:"names_grouped,omitempty"`
+	Files        []ManifestFile `json:"files"`
 }
 
 type ManifestRange struct {

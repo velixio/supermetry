@@ -38,7 +38,7 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
   const availableFrom = active.data && !engagement.isPending ? days.sort().at(-1) : undefined
   const header = <><PageHeader title={t.activeUsers.title} description={t.activeUsers.description} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} />} /><AvailableFrom day={availableFrom} text={t.activeUsers.availableFrom} /></>
   if (active.isPending) return <PageContainer>{header}<p role="status" className="text-sm text-muted-foreground">{t.activeUsers.loading}</p></PageContainer>
-  if (active.isError) return <PageContainer>{header}<ErrorState level="page" detail={active.error.message} onRetry={() => void active.refetch()} /></PageContainer>
+  if (active.isError) return <PageContainer>{header}<ErrorState level="page" detail={active.error.message} error={active.error} onRetry={() => void active.refetch()} /></PageContainer>
   const data = active.data
   const last = data.series.at(-1)
   const chart = data.series

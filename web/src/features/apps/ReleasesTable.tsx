@@ -41,7 +41,7 @@ export function ReleasesTable({ org, site, siteId, timezone, search, onSearch }:
       <AvailableFrom day={releases.data?.data_available_from} />
       {(releases.data?.releases.length ?? 0) > 1 ? <p className="text-sm text-muted-foreground">{t.table.compareHint}</p> : null}
       {releases.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
-      {releases.isError ? <ErrorState level="page" detail={releases.error.message} onRetry={() => void releases.refetch()} /> : null}
+      {releases.isError ? <ErrorState level="page" detail={releases.error.message} error={releases.error} onRetry={() => void releases.refetch()} /> : null}
       {releases.data && releases.data.releases.length === 0 ? <AppListEmpty text={t.table.empty} org={org} site={site} filtered={hasAppFilters(search)} /> : null}
       {releases.data?.releases.length ? <OtherZone timeZone={timezone} /> : null}
       {releases.data && releases.data.releases.length > 0 ? (

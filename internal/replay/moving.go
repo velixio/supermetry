@@ -42,12 +42,17 @@ type MovingStore struct {
 
 	mu      sync.Mutex
 	old     BlobStore
+	kinds   *fileKinds // of its files, under the ID of the request
 	counted time.Time
 	paused  time.Time // until then no run, while the old storage refuses deletions
 
 	// unread are copies in the new storage that did not read back as they were written, and
 	// could not be deleted. Only the move uses it, under its lock.
 	unread map[string]bool
+	// later are the files that come after the one that is moved now. Only the move uses it too.
+	later []BlobInfo
+	// stayed are the files, and the folders that cannot be read, that this run has left behind.
+	stayed []string
 }
 
 // NewMovingStore returns a store that knows the old storage of the request. open is
@@ -61,6 +66,7 @@ func NewMovingStore(pool *pgxpool.Pool, request *MoveRequest, to BlobStore, open
 
 // Opened returns the storage of the server without the old one.
 func Opened(store BlobStore) BlobStore {
+	store = InUse(store)
 	if moving, ok := store.(*MovingStore); ok {
 		return moving.BlobStore
 	}
@@ -69,19 +75,7 @@ func Opened(store BlobStore) BlobStore {
 
 // Walk lets the callers that can take one file after the other do so.
 func (s *MovingStore) Walk(ctx context.Context, prefix string, visit func(BlobInfo) error) error {
-	if walker, ok := s.BlobStore.(BlobWalker); ok {
-		return walker.Walk(ctx, prefix, visit)
-	}
-	blobs, err := s.List(ctx, prefix)
-	if err != nil {
-		return err
-	}
-	for _, blob := range blobs {
-		if err := visit(blob); err != nil {
-			return err
-		}
-	}
-	return nil
+	return walkBlobs(ctx, s.BlobStore, prefix, visit)
 }
 
 func (s *MovingStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
@@ -95,6 +89,9 @@ func (s *MovingStore) Open(ctx context.Context, key string) (io.ReadCloser, erro
 	}
 	if old == nil {
 		return nil, err
+	}
+	if _, err := isOurs(ctx, s.pool, old); err != nil {
+		return nil, fmt.Errorf("look for the file in the old storage: %w", err)
 	}
 	reader, oldErr = old.Open(ctx, key)
 	if !errors.Is(oldErr, fs.ErrNotExist) {
@@ -111,23 +108,27 @@ func isMoved(key string) bool {
 }
 
 func (s *MovingStore) Delete(ctx context.Context, key string) (int64, error) {
-	freed, oldErr, err := s.deleteFile(ctx, key, false)
+	freed, oldErr, err := s.deleteFile(ctx, key, askOld)
 	return freed, joinOld(oldErr, err)
 }
 
-func (s *MovingStore) deleteFile(ctx context.Context, key string, skipOld bool) (freed int64, oldErr, err error) {
+func (s *MovingStore) deleteFile(ctx context.Context, key string, rule oldRule) (freed int64, oldErr, err error) {
 	short, cancel := context.WithTimeout(ctx, s.oldWait) // a person can wait for it
 	defer cancel()
-	return s.deleteBoth(ctx, short, key, skipOld, func(ctx context.Context, store BlobStore) (int64, error) {
+	return s.deleteBoth(ctx, short, key, rule, func(ctx context.Context, store BlobStore) (int64, error) {
 		return store.Delete(ctx, key)
 	})
 }
 
 func (s *MovingStore) DeletePrefix(ctx context.Context, prefix string) (int64, error) {
-	freed, oldErr, err := s.deleteBoth(ctx, ctx, prefix, false, func(ctx context.Context, store BlobStore) (int64, error) {
+	freed, oldErr, err := s.deleteFolder(ctx, prefix, askOld)
+	return freed, joinOld(oldErr, err)
+}
+
+func (s *MovingStore) deleteFolder(ctx context.Context, prefix string, rule oldRule) (freed int64, oldErr, err error) {
+	return s.deleteBoth(ctx, ctx, prefix, rule, func(ctx context.Context, store BlobStore) (int64, error) {
 		return store.DeletePrefix(ctx, prefix)
 	})
-	return freed, joinOld(oldErr, err)
 }
 
 func joinOld(oldErr, err error) error {
@@ -139,76 +140,123 @@ func joinOld(oldErr, err error) error {
 
 // Deletions deletes several files. Once the old storage has failed, it is not asked again,
 // because each file could take oldStorageWait there.
+//
+// With a store of Erasing it also deletes in the storages of the list, each with the same rule.
 type Deletions struct {
-	store  BlobStore
-	oldErr error
+	store   BlobStore
+	oldErr  error
+	left    *LeftStorages
+	refused map[string]error
 }
 
-func NewDeletions(store BlobStore) *Deletions { return &Deletions{store: store} }
+func NewDeletions(store BlobStore) *Deletions {
+	d := &Deletions{store: InUse(store), refused: map[string]error{}}
+	if erasing, ok := store.(erasingStore); ok {
+		d.left = erasing.left
+	}
+	return d
+}
 
 // Delete returns the error of the old storage apart, also for the files that it was not
 // asked for any more: they can still be there. A file that is not there is no error.
 func (d *Deletions) Delete(ctx context.Context, key string) (freed int64, oldErr, err error) {
 	if moving, ok := d.store.(*MovingStore); ok {
-		skip := d.oldErr != nil
-		if freed, oldErr, err = moving.deleteFile(ctx, key, skip); skip {
-			oldErr = d.oldErr
-		}
-		d.oldErr = oldErr
+		freed, oldErr, err = d.both(func(rule oldRule) (int64, error, error) { return moving.deleteFile(ctx, key, rule) })
 	} else {
 		freed, err = d.store.Delete(ctx, key)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
+	if d.left == nil {
+		return freed, oldErr, err
+	}
+	more, leftErr := d.left.clean(ctx, d.left.file(key), d.refused)
+	return freed + more, joinOld(oldErr, leftErr), err
+}
+
+// DeletePrefix does the same for all files of a folder.
+func (d *Deletions) DeletePrefix(ctx context.Context, prefix string) (freed int64, oldErr, err error) {
+	if moving, ok := d.store.(*MovingStore); ok {
+		freed, oldErr, err = d.both(func(rule oldRule) (int64, error, error) { return moving.deleteFolder(ctx, prefix, rule) })
+	} else {
+		freed, err = d.store.DeletePrefix(ctx, prefix)
+	}
+	if d.left == nil {
+		return freed, oldErr, err
+	}
+	more, leftErr := d.left.clean(ctx, d.left.folder(prefix), d.refused)
+	return freed + more, joinOld(oldErr, leftErr), err
+}
+
+func (d *Deletions) both(remove func(oldRule) (freed int64, oldErr, err error)) (freed int64, oldErr, err error) {
+	if d.oldErr != nil {
+		freed, _, err = remove(skipOld)
+		return freed, d.oldErr, err
+	}
+	freed, oldErr, err = remove(askOld)
+	d.oldErr = oldErr
 	return freed, oldErr, err
 }
+
+// oldRule is what a deletion does with the old storage of a move.
+type oldRule int
+
+const (
+	askOld  oldRule = iota
+	skipOld         // it has failed before
+	onlyOld         // the new one has deleted the file before
+)
 
 const oldStorageWait = 20 * time.Second
 
 type removal func(context.Context, BlobStore) (int64, error)
 
 // deleteBoth has no error only if both storages were cleaned, or if the old one is to be
-// skipped. The new one is cleaned in any case. The call takes its turn also when nothing
+// skipped. The new one is cleaned in any case, except with onlyOld. The call takes its turn also when nothing
 // uses the old storage any more: the copy of a file can still be under way.
-func (s *MovingStore) deleteBoth(ctx, oldCtx context.Context, name string, skipOld bool, remove removal) (freed int64, oldErr, err error) {
+func (s *MovingStore) deleteBoth(ctx, oldCtx context.Context, name string, rule oldRule, remove removal) (freed int64, oldErr, err error) {
 	end, oldErr := s.turns.startDelete(oldCtx, name)
 	if oldErr == nil {
-		if !skipOld {
-			freed, oldErr = s.deleteOld(oldCtx, remove)
+		if rule != skipOld {
+			freed, oldErr = s.deleteOld(oldCtx, name, remove)
 		}
-		cleaned := oldErr == nil && !skipOld
+		cleaned := oldErr == nil && rule != skipOld
 		defer func() { end(cleaned) }()
 	}
-	more, err := remove(ctx, s.BlobStore)
 	if oldErr != nil && !s.over.Load() {
-		oldErr = &OldStorageError{oldErr}
+		oldErr = &OldStorageError{cause: oldErr}
 	}
+	if rule == onlyOld {
+		return freed, oldErr, nil
+	}
+	more, err := remove(ctx, s.BlobStore)
 	return freed + more, oldErr, err
 }
 
-// deleteOld deletes only in a storage that has the marker of the move. A disk that is
-// not mounted shows an empty folder, and that is not "nothing to delete".
-func (s *MovingStore) deleteOld(ctx context.Context, remove removal) (int64, error) {
+// deleteOld deletes only in a storage that has the marker of the move and the ID of this
+// installation. A disk that is not mounted shows an empty folder, and that is not "nothing to
+// delete".
+func (s *MovingStore) deleteOld(ctx context.Context, name string, remove removal) (int64, error) {
 	old, err := s.markedOld(ctx)
 	if err != nil || old == nil {
 		return 0, err
 	}
 	s.recount.Store(true)
-	freed, err := remove(ctx, old)
+	freed, err := s.kindsOf("").remove(ctx, old, name, 0, remove)
 	s.noteDeletion(ctx, err)
 	return freed, err
 }
 
 func (s *MovingStore) noteDeletion(ctx context.Context, err error) {
-	if ctx.Err() == nil && !inOtherPlace(err) {
+	if ctx.Err() == nil && !inOtherPlace(err) && !errors.Is(err, errVanished) {
 		s.oldRefuses.Store(err != nil && !errors.Is(err, fs.ErrNotExist))
 	}
 }
 
 // deleteMoved deletes a file of the old storage during the move.
 func (s *MovingStore) deleteMoved(ctx context.Context, from BlobStore, key string) error {
-	_, err := from.Delete(ctx, key)
+	err := s.kindsOf("").removeListed(ctx, from, key, s.stayed, s.later)
 	s.noteDeletion(ctx, err)
 	return err
 }
@@ -245,7 +293,16 @@ func (s *MovingStore) markedOld(ctx context.Context) (BlobStore, error) {
 			return nil, err
 		}
 		if marked {
-			return old, nil
+			ours, err := isOurs(ctx, s.pool, old)
+			if err == nil && !ours {
+				if err = errOldID; !checkpoint.Owned { // a move of an older version gets it soon
+					err = errNotBegun
+				}
+			}
+			if err == nil {
+				s.kindsOf(checkpoint.ID).survey(ctx, old)
+			}
+			return old, err
 		}
 		// Or the move has just ended.
 	}
@@ -278,12 +335,27 @@ func (s *MovingStore) state(ctx context.Context) (BlobStore, migrationCheckpoint
 	if err != nil {
 		return nil, checkpoint, err
 	}
-	if !s.request.is(checkpoint) || checkpoint.Complete && checkpoint.Version >= MoveVersion && checkpoint.Left == 0 {
+	if s.isOver(checkpoint) {
 		s.over.Store(true)
 		return nil, checkpoint, nil
 	}
 	old, err := s.oldStorage()
 	return old, checkpoint, err
+}
+
+func (s *MovingStore) isOver(checkpoint migrationCheckpoint) bool {
+	return !s.request.is(checkpoint) || checkpoint.Complete && checkpoint.Version >= MoveVersion && checkpoint.Left == 0
+}
+
+// kindsOf returns what the server knows of the kinds of files in the old storage. Without an ID it
+// is that of the last call with one, which comes with the look for the marker.
+func (s *MovingStore) kindsOf(id string) *fileKinds {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.kinds == nil || id != "" && s.kinds.key != id {
+		s.kinds = newFileKinds(s.pool, id, s.oldWait)
+	}
+	return s.kinds
 }
 
 // oldStorage opens it once: two stores of one S3 storage would not know of each other's
@@ -348,7 +420,7 @@ func (t *moveTurns) endDelete(name string, done bool) {
 	}
 	if done {
 		delete(t.missed, name)
-	} else {
+	} else if !strings.HasPrefix(name, chunkFolder) { // which can be needed again
 		t.missed[name] = true
 	}
 	t.signal()

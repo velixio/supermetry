@@ -1,3 +1,4 @@
+import { DetailsGone, detailsGone } from '@/components/ErrorState'
 import { useState } from 'react'
 
 import { InfoTip } from '@/components/InfoTip'
@@ -29,7 +30,7 @@ export function AdoptionCard({ siteId, search, timezone }: { siteId: number; sea
       </CardHeader>
       <CardContent>
         {adoption.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.adoption.loading}</p> : null}
-        {adoption.isError ? <p role="alert" className="text-sm text-destructive">{adoption.error.message}</p> : null}
+        {detailsGone(adoption.error) ? <DetailsGone detail={adoption.error?.message} /> : adoption.isError ? <p role="alert" className="text-sm text-destructive">{adoption.error.message}</p> : null}
         {adoption.data && rows.length === 0 ? <p className="rounded-lg bg-muted/30 p-8 text-center text-sm text-muted-foreground">{t.adoption.empty}</p> : null}
         {rows.length > 0 ? (
           <Table aria-label={t.adoption.byDimension[by]}>

@@ -49,7 +49,8 @@ function goalFilterDetail({ detail }: ApiProblemBody): string | undefined {
 /** What went wrong in the user's language, or undefined if only the English detail of the server says it. */
 export function localDetail(body: unknown, response: AnswerHead): string | undefined {
   const value = body && typeof body === 'object' ? body as ApiProblemBody : {}
-  return waitDetail(value, response) ?? rawRangeDetail(value) ?? serverErrorText(value) ?? goalFilterDetail(value)
+  // A code says more than the date alone, for example that a goal was changed.
+  return waitDetail(value, response) ?? serverErrorText(value) ?? rawRangeDetail(value) ?? goalFilterDetail(value)
 }
 
 export class ApiProblem extends Error {

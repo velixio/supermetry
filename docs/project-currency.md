@@ -1,8 +1,9 @@
 # Project revenue currency
 
-Each project has one permanent three-letter revenue currency. New projects
-select it during setup. Revenue events may omit `currency`; the server fills in
-the project currency. A supplied currency must match exactly.
+You can leave the revenue currency blank when you create a website. An owner
+can choose it later in **Settings → General**. The three-letter currency code
+is permanent once set. Revenue events can then omit `currency`. The server
+fills in the project currency. A supplied currency must match exactly.
 
 Revenue totals and averages count only amounts in the project currency. A query
 may filter by that currency (`revenue_currency`). A filter for another currency

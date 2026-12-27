@@ -357,7 +357,7 @@ paths:
       operationId: adminSetSiteRetention
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       summary: Set a site's retention class
-      description: Moves the site to the given retention class, as an owner edit does. Audited as instance.site.retention_changed.
+      description: Moves the site to the given retention class, as an owner edit does. Audited as instance.site.retention_changed. If the project keeps only totals (detail_retention) and the class is shorter, confirm_detail_removal with the state that the person saw and a recent sign-in are needed, and no visit details are deleted for the next 7 days.
       parameters:
         - { name: site_id, in: path, required: true, schema: { type: integer, format: int32, minimum: 1 } }
       requestBody:
@@ -370,6 +370,9 @@ paths:
               required: [retention_days]
               properties:
                 retention_days: { type: integer, enum: [0, 7, 30, 90, 365] }
+                confirm_detail_removal: { type: boolean, description: Says that the person knows that visit details of more days are deleted for good. }
+                seen_retention_days: { type: integer, enum: [0, 7, 30, 90, 365], description: 'The retention_days that the person saw before the change. Required with confirm_detail_removal. If the project has another period or detail_retention by then, nothing is stored and the answer is 409 with the code detail_removal_confirmation_required: read the project again and ask again.' }
+                seen_detail_retention: { type: string, enum: [totals, keep], x-enum-varnames: [SeenDetailRetentionTotals, SeenDetailRetentionKeep], description: The detail_retention that the person saw before the change. Required with confirm_detail_removal. }
       responses:
         '200':
           description: Retention updated.
@@ -386,6 +389,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The change needs confirm_detail_removal, or the project is not in the state that was seen.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '429': { $ref: '#/components/responses/RateLimited' }
   /api/private/admin/settings:
     get:
@@ -1436,6 +1440,23 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LifecycleError' }
+  /api/private/sites/{site_id}/detail-removal:
+    get:
+      operationId: getDetailRemoval
+      security: [{ cookieAuth: [] }]
+      summary: Read how far the removal of old visit details is, and what it waits for
+      description: Any member of the project may read it. The names in server are only for instance admins. It has what the last hourly run and the servers have noted; supermetry detail-removal status also compares the totals of finished days.
+      parameters:
+        - $ref: '#/components/parameters/SitePathID'
+      responses:
+        '200':
+          description: The state of the removal.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DetailRemovalStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/private/sites/{site}/snippet:
     get:
       operationId: getSiteSnippet
@@ -1787,7 +1808,7 @@ paths:
       operationId: updateReplayStorage
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       summary: Replace instance replay storage settings
-      description: migrate records a background migration request; migration execution is asynchronous. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.
+      description: migrate records a background migration request; migration execution is asynchronous. If anything changed, it is audited as instance.replay_storage.updated, with the kind and the place before and after and whether the keys changed, but never with a key. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.
       requestBody:
         required: true
         content:
@@ -1804,7 +1825,7 @@ paths:
       operationId: stopOldReplayStorage
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       summary: Stop using the old replay storage
-      description: Irreversible. The server no longer reads or deletes anything in the storage of old_storage, and a move from it ends. Its files stay there and have to be deleted by hand, also those of people whose deletion was requested. It works at once, without a restart. Deletions that failed because of the old storage start again. Audited as instance.replay_storage.old_stopped. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.
+      description: Irreversible. The server no longer reads anything in the storage of old_storage, and a move from it ends. The storage comes on the list of those used before (listLeftReplayStorages), and what the server deletes is still deleted there. Its other files stay. It works at once, without a restart. Deletions that failed because of the old storage start again, and still need it - if it no longer exists, give it up with removeLeftReplayStorage. Audited as instance.replay_storage.old_stopped. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.
       parameters:
         - name: place
           in: query
@@ -1822,6 +1843,147 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: 'The server does not use this storage as an old one, or no longer, or files of it are not copied yet, although it can be used, or the number of files that are not copied is not not_copied.' }
         '503': { description: The old storage did not list its files. }
+  /api/private/instance/replay-storage/left:
+    get:
+      operationId: listLeftReplayStorages
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: List the replay storages used before
+      description: 'The storages that the server no longer uses and in which files of it can be. What is deleted is deleted there too. The server asks each of them, for at most five seconds. The answer never has a key.'
+      responses:
+        '200': { description: The storages, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayLeftStorages' } } } }
+        '503': { description: The server has no storage for recordings. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: addLeftReplayStorage
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Add a replay storage used before
+      description: 'For a storage that a version without this list has left. It comes on the list as unconfirmed, and nothing is deleted there until it is confirmed. Audited as instance.replay_storage.left_added. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayLeftStorageInput' }
+      responses:
+        '200': { description: The storages after that, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayLeftStorages' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: 'The storage is on the list or in use already (replay_left_listed), the folder does not exist (replay_left_empty), or the storage does not accept the keys (replay_left_keys_refused).' }
+        '503': { description: The storage cannot be used at the moment (replay_left_unreachable), or the server has no storage for recordings. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/private/instance/replay-storage/left/{id}:
+    delete:
+      operationId: removeLeftReplayStorage
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Give up a replay storage used before
+      description: 'Irreversible. For a storage that no longer exists. The server deletes nothing there any more and forgets the deletions that wait for it. Deletions of people and projects that failed because of it start again. If the files do exist, they stay and have to be deleted by hand. Audited as instance.replay_storage.left_gone, with the number of deletions that were given up. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of the storage in the list.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayLeftStorageRemoval' }
+      responses:
+        '200': { description: The storages after that, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayLeftStorages' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: 'The storage or the number of waiting deletions is not what was sent (replay_left_changed, replay_left_deletions_changed), or the server still uses the storage (replay_left_in_use).' }
+        '503': { description: The storage cannot be used at the moment (replay_left_unreachable), or the server has no storage for recordings. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/private/instance/replay-storage/left/{id}/confirm:
+    post:
+      operationId: confirmLeftReplayStorage
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Confirm that the files in a replay storage are ours
+      description: 'From then on the server deletes there what it deletes elsewhere. It writes its ID and a marker into the storage. Files of recordings that are not known to the server are not deleted by this. Audited as instance.replay_storage.left_confirmed. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of the storage in the list.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayLeftStorageConfirmation' }
+      responses:
+        '200': { description: The storages after that, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayLeftStorages' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: 'The storage is not what was sent (replay_left_changed), is in use (replay_left_in_use), has the ID of another installation (replay_left_foreign), has no files (replay_left_empty), has no keys (replay_left_keys_missing), or the server has to be restarted first (replay_left_held).' }
+        '503': { description: The storage cannot be used at the moment (replay_left_unreachable), or the server has no storage for recordings. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/private/instance/replay-storage/left/{id}/files-gone:
+    post:
+      operationId: confirmLeftReplayStorageFilesGone
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Say that missing files of a replay storage are gone for good
+      description: 'For a storage with the error files_vanished. The server looks once more, and refuses if files of one of the kinds are there again. Otherwise it no longer waits for them - deletions that find nothing there count as done, and the storage stays on the list. If the disk with the files comes back later, what was deleted in the meantime is still on it. Audited as instance.replay_storage.left_files_gone, with the kinds. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of the storage in the list.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayLeftStorageFilesGone' }
+      responses:
+        '200': { description: The storages after that, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayLeftStorages' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: 'The storage is not what was sent (replay_left_changed), files of a kind are there again or others are missing too (replay_left_kinds_changed), the storage is in use (replay_left_in_use), or the server has to be restarted first (replay_left_held).' }
+        '503': { description: The storage cannot be used at the moment (replay_left_unreachable), or the server has no storage for recordings. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/private/instance/replay-storage/left/{id}/keys:
+    put:
+      operationId: setLeftReplayStorageKeys
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Give new keys for an S3 storage used before
+      description: 'The server tries the keys before it stores them. They do not confirm the storage. Audited as instance.replay_storage.left_keys_changed, without the keys. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of the storage in the list.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayLeftStorageKeys' }
+      responses:
+        '200': { description: The storages after that, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayLeftStorages' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: 'The storage is not what was sent (replay_left_changed), is a folder (replay_left_no_keys), or does not accept the keys (replay_left_keys_refused).' }
+        '503': { description: The storage cannot be used at the moment (replay_left_unreachable), or the server has no storage for recordings. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/private/instance/replay-storage/earlier:
+    delete:
+      operationId: dismissEarlierReplayStorage
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Dismiss a replay storage that an earlier version has left
+      description: 'For a storage in earlier of the list in which no files of the server are. It is not mentioned again. Nothing changes if it is not there. Audited as instance.replay_storage.earlier_dismissed. With a cookie session the user must have confirmed their identity in the last ten minutes, otherwise 403 with code `reauth_required`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayEarlierStorageDismissal' }
+      responses:
+        '200': { description: The storages after that, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayLeftStorages' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { description: The server has no storage for recordings. }
   /api/public/v1/events:
     options:
       operationId: preflightEvent
@@ -6776,7 +6938,7 @@ components:
     AdminSite:
       type: object
       additionalProperties: false
-      required: [id, org_id, organization, public_id, name, retention_days, pageviews, storage]
+      required: [id, org_id, organization, public_id, name, retention_days, detail_retention, pageviews, storage]
       properties:
         id: { type: integer, format: int32 }
         org_id: { type: integer, format: int64 }
@@ -6784,6 +6946,7 @@ components:
         public_id: { type: string }
         name: { type: string }
         retention_days: { type: integer, enum: [0, 7, 30, 90, 365] }
+        detail_retention: { type: string, enum: [totals, keep], x-enum-varnames: [AdminSiteDetailRetentionTotals, AdminSiteDetailRetentionKeep], description: What the project keeps of the days after its retention period. }
         pageviews: { type: integer, format: int64, minimum: 0 }
         last_event_at: { type: string, format: date-time }
         storage:
@@ -8403,6 +8566,7 @@ components:
             lcp_p75: { type: number, format: double }
             inp_p75: { type: number, format: double }
             cls_p75: { type: number, format: double }
+            data_available_from: { type: string, format: date, description: 'Set, without the three numbers, when the range starts before the visits of the website that are still kept: the first day, in the time zone of the website, that a range may start on.' }
     AppTransactionDetail:
       type: object
       required: [name, summary, series, span_groups, slowest, app_start]
@@ -8730,6 +8894,83 @@ components:
           description: External profile identifier for a profiles-enabled site.
           maxLength: 128
           example: customer-123
+    DetailRemovalStatus:
+      type: object
+      additionalProperties: false
+      required: [reasons, days, kept, kept_total, waiting, waiting_total, came_back]
+      properties:
+        reasons:
+          type: array
+          description: Why details stay that would be deleted otherwise, the weightiest first. Empty if nothing holds them. New codes can be added.
+          items: { type: string, example: older_server, description: 'One of paused, restored, waits_again, update_recent, older_server, servers_unknown, clock_differs, space_low, update_running, purge_open, erasure_open, purge_failed, erasure_failed, recordings_storage, totals_differ, reports_differ, totals_changed, mark_missing, days_overdue, held_by_setting, day_waits, failed, many_days_differ, not_running.' }
+        last_run_at: { type: string, format: date-time, description: Missing if the removal has never run. }
+        paused_for: { type: string, enum: [all, project], x-enum-varnames: [DetailRemovalPausedForAll, DetailRemovalPausedForProject], description: 'Whether paused or restored holds all projects or only this one. If both are paused, all.' }
+        waits_until: { type: string, format: date-time, description: 'Nothing is marked or deleted before, in any project.' }
+        since: { type: string, format: date-time, description: When what holds up this project began. }
+        next_deletion_at: { type: string, format: date-time, description: When the details of the first marked day can be deleted. }
+        days:
+          type: object
+          additionalProperties: false
+          required: [marked, deleting, finished]
+          properties:
+            marked: { type: integer, description: Days that show their totals and still have their details. }
+            deleting: { type: integer }
+            finished: { type: integer }
+        kept:
+          type: array
+          description: Days that are old enough and keep their details, the oldest first, at most 50.
+          items: { $ref: '#/components/schemas/DetailRemovalKeptDay' }
+        kept_total: { type: integer }
+        waiting:
+          type: array
+          description: Days that have to be counted again first, the oldest first, at most 50. They have waited for more than a day, or marked days beside them wait for them.
+          items: { $ref: '#/components/schemas/DetailRemovalWaitingDay' }
+        waiting_total: { type: integer }
+        came_back:
+          type: array
+          description: Finished days for which events or visits were found later and deleted again, the last first, at most 50.
+          items: { $ref: '#/components/schemas/DetailRemovalReturnedDay' }
+        recording_deletions_pending: { type: boolean, description: Only for owners who can view Replay storage. Recording files of this project still await deletion. A day can be finished while copies remain. }
+        server: { $ref: '#/components/schemas/DetailRemovalServer' }
+    DetailRemovalKeptDay:
+      type: object
+      additionalProperties: false
+      required: [day, reason, late_events, can_count, accepted]
+      properties:
+        day: { type: string, format: date }
+        reason: { type: string, description: A code as in reasons. }
+        late_events: { type: boolean, description: There are events that no total is known to have. }
+        accepted: { type: boolean, description: 'Somebody has accepted the totals as they are, and the next run goes on with the day.' }
+        can_count: { type: boolean, description: 'The late events can still be counted with close-again. False if there are none, or if the deletion of the details of a day up to two days before or after it has begun.' }
+        count_until: { type: string, format: date-time, description: 'When the deletion of the details of such a day can begin. A time that has passed is no end: the late events can be counted until the deletion really begins, see can_count. Missing if no such day is marked, or if can_count is false.' }
+    DetailRemovalWaitingDay:
+      type: object
+      additionalProperties: false
+      required: [day, since, holds]
+      properties:
+        day: { type: string, format: date }
+        since: { type: string, format: date-time }
+        holds: { type: boolean, description: Days beside it that are due wait for it. }
+    DetailRemovalReturnedDay:
+      type: object
+      additionalProperties: false
+      required: [day, at, rows]
+      properties:
+        day: { type: string, format: date }
+        at: { type: string, format: date-time }
+        rows: { type: integer, format: int64 }
+    DetailRemovalServer:
+      type: object
+      description: Only for instance admins.
+      additionalProperties: false
+      required: [older_connections]
+      properties:
+        paused_by: { type: string }
+        older_connections:
+          type: array
+          description: The names of the connections to the database that can be of an older server. A connection without a name is an empty string.
+          items: { type: string }
+        older_seen_at: { type: string, format: date-time }
     Site:
       type: object
       additionalProperties: false
@@ -8743,6 +8984,19 @@ components:
         name: { type: string }
         timezone: { type: string }
         retention_days: { type: integer }
+        detail_retention:
+          type: string
+          enum: [totals, keep]
+          x-enum-varnames: [SiteDetailRetentionTotals, SiteDetailRetentionKeep]
+          description: What is kept of the days after the retention period. totals deletes their visitor IDs, single visits, events and recordings for good; keep leaves them. Has no effect while retention_days is 0.
+        detail_removal_starts_at:
+          type: string
+          format: date-time
+          description: No details are deleted before this time, 7 days after totals or a shorter retention period was chosen. Missing if nothing is deleted, or if the project has had totals from the start.
+        detail_available_from:
+          type: string
+          format: date
+          description: The first day after those that have only their totals. Missing if there are none.
         profiles_enabled: { type: boolean, default: false }
         allowed_hosts:
           type: array
@@ -8819,6 +9073,12 @@ components:
           type: integer
           enum: [0, 7, 30, 90, 365]
           description: Raw-event retention in days; 0 keeps events forever. Omitted uses the instance default (SUPERMETRY_DEFAULT_RETENTION_DAYS). 0 is rejected with 400 when SUPERMETRY_RETENTION_FOREVER is false.
+        detail_retention:
+          type: string
+          enum: [totals, keep]
+          default: totals
+          x-enum-varnames: [CreateSiteDetailRetentionTotals, CreateSiteDetailRetentionKeep]
+          description: What is kept of the days after the retention period, see Site.
         revenue_currency:
           type: string
           pattern: '^[A-Z]{3}$'
@@ -8911,6 +9171,15 @@ components:
           items: { type: string }
         timezone: { type: string }
         retention_days: { type: integer, enum: [0, 7, 30, 90, 365] }
+        detail_retention:
+          type: string
+          enum: [totals, keep]
+          x-enum-varnames: [UpdateSiteDetailRetentionTotals, UpdateSiteDetailRetentionKeep]
+          description: What is kept of the days after the retention period, see Site. Only owners and admins with a recent sign-in can change it, API keys cannot. The same holds for a shorter retention_days while it is totals.
+        confirm_detail_removal:
+          type: boolean
+          description: Needed to choose totals, or a shorter retention_days with it. Says that the person knows that visit details are deleted for good. It has to come with seen_retention_days. Without them the answer is 409 with the code detail_removal_confirmation_required.
+        seen_retention_days: { type: integer, enum: [0, 7, 30, 90, 365], description: 'The retention_days that the person saw before the change. Required with confirm_detail_removal. If the project has another period by then, nothing is stored and the answer is 409 with the code detail_removal_confirmation_required: read the project again and ask again.' }
         revenue_currency:
           type: string
           pattern: '^[A-Z]{3}$'
@@ -9134,7 +9403,11 @@ components:
         clicks_available_from:
           type: string
           format: date
-          description: Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
+          description: Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth does not depend on it.
+        scroll_available_from:
+          type: string
+          format: date
+          description: Set when the range contains days whose single visits are no longer kept. Then scroll_bands and pageviews_sampled are 0, because there is no scroll depth for the whole range. It is the first date from which on there is. The clicks do not depend on it.
     Metric:
       type: string
       description: >-
@@ -9495,6 +9768,8 @@ components:
             Set, with no comparison in the response, when the comparison needs raw data from before this date: for an
             hour, weekday or hour_of_day query from the start of the comparison period, with compare_until from its
             last day.
+        names_grouped: { type: boolean, description: 'True when rows can be counted under "Other" on days whose details were removed, in the report or its comparison: names that fewer than 5 visitors used in the retention period, names that look like an email address or contain a long number, pages that look like an email address, pages with a long number that fewer than 5 visitors opened in that period, names beyond the 1,000 largest of a day, and, in revenue reports, rows with a single order. The row of such a name can then be too low or missing, while the totals are complete.' }
+        cohort_available_from: { type: string, format: date, description: 'Set with a cohort filter whose window reaches back further than the events that are still kept: the first day, in the site''s time zone, from which on they are complete. Earlier activity is not counted, so people can be missing from the cohort or be in it by mistake.' }
     QueryEventAttribution:
       type: object
       additionalProperties: false
@@ -10055,6 +10330,107 @@ components:
           type: array
           description: Where these files are, like failed_names.
           items: { type: string }
+    ReplayLeftStorages:
+      type: object
+      additionalProperties: false
+      required: [storages, earlier]
+      properties:
+        storages: { type: array, items: { $ref: '#/components/schemas/ReplayLeftStorage' } }
+        earlier: { type: array, items: { $ref: '#/components/schemas/ReplayEarlierStorage' } }
+    ReplayEarlierStorage:
+      type: object
+      description: 'A storage that a version without this list has left, from the audit log. Files of the server can be there, and deletions do not reach it. An administrator adds it to the list or dismisses it.'
+      additionalProperties: false
+      required: [backend, place, left_at]
+      properties:
+        backend: { type: string, enum: [disk, s3] }
+        place: { type: string, description: 'The folder, or endpoint, bucket and prefix.' }
+        left_at: { type: string, format: date-time }
+    ReplayLeftStorageFilesGone:
+      type: object
+      additionalProperties: false
+      required: [place, kinds]
+      properties:
+        place: { type: string, description: The place as it is in the list. }
+        kinds:
+          type: array
+          minItems: 1
+          description: The vanished_kinds of the storage.
+          items: { type: string }
+    ReplayEarlierStorageDismissal:
+      type: object
+      additionalProperties: false
+      required: [place]
+      properties:
+        place: { type: string, description: The place as it is in earlier. }
+    ReplayLeftStorage:
+      type: object
+      description: A storage that the server used before and in which files of it can be.
+      additionalProperties: false
+      required: [id, backend, place, left_at, reason, state, secret_key_set, pending_deletions, error, error_at, last_ok_at, files, unknown_files, unknown_bytes, counted_at, count_tried_at, kept_reason, vanished_kinds]
+      properties:
+        id: { type: string }
+        backend: { type: string, enum: [disk, s3, unknown] }
+        place: { type: string, description: 'The folder, or endpoint, bucket and prefix; "unknown" if it cannot be read.' }
+        left_at: { type: string, format: date-time, description: Since when it is on the list. }
+        reason:
+          type: string
+          enum: [left_in_place, stopped, environment, added]
+          description: 'left_in_place: another storage was saved with "Leave in place". stopped: the use of the old storage of a move was stopped. environment: the server was started with another storage. added: an administrator has added it.'
+        state:
+          type: string
+          enum: [ok, away, unconfirmed, refuses_deletions, in_use]
+          description: 'ok: deletions reach it. away: it cannot be used now, see error; deletions wait. unconfirmed: nothing is deleted there until an administrator confirms that its files are ours. refuses_deletions: it can be read, but the last deletion failed. in_use: the server uses it until its restart, and deletions reach it; with an error, those in pending_deletions wait.'
+        secret_key_set: { type: boolean, description: Whether an S3 storage has a secret key. Always false for a folder. }
+        pending_deletions: { type: integer, format: int64, minimum: 0, description: How many deletions wait for this storage - expired recordings, and uploads (source maps and debug files). One can be a whole folder. Deletions of people and projects that wait are not in it. }
+        error:
+          type: [string, 'null']
+          enum: [place_unknown, keys_missing, other_installation, files_missing, not_confirmed, no_answer, access_denied, bucket_missing, files_vanished, not_checked, used_storage_changed, used_storage_lost, used_storage_failed, failed, null]
+          description: 'Why it is not ok. files_missing: it has no file of the server, for example because its disk is not mounted. other_installation: it has the ID of another installation, and cannot be confirmed. keys_missing: its keys are not stored or cannot be read. files_vanished: it can be used, but it had files of a kind (for example recordings) of which none is there now, and the server has not deleted the last one; the disk with them may not be mounted. Deletions that find nothing there wait until files are back, an administrator says that they are gone for good, or the storage is taken off the list. not_checked: the server could not check its storages at its start, so it deletes in none of them; restart it. The others are about the storage in use, not about this one. used_storage_changed: a server that started later uses another storage, so this one deletes nothing here. used_storage_lost: the storage in use does not have the ID of this installation any more; its disk may not be mounted. used_storage_failed: the storage in use did not answer or refused.'
+        error_at: { type: [string, 'null'], format: date-time, description: When the error was last seen; null if only now. }
+        last_ok_at: { type: [string, 'null'], format: date-time, description: When the server could last use it. null if never since it is on the list. }
+        files: { type: [integer, 'null'], format: int64, minimum: 0, description: 'How many files it has, from a count once a day. null before the first one.' }
+        unknown_files: { type: [integer, 'null'], format: int64, minimum: 0, description: 'How many of them the server has no entry for. It does not delete them.' }
+        unknown_bytes: { type: [integer, 'null'], format: int64, minimum: 0, description: The size of the unknown files. }
+        counted_at: { type: [string, 'null'], format: date-time, description: When they were counted. A storage without any file leaves the list after two counts in a row, unless a move or a deletion still waits, or kept_reason is set. }
+        count_tried_at: { type: [string, 'null'], format: date-time, description: 'When the last count was tried, once a day. The same time as counted_at if that count worked, later if it failed.' }
+        vanished_kinds:
+          type: array
+          description: 'With files_vanished: the kinds of files that it had and of which none is there now, by the name of their folder, in order. Sent back to confirmLeftReplayStorageFilesGone.'
+          items: { type: string }
+        kept_reason:
+          type: [string, 'null']
+          enum: [not_readable, other_files, files_vanished, count_unfinished, count_failed, null]
+          description: 'Why the storage does not leave the list by itself, from the last count or, for files_vanished, also from a deletion since; null if files of the server were counted and none have vanished, or if nothing is in the way. not_readable: a part of the storage cannot be listed, so files can be there. other_files: no file of the server was found, but files of someone else. files_vanished: see error; files of another kind can be there. count_unfinished: it did not answer in time. count_failed: the count or the check failed otherwise. An administrator can take such a storage off the list.'
+    ReplayLeftStorageInput:
+      type: object
+      additionalProperties: false
+      required: [backend]
+      properties:
+        backend: { type: string, enum: [disk, s3] }
+        dir: { type: string, description: 'For disk: the absolute folder on the server.' }
+        s3: { $ref: '#/components/schemas/ReplayStorageS3Input' }
+    ReplayLeftStorageConfirmation:
+      type: object
+      additionalProperties: false
+      required: [place]
+      properties:
+        place: { type: string, description: 'The place of the storage as it is in the list, so that never another one is meant.' }
+    ReplayLeftStorageKeys:
+      type: object
+      additionalProperties: false
+      required: [place, access_key, secret_key]
+      properties:
+        place: { type: string, description: 'The place of the storage as it is in the list, so that never another one is meant.' }
+        access_key: { type: string }
+        secret_key: { type: string, format: password }
+    ReplayLeftStorageRemoval:
+      type: object
+      additionalProperties: false
+      required: [place, pending_deletions]
+      properties:
+        place: { type: string, description: The place of the storage as the user has typed it. It has to be the one in the list. }
+        pending_deletions: { type: integer, format: int64, minimum: 0, description: 'The number of the list, which the user has agreed to give up. If it is another one now, the answer is 409.' }
     ReplaySummary:
       type: object
       additionalProperties: false
@@ -10130,6 +10506,7 @@ components:
         next_cursor: { type: [string, 'null'] }
         total: { type: integer, minimum: 0, maximum: 10000 }
         total_capped: { type: boolean }
+        cohort_available_from: { type: string, format: date, description: 'Set with a cohort filter whose window reaches back further than the events that are still kept: the first day, in the site''s time zone, from which on they are complete. Earlier activity is not counted, so people can be missing from the cohort or be in it by mistake.' }
     SessionTimelineItem:
       type: object
       additionalProperties: false
@@ -10167,6 +10544,7 @@ components:
         next_cursor: { type: [string, 'null'] }
         total: { type: integer, minimum: 0, maximum: 10000 }
         total_capped: { type: boolean }
+        data_available_from: { type: string, format: date, description: 'Set when visits and events of earlier days are no longer kept: the first day from which on `sessions` and `events` of the profiles count all of them. Earlier ones are not counted. Not set when none of the listed profiles was seen before that day.' }
     ProfileEvent:
       type: object
       additionalProperties: false
@@ -10194,6 +10572,7 @@ components:
             next_cursor: { type: [string, 'null'] }
             total: { type: integer, minimum: 0, maximum: 10000 }
             total_capped: { type: boolean }
+            data_available_from: { type: string, format: date, description: 'Set when visits and events of earlier days are no longer kept: the first day from which on `sessions`, `events` and `timeline` have all of them. Earlier ones are not counted. Not set when the profile was first seen on that day or later.' }
     ErasureAccepted:
       type: object
       additionalProperties: false

@@ -67,6 +67,52 @@ func TestAMigrationBelowTheHighestBlocksTheWayBack(t *testing.T) {
 	}
 }
 
+// The previous version does not know that days can have only their totals. Without such a day it
+// starts again, otherwise a person has to choose.
+func TestDaysWithoutVisitsBlockTheWayBack(t *testing.T) {
+	t.Parallel()
+	const old = "/opt/supermetry/versions/v1.1.0"
+	schema := func(versions ...int64) updatehelper.Schema {
+		return updatehelper.Schema{Version: slices.Max(versions), Migrations: versions}
+	}
+	older, knows := schema(1, 2, 149), schema(1, 2, 149, 358)
+	for _, tt := range []struct {
+		name          string
+		before, after updatehelper.Schema
+		marked        updatehelper.MarkedDays
+		err           error
+		back, person  bool
+	}{
+		{"no day", older, schema(1, 2, 149, 358), updatehelper.MarkedDays{}, nil, true, false},
+		{"a day that waits", older, schema(1, 2, 149, 358), updatehelper.MarkedDays{Waiting: 1}, nil, false, true},
+		{"a day without visits", older, schema(1, 2, 149, 358), updatehelper.MarkedDays{Emptied: 1}, nil, false, true},
+		{"not known now", older, schema(1, 2, 149, 358), updatehelper.MarkedDays{}, errors.New("away"), false, false},
+		{"a version that knows them", knows, schema(1, 2, 149, 358, 359), updatehelper.MarkedDays{Emptied: 1}, nil, true, false},
+	} {
+		backend, fixture := newFixture(t, release.Schema{Version: tt.after.Version, RollbackCompatible: true})
+		backend.currentSchema = tt.before
+		fixture.probe.schema = tt.before.Version
+		fixture.probe.applied = func() updatehelper.Schema { return tt.before }
+		fixture.backup.schema = tt.before.Version
+		job := updatehelper.Job{ID: "12345692", TargetVersion: "v1.2.0", State: updatehelper.StateRequested}
+		for _, step := range []updatehelper.State{updatehelper.StatePreflight, updatehelper.StateDownload, updatehelper.StateArtifactVerified, updatehelper.StateStopping, updatehelper.StateBackup, updatehelper.StateActivating} {
+			if err := backend.RunStep(context.Background(), step, job); err != nil {
+				t.Fatalf("%s: %s: %v", tt.name, step, err)
+			}
+			job.State = step
+		}
+		fixture.runner.active = false
+		fixture.probe.applied = func() updatehelper.Schema { return tt.after }
+		fixture.probe.marked, fixture.probe.markedErr = tt.marked, tt.err
+		fixture.probe.statuses = []HealthStatus{{Version: "v1.1.0", SchemaVersion: tt.before.Version}}
+		err := backend.Recover(context.Background(), updatehelper.RecoveryFailSafely, job)
+		link, _ := fixture.fs.Readlink("/opt/supermetry/current")
+		if (link == old) != tt.back || (err == nil) != tt.back || errors.Is(err, ErrRecoveryRequired) != tt.person || fixture.runner.active != tt.back {
+			t.Errorf("%s: link %s, running %t (%v)", tt.name, link, fixture.runner.active, err)
+		}
+	}
+}
+
 // The helper stopped during the activation. It goes on only if the database can have
 // become like this by the update: the new version keeps every migration, and as long as
 // the link names the old version, nothing has applied one.

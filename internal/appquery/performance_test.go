@@ -3,6 +3,7 @@ package appquery_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"sync/atomic"
@@ -380,6 +381,20 @@ values(8,1,'perfweb00001','Web','UTC',30,'web','{"app_link":7}')`); err != nil {
 	}
 	if o.VitalsLink == nil || o.VitalsLink.SiteID != 8 || o.VitalsLink.LCPp75 == nil || *o.VitalsLink.LCPp75 != 2400 {
 		t.Errorf("vitals link = %+v", o.VitalsLink)
+	}
+	for _, c := range []struct {
+		err  error
+		want string
+	}{{fmt.Errorf("vitals: %w", &appquery.VitalsRangeError{AvailableFrom: time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC)}), "2026-10-03"}, {errors.New("busy"), ""}} {
+		o, err := e.q.WithVitals(func(context.Context, int32, appquery.Filter) (*float64, *float64, *float64, error) {
+			return nil, nil, nil, c.err
+		}).PerformanceOverview(ctx, e.scope, today())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o.VitalsLink == nil || *o.VitalsLink != (appquery.VitalsLink{SiteID: 8, DataAvailableFrom: c.want}) {
+			t.Errorf("after %v: vitals link = %+v", c.err, o.VitalsLink)
+		}
 	}
 	// The other organisation's app does not see this org's web site.
 	other := e.scope

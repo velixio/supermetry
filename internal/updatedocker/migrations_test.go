@@ -10,6 +10,7 @@ import (
 
 	"supermetry/internal/updatedocker"
 	"supermetry/internal/updatehelper"
+	"supermetry/internal/updater/release"
 )
 
 func migrations(versions ...int64) updatehelper.Schema {
@@ -70,6 +71,51 @@ func TestAMigrationBelowTheHighestBlocksTheWayBack(t *testing.T) {
 			if h.job.State != tt.state || tt.runs != "" && h.running != tt.runs || tt.runs == "" && h.running == oldImage {
 				t.Errorf("%s (restarted %t): job %s, running %q", tt.name, restarted, h.job.State, h.running)
 			}
+		}
+	}
+}
+
+// The previous version does not know that days can have only their totals. Without such a day it
+// starts again, otherwise a person has to choose.
+func TestDaysWithoutVisitsBlockTheWayBack(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name          string
+		before, after updatehelper.Schema
+		older         bool // the job was begun by a helper that kept only the highest number
+		marked        updatehelper.MarkedDays
+		err           error
+		state         updatehelper.State
+	}{
+		{name: "no day", before: migrations(1, 2, 41), after: migrations(1, 2, 41, 358), state: updatehelper.StateFailed},
+		{name: "a day that waits", before: migrations(1, 2, 41), after: migrations(1, 2, 41, 358), marked: updatehelper.MarkedDays{Waiting: 1}, state: updatehelper.StateRecoveryRequired},
+		{name: "a day without visits", before: migrations(1, 2, 41), after: migrations(1, 2, 41, 358), marked: updatehelper.MarkedDays{Emptied: 1}, state: updatehelper.StateRecoveryRequired},
+		{name: "older helper", before: migrations(1, 2, 41), after: migrations(1, 2, 41, 358), older: true, marked: updatehelper.MarkedDays{Waiting: 1}, state: updatehelper.StateRecoveryRequired},
+		{name: "not known", before: migrations(1, 2, 41), after: migrations(1, 2, 41, 358), err: errors.New("away"), state: updatehelper.StateRecoveryRequired},
+		{name: "a version that knows them", before: migrations(1, 2, 358), after: migrations(1, 2, 358, 359), marked: updatehelper.MarkedDays{Waiting: 1, Emptied: 4}, state: updatehelper.StateFailed},
+		{name: "a gap", before: migrations(1, 2, 359), after: migrations(1, 2, 358, 359), marked: updatehelper.MarkedDays{Emptied: 1}, state: updatehelper.StateRecoveryRequired},
+	} {
+		h := newHost()
+		h.crashes = true
+		h.manifest.Schema = release.Schema{Version: tt.after.Version, RollbackCompatible: true}
+		h.backup.result.SchemaVersion = tt.before.Version
+		h.probe.marked, h.probe.markedErr = tt.marked, tt.err
+		h.probe.applied = func() updatehelper.Schema {
+			if h.container == newImage {
+				return tt.after
+			}
+			return tt.before
+		}
+		docker, path := h.runner.on, updatedocker.MigrationsPath("42")
+		h.runner.on = func(args []string) error {
+			if tt.older && args[0] == "compose" && args[5] == "up" && h.container == oldImage {
+				delete(h.fs.files, path)
+			}
+			return docker(args)
+		}
+		_ = h.update(t)
+		if h.job.State != tt.state || (h.running == oldImage) != (tt.state == updatehelper.StateFailed) {
+			t.Errorf("%s: job %s, running %q", tt.name, h.job.State, h.running)
 		}
 	}
 }

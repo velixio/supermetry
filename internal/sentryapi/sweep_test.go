@@ -3,7 +3,9 @@ package sentryapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -194,6 +196,10 @@ func TestSweepRemoteSymbolsEvictsLeastRecentlyUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A storage that the server used before can have the files too.
+	if _, err := pool.Exec(ctx, `update instance_settings set settings=settings || '{"replay_left_storages":[{"id":"left","marker":"left","storage":{"backend":"disk","dir":"/left"}}]}'`); err != nil {
+		t.Fatal(err)
+	}
 	n, err := SweepRemoteSymbols(ctx, pool, e.blobs, now, 1000)
 	if err != nil || n != 1 {
 		t.Fatalf("evicted %d, %v; want 1 (1200 bytes over a 1000 cap drops the oldest)", n, err)
@@ -222,6 +228,10 @@ func TestSweepRemoteSymbolsEvictsLeastRecentlyUsed(t *testing.T) {
 	}
 	if n, err := SweepRemoteSymbols(ctx, pool, e.blobs, now, 500); err != nil || n != 1 {
 		t.Fatalf("tighter cap evicted %d, %v; want 1 more (mid)", n, err)
+	}
+	var noted string
+	if err := pool.QueryRow(ctx, `select string_agg(storage || ' ' || name, ', ' order by name) from old_storage_deletions`).Scan(&noted); err != nil || noted != "left remote-symbols/electron/mid, left remote-symbols/electron/old" {
+		t.Errorf("noted %q, %v", noted, err)
 	}
 }
 
@@ -294,10 +304,12 @@ func TestSweepDuringAMove(t *testing.T) {
 	if res, err := Sweep(ctx, pool, blobs, later, ChunkGrace); err == nil || res.Bundles != 0 {
 		t.Fatalf("sweep before the move = %+v, %v; want an error", res, err)
 	}
-	if _, err := old.PutIfAbsent(ctx, "storage-move/marker", strings.NewReader("text")); err != nil {
-		t.Fatal(err)
+	for key, text := range map[string]string{"storage-move/marker": "text", "supermetry-installation.txt": "own-id"} {
+		if _, err := old.PutIfAbsent(ctx, key, strings.NewReader(text)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := pool.Exec(ctx, `update instance_settings set settings=jsonb_set(settings, '{replay_migration}', '{"id":"marker","started":true}')`); err != nil {
+	if _, err := pool.Exec(ctx, `update instance_settings set settings=settings || '{"replay_storage_owner": {"id":"own-id"}, "replay_migration": {"id":"marker","started":true}}'`); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := Sweep(ctx, pool, blobs, later, ChunkGrace); err != nil || res.Bundles != 1 || res.DIFs != 1 {
@@ -308,4 +320,171 @@ func TestSweepDuringAMove(t *testing.T) {
 			t.Errorf("the old storage has %v, %v", left, err)
 		}
 	}
+}
+
+type refusingStore struct{ replay.BlobStore }
+
+func (refusingStore) Delete(context.Context, string) (int64, error) { return 0, os.ErrPermission }
+
+// The old storage of a move refuses a deletion: chunks and files without an upload go in the new
+// one all the same, and the next sweep knows what is left in the old one.
+func TestSweepRemembersWhatTheOldStorageRefused(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	old, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{chunkKey(strings.Repeat("a", 40)), chunkKey(strings.Repeat("b", 40)), "difs/1/" + strings.Repeat("c", 40), "difs/1/" + strings.Repeat("d", 40)}
+	for _, key := range append(keys, "storage-move/marker") {
+		for _, store := range []replay.BlobStore{old, e.blobs} {
+			if _, err := store.PutIfAbsent(ctx, key, strings.NewReader("text")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := old.PutIfAbsent(ctx, "supermetry-installation.txt", strings.NewReader("own-id")); err != nil {
+		t.Fatal(err)
+	}
+	e.mustExec(t, `update instance_settings set settings=settings || '{"replay_storage_owner": {"id":"own-id"}, "replay_migration": {"id":"marker","started":true}}'`)
+	sweep := func(from replay.BlobStore) (SweepResult, error) {
+		blobs := replay.NewMovingStore(e.deps.Pool, &replay.MoveRequest{}, e.blobs, func() (replay.BlobStore, error) { return from, nil })
+		return Sweep(ctx, e.deps.Pool, blobs, time.Now().Add(ChunkGrace+time.Hour), ChunkGrace)
+	}
+	if res, err := sweep(refusingStore{old}); err == nil || res.Chunks != 2 {
+		t.Errorf("sweep = %+v, %v; want an error and both chunks", res, err)
+	}
+	for _, key := range keys {
+		if e.hasBlob(t, key) {
+			t.Errorf("%s stays in the storage in use", key)
+		}
+	}
+	// An upload needs a chunk again. The server finds it in the old storage.
+	e.mustExec(t, `insert into app_dif_uploads(org_id,site_ids,checksum,name,chunks) values ($1,'{20}',$2,'x',$3)`, e.owner.OrgID, strings.Repeat("e", 40), []string{strings.Repeat("a", 40)})
+	if res, err := sweep(old); err != nil || res.Chunks != 0 {
+		t.Errorf("sweep = %+v, %v", res, err)
+	}
+	for i, key := range keys {
+		file, err := old.Open(ctx, key)
+		if err == nil {
+			_ = file.Close()
+		}
+		if there := err == nil; there != (i == 0) {
+			t.Errorf("%s in the old storage: %v", key, there)
+		}
+	}
+	if n := e.countOf(t, `select count(*) from old_storage_deletions`); n != 0 {
+		t.Errorf("%d notes are left", n)
+	}
+}
+
+type refusingFile struct {
+	replay.BlobStore
+	key string
+}
+
+func (s refusingFile) Delete(ctx context.Context, key string) (int64, error) {
+	if key == s.key {
+		return 0, os.ErrPermission
+	}
+	return s.BlobStore.Delete(ctx, key)
+}
+
+func TestSweepGoesOnAfterAChunkThatIsRefused(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	var keys []string
+	for _, letter := range "abcdef" {
+		keys = append(keys, chunkKey(strings.Repeat(string(letter), 40)))
+		if _, err := e.blobs.PutIfAbsent(ctx, keys[len(keys)-1], strings.NewReader("text")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := Sweep(ctx, e.deps.Pool, refusingFile{e.blobs, keys[0]}, time.Now().Add(ChunkGrace+time.Hour), ChunkGrace)
+	if err == nil || res.Chunks != 5 {
+		t.Errorf("sweep = %+v, %v; want an error and five chunks", res, err)
+	}
+	for i, key := range keys {
+		if e.hasBlob(t, key) != (i == 0) {
+			t.Errorf("%s: there %v", key, i != 0)
+		}
+	}
+}
+
+// hookedStore calls before at each deletion.
+type hookedStore struct {
+	replay.BlobStore
+	before func(name string)
+}
+
+func (s hookedStore) Delete(ctx context.Context, key string) (int64, error) {
+	s.before(key)
+	return s.BlobStore.Delete(ctx, key)
+}
+
+func (s hookedStore) DeletePrefix(ctx context.Context, prefix string) (int64, error) {
+	s.before(prefix)
+	return s.BlobStore.DeletePrefix(ctx, prefix)
+}
+
+// A slow storage takes long for many chunks, and an upload can need one of them meanwhile.
+func TestSweepLooksAtTheChunksAgain(t *testing.T) {
+	usual := chunkLook
+	chunkLook = 0
+	t.Cleanup(func() { chunkLook = usual })
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	for _, letter := range "ab" {
+		if _, err := e.blobs.PutIfAbsent(ctx, chunkKey(strings.Repeat(string(letter), 40)), strings.NewReader("text")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	needed := ""
+	blobs := hookedStore{e.blobs, func(name string) {
+		if needed != "" {
+			return
+		}
+		needed = strings.Repeat("a", 40)
+		if name == chunkKey(needed) {
+			needed = strings.Repeat("b", 40)
+		}
+		e.mustExec(t, `insert into app_dif_uploads(org_id,site_ids,checksum,name,chunks) values ($1,'{20}',$2,'x',$3)`, e.owner.OrgID, strings.Repeat("e", 40), []string{needed})
+	}}
+	if res, err := Sweep(ctx, e.deps.Pool, blobs, time.Now().Add(ChunkGrace+time.Hour), ChunkGrace); err != nil || res.Chunks != 1 {
+		t.Errorf("sweep = %+v, %v; want one chunk", res, err)
+	}
+	if !e.hasBlob(t, chunkKey(needed)) {
+		t.Error("the chunk that is needed is gone")
+	}
+}
+
+// Files without an upload are deleted in the storage in use while someone sends the same bundle.
+func TestABundleIsSentWhileItsOldFilesAreDeleted(t *testing.T) {
+	e := newEnv(t, nil)
+	b := fixtureBundle(t)
+	token := e.svc(t, e.owner, []string{Scope}, nil)
+	e.upload(t, token, "file", sha(b), b)
+	done := make(chan struct{})
+	blobs := hookedStore{e.blobs, func(string) {
+		go func() {
+			defer close(done)
+			if got := e.waitState(t, token, map[string]any{"checksum": sha(b), "chunks": []string{sha(b)}, "projects": []string{"appsite00020"}}); got["state"] != "ok" {
+				t.Errorf("upload = %v", got)
+			}
+		}()
+		select { // it waits for the end of the deletion
+		case <-done:
+		case <-time.After(500 * time.Millisecond):
+		}
+	}}
+	if err := deleteWithoutUpload(context.Background(), e.deps.Pool, blobs, fmt.Sprintf("bundles/%d/%s/", e.owner.OrgID, sha(b))); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	e.checkBundleBlobs(t)
+	// The upload can come between the look at the uploads and the deletion.
+	if err := deleteWithoutUpload(context.Background(), e.deps.Pool, e.blobs, fmt.Sprintf("bundles/%d/%s/", e.owner.OrgID, sha(b))); err != nil {
+		t.Fatal(err)
+	}
+	e.checkBundleBlobs(t)
 }

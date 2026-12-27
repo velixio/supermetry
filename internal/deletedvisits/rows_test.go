@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/closer"
 	"supermetry/internal/db"
 	"supermetry/internal/deletedvisits"
 	"supermetry/internal/testpg"
@@ -107,5 +108,77 @@ func TestDeleteRowsLeavesAClosedVisitOfSomeoneElse(t *testing.T) {
 	var events int
 	if err := pool.QueryRow(ctx, `select (select coalesce(string_agg(session_id::text,' ' order by session_id),'') from sessions_closed),(select count(*) from events)`).Scan(&closed, &events); err != nil || closed != "1" || events != 0 {
 		t.Errorf("closed visits %q and %d events are left, %v; want visit 1 and none", closed, events, err)
+	}
+}
+
+// A visitor came twice and is counted by the first visit. That one is deleted when the raw events of
+// the day have expired, so the day is closed again from what is kept.
+func TestDeleteRowsKeepsTheVisitorOfAnotherVisit(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day.AddDate(0, 0, -1), day.AddDate(0, 0, 3)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id)
+			select 1,30,'2026-11-17','2026-11-17T08:00:00Z'::timestamptz+v*interval '1 hour',5,v,0,3 from generate_series(1,2) v;
+		insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,entry_path,exit_path,pageviews)
+			select 1,30,v,5,'2026-11-17T08:00:00Z'::timestamptz+v*interval '1 hour','2026-11-17T08:00:00Z'::timestamptz+v*interval '1 hour','2026-11-17',3,3,1 from generate_series(1,2) v`); err != nil {
+		t.Fatal(err)
+	}
+	closeDay := func(want string) {
+		t.Helper()
+		if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := pool.QueryRow(ctx, `select concat_ws(' ',visitors,visits,(select sum(visitors) from rollup_day_dim where dim=7)) from rollup_day`).Scan(&got); err != nil || got != want {
+			t.Errorf("visitors, visits, visitors by entry page: %s, %v; want %s", got, err, want)
+		}
+	}
+	closeDay("1 2 1")
+	if _, err := pool.Exec(ctx, `delete from events; delete from sessions`); err != nil {
+		t.Fatal(err)
+	}
+	at := day.Add(9 * time.Hour)
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return deletedvisits.DeleteRows(ctx, tx, 1, []deletedvisits.Visit{{ID: 1, Day: day, First: at, Last: at}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	closeDay("1 1 1")
+}
+
+// The visits that are left of a day with final totals are deleted like all others, but the
+// day is not closed again: that would count what is left.
+func TestDeleteRowsLeavesFinalTotals(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		insert into sessions_closed(site_id,day,visitor_id,session_id,pageviews,custom,duration_ms,engagement_ms,vd_n,flags,seq,seq_engage,seq_scroll)
+			select 1,'2026-11-17',v,v,1,0,0,0,1,0,'{}','{}','{}' from generate_series(1,2) v;
+		insert into day_close(site_id,day,status,version,detail_removed_at) values (1,'2026-11-16','done',1,null),(1,'2026-11-17','done',1,now())`); err != nil {
+		t.Fatal(err)
+	}
+	at := day.Add(9 * time.Hour)
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return deletedvisits.DeleteRows(ctx, tx, 1, []deletedvisits.Visit{{ID: 1, Day: day, First: at, Last: at}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var closed, again string
+	if err := pool.QueryRow(ctx, `select (select string_agg(session_id::text,' ') from sessions_closed),(select string_agg(day::text,' ') from dirty_day)`).Scan(&closed, &again); err != nil || closed != "2" || again != "2026-11-16" {
+		t.Errorf("closed visits %q, days to close again %q, %v; want 2 and 2026-11-16", closed, again, err)
 	}
 }

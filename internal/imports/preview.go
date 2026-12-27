@@ -140,7 +140,7 @@ func (s *Store) Preview(ctx context.Context, siteID int32, fileHash [32]byte, ag
 		return result, err
 	}
 	from, to := slices.MinFunc(list, time.Time.Compare), slices.MaxFunc(list, time.Time.Compare)
-	daysSQL := ChosenDaysSQL("$1", "$2", "$3", "s.retention_class=any($5)", "e.retention_class=any($5)")
+	daysSQL := ChosenDaysSQL("$1", "$2", "$3", "s.retention_class=any($5)", "e.retention_class=any($5)", "")
 	err = s.pool.QueryRow(ctx, daysSQL+`
 		select (select count(distinct d.day) from covered_import_days d
 		        join imports i on i.id=d.import_id and i.site_id=d.site_id

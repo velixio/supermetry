@@ -690,6 +690,21 @@ func TestFullExportIncludesEarlierEventOnlyImport(t *testing.T) {
 	}
 }
 
+func TestFullExportIncludesEarlierFinalTotals(t *testing.T) {
+	r := newRig(t, nil)
+	r.exec(t, `insert into day_close(site_id,day,status,detail_removed_at) values (7,'2025-12-31','done',now())`)
+	in := r.input(i32(7))
+	in.Incremental = false
+	schedule, err := r.svc.Create(r.ctx, 1, 11, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.runNow(t, schedule.ID)
+	if want := []call{{7, "2025-12-31", "2026-10-09"}}; !slices.Equal(r.exp.calls, want) {
+		t.Fatalf("calls = %v, want %v", r.exp.calls, want)
+	}
+}
+
 func TestQueuedScheduleChanges(t *testing.T) {
 	for name, change := range map[string]string{
 		"paused":      "update export_schedules set enabled=false where site_id=8",

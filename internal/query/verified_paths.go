@@ -24,7 +24,7 @@ with hot as (
  select e.local_day as day, e.path_id, e.visitor_id, e.session_id
  from events e
  where e.site_id=$1 and e.retention_class=any($6) and e.local_day >= $2 and e.local_day <= $3
-   and e.ts >= $2::date - interval '1 day' and e.ts < $3::date + interval '2 days'
+   and e.ts >= ($2::date-1)::timestamp at time zone 'UTC' and e.ts < ($3::date+2)::timestamp at time zone 'UTC'
    and e.kind=0 and e.path_id>0 and e.path_sanitizer_version=$4 and e.path_policy_id=$5
    and not exists(select 1 from day_close dc where dc.site_id=e.site_id and dc.day=e.local_day and dc.status='done')
 ), hot_counts as (

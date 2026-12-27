@@ -44,10 +44,10 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
 ## Why Supermetry
 
 - **Simple to run.** One Go binary and a PostgreSQL database. Redis is not needed. An installer sets both up with Docker, and backup and restore commands are built in.
-- **Private by design.** No cookies, no fingerprinting, no IP addresses of visitors stored. Visitors are counted with a random daily salt that is deleted after about 48 hours. Do Not Track and Global Privacy Control are honoured.
+- **Private by design.** No cookies, no fingerprinting, no IP addresses of visitors stored. Visitors are counted with a random daily salt that is deleted after about 48 hours. Do Not Track and Global Privacy Control are honoured. (Your own dashboard accounts do use a sign-in cookie.)
 - **Light on pages.** A new site's script is 2.7 KB gzipped, with outbound-link, download, form and 404 tracking on; Web Vitals adds 0.8 KB after it. With all of those off it is 1.4 KB.
 - **Numbers you can check.** `make accuracy-ab` sends the same browser traffic to Supermetry and Plausible Community Edition and compares both with independently computed counts ([how it works](tools/bench/accuracy/ab/README.md)). `make soak` runs 200 events per second for 4 hours and reports memory, latency and lost events on your hardware ([how it works](tools/bench/soak/README.md)).
-- **Errors in the same place.** Point an unmodified Sentry SDK at Supermetry, or send logs, metrics and traces with OpenTelemetry. Emails, IP addresses and tokens it recognises are removed before an event is stored.
+- **Errors in the same place.** Point an unmodified Sentry SDK at Supermetry, or send logs, metrics and traces with OpenTelemetry. Emails, IP addresses and tokens it recognises are removed before an event is stored. Images you attach are stored as they are.
 - **More than pageviews.** Goals, funnels, revenue, retention, user journeys, Web Vitals, heatmaps and session replay, all in the open-source release. No feature locks.
 - **Yours to leave.** Apache-2.0, a REST API, an MCP endpoint for AI assistants, CSV export, scheduled exports to S3-compatible storage, and imports from Google Analytics 4, Plausible, Matomo, Umami, Mixpanel and Amplitude.
 
@@ -108,7 +108,7 @@ Supermetry is an open-source, self-hosted server that does two jobs and keeps th
 - A sessions explorer, an events explorer and user profiles with `identify` (on for new projects; you can turn them off per project).
 
 **App Monitoring**
-- Errors from unmodified Sentry SDKs, grouped into issues with search, comments, merge and regressions by release. Tested with the JavaScript browser, Node, Python and Go SDKs.
+- Errors from unmodified Sentry SDKs, grouped into issues with search, comments, merge and regressions by release. Tested with the JavaScript browser, Node, Python, Go, PHP, Ruby, Java and .NET SDKs. Logs from the Go SDK need version 0.3.0 or newer.
 - Readable stack traces from source maps, ProGuard mappings and native debug files, uploaded with `sentry-cli`.
 - Releases with crash-free users and sessions, transactions and traces, cron monitors, user feedback and alert rules.
 - Logs, metrics and traces from OpenTelemetry (OTLP).
@@ -138,15 +138,17 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/) with the Comp
 
 Already running Supermetry, or have a checkout in `~/supermetry`? Skip this and see [Upgrade](deploy/README.md#upgrade).
 
-**1. Install.** The command writes two files to `~/supermetry`, with generated passwords, and starts Supermetry on port 8787:
+**1. Install.** The command writes two files to `~/supermetry`, with generated passwords, and starts Supermetry on port 8787, reachable only from this machine:
 
 ```sh
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode docker --dir ~/supermetry --base-url http://localhost:8787 --yes
 ```
 
-To see the plan without changing anything, add `--dry-run`. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`.
+Is Supermetry on a remote server? Run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer first and keep it open. To update from the dashboard later, install into `/opt/supermetry` instead: see [what that needs](deploy/README.md#docker-update-from-the-dashboard).
 
-**2. Create your account.** Print the one-time setup link, open it, then sign in:
+With `--dry-run`, the script still downloads, verifies and runs the installer, which prints the plan without applying it. If Docker needs `sudo` on your machine, use `sudo sh` instead of `sh`.
+
+**2. Create your account.** Open the one-time link below and create the first account. Setup normally signs you in. If the sign-in page appears, use the account you just created.
 
 ```sh
 cd ~/supermetry
@@ -159,18 +161,19 @@ It prints one line like this, with your own token:
 http://localhost:8787/setup?token=EXAMPLE7TOKEN2ONLY
 ```
 
-Leave out `sudo` if step 1 worked without it. Only the newest link works: every restart prints a new one. Is Supermetry on a remote server? Run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer first and keep it open.
+Leave out `sudo` if step 1 worked without it. Only the newest link works: every restart prints a new one.
 
-**3. Add your site.** For a live site, do [Going live](#going-live) first: a snippet with `localhost` in it works only on this machine. Enter its domain and paste the snippet you get into every page. It looks like this:
+**3. Add your site.** Choose **Website** for a tracking snippet. Apps and pixels have separate setup steps. Enter the domain and copy the snippet to every page. For a live site, [set up HTTPS](#going-live) first. Advanced settings include retention and [revenue currency](docs/project-currency.md). You can leave the currency blank. Once set, it is permanent.
 
 ```html
 <script defer data-site="YOUR_SITE_ID" src="https://analytics.example.com/js/YOUR_SITE_ID.js"></script>
 ```
 
-**4. See the first event.** Open your site in another tab. The install page changes to **First event received** within a few seconds.
+The tracker skips `localhost` and loopback addresses by default. To test on `localhost`, add it as the project domain and put `data-allow-localhost` on the script tag. Automated browsers are still ignored.
+
+**4. See the first event.** Open your site in another tab. Look for **First event received** on the installation page.
 
 - **No site yet?** Choose **Explore with demo data** after you sign in: 90 days of sample traffic in a project that deletes itself after 24 hours.
-- **Trying it on `localhost`?** Pages on `localhost` are ignored by default. Add a site with the domain `localhost` and put `data-allow-localhost` in the script tag.
 - **Nothing arrives?** Your domain counts with and without `www.`. If the page is on any other host, the install page names it, with a button to allow it. Browsers that send Do Not Track or Global Privacy Control are not counted, and an ad blocker can stop the script.
 
 ### Going live
@@ -188,13 +191,13 @@ Leave out `sudo` if step 1 worked without it. Only the newest link works: every 
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh
 ```
 
-**Windows.** With Docker Desktop running, use PowerShell and answer `docker` when asked for the install mode:
+**Windows.** With Docker Desktop running, use PowerShell and answer `docker` when asked for the install mode. Then [get the setup link in PowerShell](deploy/README.md#create-the-first-account).
 
 ```powershell
 irm https://github.com/velixio/supermetry/releases/latest/download/install.ps1 | iex
 ```
 
-**Docker Compose from a checkout:**
+**Docker Compose from a checkout.** Use this or the installer. Both can share the same project and data even in different folders. Edit the root `.env` before starting the bundled database.
 
 ```sh
 git clone https://github.com/velixio/supermetry.git && cd supermetry
@@ -202,14 +205,14 @@ cp .env.example .env    # then set SUPERMETRY_SECRET_KEY and POSTGRES_PASSWORD i
 docker compose -f deploy/docker-compose.yml --profile bundled-db up -d
 ```
 
-It runs the published image; add `--build` to build your checkout. Checkout builds report `dev` by default, so **System update** cannot compare them with a published release. Use this or the installer on one machine, not both: they share the same project name and data. See [Docker Compose by hand](deploy/README.md#docker-compose-by-hand).
+It runs the published image; add `--build` to build your checkout. Checkout builds report `dev` by default, so **System update** cannot compare them with a published release. See [Docker Compose by hand](deploy/README.md#docker-compose-by-hand).
 
 **Kubernetes:** use the [Helm chart](deploy/helm/supermetry). **Hosted platforms** with a managed PostgreSQL ([details](deploy/README.md#one-click-deploy)):
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/velixio/supermetry)
 [![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/velixio/supermetry/tree/main)
 
-[deploy/README.md](deploy/README.md) covers unattended installs, upgrades, backups and proxies, and [Configuration](docs/guide/configuration.md) lists every setting. Docker images are for amd64 and arm64; [release binaries](https://github.com/velixio/supermetry/releases/latest) also cover 32-bit Raspberry Pi.
+[deploy/README.md](deploy/README.md) covers unattended installs, upgrades, backups and proxies, and [Configuration](docs/guide/configuration.md) explains the server settings. Docker images are for amd64 and arm64; [release binaries](https://github.com/velixio/supermetry/releases/latest) also cover 32-bit Raspberry Pi.
 
 ## Supermetry vs Plausible, Umami and Google Analytics
 
@@ -227,7 +230,7 @@ It runs the published image; add `--build` to build your checkout. Checkout buil
 
 ## Privacy modes
 
-Supermetry collects page paths, referrers and campaigns by default, and never uses cookies or stores raw IP addresses. For the strictest setup, switch the whole server to anonymous mode.
+Website analytics collects page paths, referrers and campaigns by default. It uses no cookies and stores no raw visitor IPs. Dashboard sign-in uses cookies and records the login IP in the account session. For the strictest setup, switch the whole server to anonymous mode.
 
 | | `anonymous` | `identified` (default) |
 |---|---|---|
@@ -241,6 +244,11 @@ Set `SUPERMETRY_TRACKING_MODE=anonymous` on the server to choose the strictest m
 
 ## FAQ
 
+- **Does it contact outside services?** Yes, by default for admin update checks and missing crash symbols. [Block outbound internet access](docs/guide/configuration.md#outbound-requests) to stop both.
+- **[What should I back up?](deploy/README.md#backup-and-restore)** Save the database, settings including `SUPERMETRY_SECRET_KEY`, and replay storage separately.
+- **[How do I update?](deploy/README.md#upgrade)** Use the dashboard where supported or update manually. [Going back](deploy/README.md#go-back-to-the-previous-version) may require a pre-update backup.
+- **[Can I run without email?](deploy/README.md#email-smtp-optional)** Yes. Share invitation links privately and use the command line for password resets.
+
 <details>
 <summary><b>Is Supermetry a Google Analytics alternative?</b></summary>
 
@@ -252,13 +260,13 @@ Yes. It measures visitors, pageviews, sources, goals and conversions without coo
 
 Mostly in what you run and what is included. Plausible's self-hosted edition needs ClickHouse next to PostgreSQL and has no funnels or revenue. Umami has funnels, revenue, retention, session replay, heatmaps and browser error tracking, and runs on Node.js. Supermetry is a single Go binary with PostgreSQL, and also takes errors, logs and traces from Sentry SDKs and OpenTelemetry, from browsers and servers.
 
-Switching keeps your history: see [Migrate from Plausible](docs/guide/migrate-from-plausible.md) and [Migrate from Umami](docs/guide/migrate-from-umami.md).
+You can bring your history along: see [Migrate from Plausible](docs/guide/migrate-from-plausible.md) and [Migrate from Umami](docs/guide/migrate-from-umami.md) for what is imported. Goals and funnels are created again by hand.
 </details>
 
 <details>
 <summary><b>Does it use cookies or store IP addresses?</b></summary>
 
-Visitors get no cookies. IP addresses are used to look up the country (and city, if you add MaxMind data) and to derive a daily-salted visitor ID, and are not stored. See [Tracking and privacy](docs/tracking-privacy.md).
+Website analytics uses no cookies. It uses visitor IPs for location and daily visitor counts without saving the raw addresses. Signed-in dashboard accounts use cookies and store login IPs. See [Tracking and privacy](docs/tracking-privacy.md).
 </details>
 
 <details>
@@ -270,7 +278,7 @@ That depends on the laws that apply to you and on what else your site runs, so a
 <details>
 <summary><b>What about ad blockers?</b></summary>
 
-The tracker sends events to neutral, per-site URLs with ordinary requests, which most blocker rules don't match. To also count visitors whose blocker blocks the Supermetry domain itself, serve tracking from your own domain through a small proxy (nginx, Caddy, Cloudflare Worker or Next.js; the filled-in configuration is in Settings → Installation), or send events from your server. See [Ad blockers](docs/guide/ad-blockers.md).
+The tracker sends events to neutral, per-site URLs with ordinary requests, without the well-known names that many blocker rules look for. To also count visitors whose blocker blocks the Supermetry domain itself, serve tracking from your own domain through a small proxy (nginx, Caddy, Cloudflare Worker or Next.js; the filled-in configuration is in Settings → Installation), or send events from your server. See [Ad blockers](docs/guide/ad-blockers.md).
 </details>
 
 <details>
@@ -294,6 +302,7 @@ An EU-hosted Cloud is open: [start free](https://app.supermetry.com/signup?utm_s
 ## Documentation
 
 - [Configuration](docs/guide/configuration.md)
+- [What is kept after the retention period](docs/guide/retention.md)
 - [Ad blockers](docs/guide/ad-blockers.md)
 - [Desktop and mobile apps](docs/guide/apps.md)
 - App Health client kits: [TypeScript](sdk/typescript/README.md) and [Python](sdk/python/README.md), MIT licensed, no dependencies

@@ -88,8 +88,8 @@ export function ConfirmDangerDialog({
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         </AlertDialogHeader>
         {confirmText !== undefined ? (
-          <div className="grid gap-2">
-            <Label htmlFor="confirm-danger-input">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+            <Label htmlFor="confirm-danger-input" className="block leading-snug wrap-anywhere">
               {interpolate(uiFoundation.confirm.typeToConfirm, { name: confirmText })}
             </Label>
             <Input

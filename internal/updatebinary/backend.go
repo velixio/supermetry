@@ -93,6 +93,7 @@ type HealthStatus struct {
 type Probe interface {
 	Check(context.Context, string) (HealthStatus, error)
 	CurrentSchema(context.Context) (updatehelper.Schema, error)
+	MarkedDays(context.Context) (updatehelper.MarkedDays, error)
 }
 
 type Config struct {
@@ -261,6 +262,9 @@ func (b *Backend) Recover(ctx context.Context, action updatehelper.RecoveryActio
 		}
 		if !before.Same(liveSchema) && (!state.Manifest.Schema.RollbackCompatible || liveSchema.Version > state.Manifest.Schema.Version) {
 			return unsafe(errors.New(before.Change(liveSchema)))
+		}
+		if err := before.CheckMarks(ctx, liveSchema, "the previous version", b.probe.MarkedDays); err != nil {
+			return err
 		}
 		service, err = b.look(ctx, job, state)
 	}

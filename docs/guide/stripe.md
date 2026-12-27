@@ -4,7 +4,7 @@ Supermetry can record payments made in Stripe as revenue: Checkout purchases, su
 
 ## Before you start
 
-- The site needs a revenue currency (chosen at setup; older sites choose it once in Settings → General, see [project currency](../project-currency.md)). Only payments in that currency are recorded; others are skipped and shown as an error on the Stripe card.
+- The site needs a revenue currency (choose it once at setup or later in Settings → General, see [project currency](../project-currency.md)). Only payments in that currency are recorded; others are skipped and shown as an error on the Stripe card.
 - Attribution to a visit needs identified tracking mode (`SUPERMETRY_TRACKING_MODE=identified`) and profiles enabled for the site. Without them, payments are still recorded, but as "Direct / none". See [Privacy](#privacy).
 - `SUPERMETRY_BASE_URL` should be the public URL of your instance, so the dashboard shows the full webhook URL.
 

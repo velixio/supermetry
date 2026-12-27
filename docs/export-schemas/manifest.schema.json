@@ -7,7 +7,8 @@
   "required": ["schema_version", "generated_at", "generator", "range", "site", "files"],
   "additionalProperties": false,
   "properties": {
-    "schema_version": {"type": "integer", "const": 1},
+    "schema_version": {"type": "integer", "enum": [1, 2],
+      "description": "2 for an export with days whose single visits and events are no longer kept, else 1."},
     "generated_at": {"type": "string", "format": "date-time"},
     "generator": {"type": "string"},
     "range": {"type": "object", "required": ["from", "to"], "additionalProperties": false,
@@ -15,6 +16,10 @@
     "site": {"type": "object", "required": ["id", "public_id", "name", "kind", "timezone"], "additionalProperties": false,
       "properties": {"id": {"type": "integer"}, "public_id": {"type": "string"}, "name": {"type": "string"},
         "kind": {"type": "string", "enum": ["web", "pixel", "app"]}, "timezone": {"type": "string"}}},
+    "details_available_from": {"type": "string", "format": "date",
+      "description": "Set when the range has days whose single visits and events are no longer kept: the first date from which on they are there. custom_events.csv has no rows for those days, custom_event_totals.csv has their totals. All other files are complete."},
+    "names_grouped": {"type": "boolean",
+      "description": "True when names with few visitors, names that look like an email address or contain a long number, pages that look like an email address, or pages with a long number and few visitors are counted under \"Other\" on any day in the range, even if the mark for removal was taken back. Totals for individual names can then be too low."},
     "files": {"type": "array", "items": {"type": "object",
       "required": ["path", "format", "bytes", "sha256"], "additionalProperties": false,
       "properties": {

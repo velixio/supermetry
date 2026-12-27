@@ -14,6 +14,12 @@ import (
 // bump so consumers can tell exports apart.
 const SchemaVersion = 1
 
+// totalsVersion is the version of an export with days that have only totals. It adds a file
+// and a field of the manifest. Other exports are as in version 1 and say so.
+const totalsVersion = 2
+
+const customTotalsFile = "custom_event_totals.csv"
+
 // ManifestName is the archive entry that lists every other entry.
 const ManifestName = "manifest.json"
 
@@ -82,6 +88,9 @@ func Tables() []Table {
 	t = append(t, Table{
 		File: "custom_events.csv", Description: "Custom events per day. Imported rows contain only the day, event name and count.",
 		Columns: cols("day:date event:string page:string props:json events:integer revenue_micros:integer? revenue_currency:string?"),
+	}, Table{
+		File: customTotalsFile, Description: "Custom events per day for the days without single events, which custom_events.csv does not have. Only in exports with such days.",
+		Columns: cols("day:date event:string events:integer revenue_micros:integer? revenue_currency:string?"),
 	})
 	return append(t, appTables()...)
 }
@@ -171,7 +180,7 @@ func JSONSchema(t Table) []byte {
 		"properties":                  props,
 		"required":                    required,
 		"additionalProperties":        false,
-		"x-supermetry-schema-version": SchemaVersion,
+		"x-supermetry-schema-version": tableVersion(t),
 		"x-supermetry-columns":        columnNames(t),
 	}
 	var buf bytes.Buffer
@@ -180,6 +189,13 @@ func JSONSchema(t Table) []byte {
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(doc)
 	return buf.Bytes()
+}
+
+func tableVersion(t Table) int {
+	if t.File == customTotalsFile {
+		return totalsVersion
+	}
+	return SchemaVersion
 }
 
 func columnNames(t Table) []string {
@@ -202,7 +218,8 @@ var manifestSchema = []byte(`{
   "required": ["schema_version", "generated_at", "generator", "range", "site", "files"],
   "additionalProperties": false,
   "properties": {
-    "schema_version": {"type": "integer", "const": ` + fmt.Sprint(SchemaVersion) + `},
+    "schema_version": {"type": "integer", "enum": [` + fmt.Sprint(SchemaVersion, ", ", totalsVersion) + `],
+      "description": "` + fmt.Sprint(totalsVersion) + ` for an export with days whose single visits and events are no longer kept, else ` + fmt.Sprint(SchemaVersion) + `."},
     "generated_at": {"type": "string", "format": "date-time"},
     "generator": {"type": "string"},
     "range": {"type": "object", "required": ["from", "to"], "additionalProperties": false,
@@ -210,6 +227,10 @@ var manifestSchema = []byte(`{
     "site": {"type": "object", "required": ["id", "public_id", "name", "kind", "timezone"], "additionalProperties": false,
       "properties": {"id": {"type": "integer"}, "public_id": {"type": "string"}, "name": {"type": "string"},
         "kind": {"type": "string", "enum": ["web", "pixel", "app"]}, "timezone": {"type": "string"}}},
+    "details_available_from": {"type": "string", "format": "date",
+      "description": "Set when the range has days whose single visits and events are no longer kept: the first date from which on they are there. custom_events.csv has no rows for those days, ` + customTotalsFile + ` has their totals. All other files are complete."},
+    "names_grouped": {"type": "boolean",
+      "description": "True when names with few visitors, names that look like an email address or contain a long number, pages that look like an email address, or pages with a long number and few visitors are counted under \"Other\" on any day in the range, even if the mark for removal was taken back. Totals for individual names can then be too low."},
     "files": {"type": "array", "items": {"type": "object",
       "required": ["path", "format", "bytes", "sha256"], "additionalProperties": false,
       "properties": {

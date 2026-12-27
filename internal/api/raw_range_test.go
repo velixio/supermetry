@@ -124,7 +124,7 @@ func TestRawReportsNameTheFirstAvailableDate(t *testing.T) {
 func TestRawRangeErrorKeepsItsCause(t *testing.T) {
 	cause := errors.New("session timeline is gone")
 	err := &api.RawRangeError{AvailableFrom: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), Cause: cause}
-	if !errors.Is(err, cause) || err.Error() != "session timeline is gone: raw data is available from 2026-10-01" {
+	if !errors.Is(err, cause) || err.Error() != "session timeline is gone: details are available from 2026-10-01" {
 		t.Errorf("error = %v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,9 +37,8 @@ const erasedUpload = `(exists (select 1 from orgs o where o.id = u.org_id and o.
 // leaves out the failed ones.
 const removableUpload = `(u.state in ('ok','error') and (` + erasedUpload + ` or (u.state = 'error' and u.created_at < $2)))`
 
-// lock is taken to create an upload of a debug file, and to delete the files of any upload:
-// so the files of a new one are never taken for those of an old one. A bundle needs no lock
-// to be created: its insert waits for the row that is being removed.
+// lock is taken to create an upload, and to delete the files of one: so the files of a new one
+// are never taken for those of an old one.
 func (k uploadKind) lock(ctx context.Context, tx pgx.Tx, orgID int64, checksum string) error {
 	_, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, fmt.Sprintf("%s:%d:%s", k.table, orgID, checksum))
 	return err
@@ -56,13 +56,39 @@ func (k uploadKind) create(ctx context.Context, pool *pgxpool.Pool, orgID int64,
 	return id, err
 }
 
-func (k uploadKind) deleteFiles(ctx context.Context, blobs replay.BlobStore, orgID int64, checksum string) error {
+// names returns those of the files, and of the folder with a slash at its end.
+func (k uploadKind) names(orgID int64, checksum string) (names []string) {
 	if k.raw != "" {
-		if _, err := blobs.Delete(ctx, fmt.Sprintf(k.raw, orgID, checksum)); err != nil {
+		names = append(names, fmt.Sprintf(k.raw, orgID, checksum))
+	}
+	return append(names, fmt.Sprintf(k.files, orgID, checksum))
+}
+
+// deleteFiles deletes the files in the storage in use. For the older ones it only notes the
+// names, because a storage that is slow or away must hold up neither the transaction nor a
+// request. An upload that comes later has its files in the storage in use.
+func (k uploadKind) deleteFiles(ctx context.Context, tx pgx.Tx, blobs replay.BlobStore, orgID int64, checksum string) error {
+	names := k.names(orgID, checksum)
+	if err := replay.RecordDeletions(ctx, tx, blobs, names...); err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := deleteInUse(ctx, blobs, name); err != nil {
 			return err
 		}
 	}
-	_, err := blobs.DeletePrefix(ctx, fmt.Sprintf(k.files, orgID, checksum))
+	return nil
+}
+
+// deleteInUse deletes a file, or a folder with a slash at the end of its name, in the storage in
+// use alone.
+func deleteInUse(ctx context.Context, blobs replay.BlobStore, name string) (err error) {
+	files := replay.DeleteInUse(blobs)
+	if strings.HasSuffix(name, "/") {
+		_, err = files.DeletePrefix(ctx, name)
+	} else {
+		_, err = files.Delete(ctx, name)
+	}
 	return err
 }
 
@@ -82,7 +108,7 @@ func (k uploadKind) remove(ctx context.Context, pool *pgxpool.Pool, blobs replay
 		if err := tx.QueryRow(ctx, `select u.size from `+k.table+` u where u.id=$1 and `+removableUpload+` for update of u`, id, failedBefore).Scan(&size); err != nil {
 			return err
 		}
-		if err := k.deleteFiles(ctx, blobs, orgID, checksum); err != nil {
+		if err := k.deleteFiles(ctx, tx, blobs, orgID, checksum); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `delete from `+k.table+` where id=$1`, id)

@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/select'
 import type { Annotation } from '@/features/annotations/types'
 import { intervalAllowed, isNonPageMetric, resolveInterval, trimFutureBuckets, xTickGap, type ChartInterval } from '@/lib/chart'
+import { usePageTellsCohortStart } from '@/lib/cohortStart'
 import { axisBucketLabel, timeBucketLabel } from '@/lib/bucketLabel'
 import { fmt, isRevenueMetric } from '../lib/format'
 import type { Compare } from '../lib/search'
@@ -34,6 +35,7 @@ import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion'
 import { dashboardView } from '@/messages/dashboardView'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 import { interpolate } from '@/lib/i18n'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 import { activeLocale } from '@/lib/i18n/intl'
 import { shellDashboard } from '@/messages/shellDashboard'
 
@@ -316,6 +318,8 @@ export function MainChart({
   const daily = useTimeseries(currentQuery, 'day', hoursFrom !== undefined)
   const current = hoursFrom ? daily : wanted
   const comparisonFrom = current.data?.meta?.comparison_available_from
+  const cohortOnPage = usePageTellsCohortStart()
+  const cohortFrom = cohortOnPage ? undefined : current.data?.meta?.cohort_available_from
   const comparing = compare !== 'off' && !comparisonFrom
   // An earlier period can touch one more week or month. The rows after the last bucket keep their own dates.
   const comparisons = new Map(current.data?.comparison?.rows.slice(0, current.data.rows.length).map((row) => [timeValue(row), row[chartMetric]]))
@@ -356,7 +360,7 @@ export function MainChart({
     .replace('{peak}', pointSummary(peak))
     .replace('{low}', pointSummary(low))
   if (current.isError) {
-    return <ErrorState detail={current.error?.detail} onRetry={() => void current.refetch()} />
+    return <ErrorState detail={current.error?.detail} error={current.error} onRetry={() => void current.refetch()} />
   }
 
   return (
@@ -378,6 +382,7 @@ export function MainChart({
           ) : null}
           {hoursFrom ? <li>{dashboardView.hoursFrom(fmt.date(hoursFrom, timezone))}</li> : null}
           {compare !== 'off' && comparisonFrom ? <li>{dashboardView.comparisonFrom(fmt.date(comparisonFrom, timezone))}</li> : null}
+          {cohortFrom ? <li>{pagesReportMisc.cohorts.dataFrom(fmt.date(cohortFrom, 'UTC'))}</li> : null}
           {partialLast ? (
             <li className="flex items-center gap-1.5" data-testid="partial-note">
               <span aria-hidden="true" className="inline-block w-4 border-t-2 border-dashed border-chart-1" />

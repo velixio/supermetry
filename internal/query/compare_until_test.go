@@ -456,6 +456,56 @@ func TestComparisonUntilIsCachedForItsCut(t *testing.T) {
 	checkTotals(t, response.Totals, site.want("2026-10-06", "2026-10-06", now, everyone))
 }
 
+// Only the last day of the comparison is cut and needs raw rows. The days before it can have
+// only totals, which answer or refuse as in every other report.
+func TestComparisonUntilAfterDaysWithoutVisits(t *testing.T) {
+	now := time.Date(2026, 10, 7, 13, 0, 0, 0, time.UTC)
+	site := setupCutSite(t, "UTC", "2026-10-02", "2026-10-07", now)
+	ctx := context.Background()
+	if _, err := closer.NewRollupBackfill(site.engine.pool, CurrentRollupLayout(), nil).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	remove := func(removed string) {
+		t.Helper()
+		version, err := site.engine.WriteDetailTotals(ctx, 1, dateForTest(removed))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := closer.MarkDetailsRemoved(ctx, site.engine.pool, CurrentRollupLayout(), 1, dateForTest(removed), version, closer.Marker{By: "test"}); err != nil {
+			t.Fatal(err)
+		}
+		for table, column := range map[string]string{"events": "local_day", "sessions": "local_day", "sessions_closed": "day", "custom_closed": "day"} {
+			if _, err := site.engine.pool.Exec(ctx, `delete from `+table+` where `+column+`=$1`, removed); err != nil {
+				t.Fatal(err)
+			}
+		}
+		site.engine.InvalidateSite(1)
+	}
+	refused := func(got api.QueryResponse, from string) {
+		t.Helper()
+		if got.Comparison != nil || got.Meta.ComparisonAvailableFrom == nil || got.Meta.ComparisonAvailableFrom.Format(time.DateOnly) != from {
+			t.Errorf("comparison %+v, available from %v; want none, from %s", got.Comparison, got.Meta.ComparisonAvailableFrom, from)
+		}
+	}
+	everyone := func(cutVisit) bool { return true }
+	cut := time.Date(2026, 10, 4, 13, 0, 0, 0, time.UTC)
+	ask := func(filters ...api.Filter) api.QueryResponse {
+		return site.query(t, "2026-10-05", "2026-10-07", api.PreviousPeriod, filters...)
+	}
+	remove("2026-10-02")
+	got := ask()
+	if got.Comparison == nil {
+		t.Fatalf("no comparison: %+v", got.Meta)
+	}
+	checkTotals(t, got.Comparison.Totals, site.want("2026-10-02", "2026-10-04", cut, everyone))
+	refused(ask(api.Filter{Dimension: "page", Operator: api.Is, Values: []string{"/pricing"}}), "2026-10-03")
+	// The totals have no number for a goal that was added later.
+	site.engine.SetGoalLookup(classGoals{1: {{ID: 9, SiteID: 1, Kind: "event", Match: "exact", Value: "signup"}}})
+	refused(ask(api.Filter{Dimension: "goal_id", Operator: api.Is, Values: []string{"9"}}), "2026-10-03")
+	remove("2026-10-04")
+	refused(ask(), "2026-10-05")
+}
+
 func TestComparisonUntilWithoutRawRows(t *testing.T) {
 	compare, until := api.PreviousPeriod, api.CompareUntilNow
 	ask := func(t *testing.T, engine *Engine, from, to string) api.QueryResponse {

@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +28,8 @@ func ErrorKind(err error) string {
 		number  syscall.Errno
 		network net.Error
 		content *json.SyntaxError
+		listing *xml.SyntaxError
+		path    *fs.PathError
 	)
 	var old *OldStorageError
 	if errors.As(err, &old) {
@@ -35,7 +38,7 @@ func ErrorKind(err error) string {
 	if other := new(placeError); errors.As(err, &other) {
 		return other.Error()
 	}
-	for _, known := range []error{errNotBegun, errNoMarker, errUnstorable, errSourceCut, errNotReadBack, errObjectChanges, errNoConditions, ErrSamePlace} {
+	for _, known := range []error{errNotBegun, errNoMarker, errOldID, errUsedID, errUnstorable, errSourceCut, errNotReadBack, errObjectChanges, errNoConditions, ErrSamePlace, errLeftUnknown, errLeftKeys, errLeftBusy, errLeftOther, errLeftMarker, errLeftConfirm, errLeftHeld, errVanished, errUsedOther, errUsedLost} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}
@@ -61,6 +64,10 @@ func ErrorKind(err error) string {
 		return "the storage did not answer in time"
 	case errors.As(err, &number):
 		return number.Error() // such as "permission denied" or "connection refused"
+	case errors.As(err, &listing):
+		return "the answer of the storage is damaged"
+	case errors.As(err, &path) && path.Err != nil && path.Err.Error() == "path escapes from parent": // of os.Root, which has no name for it
+		return "a link leads out of the folder"
 	case errors.Is(err, fs.ErrPermission):
 		return "permission denied"
 	case errors.As(err, &network), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):

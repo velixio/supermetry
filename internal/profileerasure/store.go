@@ -147,14 +147,34 @@ func (s *Store) GetForSite(ctx context.Context, id int64, siteID int32) (Request
 	return request, notFound(err)
 }
 
+// closeAgainSQL puts the closed days of the visits of the requests $1 on the list of days to
+// close again. A visit can go on after midnight, and its day can come from an earlier time zone.
+const closeAgainSQL = `
+	insert into dirty_day(site_id,day,reason)
+	select distinct r.site_id, closed.day, 'profile_erasure'
+	from profile_erasure_requests r join day_close closed on closed.site_id=r.site_id
+	where r.id=any($1) and closed.status='done' and closed.detail_removed_at is null and exists (
+		select 1 from profile_erasure_sessions affected
+		where affected.request_id=r.id
+		  and closed.day between affected.local_day-1 and affected.local_day+1
+	)
+	order by 1,2
+	on conflict (site_id,day) do update set reason=excluded.reason
+	returning day`
+
 // Claim atomically marks pending work as running and returns claimable work.
 // A running request becomes claimable after ten minutes so a crashed worker
 // cannot strand it. Failed attempts use settle_after as their retry deadline.
+//
+// A request that fails for good, here or in MarkFailure, can have deleted some of its visits,
+// so their days are closed again in any case.
 func (s *Store) Claim(ctx context.Context, limit int) ([]Request, error) {
 	if limit <= 0 {
 		return []Request{}, nil
 	}
-	rows, err := s.pool.Query(ctx, `
+	requests := make([]Request, 0)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
 		with candidates as (
 			select id,(
 				(status='running' and updated_at <= now()-interval '10 minutes')
@@ -188,19 +208,37 @@ func (s *Store) Claim(ctx context.Context, limit int) ([]Request, error) {
 		from candidates c
 		where r.id=c.id
 		returning `+prefixed("r", requestColumns), limit, maxAttempts)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var failed []int64
+		for rows.Next() {
+			request, err := scanRequest(rows)
+			if err != nil {
+				return err
+			}
+			requests = append(requests, request)
+			if request.Status == StatusFailed {
+				failed = append(failed, request.ID)
+			}
+		}
+		if err := rows.Err(); err != nil || failed == nil {
+			return err
+		}
+		return closeAgain(ctx, tx, failed...)
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	requests := make([]Request, 0)
-	for rows.Next() {
-		request, err := scanRequest(rows)
-		if err != nil {
-			return nil, err
-		}
-		requests = append(requests, request)
+	return requests, nil
+}
+
+func closeAgain(ctx context.Context, tx pgx.Tx, requests ...int64) error {
+	if _, err := tx.Exec(ctx, closeAgainSQL, requests); err != nil {
+		return fmt.Errorf("mark the days of a failed profile erasure dirty: %w", err)
 	}
-	return requests, rows.Err()
+	return nil
 }
 
 // Heartbeat extends the lease for a claimed request after a committed batch.
@@ -258,7 +296,9 @@ func (s *Store) MarkFailure(ctx context.Context, id int64, cause error) error {
 	if cause != nil {
 		message = cause.Error()
 	}
-	tag, err := s.pool.Exec(ctx, `
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var status Status
+		err := tx.QueryRow(ctx, `
 		update profile_erasure_requests
 		set attempts=attempts+1,
 		    status=case when attempts+1 >= $3 then 'failed' else 'pending' end,
@@ -266,8 +306,16 @@ func (s *Store) MarkFailure(ctx context.Context, id int64, cause error) error {
 		    settle_after=case when attempts+1 >= $3 then null else
 		      now() + least(600::double precision,5*power(2,attempts)) * interval '1 second' end,
 		    updated_at=now()
-		where id=$1 and status in ('pending','running','settling')`, id, message, maxAttempts)
-	return changed(tag.RowsAffected(), err)
+		where id=$1 and status in ('pending','running','settling')
+		returning status`, id, message, maxAttempts).Scan(&status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return changed(0, nil)
+		}
+		if err != nil || status != StatusFailed {
+			return err
+		}
+		return closeAgain(ctx, tx, id)
+	})
 }
 
 // MarkWaiting records an attempt that ended at the storage of the recordings. The request

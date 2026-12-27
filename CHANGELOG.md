@@ -4,17 +4,51 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
-## Unreleased
+## v0.3.0 (2026-12-27)
 
 ### Added
 
+- Projects can keep only their totals after the retention period: visitor IDs, single visits, events and recordings of older days are then deleted for good. New projects do so. Existing projects keep their details until an owner or admin changes `detail_retention`, and this deletion waits at least 7 days after that. Raw events and recordings still expire by their own limits, as before. See [What is kept after the retention period](docs/guide/retention.md).
+- On days that have only totals, names that few visitors used, names that look like an email address or contain a long number, pages that look like an email address, pages with a long number that few visitors opened, and single orders are counted under `Other`. This includes the reports by source, medium, campaign and page. See [Names that are not kept](docs/guide/retention.md#names-that-are-not-kept).
+- `supermetry detail-removal` shows what is deleted and why it waits, counts it without changing anything, pauses it, and takes marks back.
+- Project settings have the choice between totals only and all visit details after the retention period. They say what is lost before you confirm, how far the deletion is, and plainly why nothing is deleted when it waits. The dashboard reads that from the new route `GET /api/private/sites/{site}/detail-removal`.
+- Lists of names say when names are counted under `Other` on days without details, in the dashboard, the full report, the revenue page, and saved and shared dashboards. Saved and shared dashboards also say once from which day on a cohort is complete.
+- A report about goals that has no numbers for a range because a goal was added, changed or deleted later says so, in all languages. The API has the new error codes `goal_changed` and `goals_changed`.
+- Saving the storage for recordings writes an entry to the audit log of the instance: the kind and the place before and after, and whether the keys changed. It never has a key.
+- The page **Replay storage** lists the storages for recordings that the server used before, and says for each whether deletions reach it. The owner of the first organization can confirm a storage, enter new keys, add one, or take one off the list. **Data health** says when deletions do not reach a storage, and the settings menu leads to the page while a storage is on the list.
+- A storage in which no file was found, or that could not be counted, says why it does not leave the list by itself, and what to do: a part of it cannot be listed, it has files of something else, or the count failed or took too long.
+- When files of Supermetry are missing in a storage used before, although Supermetry has not deleted them, the page says so and which folders are concerned. Deletions that find nothing there wait until the files are back, or until the owner says that they are really gone.
 - The setup help shows how to find the first-account link on Windows, macOS and Linux.
 - The install page says that localhost and automated browsers are not counted, and how to test locally.
 - The new-project form shows the data retention and the revenue currency without opening the advanced options.
 - App Monitoring settings show which Sentry items and attachments were left out although the request succeeded, why, and what to do about it.
+- `Sentry.showReportDialog()` opens a crash report form in 17 languages. Reports appear in User feedback.
+- After you upload a missing ProGuard or R8 mapping, **Resolve stack trace** shows the readable trace of an Android event that is already stored. Issues and counts stay the same.
+- ProGuard mappings can be uploaded with sentry-cli 2.x, which older Android Gradle plugins use.
+
+### Changed
+
+- A report that needs visit details which are no longer kept says from which day it has them, without the look of an error and without a button to try again. A shared dashboard with such a range no longer says "Link unavailable".
+- Shared dashboards: a section that could not be loaded can be tried again.
+- After an update, a server with days that have only totals does not go back to a version that cannot read them.
+- Behind a connection pooler such as PgBouncer no visit details are deleted, because the server cannot see whether an older version uses the database.
+- The guides are corrected: all settings of the server, what to back up, how to test on localhost, and which outside services the server contacts.
 
 ### Fixed
 
+- Reports no longer count imported and tracked events twice when the project and database time zones are far apart.
+- After a data purge or the deletion of a person, a visitor with another visit on the same day could be missing from the totals of that day. This needed late events of the deleted visit, and a day whose raw events had partly expired.
+- The feedback guide now gives the message limit in bytes (5,000).
+- Short-link guidance explains why multiple servers can exceed a click limit.
+- Search Console now honours backfill requests made during a sync.
+- Profiles: the list and the page of a profile say from which day on their numbers are complete, when older raw data has expired. The API has the new field `data_available_from`.
+- A report that needs the details of single visits says in plain words from which day they are available. Before, the text spoke of raw data. The dashboard has it in all languages.
+- A report with a cohort as filter says from which day on the activity that decides about the cohort is complete, when some of it has expired. The API has the new field `cohort_available_from`, and a CSV file the header `X-Supermetry-Cohort-Available-From`.
+- App performance: when the range starts before the visits that the linked website still has, the card of the web vitals says from which day they are available. The API has the new field `vitals_link.data_available_from`.
+- Confirmation dialogs in which a name has to be typed: a long name stays inside the dialog in a narrow window.
+- The daily tables of expired data are dropped again after a server was stopped while it dropped one. Before, PostgreSQL then refused to detach the others ("already pending detach"), and expired data stayed until somebody finished it by hand. A table that was detached by hand stays, and the log names it.
+- Reports that show visitors and revenue together now warn when either count includes names grouped under Other.
+- Visits with only custom events still count in daily totals and no longer appear under a blank entry or exit page.
 - On Windows, the installer shows a PowerShell command for the setup link instead of a Unix command.
 - Visits and custom events no longer go missing after an unexpected server shutdown.
 - Web Vitals no longer change bounce rates and event counts after a restart when the daily limit of event names was reached.

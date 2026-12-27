@@ -5,19 +5,24 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"supermetry/internal/api"
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/profileerasure"
 	"supermetry/internal/rawclass"
 	coresites "supermetry/internal/sites"
+	"supermetry/internal/visitdays"
 )
 
 type profileCursor struct {
@@ -77,6 +82,7 @@ func (h *handler) listProfiles(w http.ResponseWriter, r *http.Request) {
 		       exists(select 1 from replay_sessions rr where rr.site_id=p.site_id and rr.profile_id=p.id)
 		from profiles p
 		left join events e on e.site_id=p.site_id and e.retention_class=any($7) and e.profile_id=p.id
+         and `+visitdays.VisibleSQL("$1", visitdays.EventDaySQL("e"))+`
 		`+profileListWhereSQL(true)+`
 		group by p.id
 		order by p.last_seen_at desc,p.id desc
@@ -103,10 +109,16 @@ func (h *handler) listProfiles(w http.ResponseWriter, r *http.Request) {
 		next = &value
 		items = items[:limit]
 	}
-	writeJSON(w, http.StatusOK, api.ProfileList{
+	response := api.ProfileList{
 		ProfilesEnabled: site.ProfilesEnabled, Data: items, NextCursor: next,
 		Total: total, TotalCapped: totalCapped,
-	})
+	}
+	seen := make([]time.Time, len(items))
+	for i, item := range items {
+		seen[i] = item.FirstSeenAt
+	}
+	response.DataAvailableFrom = h.dataAvailableFrom(r.Context(), site, seen...)
+	writeJSON(w, http.StatusOK, response)
 }
 
 func profileListWhereSQL(includeCursor bool) string {
@@ -169,7 +181,8 @@ func (h *handler) getProfile(w http.ResponseWriter, r *http.Request) {
 		       count(distinct e.session_id)::int8,count(e.profile_id)::int8,
 		       exists(select 1 from replay_sessions rr where rr.site_id=p.site_id and rr.profile_id=p.id)
 		from profiles p left join events e on e.site_id=p.site_id and e.retention_class=any($2) and e.profile_id=p.id
-		where p.id=$1 group by p.id`, profile.Id, classes)); err != nil {
+         and `+visitdays.VisibleSQL("$3", visitdays.EventDaySQL("e"))+`
+		where p.id=$1 group by p.id`, profile.Id, classes, site.ID)); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(r.Context(), `select count(*) from (
@@ -229,11 +242,38 @@ func (h *handler) getProfile(w http.ResponseWriter, r *http.Request) {
 		Events: profile.Events, HasReplay: profile.HasReplay, Timeline: timeline, NextCursor: next,
 		Total: total, TotalCapped: totalCapped,
 	}
+	detail.DataAvailableFrom = h.dataAvailableFrom(r.Context(), site, profile.FirstSeenAt)
 	writeJSON(w, http.StatusOK, detail)
 }
 
+// dataAvailableFrom is the first day from which on the counts of profiles are complete, or nil
+// when they all are: nothing is missing of a person who came for the first time after that.
+// Asked after the counts, it covers what was removed meanwhile. The page can do without the
+// day, so a failure is only logged.
+func (h *handler) dataAvailableFrom(ctx context.Context, site coresites.Site, firstSeen ...time.Time) *openapi_types.Date {
+	if len(firstSeen) == 0 {
+		return nil
+	}
+	available, err := h.deps.WebReads.AvailableFrom(ctx, site)
+	if err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "look for the first day with all visits", "site_id", site.ID, "error", err)
+	}
+	if err != nil || available.IsZero() {
+		return nil
+	}
+	location := site.TZ
+	if location == nil {
+		location = time.UTC
+	}
+	begin := localday.Start(available, location)
+	if !slices.ContainsFunc(firstSeen, begin.After) {
+		return nil
+	}
+	return &openapi_types.Date{Time: available}
+}
+
 func profileTimelineWhereSQL() string {
-	return `where e.site_id=$1 and e.retention_class=any($3) and e.profile_id=$2`
+	return `where e.site_id=$1 and e.retention_class=any($3) and e.profile_id=$2 and ` + visitdays.VisibleSQL("$1", visitdays.EventDaySQL("e"))
 }
 
 func (h *handler) deleteProfile(w http.ResponseWriter, r *http.Request) {

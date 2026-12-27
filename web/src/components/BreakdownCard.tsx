@@ -18,6 +18,7 @@ import { barWidth, OpenLinkAction, primaryHost, RowLabel, rowLink, SourceIcon, T
 import { EmptyState } from './EmptyState'
 import { ErrorState } from './ErrorState'
 import { Flag } from './Flag'
+import { NamesGrouped } from './NamesGrouped'
 import { ui } from '@/messages/ui'
 
 const FullReportDialog = lazy(() => import('./FullReportDialog').then((module) => ({ default: module.FullReportDialog })))
@@ -65,6 +66,8 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, revenue
   const metrics = activeTab ? (activeTab.metrics ?? [activeTab.metric]) : query.metrics
   const cardQuery: StatsQuery = {
     ...query,
+    // The list does not show a comparison, and what the answer says about names must be about its own days.
+    compare: undefined,
     metrics: metrics.includes('exit_rate') && !metrics.includes('pageviews') ? [...metrics, 'pageviews'] : metrics,
     dimensions: activeTab
       ? activeTab.dimension === 'region' || activeTab.dimension === 'city'
@@ -138,7 +141,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, revenue
       <div id={panelId} role="tabpanel">
       {description ? <p className="px-4 py-2 text-xs text-muted-foreground">{description}</p> : null}
       {result.isError ? (
-        <ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} />
+        <ErrorState detail={result.error?.detail} error={result.error} onRetry={() => void result.refetch()} />
       ) : result.isPending || result.isLoading ? (
         <div className="flex min-h-36 flex-col gap-3 p-4" role="status" aria-label={ui.breakdown.loading(title)}>
           <Skeleton className="h-7 w-full" />
@@ -278,6 +281,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, revenue
           })}
         </ol>
       )}
+      <NamesGrouped className="px-4 pb-3" report={result.data} />
       </div>
       {fullReportOpen && activeTab ? (
         <Suspense fallback={null}>

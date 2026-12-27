@@ -51,6 +51,13 @@ The owner can restore it, and an instance admin can too: `POST /api/private/admi
 
 `PATCH /api/private/admin/sites/{site_id}` with `{"retention_days": 30}` sets how long raw data is kept. Allowed values are `0`, `7`, `30`, `90` and `365`.
 
+A site with `detail_retention` `totals` deletes the visit details of the days after this period for good, and `GET /api/private/admin/sites` says which sites do. For a shorter period on such a site:
+
+- The request needs `"confirm_detail_removal": true`, and `seen_retention_days` and `seen_detail_retention` with the values that the site had when the person decided. Otherwise, or if the site has other values by then, nothing is stored and the answer is `409` with the code `detail_removal_confirmation_required`.
+- With a browser session, the admin must have confirmed their identity within the last 10 minutes, otherwise `403` with the code `reauth_required`. The admin key needs no confirmation of an identity.
+- No details are deleted for the next 7 days.
+- Besides `instance.site.retention_changed`, the audit log of the organization gets `site.detail_retention_changed`.
+
 ## Project activity and replay visibility
 
 On the Projects page and in organization details, **Last event** for an App Monitoring

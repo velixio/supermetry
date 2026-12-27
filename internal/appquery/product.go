@@ -7,6 +7,7 @@ import (
 
 	"supermetry/internal/approllup"
 	"supermetry/internal/dict"
+	"supermetry/internal/visitdays"
 )
 
 // The product reads answer unique-install questions (DAU/WAU/MAU, adoption
@@ -343,19 +344,19 @@ func (q *Querier) engagement(ctx context.Context, scope Scope, f Filter, classes
 	defer done()
 	var out Engagement
 	var perUser, mean, median, screens *float64
-	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
-		return Engagement{}, err
-	}
 	err = q.db.QueryRow(ctx, `
 select count(*), count(*)::float8 / nullif(count(distinct s.visitor_id), 0),
        avg(extract(epoch from s.last - s.start)),
        percentile_cont(0.5) within group (order by extract(epoch from s.last - s.start)),
        sum(s.pageviews)::float8 / nullif(count(*), 0)
 from sessions s left join dict h on h.kind = $4 and h.id = s.hostname_id
-where s.site_id = $1 and s.retention_class = any($6) and s.start >= $2 and s.start < $3 and ($5 = '' or h.value = $5)`,
+where s.site_id = $1 and s.retention_class = any($6) and `+visitdays.VisibleSQL("$1", "s.local_day")+` and s.start >= $2 and s.start < $3 and ($5 = '' or h.value = $5)`,
 		w.scope.SiteID, w.start, w.end, int16(dict.Hostname), f.Platform, classes).Scan(&out.Sessions, &perUser, &mean, &median, &screens)
 	if err != nil {
 		return Engagement{}, fmt.Errorf("read engagement: %w", err)
+	}
+	if out.DataAvailableFrom, err = q.visitsAvailableFrom(ctx, w); err != nil {
+		return Engagement{}, err
 	}
 	out.SessionsPerUser, out.MeanSessionSeconds, out.MedianSessionSeconds, out.ScreensPerSession = perUser, mean, median, screens
 	return out, nil

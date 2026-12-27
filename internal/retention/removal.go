@@ -87,6 +87,12 @@ func (r relation) mark(p db.Partition) string {
 
 var warnedDetached sync.Map
 
+func warnDetached(ctx context.Context, r relation, name string) {
+	if _, seen := warnedDetached.LoadOrStore(r, true); !seen {
+		slog.WarnContext(ctx, "keeping detached table without a valid retention mark", "schema", r.schema, "table", name)
+	}
+}
+
 func detachedPartitions(ctx context.Context, pool *pgxpool.Pool) (map[string][]db.Partition, error) {
 	rows, err := pool.Query(ctx, `
 		select n.nspname, n.oid, parent.oid, c.oid, c.relname, coalesce(obj_description(c.oid,'pg_class'),'')
@@ -112,9 +118,7 @@ func detachedPartitions(ctx context.Context, pool *pgxpool.Pool) (map[string][]d
 			continue
 		}
 		if comment != r.mark(p) {
-			if _, seen := warnedDetached.LoadOrStore(r, true); !seen {
-				slog.WarnContext(ctx, "keeping detached table without a valid retention mark", "schema", r.schema, "table", name)
-			}
+			warnDetached(ctx, r, name)
 			continue
 		}
 		out[table] = append(out[table], p)
@@ -125,9 +129,6 @@ func detachedPartitions(ctx context.Context, pool *pgxpool.Pool) (map[string][]d
 // DETACH CONCURRENTLY must run outside a transaction. Hold the same session
 // lock across marking, detaching and dropping, including on a second server.
 func removePartitions(ctx context.Context, pool *pgxpool.Pool, expired []db.Partition, pending map[string][]db.Partition) (dropped []string, err error) {
-	if len(expired) == 0 {
-		return nil, nil
-	}
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -150,13 +151,26 @@ func removePartitions(ctx context.Context, pool *pgxpool.Pool, expired []db.Part
 			err = errors.Join(err, fmt.Errorf("release partition retention lock: %v", e), conn.Conn().Close(cleanup))
 		}
 	}()
+	first, err := unfinished(ctx, conn, schema, expired)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(expired, func(a, b db.Partition) int {
+		if first[a.Name] == first[b.Name] {
+			return 0
+		}
+		if first[a.Name] {
+			return -1
+		}
+		return 1
+	})
 	for _, p := range expired {
 		table, column, want, ok := removalRange(p.Name)
-		if !ok || p.Class != want.Class || !p.From.Equal(want.From) || !p.To.Equal(want.To) {
+		if !ok || !matchesPartition(p, want) {
 			continue
 		}
 		retry := slices.ContainsFunc(pending[table], func(old db.Partition) bool { return old.Name == p.Name })
-		gone, e := removePartition(ctx, conn, schema, p, table, column, retry)
+		gone, e := removePartition(ctx, conn, schema, want, table, column, retry)
 		if e != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(e, &pgErr) && pgErr.Code == "42P01" {
@@ -169,6 +183,15 @@ func removePartitions(ctx context.Context, pool *pgxpool.Pool, expired []db.Part
 		}
 	}
 	return dropped, nil
+}
+
+func matchesPartition(p, want db.Partition) bool {
+	parent := partitionParent(p.Name)
+	if p.Class != want.Class || p.Parent != "" && p.Parent != parent {
+		return false
+	}
+	// Replay bounds are checked in the database time zone before detaching.
+	return parent == "replay_sessions" || p.From.Equal(want.From) && p.To.Equal(want.To)
 }
 
 func removePartition(ctx context.Context, conn *pgxpool.Conn, schema string, p db.Partition, table, column string, retry bool) (bool, error) {
@@ -204,10 +227,10 @@ func removePartition(ctx context.Context, conn *pgxpool.Conn, schema string, p d
 		if comment != r.mark(p) {
 			return nil
 		}
-		// DETACH CONCURRENTLY leaves a check constraint. On a later run
-		// someone may have removed it and written data outside the range.
-		if retry || parent == "replay_sessions" {
-			if _, err := tx.Exec(ctx, "set local row_security = off"); err != nil {
+		// Even on the first attempt the constraint can disappear before the lock.
+		// Let PostgreSQL exclude the table when valid checks prove the bounds.
+		if retry || p.Class != db.RetForever || parent == "replay_sessions" {
+			if _, err := tx.Exec(ctx, "set local row_security = off; set local constraint_exclusion = on; set local plan_cache_mode = force_custom_plan"); err != nil {
 				return err
 			}
 			query := "select not exists(select from " + childSQL
@@ -216,10 +239,20 @@ func removePartition(ctx context.Context, conn *pgxpool.Conn, schema string, p d
 				key := pgx.Identifier{column}.Sanitize()
 				query += fmt.Sprintf(" where %[1]s is null or %[1]s < $1 or %[1]s >= $2", key)
 				args = []any{p.From, p.To}
+				if p.Class != db.RetForever {
+					query += " or retention_class is null or retention_class <> $3"
+					args = append(args, int16(p.Class))
+				}
 			}
 			var safe bool
-			if err := tx.QueryRow(ctx, query+")", args...).Scan(&safe); err != nil || !safe {
+			if err := tx.QueryRow(ctx, query+")", args...).Scan(&safe); err != nil {
 				return err
+			}
+			if !safe && parent == "replay_sessions" {
+				return attachRecordings(ctx, tx, parentSQL, childSQL, p)
+			}
+			if !safe {
+				return nil
 			}
 		}
 		if _, err := tx.Exec(ctx, "DROP TABLE "+childSQL); err != nil {
@@ -240,7 +273,7 @@ func detachExpired(ctx context.Context, conn *pgxpool.Conn, table, parentSQL, ch
 	if _, err := tx.Exec(ctx, "LOCK TABLE ONLY "+childSQL+" IN SHARE UPDATE EXCLUSIVE MODE"); err != nil {
 		return false, err
 	}
-	if _, err := tx.Exec(ctx, `set local datestyle='ISO, YMD'; set local time zone 'UTC'; set local row_security = off`); err != nil {
+	if _, err := tx.Exec(ctx, `set local datestyle='ISO, YMD'; set local row_security = off`); err != nil {
 		return false, err
 	}
 	var r relation
@@ -259,17 +292,25 @@ func detachExpired(ctx context.Context, conn *pgxpool.Conn, table, parentSQL, ch
 		return false, err
 	}
 	from, to, err := db.ParseRangeBound(bound)
-	if err != nil || !from.Equal(p.From) || !to.Equal(p.To) {
+	if err != nil {
 		return false, err
 	}
-	if partitionParent(p.Name) == "replay_sessions" {
-		var empty bool
-		if err := tx.QueryRow(ctx, "select not exists(select from "+childSQL+")").Scan(&empty); err != nil || !empty {
-			return false, err
-		}
-	}
 	mark := r.mark(p)
-	if comment != mark && (comment != "" || pending) {
+	if comment != mark && (pending || comment != "") {
+		return false, nil
+	}
+	if partitionParent(p.Name) == "replay_sessions" {
+		if !pending {
+			var valid bool
+			if err := tx.QueryRow(ctx, "select $1::timestamptz=$3::date::timestamptz and $2::timestamptz=$4::date::timestamptz", from, to, p.From, p.To).Scan(&valid); err != nil || !valid {
+				return false, err
+			}
+			var empty bool
+			if err := tx.QueryRow(ctx, "select not exists(select from "+childSQL+")").Scan(&empty); err != nil || !empty {
+				return false, err
+			}
+		}
+	} else if !from.Equal(p.From) || !to.Equal(p.To) {
 		return false, nil
 	}
 	switch table {

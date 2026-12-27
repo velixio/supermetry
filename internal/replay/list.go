@@ -8,6 +8,7 @@ import (
 
 	"supermetry/internal/dict"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/visitdays"
 )
 
 // ListFilter is the validated, user-scoped replay-list query.
@@ -71,7 +72,7 @@ left join lateral (
     where s.site_id=r.site_id and s.session_id=r.session_id
       and s.day between r.day-1 and r.day+1
       and s.started_at>=r.started_at-interval '1 day' and s.started_at<r.started_at+interval '1 day'
-      and exists (select 1 from day_close dc where dc.site_id=s.site_id and dc.day=s.day and dc.status='done')
+      and exists (select 1 from day_close dc where dc.site_id=s.site_id and dc.day=s.day and dc.status='done' and dc.detail_removed_at is null)
     union all
     select s.country,s.city_id,s.device,s.browser_id,s.os_id,s.entry_path,s.exit_path,
            s.events::bigint as custom_events,s.pageviews::bigint+s.events::bigint as actions,1 as priority
@@ -141,7 +142,7 @@ func List(ctx context.Context, db querylimit.DB, filter ListFilter) (ListResult,
 func replayListWhere(filter ListFilter, cursor bool) (string, []any) {
 	args := []any{filter.SiteID, filter.From, filter.To, filter.Classes, filter.UserID}
 	where := ` where r.site_id=$1 and r.day between $2::date and $3::date
-  and r.started_at>=$2::date-interval '1 day' and r.started_at<$3::date+interval '2 days'`
+  and r.started_at>=($2::date-1)::timestamp at time zone 'UTC' and r.started_at<($3::date+2)::timestamp at time zone 'UTC'`
 	add := func(value any) string {
 		args = append(args, value)
 		return fmt.Sprintf("$%d", len(args))
@@ -179,6 +180,7 @@ func replayListWhere(filter ListFilter, cursor bool) (string, []any) {
       select 1 from events event
       join dict event_name on event_name.kind=` + fmt.Sprint(dict.EventName) + ` and event_name.id=event.name_id
       where event.site_id=r.site_id and event.retention_class=any($4) and event.session_id=r.session_id and event.kind=1
+        and ` + visitdays.VisibleSQL("$1", visitdays.EventDaySQL("event")) + `
         and event.ts>=r.started_at-interval '1 day' and event.ts<r.started_at+interval '1 day'
         and lower(event_name.value) like ` + pattern + ` escape '\'
     )
@@ -186,6 +188,7 @@ func replayListWhere(filter ListFilter, cursor bool) (string, []any) {
       select 1 from custom_closed event
       join dict event_name on event_name.kind=` + fmt.Sprint(dict.EventName) + ` and event_name.id=event.name_id
       where event.site_id=r.site_id and event.session_id=r.session_id and event.day between r.day-1 and r.day+1
+        and ` + visitdays.VisibleSQL("$1", "event.day") + `
         and lower(event_name.value) like ` + pattern + ` escape '\'
     )
   )`

@@ -53,6 +53,21 @@ describe('GoalsPage', () => {
 
   afterEach(() => cleanup())
 
+  it('says once why the goals have no numbers for the range, and why one has no revenue', async () => {
+    const goal = (id: number, name: string) => ({ id, site_id: 7, kind: 'event', match: 'exact', value: 'order', name, currency: 'USD' })
+    get.mockReset().mockResolvedValue({ data: [goal(1, 'Order'), goal(2, 'Renewal')], response: { status: 200 } })
+    const refused = (detail: string) => ({ data: undefined, error: { detail, code: detail.startsWith('This') ? 'goal_changed' : 'goals_changed', available_from: '2026-10-03' }, isPending: false, isFetching: false, isError: true, refetch: vi.fn() })
+    useStats.mockImplementation((query: { filters: { values: string[] }[] }) => refused(query.filters[0]?.values[0] === '2' ? 'This goal was changed.' : 'A goal was changed.'))
+    render(<QueryClientProvider client={new QueryClient()}><GoalsPage siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-07' }} /></QueryClientProvider>)
+    expect(await screen.findByText('Renewal')).toBeVisible()
+    expect(screen.getAllByText('A goal was changed.')).toHaveLength(1)
+    // The reason is above. The cell of the goal only says that it is this goal.
+    expect(screen.queryByText('This goal was changed.')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Added or changed later')).toHaveLength(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /again|retry/i })).not.toBeInTheDocument()
+  })
+
   it('shows a created goal after invalidating and refetching the goals list', async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

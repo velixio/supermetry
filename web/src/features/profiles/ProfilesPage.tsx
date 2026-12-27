@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 
 import { useProfiles } from './api'
 import { fmt } from '@/lib/format'
+import { dataErrors } from '@/messages/dataErrors'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 
 type Paged<T> = T & Partial<{ total: number; total_capped: boolean }>
@@ -61,7 +62,7 @@ function ProfilesPageContent({
     <PageContainer>
       <PageHeader title={t.title} description={t.description} />
       {profiles.isError ? (
-        <ErrorState level="page" detail={profiles.error?.message} onRetry={() => void profiles.refetch?.()} />
+        <ErrorState level="page" detail={profiles.error?.message} error={profiles.error} onRetry={() => void profiles.refetch?.()} />
       ) : profiles.isPending ? (
         <div aria-label={t.loading} className="flex flex-col gap-3">
           <Skeleton className="h-9 w-full" />
@@ -101,6 +102,7 @@ function ProfilesPageContent({
             </Empty>
           ) : (
             <>
+            {profiles.data.data_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{dataErrors.common.rawRange(fmt.date(profiles.data.data_available_from, 'UTC'))}</p> : null}
             <TimesIn timeZone={timeZone} />
             <div className="rounded-lg bg-card">
               <Table aria-label={t.tableLabel}>

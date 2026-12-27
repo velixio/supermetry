@@ -12,6 +12,7 @@ import (
 
 	"supermetry/internal/api"
 	panelimports "supermetry/internal/imports"
+	"supermetry/internal/visitdays"
 )
 
 func (e *Engine) queryImported(ctx context.Context, req Normalized, _ *time.Time, importsAvailable bool) ([]resultRow, bool, error) {
@@ -95,7 +96,11 @@ func (e *Engine) queryImported(ctx context.Context, req Normalized, _ *time.Time
 		"0::int8", "0::int8", "0::int8", "0::int8", "0::int8", events,
 		converted, "0::int8", "0::int8",
 	}
-	querySQL := panelimports.ChosenDaysSQL(siteArg, fromArg, toArg, builder.inClasses("s"), builder.inClasses("e")) + aggregateSQL(dimensions, sums, from, where)
+	asRemoved := ""
+	if !e.asRemoved.IsZero() { // see CompareReports
+		asRemoved = " union all select " + builder.arg(dateParam(e.asRemoved)) + "::date, " + builder.arg(e.asRemovedOwn) + "::boolean"
+	}
+	querySQL := panelimports.ChosenDaysSQL(siteArg, fromArg, toArg, builder.classFilter("s"), builder.classFilter("e"), asRemoved) + aggregateSQL(dimensions, sums, from, where)
 	if goalDimension {
 		totalSums := make([]string, len(sums))
 		for i := range totalSums {
@@ -192,9 +197,9 @@ select min(day)::date
 from (
   select min(day) as day from rollup_day where site_id=$1
   union all
-  select min(local_day) as day from sessions where site_id=$1 and retention_class=any($2)
+  select min(local_day) as day from sessions where site_id=$1 and retention_class=any($2) and `+visitdays.VisibleSQL("$1", "local_day")+`
   union all
-  select min(local_day) as day from events where site_id=$1 and retention_class=any($2) and local_day is not null
+  select min(local_day) as day from events where site_id=$1 and retention_class=any($2) and `+visitdays.VisibleSQL("$1", "local_day")+` and local_day is not null
 ) native`, siteID, classes).Scan(&day)
 	})
 	if err != nil {

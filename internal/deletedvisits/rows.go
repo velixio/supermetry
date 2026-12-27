@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/closer"
 )
 
 // Visit is one visit of a deletion.
@@ -127,8 +129,28 @@ func DeleteRows(ctx context.Context, tx pgx.Tx, siteID int32, visits []Visit) er
 			return fmt.Errorf("delete the stored rows of deleted visits: %w", err)
 		}
 	}
-	// A day without other raw events keeps its closed rows when it is closed again.
-	for _, table := range []string{"sessions_closed", "verified_page_sessions", "custom_closed"} {
+	// A day without other raw events keeps its closed rows when it is closed again, so the
+	// visitors of the deleted ones have to be counted by their other visits.
+	rows, err := tx.Query(ctx, `delete from sessions_closed t using unnest($2::bigint[], $3::date[]) as visit(id, day)
+		where t.site_id=$1 and t.session_id=visit.id and t.day between visit.day-1 and visit.day+1
+		returning t.day, t.visitor_id`, siteID, ids, ownDays)
+	if err != nil {
+		return fmt.Errorf("delete the closed rows of deleted visits: %w", err)
+	}
+	var closedDays []time.Time
+	var visitors []int64
+	var day time.Time
+	var visitor int64
+	if _, err := pgx.ForEachRow(rows, []any{&day, &visitor}, func() error {
+		closedDays, visitors = append(closedDays, day), append(visitors, visitor)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("delete the closed rows of deleted visits: %w", err)
+	}
+	if err := closer.RepairVisitors(ctx, tx, siteID, closedDays, visitors); err != nil {
+		return fmt.Errorf("count the visitors of deleted visits: %w", err)
+	}
+	for _, table := range []string{"verified_page_sessions", "custom_closed"} {
 		if _, err := tx.Exec(ctx, `delete from `+table+` t using unnest($2::bigint[], $3::date[]) as visit(id, day)
 			where t.site_id=$1 and t.session_id=visit.id and t.day between visit.day-1 and visit.day+1`, siteID, ids, ownDays); err != nil {
 			return fmt.Errorf("delete the closed rows of deleted visits: %w", err)
@@ -137,7 +159,7 @@ func DeleteRows(ctx context.Context, tx pgx.Tx, siteID int32, visits []Visit) er
 	if _, err := tx.Exec(ctx, `
 		insert into dirty_day(site_id, day, reason)
 		select closed.site_id, closed.day, 'late_event' from day_close closed
-		where closed.site_id=$1 and closed.status='done' and exists (
+		where closed.site_id=$1 and closed.status='done' and closed.detail_removed_at is null and exists (
 			select 1 from unnest($2::date[]) as visit(day) where closed.day between visit.day-1 and visit.day+1)
 		order by 1, 2
 		on conflict (site_id, day) do nothing`, siteID, days); err != nil {

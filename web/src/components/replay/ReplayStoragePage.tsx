@@ -8,6 +8,7 @@ import { useReauth } from '@/lib/useReauth'
 import { pagesSiteReplay } from '@/messages/pagesSiteReplay'
 
 import { useReplayStorage, useSaveReplayStorage, useStopOldReplayStorage } from './api'
+import { LeftStorages } from './LeftStorages'
 import { OldReplayStorage } from './OldReplayStorage'
 import { ReplayStorageForm } from './ReplayStorageForm'
 
@@ -22,7 +23,8 @@ export function ReplayStoragePage() {
   const save = useSaveReplayStorage(withReauth)
   const stop = useStopOldReplayStorage(withReauth)
   if (storage.isPending) return <Skeleton className="h-96 w-full" />
-  if (storage.isError) return storage.error instanceof ReplayApiError && storage.error.status === 404
+  // A later load that fails keeps the page, with the dialogs that are open.
+  if (!storage.data) return storage.error instanceof ReplayApiError && storage.error.status === 404
     ? null
     : <ErrorState level="page" detail={storage.error.message} onRetry={() => void storage.refetch()} />
   return (
@@ -45,6 +47,7 @@ export function ReplayStoragePage() {
           })}
         />
       ) : null}
+      <LeftStorages />
       {reauthDialog}
     </div>
   )

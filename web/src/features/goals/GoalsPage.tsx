@@ -45,12 +45,14 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
     (conversions.data?.rows ?? []).map((row) => [String(row.goal ?? ''), Number(row.conversions)]),
   )
   const visits = conversions.data?.totals?.visits
+  const refused = refusal(conversions)
 
   return (
     <PageContainer>
       <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} actions={toolbar} />
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
         <section aria-label={pagesReportGoals.page.title} className="relative overflow-x-auto rounded-lg bg-card focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>
+          {refused && goals.data?.length ? <p className="px-4 pt-3 text-sm text-muted-foreground" role="status">{refused}</p> : null}
           <table className="w-full text-sm">
             <thead className="text-start text-muted-foreground"><tr><th className="px-4 py-3 font-medium">{pagesReportGoals.page.columns.goal}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.conversions}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.rate}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.revenue}</th><th className="px-4 py-3 text-end font-medium">{pagesReportGoals.page.columns.averageRevenue}</th>{canEdit ? <th><span className="sr-only">{pagesReportGoals.page.columns.actions}</span></th> : null}</tr></thead>
             <tbody>
@@ -117,7 +119,7 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
       <MetricCell metric="conversions" queries={[conversionsQuery]} value={conversions} format={fmt.number} />
       <MetricCell metric="conversionRate" queries={[conversionsQuery]} value={rate} format={fmt.percent} />
       {goal.currency ? goal.kind === 'event'
-        ? <RevenueCells currency={goal.currency} dateRange={dateRange} goal={goal} siteId={siteId} timezone={timezone} />
+        ? <RevenueCells conversions={conversionsQuery} currency={goal.currency} dateRange={dateRange} goal={goal} siteId={siteId} timezone={timezone} />
         : <td colSpan={2} className="px-4 py-3 text-end text-muted-foreground">{pagesReportGoals.page.revenueUnavailable}</td>
         : <><td className="px-4 py-3 text-end text-muted-foreground">—</td><td className="px-4 py-3 text-end text-muted-foreground">—</td></>}
       {canEdit ? <td className="px-4 py-2 text-end whitespace-nowrap">
@@ -134,7 +136,7 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
   )
 }
 
-function RevenueCells({ goal, siteId, dateRange, currency, timezone }: { goal: Goal; siteId: number; dateRange: GoalsPageProps['dateRange']; currency: string; timezone: string }) {
+function RevenueCells({ conversions, goal, siteId, dateRange, currency, timezone }: { conversions: ReturnType<typeof useStats>; goal: Goal; siteId: number; dateRange: GoalsPageProps['dateRange']; currency: string; timezone: string }) {
   const revenue = useStats({
     siteId,
     dateRange,
@@ -146,6 +148,10 @@ function RevenueCells({ goal, siteId, dateRange, currency, timezone }: { goal: G
     timezone,
   })
   const formatter = new Intl.NumberFormat(activeLocale(), { style: 'currency', currency })
+  const refused = refusal(revenue)
+  if (refused && !revenue.isFetching) {
+    return <td colSpan={2} className="px-4 py-3 text-end text-xs text-muted-foreground">{!refusal(conversions) ? refused : revenue.error?.code === 'goal_changed' ? pagesReportGoals.page.goalChanged : '—'}</td>
+  }
   if (revenue.isPending || revenue.isFetching || revenue.isError || !Number.isFinite(revenue.data?.totals?.total_revenue) || !Number.isFinite(revenue.data?.totals?.average_revenue)) {
     return <MetricCell metric="revenue" queries={[revenue]} value={undefined} format={formatter.format} colSpan={2} />
   }
@@ -153,6 +159,11 @@ function RevenueCells({ goal, siteId, dateRange, currency, timezone }: { goal: G
     <MetricCell metric="revenue" queries={[revenue]} value={revenue.data?.totals?.total_revenue} format={formatter.format} />
     <MetricCell metric="averageRevenue" queries={[revenue]} value={revenue.data?.totals?.average_revenue} format={formatter.format} />
   </>
+}
+
+/** Why there is no number for this range. Asking again gives the same answer. */
+function refusal(query: ReturnType<typeof useStats>): string | undefined {
+  return query.error?.available_from ? query.error.detail : undefined
 }
 
 function MetricCell({ metric, queries, value, format, colSpan }: {
@@ -167,7 +178,7 @@ function MetricCell({ metric, queries, value, format, colSpan }: {
   const failed = queries.some((query) => query.isError)
   const missing = value === undefined || !Number.isFinite(value)
   return <td colSpan={colSpan} className="px-4 py-3 text-end tabular-nums">
-    {pending ? <span className="text-muted-foreground" role="status">{text.loading}</span>
+    {!pending && queries.some(refusal) ? <span className="text-muted-foreground">—</span> : pending ? <span className="text-muted-foreground" role="status">{text.loading}</span>
       : failed || missing ? <span className="text-muted-foreground">
         <span role={failed ? 'alert' : undefined}>{failed ? text.failed : text.unavailable}</span>
         <Button className="ms-2" size="sm" type="button" variant="outline" aria-label={text.retry} onClick={() => { for (const query of queries) void query.refetch() }}>{pagesReportGoals.page.retry}</Button>

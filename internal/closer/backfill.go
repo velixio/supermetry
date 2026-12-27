@@ -222,16 +222,22 @@ func (b *RollupBackfill) remaining(ctx context.Context) ([]siteDay, error) {
 func (b *RollupBackfill) recompute(ctx context.Context, item siteDay, plan rollupBackfillPlan) (RollupBackfillProgress, error) {
 	progress := RollupBackfillProgress{Running: true}
 	err := pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
-		siteIDs := []int32{item.siteID}
-		if plan.mode == rollupBackfillFull {
+		siteIDs, err := lockClosed(ctx, tx, item.day, []int32{item.siteID})
+		switch {
+		case err != nil:
+			return err
+		case len(siteIDs) == 0: // final or erased since remaining found it
+		case plan.mode == rollupBackfillFull:
 			if err := recomputeCustomProjection(ctx, tx, item.day, siteIDs); err != nil {
 				return err
 			}
 			if err := recomputeDayRollups(ctx, tx, item.day, siteIDs); err != nil {
 				return err
 			}
-		} else if err := recomputeDayDimensions(ctx, tx, item.day, siteIDs, plan.dimensions); err != nil {
-			return err
+		default:
+			if err := recomputeDayDimensions(ctx, tx, item.day, siteIDs, plan.dimensions); err != nil {
+				return err
+			}
 		}
 		if err := bumpCloseVersions(ctx, tx, item.day, siteIDs); err != nil {
 			return err
@@ -266,7 +272,8 @@ and not exists (
     and not exists (
       select 1 from sessions hot where hot.site_id=closed.site_id and hot.session_id=closed.session_id
     )
-)`, day, siteIDs)
+)
+and not exists (select 1 from detail_removal_day r where r.site_id=requested.site_id and `+besideDeletedVisitsSQL+`)`, day, siteIDs)
 	if err != nil {
 		return fmt.Errorf("find complete raw custom projections: %w", err)
 	}
@@ -278,6 +285,24 @@ and not exists (
 		return nil
 	}
 	windowStart, windowEnd := dayWindow(day)
+	// A visit can still be there while some of its events are gone.
+	if err := withoutNestedLoops(ctx, tx, func() error {
+		for _, siteID := range slices.Clone(complete) {
+			var lost bool
+			if err := tx.QueryRow(ctx, `select `+lostStepSQL, day, windowStart, windowEnd, siteID, false).Scan(&lost); err != nil {
+				return err
+			}
+			if lost {
+				complete = slices.DeleteFunc(complete, func(id int32) bool { return id == siteID })
+			}
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("compare closed sequences with raw events: %w", err)
+	}
+	if len(complete) == 0 {
+		return nil
+	}
 	if _, err := tx.Exec(ctx, `
 with candidate_sessions as (
   select distinct on (closed.site_id,closed.session_id) hot.*
@@ -287,6 +312,16 @@ with candidate_sessions as (
     and hot.site_id=any($4)
 ), `+sessionSequencesSQL+`
 update sessions_closed closed set
+  flags=closed.flags | case when closed.seq_at is not null and (
+    -- The new steps have no Web Vitals. An event that came late can fit the count in their place.
+    select count(*) filter (where n.code<0)<=closed.custom and count(*) filter (where n.code<0)>(
+        select count(*) from unnest(closed.seq) o(code) where o.code<0 and o.code not in `+webVitalsStepSQL+`)
+      -- An older version has rebuilt the steps before. Then only the time tells.
+      or count(*) filter (where n.code<0)=closed.custom and closed.custom<(select count(*) from unnest(closed.seq) o(code) where o.code<0)
+        and exists (select 1 from unnest(closed.seq) o(code) where o.code in `+webVitalsStepSQL+`)
+        and round(extract(epoch from (max(n.at) filter (where n.code<0)-closed.started_at))*1000)>closed.duration_ms
+    from unnest(source.seq, source.seq_at) n(code, at)
+  ) then `+lateCustomFlag+` else 0 end,
   seq=source.seq,
   seq_engage=source.seq_engage,
   seq_scroll=source.seq_scroll,
@@ -311,6 +346,23 @@ func recomputeDayDimensions(ctx context.Context, tx pgx.Tx, day time.Time, siteI
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, rollupRefreshLockID); err != nil {
 		return err
 	}
+	if err := rebuildDayDimensions(ctx, tx, day, siteIDs, dimensions); err != nil {
+		return err
+	}
+	if err := forgetSharedNames(ctx, tx, day, siteIDs, dimensions); err != nil {
+		return err
+	}
+	if err := refreshDayBlocks(ctx, tx, siteIDs, day); err != nil {
+		return fmt.Errorf("refresh day blocks: %w", err)
+	}
+	if err := refreshMonth(ctx, tx, siteIDs, day); err != nil {
+		return fmt.Errorf("refresh month: %w", err)
+	}
+	return nil
+}
+
+// rebuildDayDimensions does so without the blocks and the month.
+func rebuildDayDimensions(ctx context.Context, tx pgx.Tx, day time.Time, siteIDs []int32, dimensions []int16) error {
 	if _, err := tx.Exec(ctx, `delete from rollup_day_dim where site_id=any($1) and day=$2 and dim=any($3::int2[])`, siteIDs, day, dimensions); err != nil {
 		return err
 	}
@@ -323,12 +375,6 @@ func recomputeDayDimensions(ctx context.Context, tx pgx.Tx, day time.Time, siteI
 		if _, err := tx.Exec(ctx, rollupSelectedSessionDimensionsSQL, day, siteIDs, sessionDimensions); err != nil {
 			return fmt.Errorf("build selected session rollups: %w", err)
 		}
-	}
-	if err := refreshDayBlocks(ctx, tx, siteIDs, day); err != nil {
-		return fmt.Errorf("refresh day blocks: %w", err)
-	}
-	if err := refreshMonth(ctx, tx, siteIDs, day); err != nil {
-		return fmt.Errorf("refresh month: %w", err)
 	}
 	return nil
 }

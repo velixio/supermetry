@@ -34,6 +34,9 @@ func TestCreateDemoSiteOnePerOrg(t *testing.T) {
 	if err != nil || !s1.IsDemo {
 		t.Fatalf("create: %v %+v", err, s1)
 	}
+	if s1.DetailRetention != store.KeepDetails {
+		t.Errorf("demo detail retention = %q, want keep", s1.DetailRetention)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

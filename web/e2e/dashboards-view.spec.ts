@@ -212,3 +212,28 @@ test('the hours of the weekly rhythm keep apart in a widget of every width', asy
   }
   expect(problems).toEqual([])
 })
+
+test('a saved dashboard says once from when on a cohort is complete, also at 320 px', async ({ page, request, owner }) => {
+  const id = await createDashboard(request, owner, 'Cohort', { schema_version: 1, period: '7d', widgets: [
+    { id: 'trend', kind: 'time_series', x: 0, y: 0, w: 12, h: 4, config: { metric: 'visitors' } },
+    { id: 'campaigns', kind: 'breakdown', title: 'Campaigns', x: 0, y: 4, w: 6, h: 4, config: { dimension: 'utm_campaign', metrics: ['visitors'] } },
+  ] })
+  // The server of the tests keeps all activity, so the two notes are added to its answers.
+  await page.route(/\/api\/private\/(query|stats\/timeseries)/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json() as { rows: object[]; meta: object }
+    const names = (route.request().postData() ?? '').includes('utm_campaign')
+    await route.fulfill({ response, json: { ...body, ...(names ? { rows: [{ utm_campaign: 'Other', visitors: 3 }] } : {}), meta: { ...body.meta, cohort_available_from: '2026-09-29', ...(names ? { names_grouped: true } : {}) } } })
+  })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}?dash=${id}`)
+  for (const [locale, once] of [['en', /^On days without details, names with few visitors/], ['de', /^An Tagen ohne Details werden Namen/]] as const) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('lang', locale)
+    await expect(page.getByText(once)).toHaveCount(1)
+    await expect(page.getByText(locale === 'en' ? /Sep 29, 2026/ : /29\. Sept\. 2026/)).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), locale).toBeLessThanOrEqual(320)
+    await page.screenshot({ path: `${shots}/cohort-${locale}-320.png`, fullPage: true })
+  }
+})

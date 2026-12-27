@@ -11,43 +11,59 @@ const OldStorageFailure = "the old storage of the recordings was not cleaned"
 
 var errNotBegun = errors.New("the move has not begun; it begins about five minutes after the start of the server, and the deletion is tried again")
 
-const oldStorageWayOut = "if that storage is gone for good, choose \"Stop using the old storage\" in the replay storage settings"
+const (
+	// earlierWayOut is what versions up to 0.2.1 have stored. "Stop using" was enough then.
+	earlierWayOut    = "if that storage is gone for good, choose \"Stop using the old storage\" in the replay storage settings"
+	oldStorageWayOut = earlierWayOut + ", and then \"This storage no longer exists\""
+	// leftStorageWayOut names no action: which one helps depends on the state.
+	leftStorageWayOut = "see the storages used before in the replay storage settings"
+)
 
 var errNoMarker = errors.New("it has no marker of the move: is its disk mounted?")
 
 // OldStorageError is a deletion that did not reach the old storage. It does not unwrap to
 // its cause: "not found" would read as "nothing to delete". Its text names no file.
-type OldStorageError struct{ cause error }
+type OldStorageError struct {
+	cause error
+	left  bool // it is on the list of LeftStorages
+}
 
 func (e *OldStorageError) Error() string {
 	if inOtherPlace(e.cause) {
 		return OldStorageFailure + ": " + ErrorKind(e.cause) // to give the old storage up does not help
 	}
-	return oldStorageText(ErrorKind(e.cause))
+	if e.left {
+		return oldStorageText(ErrorKind(e.cause), leftStorageWayOut)
+	}
+	return oldStorageText(ErrorKind(e.cause), oldStorageWayOut)
 }
 
-func oldStorageText(kind string) string {
-	return OldStorageFailure + ": " + kind + " (" + oldStorageWayOut + ")"
+func oldStorageText(kind, wayOut string) string {
+	return OldStorageFailure + ": " + kind + " (" + wayOut + ")"
 }
 
 // OldStorageText returns the text of an OldStorageError if it is in this one, and else "".
 func OldStorageText(text string) string {
 	_, rest, found := strings.Cut(text, OldStorageFailure+": ")
-	for _, place := range []string{newPlace, waitingPlace} {
+	for _, place := range []string{newPlace, usedPlace, waitingPlace, listPlace} {
 		if found && strings.HasPrefix(rest, place+": ") && !strings.ContainsAny(rest, "\n\"") {
 			return OldStorageFailure + ": " + rest
 		}
 	}
-	kind, _, whole := strings.Cut(rest, " ("+oldStorageWayOut+")")
-	if !found || !whole || strings.ContainsAny(kind, "\n\"") {
-		return ""
+	for _, wayOut := range []string{oldStorageWayOut, earlierWayOut, leftStorageWayOut} {
+		kind, _, whole := strings.Cut(rest, " ("+wayOut+")")
+		if found && whole && !strings.ContainsAny(kind, "\n\"") {
+			return oldStorageText(kind, wayOut)
+		}
 	}
-	return oldStorageText(kind)
+	return ""
 }
 
 const (
 	newPlace     = "the new storage"
+	usedPlace    = "the storage in use"
 	waitingPlace = "the folder for the waiting parts of recordings on this server"
+	listPlace    = "the list of the old storages"
 )
 
 // placeError is an error that comes up while the old storage is used, but is one of another
@@ -123,7 +139,15 @@ func (o *OldStorage) Look(ctx context.Context, store BlobStore) {
 	if !ok {
 		return
 	}
-	_, err := moving.markedOld(ctx)
+	old, err := moving.markedOld(ctx)
+	if err == nil && old != nil {
+		// It has just answered, so only what has vanished counts, and not a look that takes long.
+		short, cancel := context.WithTimeout(ctx, surveyWait)
+		defer cancel()
+		if vanished, _ := moving.kindsOf("").vanished(short, old, false); len(vanished) > 0 {
+			err = errVanished
+		}
+	}
 	notBegun := errors.Is(err, errNotBegun)
 	if notBegun {
 		err = moving.oldAnswers(ctx)
@@ -205,9 +229,23 @@ func placeText(storage StorageSettings) string {
 		return storage.Dir.V
 	}
 	s3 := storage.S3.V
-	place := strings.TrimSuffix(s3.Endpoint, "/") + "/" + s3.Bucket
+	place := strings.TrimSuffix(endpointText(s3.Endpoint), "/") + "/" + s3.Bucket
 	if prefix := strings.Trim(s3.Prefix, "/"); prefix != "" {
 		place += "/" + prefix
 	}
 	return place
+}
+
+// endpointText leaves out what the server does not use of the address, because it can have a
+// password in it.
+func endpointText(endpoint string) string {
+	endpoint, _, _ = strings.Cut(endpoint, "?")
+	endpoint, _, _ = strings.Cut(endpoint, "#")
+	scheme, rest, found := strings.Cut(endpoint, "://")
+	if !found {
+		scheme, rest = "", endpoint
+	} else {
+		scheme += "://"
+	}
+	return scheme + rest[strings.LastIndex(rest, "@")+1:]
 }

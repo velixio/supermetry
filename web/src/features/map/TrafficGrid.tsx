@@ -180,7 +180,7 @@ export function TrafficGrid({ dateRange, rows, metric, timezone, locale = active
             {Array.from({ length: 84 }, (_, index) => <Skeleton key={index} className="h-3 w-full" />)}
           </div>
         ) : error ? (
-          <div className="flex min-h-56 flex-1 flex-col items-start justify-center gap-3" role="alert">
+          <div className="flex min-h-56 flex-1 flex-col items-start justify-center gap-3" role={availableFrom ? 'status' : 'alert'}>
             <p className="text-sm text-muted-foreground">{error.detail || en.map.genericError}</p>
             <Button size="sm" variant="outline" onClick={availableFrom ? () => onShorten?.(availableFrom) : onRetry}>
               {availableFrom ? en.map.showFrom.replace('{date}', rangeDateLabel(availableFrom, locale)) : en.map.retry}

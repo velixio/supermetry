@@ -55,6 +55,7 @@ import (
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/updatecheck"
 	"supermetry/internal/updatehelper"
+	"supermetry/internal/visitdays"
 )
 
 const maxBodyBytes = 1 << 20
@@ -105,6 +106,11 @@ type Deps struct {
 	Version               string
 	TrackingMode          privacy.Mode
 	RefusedHosts          *refusedhosts.Recorder
+	// DetailRemoval says how far the removal of old visit details of a project is, and what it
+	// waits for.
+	DetailRemoval interface {
+		DetailRemovalStatus(ctx context.Context, siteID int32) (api.DetailRemovalStatus, error)
+	}
 	// MaxOrgsPerUser caps the organizations a non-admin user may own. Zero means no cap.
 	MaxOrgsPerUser int
 	MaxSitesPerOrg int
@@ -196,14 +202,19 @@ type Deps struct {
 	// limit, as the query engine does. Nil makes one with the default time limit.
 	WebReads interface {
 		Read(context.Context, func(pgx.Tx) error) error
+		// AvailableFrom is the first day from which on all visits and events of the site are
+		// there, or zero when none are gone.
+		AvailableFrom(context.Context, coresites.Site) (time.Time, error)
 	}
 	ReplayEnv config.ReplayEnv
 	// ReplayRunning is the storage that the server opened at its start. Nil means the
 	// stored one.
 	ReplayRunning *replay.StorageSettings
-	DataDir       string
-	SecretKey     []byte
-	AdminAPIKey   string
+	// ReplayLeft are the storages used before in which files can be. Nil without recordings.
+	ReplayLeft  *replay.LeftStorages
+	DataDir     string
+	SecretKey   []byte
+	AdminAPIKey string
 	// AdminServiceUserID is the system user the admin API key acts as on
 	// /api/private/admin/* (store.AdminServiceUserID). Zero disables key auth there.
 	AdminServiceUserID int64
@@ -246,6 +257,8 @@ type CreateSiteRequest struct {
 	// RetentionDays is optional; nil uses the instance default.
 	RetentionDays   *int   `json:"retention_days"`
 	RevenueCurrency string `json:"revenue_currency"`
+	// DetailRetention is optional; a new project keeps totals only.
+	DetailRetention string `json:"detail_retention"`
 }
 
 // StepUpChecker says whether the session behind a cookie signed in or
@@ -398,6 +411,7 @@ func (h *handler) registerPrivate(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/private/sites/{site}", h.getSite)
 	mux.HandleFunc("GET /api/private/sites/{site}/snippet", h.siteSnippet)
 	mux.HandleFunc("GET /api/private/sites/{site}/refused-hosts", h.listRefusedHosts)
+	mux.HandleFunc("GET /api/private/sites/{site}/detail-removal", h.getDetailRemoval)
 	mux.HandleFunc("POST /api/private/sites/{site}/icon/refetch", h.refetchSiteIcon)
 	mux.HandleFunc("PATCH /api/private/sites/{site}", h.updateSite)
 	mux.HandleFunc("DELETE /api/private/sites/{site}", h.deleteSite)
@@ -569,6 +583,13 @@ func (h *handler) registerPrivate(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/private/instance/replay-storage", h.getReplayStorage)
 	mux.HandleFunc("PUT /api/private/instance/replay-storage", h.putReplayStorage)
 	mux.HandleFunc("DELETE /api/private/instance/replay-storage/old", h.stopOldReplayStorage)
+	mux.HandleFunc("GET /api/private/instance/replay-storage/left", h.listLeftReplayStorages)
+	mux.HandleFunc("POST /api/private/instance/replay-storage/left", h.addLeftReplayStorage)
+	mux.HandleFunc("POST /api/private/instance/replay-storage/left/{id}/confirm", h.confirmLeftReplayStorage)
+	mux.HandleFunc("PUT /api/private/instance/replay-storage/left/{id}/keys", h.setLeftReplayStorageKeys)
+	mux.HandleFunc("DELETE /api/private/instance/replay-storage/left/{id}", h.removeLeftReplayStorage)
+	mux.HandleFunc("POST /api/private/instance/replay-storage/left/{id}/files-gone", h.confirmLeftReplayStorageGone)
+	mux.HandleFunc("DELETE /api/private/instance/replay-storage/earlier", h.dismissEarlierReplayStorage)
 	mux.HandleFunc("GET /api/private/me", h.me)
 	mux.HandleFunc("GET /api/private/me/orgs/deleted", h.listDeletedOrgs)
 	mux.HandleFunc("POST /api/private/me/orgs/{org}/restore", h.restoreOrg)
@@ -671,6 +692,7 @@ func (s Services) CreateSite(ctx context.Context, principal authz.Principal, req
 	return s.Sites.Create(ctx, principal, sitesvc.CreateInput{
 		Name: request.Name, Kind: request.Kind, Hosts: request.Hosts, Timezone: request.Timezone,
 		RetentionDays: retention, RevenueCurrency: request.RevenueCurrency,
+		DetailRetention: request.DetailRetention,
 	})
 }
 
@@ -1060,6 +1082,8 @@ type problem struct {
 	Params map[string]string `json:"params,omitempty"`
 	// Position is where a syntax error is, for problems about a search.
 	Position *int `json:"position,omitempty"`
+	// AvailableFrom is the first date a report may start on, when it starts too early.
+	AvailableFrom string `json:"available_from,omitempty"`
 }
 
 // writeSearchProblem answers a search the parser rejected: 400 with the
@@ -1117,9 +1141,29 @@ func (r webReads) Read(ctx context.Context, fn func(pgx.Tx) error) error {
 	return r.limit.Run(ctx, r.pool, querylimit.DefaultTimeout, fn)
 }
 
+// AvailableFrom knows only the days whose visits were removed on purpose. The query engine
+// also looks for raw data that has expired.
+func (r webReads) AvailableFrom(ctx context.Context, site coresites.Site) (available time.Time, err error) {
+	err = r.Read(ctx, func(tx pgx.Tx) error {
+		available, err = visitdays.From(ctx, tx, site.ID, time.Time{}, time.Now().AddDate(0, 0, 1))
+		return err
+	})
+	return available, err
+}
+
 // reportError is serviceError for the reads that need a place.
 func reportError(w http.ResponseWriter, err error) {
-	if !writeQueryLimitProblem(w, err) {
+	var early *api.RawRangeError
+	switch {
+	case writeQueryLimitProblem(w, err):
+	case errors.As(err, &early):
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(problem{
+			Type:  "https://supermetry.com/problems/bad-request",
+			Title: "Bad request", Status: http.StatusBadRequest, Detail: early.Error(), AvailableFrom: early.AvailableFrom.Format(time.DateOnly),
+		})
+	default:
 		serviceError(w, err)
 	}
 }
@@ -1150,6 +1194,12 @@ func serviceError(w http.ResponseWriter, err error) {
 		errors.Is(err, orgs.ErrForbidden), errors.Is(err, invites.ErrForbidden),
 		errors.Is(err, shares.ErrForbidden), errors.Is(err, reports.ErrForbidden):
 		writeProblem(w, http.StatusForbidden, "Forbidden", "the principal cannot perform this action")
+	case errors.Is(err, sitesvc.ErrDetailsWhileImpersonating):
+		impersonationForbidden(w)
+	case errors.Is(err, sitesvc.ErrDetailRetentionRole):
+		writeProblemCode(w, http.StatusForbidden, "Forbidden", err.Error(), "detail_retention_owner_only")
+	case errors.Is(err, sitesvc.ErrConfirmDetailRemoval):
+		writeProblemCode(w, http.StatusConflict, "Conflict", err.Error(), "detail_removal_confirmation_required")
 	case errors.Is(err, sitesvc.ErrSlugTaken):
 		writeProblem(w, http.StatusConflict, "Conflict", err.Error())
 	case errors.Is(err, sitesvc.ErrLimit):
@@ -1265,11 +1315,11 @@ func deleteOrgTx(ctx context.Context, tx pgx.Tx, orgID int64, now time.Time, del
 
 // AdminSetSiteRetention changes a site's retention class on behalf of an
 // instance admin; it returns store.ErrNotFound for a missing or deleted site.
-func (s Services) AdminSetSiteRetention(ctx context.Context, actorUserID int64, siteID int32, days int) error {
+func (s Services) AdminSetSiteRetention(ctx context.Context, actorUserID int64, siteID int32, days int, confirmed sitesvc.Confirmation, recentSignIn bool) error {
 	if s.Sites == nil {
 		return errors.New("site service is unavailable")
 	}
-	_, err := s.Sites.AdminSetRetention(ctx, actorUserID, siteID, days)
+	_, err := s.Sites.AdminSetRetention(ctx, actorUserID, siteID, days, confirmed, recentSignIn)
 	return err
 }
 

@@ -171,6 +171,15 @@ describe('HeatmapsPage', () => {
     expect(screen.getByText(/^Clicks are available from Sep 23, 2026\./)).toBeVisible()
   })
 
+  it('says from when it has everything if the scroll depth is missing, and shows none', () => {
+    useHeatmapReport.mockReturnValue({ data: { ...report, clicks_available_from: '2026-09-01', scroll_available_from: '2026-09-23' }, isPending: false, isLoading: false, isError: false })
+    renderPage()
+    expect(screen.getByRole('status')).toHaveTextContent('Details for this view are available from Sep 23, 2026. Older details are no longer kept.')
+    expect(screen.queryByText(/scroll depth covers the whole range/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll map' }))
+    expect(screen.queryByText(/reached/i)).not.toBeInTheDocument()
+  })
+
   it('switches device widths and draws click cells on a canvas', () => {
     const { props } = renderPage({ device: 'desktop' })
 

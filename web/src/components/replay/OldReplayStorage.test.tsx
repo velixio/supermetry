@@ -15,9 +15,9 @@ describe('OldReplayStorage', () => {
     expect(screen.getByText(/3 files were left in \/mnt\/old/)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Stop using the old storage' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Stop using the old storage?' })
-    expect(dialog).toHaveTextContent('no longer reads or deletes anything in /mnt/old')
-    expect(dialog).toHaveTextContent('delete them by hand')
-    expect(dialog).toHaveTextContent('cannot be undone')
+    expect(dialog).toHaveTextContent('shows no recordings and release files from /mnt/old any more')
+    expect(dialog).toHaveTextContent('listed under “Storages used before”, and what is deleted is deleted there too')
+    expect(dialog).toHaveTextContent('You see them again only if you save /mnt/old as the storage again.')
     expect(dialog).toHaveTextContent('Not in the new storage: 3 files.')
     expect(onStop).not.toHaveBeenCalled()
 

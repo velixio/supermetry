@@ -130,7 +130,8 @@ describe('TrafficGrid', () => {
   it('offers the first day with raw data when the range starts before it', () => {
     const onShorten = vi.fn()
     render(<TrafficGrid error={{ detail: 'Data for this view is available from Oct 1, 2026.', available_from: '2026-10-01' }} metric="visitors" rows={[]} timezone="UTC" locale="en-US" onShorten={onShorten} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Data for this view is available from Oct 1, 2026.')
+    expect(screen.getAllByRole('status').some((one) => one.textContent?.includes('Data for this view is available from Oct 1, 2026.'))).toBe(true)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Show from Oct 1, 2026' }))
     expect(onShorten).toHaveBeenCalledWith('2026-10-01')
   })

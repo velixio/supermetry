@@ -44,13 +44,15 @@ type Channel struct {
 }
 
 type Site struct {
-	Name            string          `json:"name"`
-	Slug            string          `json:"slug"`
-	Kind            string          `json:"kind"`
-	Timezone        string          `json:"timezone"`
-	RetentionDays   int             `json:"retention_days"`
-	AllowedHosts    []string        `json:"allowed_hosts"`
-	RevenueCurrency string          `json:"revenue_currency,omitempty"`
+	Name            string   `json:"name"`
+	Slug            string   `json:"slug"`
+	Kind            string   `json:"kind"`
+	Timezone        string   `json:"timezone"`
+	RetentionDays   int      `json:"retention_days"`
+	AllowedHosts    []string `json:"allowed_hosts"`
+	RevenueCurrency string   `json:"revenue_currency,omitempty"`
+	// DetailRetention is empty in a bundle of an older version.
+	DetailRetention string          `json:"detail_retention,omitempty"`
 	Settings        json.RawMessage `json:"settings"`
 	Goals           []Goal          `json:"goals"`
 	Funnels         []Funnel        `json:"funnels"`

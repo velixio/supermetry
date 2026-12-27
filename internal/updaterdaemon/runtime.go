@@ -287,6 +287,18 @@ func (p *binaryProbe) CurrentSchema(ctx context.Context) (updatehelper.Schema, e
 	return databaseSchema(ctx, p.databaseURL)
 }
 
+func (p *binaryProbe) MarkedDays(ctx context.Context) (days updatehelper.MarkedDays, err error) {
+	pool, err := db.Open(ctx, p.databaseURL)
+	if err != nil {
+		return days, errors.New("database is not reachable")
+	}
+	defer pool.Close()
+	if err := pool.QueryRow(ctx, updatehelper.MarkedDaysSQL).Scan(&days.Waiting, &days.Emptied); err != nil {
+		return days, errors.New("the days without single visits cannot be read")
+	}
+	return days, nil
+}
+
 type dockerProbe struct {
 	runner       updatehelper.Runner
 	http         *http.Client
@@ -373,8 +385,7 @@ func (p *dockerProbe) Container(ctx context.Context) (updatedocker.Container, er
 }
 
 func (p *dockerProbe) Schema(ctx context.Context) (updatehelper.Schema, error) {
-	query := "select version from schema_migrations"
-	result, err := p.runner.Run(ctx, "docker", composeCommand("exec", "-T", "postgres", "psql", "-U", "supermetry", "-d", "supermetry", "-Atc", query), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
+	result, err := p.query(ctx, "select version from schema_migrations")
 	if err != nil || result.ExitCode != 0 {
 		return updatehelper.Schema{}, errors.New("read Docker database schema")
 	}
@@ -383,6 +394,18 @@ func (p *dockerProbe) Schema(ctx context.Context) (updatehelper.Schema, error) {
 		return schema, fmt.Errorf("read Docker database schema: %w", err)
 	}
 	return schema, nil
+}
+
+func (p *dockerProbe) MarkedDays(ctx context.Context) (updatehelper.MarkedDays, error) {
+	result, err := p.query(ctx, updatehelper.MarkedDaysSQL)
+	if err != nil || result.ExitCode != 0 {
+		return updatehelper.MarkedDays{}, errors.New("the days without single visits cannot be read")
+	}
+	return updatehelper.ParseMarkedDays(string(result.Stdout))
+}
+
+func (p *dockerProbe) query(ctx context.Context, query string) (updatehelper.RunResult, error) {
+	return p.runner.Run(ctx, "docker", composeCommand("exec", "-T", "postgres", "psql", "-U", "supermetry", "-d", "supermetry", "-Atc", query), updatehelper.RunOptions{Dir: updatedocker.ComposeDir})
 }
 
 type dockerBackup struct{ runner updatehelper.Runner }

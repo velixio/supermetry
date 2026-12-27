@@ -69,7 +69,7 @@ export function WhereCard({ query, metric, onFilter, inspect }: WhereCardProps) 
             <div className="space-y-2">{Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="h-9 w-full" />)}</div>
           </div>
         ) : countries.isError ? (
-          <div className="min-h-80 p-4"><ErrorState detail={countries.error?.detail} onRetry={() => void countries.refetch()} /></div>
+          <div className="min-h-80 p-4"><ErrorState detail={countries.error?.detail} error={countries.error} onRetry={() => void countries.refetch()} /></div>
         ) : ranked.length === 0 ? (
           <div className="min-h-80" role="status"><EmptyState /></div>
         ) : !ranked.some((row) => normalizeCountryCode(row.country)) ? (

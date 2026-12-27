@@ -5,11 +5,16 @@ import (
 	"fmt"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/api"
+	"supermetry/internal/db"
+	"supermetry/internal/dict"
 	panelimports "supermetry/internal/imports"
+	"supermetry/internal/privacy"
+	"supermetry/internal/sites"
 )
 
 func TestQueryIncludesOnlyCompletedImportedDaysBeforeNativeData(t *testing.T) {
@@ -299,4 +304,55 @@ func rowsByDimension(response api.QueryResponse, dimension string) map[string]ma
 		rows[value] = row
 	}
 	return rows
+}
+
+func TestNativeEventAtMidnightInOppositeTimeZones(t *testing.T) {
+	base, _ := setupTiny(t)
+	ctx := t.Context()
+	cfg := base.Config()
+	cfg.ConnConfig.RuntimeParams["timezone"] = "Pacific/Pago_Pago"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	zone, err := time.LoadLocation("Pacific/Kiritimati")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const date = "2026-10-09"
+	id := insertImport(t, pool, "completed")
+	insertImportedDimension(t, pool, id, date, 1, panelimports.EventValuePrefix+"signup", 2, 0, 0, 0, 0, 7)
+	if _, err := pool.Exec(ctx, `update sites set timezone='Pacific/Kiritimati' where id=1;
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id)
+ values (1,30,'2026-10-09','2026-10-09 00:30+14',0,0,1,20)`); err != nil {
+		t.Fatal(err)
+	}
+	dictionary := dict.New(pool)
+	if err := dictionary.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	engine := identifiedEngine(pool, dictionary, registry{site: sites.Site{ID: 1, TZ: zone, Retention: db.Ret30}})
+	req := queryRequestRange(date, date, []string{"event"}, nil)
+	req.Metrics = []api.Metric{api.Events}
+	got := mustQuery(t, engine, req)
+	if got.Meta.ImportedIncluded || rowsByDimension(got, "event")["signup"]["events"] != float64(1) {
+		t.Fatalf("events: %+v", got)
+	}
+
+	policy, err := privacy.NewPathPolicy([]string{"/pricing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id,path_sanitizer_version,path_policy_id)
+ values (1,30,'2026-10-09','2026-10-09 00:30+14',1,1,0,2,1,$1)`, policy.Fingerprint()); err != nil {
+		t.Fatal(err)
+	}
+	engine.SetTrackingMode(privacy.Anonymous)
+	engine.SetPathPolicy(policy)
+	req = queryRequestRange(date, date, []string{"page"}, nil)
+	req.Metrics = []api.Metric{api.Pageviews}
+	if paths := mustQuery(t, engine, req); paths.Totals["pageviews"] != 1 {
+		t.Fatalf("verified paths: %+v", paths)
+	}
 }

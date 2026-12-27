@@ -17,7 +17,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"supermetry/internal/debugfile"
+	"supermetry/internal/httpjson"
 	"supermetry/internal/platform/authz"
+	"supermetry/internal/replay"
 	"supermetry/internal/shownerror"
 )
 
@@ -135,8 +137,18 @@ func (h *Handler) difsAssemble(w http.ResponseWriter, r *http.Request, c *call) 
 	writeJSON(w, r, http.StatusOK, out)
 }
 
+// oldStorageAway is no HTTP status, but stands for the answer that says so.
+const oldStorageAway = -1
+
 func writeDIFError(w http.ResponseWriter, status int) {
 	switch status {
+	case oldStorageAway:
+		w.Header().Set("Retry-After", "300") // the move begins about then
+		_ = httpjson.Write(w, http.StatusServiceUnavailable, map[string]string{
+			"code": "old_storage_unreachable",
+			"detail": "an older storage of this server is not reachable, and this file of a deleted project must be deleted there first; " +
+				"retry later or ask the administrator of the server",
+		})
 	case http.StatusNotFound:
 		notFound(w)
 	case http.StatusServiceUnavailable:
@@ -151,7 +163,10 @@ func writeDIFError(w http.ResponseWriter, status int) {
 // whole request with that HTTP status.
 func (h *Handler) assembleDIF(w http.ResponseWriter, r *http.Request, c *call, siteID int32, sum string, e difEntry) (difResponse, int) {
 	ctx := r.Context()
-	if err := difUploads.removeErased(ctx, h.deps.Pool, h.deps.Blobs, c.orgID, sum); err != nil {
+	if err := difUploads.removeErased(ctx, h.deps.Pool, h.deps.Blobs, c.orgID, sum); replay.OnlyOld(err) {
+		logFailure(w, r, err)
+		return difResponse{}, oldStorageAway
+	} else if err != nil {
 		return difResponse{}, failure(w, r, err)
 	}
 	state, detail, found, status := h.difState(w, r, c, siteID, sum, e, false)

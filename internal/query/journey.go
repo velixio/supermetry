@@ -91,7 +91,10 @@ func (e *Engine) Journey(ctx context.Context, req api.JourneyRequest) (api.Journ
 				response.Links = append(response.Links, api.JourneyLink{FromStep: step, FromPath: path, ToPath: *toPath, Visitors: visitors})
 			}
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return api.RequireVisits(ctx, tx, req.SiteId, from, to)
 	})
 	if err != nil {
 		return api.JourneyResponse{}, fmt.Errorf("query journeys: %w", err)
@@ -124,7 +127,7 @@ func buildJourneySQLFor(req api.JourneyRequest, classes []int16, location *time.
 	if location == nil {
 		location = time.UTC
 	}
-	siteArg := builder.arg(req.SiteId)
+	siteArg := builder.site(req.SiteId)
 	stepsArg, limitArg := builder.arg(req.Steps), builder.arg(req.Limit)
 
 	var sequenceQueries []string

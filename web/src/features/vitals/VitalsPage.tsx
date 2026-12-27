@@ -1,3 +1,4 @@
+import { DetailsGone, detailsGone } from '@/components/ErrorState'
 import { useState, type ReactNode } from 'react'
 import { InfoTip } from '@/components/InfoTip'
 import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
@@ -190,7 +191,7 @@ export function VitalsPage({ siteId, dateRange, filters, toolbar }: VitalsPagePr
   return (
     <PageContainer>
       <PageHeader title={pagesReportVitals.title} description={pagesReportVitals.description} actions={toolbar} />
-      {result.isPending ? <LoadingState /> : result.isError ? (
+      {result.isPending ? <LoadingState /> : detailsGone(result.error) ? <DetailsGone detail={result.error?.detail} /> : result.isError ? (
         <Empty role="alert"><EmptyHeader><EmptyTitle>{pagesReportVitals.loadFailed}</EmptyTitle><EmptyDescription>{result.error.detail ?? pagesReportVitals.tryAgain}</EmptyDescription></EmptyHeader></Empty>
       ) : totalSamples === 0 ? (
         <FeatureEmptyState kind="vitals" />

@@ -123,7 +123,7 @@ func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site r
 	for firstKept < len(rows) && rows[firstKept].day.Before(oldest) {
 		day := rows[firstKept].day
 		end := dayGroupEnd(rows, firstKept)
-		if err := deleteReplayDay(ctx, pool, store, site.id, day); err != nil {
+		if err := deleteReplayDay(ctx, replayIndex{pool}, store, site.id, day); err != nil {
 			return err
 		}
 		firstKept = end
@@ -143,7 +143,7 @@ func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site r
 		}
 		total += row.bytes
 	}
-	rows, err = applyQuota(ctx, pool, store, site, now, rows, total)
+	rows, err = applyQuota(ctx, replayIndex{pool}, store, site, now, rows, total)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func retainSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, site r
 }
 
 type replayDeleter interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	forgetRecordings(context.Context, BlobStore, func([]string) []string, string, ...any) error
 }
 
 func applyQuota(ctx context.Context, pool replayDeleter, store BlobStore, site retentionSite, now time.Time, rows []retainedReplay, total int64) ([]retainedReplay, error) {
@@ -361,7 +361,7 @@ func deleteOrphanedProfileReplays(ctx context.Context, pool *pgxpool.Pool, store
 	for _, row := range rows {
 		if row.profileID != nil {
 			if _, exists := existing[*row.profileID]; !exists {
-				if err := deleteReplaySession(ctx, pool, store, siteID, row); err != nil {
+				if err := deleteReplaySession(ctx, replayIndex{pool}, store, siteID, row); err != nil {
 					return nil, err
 				}
 				continue
@@ -377,17 +377,46 @@ func deleteReplayDay(ctx context.Context, pool replayDeleter, store BlobStore, s
 	if _, err := store.DeletePrefix(ctx, prefix); err != nil {
 		return fmt.Errorf("delete replay day %s for site %d: %w", day.Format(time.DateOnly), siteID, err)
 	}
-	if _, err := pool.Exec(ctx, `delete from replay_sessions where site_id=$1 and day=$2`, siteID, day); err != nil {
+	if err := pool.forgetRecordings(ctx, store, func(files []string) []string {
+		if len(files) > 0 && time.Since(day) > recordingsEnded {
+			return []string{prefix}
+		}
+		return files
+	}, `delete from replay_sessions where site_id=$1 and day=$2 returning blob_key`, siteID, day); err != nil {
 		return fmt.Errorf("delete replay index day %s for site %d: %w", day.Format(time.DateOnly), siteID, err)
 	}
 	return nil
+}
+
+// recordingsEnded is after how long no recording begins on a day any more. Before that, a note
+// about the folder of the day would be about new recordings too.
+const recordingsEnded = 72 * time.Hour
+
+type replayIndex struct{ *pgxpool.Pool }
+
+// forgetRecordings deletes entries whose files the storage in use has deleted. The storages of the
+// list can have the files too, and nothing else tells their names: they are noted together with it,
+// see RecordDeletions. A MovingStore has asked the old storage itself.
+func (pool replayIndex) forgetRecordings(ctx context.Context, store BlobStore, names func(files []string) []string, sql string, args ...any) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, sql, args...)
+		if err != nil {
+			return err
+		}
+		files, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		return RecordDeletions(ctx, tx, Opened(store), names(files)...)
+	})
 }
 
 func deleteReplaySession(ctx context.Context, pool replayDeleter, store BlobStore, siteID int32, row retainedReplay) error {
 	if _, err := store.Delete(ctx, row.blobKey); err != nil {
 		return fmt.Errorf("delete a recording for site %d: %w", siteID, kindError{err})
 	}
-	if _, err := pool.Exec(ctx, `delete from replay_sessions where site_id=$1 and session_id=$2 and started_at=$3`, siteID, row.sessionID, row.startedAt); err != nil {
+	if err := pool.forgetRecordings(ctx, store, func(files []string) []string { return files },
+		`delete from replay_sessions where site_id=$1 and session_id=$2 and started_at=$3 returning blob_key`, siteID, row.sessionID, row.startedAt); err != nil {
 		return fmt.Errorf("delete the index entry of a recording for site %d: %w", siteID, err)
 	}
 	return nil
@@ -399,11 +428,17 @@ func EraseSite(ctx context.Context, pool *pgxpool.Pool, store BlobStore, siteID 
 		return fmt.Errorf("erase replay site %d: database pool and blob store are required", siteID)
 	}
 	prefix := "replay/" + strconv.FormatInt(int64(siteID), 10) + "/"
-	if _, err := store.DeletePrefix(ctx, prefix); err != nil {
-		return fmt.Errorf("erase replay blobs for site %d: %w", siteID, err)
+	files := NewDeletions(store)
+	_, oldErr, err := files.DeletePrefix(ctx, prefix)
+	if err != nil || files.oldErr != nil { // the move still needs the index
+		return fmt.Errorf("erase replay blobs for site %d: %w", siteID, errors.Join(oldErr, err))
 	}
+	// A storage that is left can be away for long, and the folder has all that is to be deleted there.
 	if _, err := pool.Exec(ctx, `delete from replay_sessions where site_id=$1`, siteID); err != nil {
-		return fmt.Errorf("erase replay index for site %d: %w", siteID, err)
+		return fmt.Errorf("erase replay index for site %d: %w", siteID, errors.Join(oldErr, err))
+	}
+	if oldErr != nil {
+		return fmt.Errorf("erase replay blobs for site %d: %w", siteID, oldErr)
 	}
 	return nil
 }

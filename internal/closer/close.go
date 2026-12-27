@@ -26,6 +26,7 @@ const closeDelay = 45 * time.Minute
 type Stats struct {
 	Sessions int
 	Custom   int
+	Final    int // sites whose day was left alone, because its single visits are removed
 	Duration time.Duration
 }
 
@@ -77,7 +78,8 @@ func Due(now time.Time, reg sites.Registry, closed func(site int32, day time.Tim
 }
 
 // CloseDay idempotently replaces the closed rows and rollups for siteIDs on
-// day, then records a new completed close version for every site.
+// day, then records a new completed close version for every site. It leaves a day
+// alone whose single visits are removed, see lockRebuildable.
 func CloseDay(ctx context.Context, pool *pgxpool.Pool, siteIDs []int32, day time.Time) (Stats, error) {
 	started := time.Now()
 	siteIDs = uniqueSites(siteIDs)
@@ -100,6 +102,7 @@ func CloseDay(ctx context.Context, pool *pgxpool.Pool, siteIDs []int32, day time
 		}
 		stats.Sessions += siteStats.Sessions
 		stats.Custom += siteStats.Custom
+		stats.Final += siteStats.Final
 	}
 	stats.Duration = time.Since(started)
 	return stats, errors.Join(failures...)
@@ -109,8 +112,18 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 	siteIDs := []int32{siteID}
 	var stats Stats
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, rollupRefreshLockID); err != nil {
-			return fmt.Errorf("lock rollup refresh: %w", err)
+		rebuildable, err := lockRebuildable(ctx, tx, day, siteIDs)
+		if err != nil {
+			return err
+		}
+		if len(rebuildable) == 0 {
+			slog.Info("day is not closed again, because its single visits are removed and its totals are final", "site_id", siteID, "day", day.Format(time.DateOnly))
+			stats.Final = 1
+			// It can have been put on the list just before it was marked.
+			if _, err := tx.Exec(ctx, `delete from dirty_day where day=$1 and site_id=$2`, day, siteID); err != nil {
+				return fmt.Errorf("clear dirty day: %w", err)
+			}
+			return nil
 		}
 		for _, setting := range []string{
 			`set local enable_nestloop = off`,
@@ -128,8 +141,14 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 			return fmt.Errorf("check raw day source: %w", err)
 		}
 		expired := !hasRaw
+		var missing int
+		var partitionsGone bool
 		if hasRaw {
-			if err := tx.QueryRow(ctx, rawSourceIncompleteSQL, day, windowStart, windowEnd, siteID).Scan(&expired); err != nil {
+			if err := tx.QueryRow(ctx, missingRawPartitionsSQL, windowStart, windowEnd, expiringClasses).Scan(&missing); err != nil {
+				return fmt.Errorf("check raw day partitions: %w", err)
+			}
+			partitionsGone = missing > 0
+			if err := tx.QueryRow(ctx, rawSourceIncompleteSQL, day, windowStart, windowEnd, siteID, partitionsGone).Scan(&expired); err != nil {
 				return fmt.Errorf("check raw day completeness: %w", err)
 			}
 		}
@@ -139,13 +158,10 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 			}
 			return rebuildExpiredDay(ctx, tx, day, siteIDs, time.Since(started).Milliseconds())
 		}
-		if err := refreshVerifiedPages(ctx, tx, day, windowStart, windowEnd, siteIDs); errors.Is(err, ErrVerifiedPageSourceIncomplete) {
+		if err := refreshVerifiedPages(ctx, tx, day, windowStart, windowEnd, siteIDs, partitionsGone); errors.Is(err, ErrVerifiedPageSourceIncomplete) {
 			// Verified pages are kept per event day, so they can belong to a
 			// session of the day before whose raw events have expired.
-			if expiredErr := tx.QueryRow(ctx, rawPartitionExpiredSQL, windowStart, windowEnd, expiringClasses).Scan(&expired); expiredErr != nil {
-				return fmt.Errorf("check raw day partitions: %w", expiredErr)
-			}
-			if !expired {
+			if !partitionsGone {
 				return err
 			}
 			slog.Warn("closing day from kept data because raw events have expired", "site_id", siteID, "day", day.Format(time.DateOnly))
@@ -205,6 +221,9 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 				return fmt.Errorf("build %s: %w", table.name, err)
 			}
 		}
+		if err := forgetSharedNames(ctx, tx, day, siteIDs, nil); err != nil {
+			return err
+		}
 		if err := refreshDayBlocks(ctx, tx, siteIDs, day); err != nil {
 			return fmt.Errorf("refresh day blocks: %w", err)
 		}
@@ -218,6 +237,15 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 		}
 		if _, err := tx.Exec(ctx, `delete from dirty_day where day = $1 and site_id = any($2)`, day, siteIDs); err != nil {
 			return fmt.Errorf("clear dirty day: %w", err)
+		}
+		// The statements above read the raw events one after the other. A partition that was
+		// detached between them is missing in some, so nothing is kept and the day comes again.
+		var missingNow int
+		if err := tx.QueryRow(ctx, missingRawPartitionsSQL, windowStart, windowEnd, expiringClasses).Scan(&missingNow); err != nil {
+			return fmt.Errorf("check raw day partitions again: %w", err)
+		}
+		if missingNow > missing {
+			return errRawPartitionRemoved
 		}
 		return nil
 	})
@@ -237,13 +265,19 @@ func closeSiteDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day, wi
 //
 // Older versions closed a session with raw rows in two retention classes twice,
 // and each copy has every event twice.
+//
+// A visit that a purge or an erasure deletes can have lost its raw rows before its closed one.
+// That is no reason to keep the day as it is: the day is closed without the visit.
+//
+// Late events can stand in the place of ones that are gone, so also each single page view and event
+// has to be there, see lostStepSQL. Next to a day whose visits were deleted not even that is asked.
 const rawSourceIncompleteSQL = `
 select exists (select 1 from day_close where site_id=$4 and day=$1 and status='done')
-   and exists (
+   and (exists (select 1 from detail_removal_day r where r.site_id=$4 and ` + besideDeletedVisitsSQL + `) or exists (
      select 1 from (
-       select session_id, cardinality(seq) as steps, count(*) over (partition by session_id) as copies
+       select site_id, day, session_id, profile_id, cardinality(seq) as steps, count(*) over (partition by session_id) as copies
        from sessions_closed where day=$1 and site_id=$4
-     ) c
+     ) v
      left join (
        select session_id, count(*) filter (where kind in (0,1)) as steps
        from events where ts >= $2 and ts < $3 and site_id=$4 group by session_id
@@ -251,27 +285,106 @@ select exists (select 1 from day_close where site_id=$4 and day=$1 and status='d
      left join (
        select distinct session_id from sessions where local_day=$1 and start >= $2 and start < $3 and site_id=$4
      ) kept using (session_id)
-     where kept.session_id is null or raw.session_id is null or raw.steps * c.copies < c.steps
+     where (kept.session_id is null or raw.session_id is null or raw.steps * v.copies < v.steps)
+       and not ` + deletedClosedVisitSQL + `
+   ) or ` + lostStepSQL + `)`
+
+// lostStepSQL says whether a closed visit of day $1 of site $4 has a page view or an event whose raw
+// row is gone, by its time and its path or name. Early versions closed visits without the times.
+const lostStepSQL = `exists (
+     select 1 from (
+       select site_id, day, session_id, profile_id, copies, at as ts, case when code>0 then code>>2 else code end as step, count(*) as steps
+       from (
+         select site_id, day, session_id, profile_id, seq, seq_at, count(*) over (partition by session_id) as copies
+         from sessions_closed where day=$1 and site_id=$4 and seq_at is not null
+       ) c cross join lateral unnest(c.seq, c.seq_at) u(code, at)
+       where at is not null
+       group by 1,2,3,4,5,6,7
+     ) v
+     left join (
+       select session_id, ts, ` + rawStepSQL + ` as step, count(*) as steps
+       from events where ts >= $2 and ts < $3 and site_id=$4 and kind in (0,1) group by 1,2,3
+     ) raw using (session_id, ts, step)
+     where coalesce(raw.steps,0) * v.copies * v.copies < v.steps and not ` + deletedClosedVisitSQL + `
    )`
 
-// rawPartitionExpiredSQL reports whether a daily events partition that the day's
-// window needs is gone. Without this check missing raw events would mean data
-// loss of another kind, which must stay an error. It looks at every class that
-// expires, not at those of the remaining events: after a change of the site's
+// besideDeletedVisitsSQL says of a row r of detail_removal_day that the deletion of its visits has
+// begun, and that raw rows of visits of day $1 can be among them, because they went over midnight.
+const besideDeletedVisitsSQL = `r.began_at is not null and r.day between $1::date-2 and $1::date+2`
+
+var errRawPartitionRemoved = errors.New("raw events of the day were removed while it was closed")
+
+// missingRawPartitionsSQL counts the daily partitions of events and sessions that the day's
+// window needs and that are gone. A detached partition is still a table, but its rows are not
+// in events any more, also before the detaching is finished. Without this check missing raw
+// events would mean data loss of another kind, which must stay an error. It looks at every
+// class that expires, not at those of the remaining events: after a change of the site's
 // retention, also to "forever", the missing rows had another class.
-const rawPartitionExpiredSQL = `
-select exists (
-  select 1
-  from unnest($3::smallint[]) class
-  cross join generate_series(($1::timestamptz at time zone 'UTC')::date, (($2::timestamptz-interval '1 microsecond') at time zone 'UTC')::date, interval '1 day') needed(day)
-  where to_regclass(format('events_r%s_%s', class, to_char(needed.day, 'YYYYMMDD'))) is null
+const missingRawPartitionsSQL = `
+select count(*)
+from unnest(array['events','sessions']) source
+cross join unnest($3::smallint[]) class
+cross join generate_series(($1::timestamptz at time zone 'UTC')::date::timestamp, (($2::timestamptz-interval '1 microsecond') at time zone 'UTC')::date::timestamp, interval '1 day') needed(day)
+where not exists (
+  select 1 from pg_inherits i where not i.inhdetachpending
+    and i.inhrelid=to_regclass(format('%s_r%s_%s', source, class, to_char(needed.day, 'YYYYMMDD')))
 )`
+
+const purgedVisitsSQL = `
+    select r.site_id,k.session_id,k.local_day,null::bigint as profile_id from data_purge_requests r join data_purge_sessions k on k.request_id=r.id`
+
+const erasedVisitsSQL = `
+    select r.site_id,k.session_id,k.local_day,r.profile_id from profile_erasure_requests r join profile_erasure_sessions k on k.request_id=r.id`
+
+// listedVisitSQL reports whether the visit of a row v, with a site, a session and a day, is on
+// the list of a purge or an erasure. The lists are one subquery, so that PostgreSQL can join
+// them once and does not search them again for each row v.
+const listedVisitSQL = `exists (
+  select 1 from (` + purgedVisitsSQL + ` union all` + erasedVisitsSQL + `
+  ) k where k.site_id=v.site_id and k.session_id=v.session_id and v.day between k.local_day-1 and k.local_day+1)`
+
+// Several people can share a visit. An erasure then deletes the part of one of them, and what
+// is left belongs to another one. As long as no raw events have expired they tell the two
+// apart. After that, only what is not of another person counts as deleted, in the next two
+// conditions: $5 says whether raw events have expired.
+
+// deletedClosedVisitSQL is listedVisitSQL for a row v of sessions_closed.
+const deletedClosedVisitSQL = `exists (
+  select 1 from (` + purgedVisitsSQL + ` union all` + erasedVisitsSQL + `
+  ) k where k.site_id=v.site_id and k.session_id=v.session_id and v.day between k.local_day-1 and k.local_day+1
+    and (not $5::boolean or k.profile_id is null or v.profile_id is null or v.profile_id=k.profile_id))`
+
+// deletedPagesSQL is listedVisitSQL for a row v of verified_page_sessions, which belongs to
+// the person of the closed visit.
+const deletedPagesSQL = `exists (
+  select 1 from (` + purgedVisitsSQL + ` union all` + erasedVisitsSQL + `
+    where not $5::boolean or not exists (
+      select 1 from sessions_closed s where s.site_id=r.site_id and s.session_id=k.session_id
+        and s.day between k.local_day-1 and k.local_day+1 and s.profile_id<>r.profile_id)
+  ) k where k.site_id=v.site_id and k.session_id=v.session_id and v.day between k.local_day-1 and k.local_day+1)`
+
+// deleteRestOfVisits deletes what a purge or an erasure that has not finished left of visits
+// on day whose closed row it has deleted. With the raw events this happens by itself.
+func deleteRestOfVisits(ctx context.Context, tx pgx.Tx, day time.Time, siteIDs []int32) error {
+	for _, table := range []string{"verified_page_sessions", "custom_closed"} {
+		if _, err := tx.Exec(ctx, `delete from `+table+` v where v.day=$1 and v.site_id=any($2) and not exists (
+			select 1 from sessions_closed s
+			where s.site_id=v.site_id and s.session_id=v.session_id and s.day between $1::date-1 and $1::date+1
+		) and `+listedVisitSQL, day, siteIDs); err != nil {
+			return fmt.Errorf("delete the rest of deleted visits from %s: %w", table, err)
+		}
+	}
+	return nil
+}
 
 var expiringClasses = []int16{int16(db.Ret7), int16(db.Ret30), int16(db.Ret90), int16(db.Ret365)}
 
 // rebuildExpiredDay preserves the durable closed tier when retention has
 // already removed its raw source or part of it, while replacing every derived aggregate.
 func rebuildExpiredDay(ctx context.Context, tx pgx.Tx, day time.Time, siteIDs []int32, elapsedMS int64) error {
+	if err := deleteRestOfVisits(ctx, tx, day, siteIDs); err != nil {
+		return err
+	}
 	for _, table := range []string{"cube_day", "visitor_day"} {
 		if _, err := tx.Exec(ctx, `delete from `+table+` where day=$1 and site_id=any($2)`, day, siteIDs); err != nil {
 			return fmt.Errorf("delete %s: %w", table, err)
@@ -287,6 +400,9 @@ func rebuildExpiredDay(ctx context.Context, tx pgx.Tx, day time.Time, siteIDs []
 		if _, err := tx.Exec(ctx, derived.sql, day, siteIDs); err != nil {
 			return fmt.Errorf("build %s: %w", derived.name, err)
 		}
+	}
+	if err := forgetSharedNames(ctx, tx, day, siteIDs, []int16{SharedSource}); err != nil {
+		return err
 	}
 	if err := recomputeDayRollups(ctx, tx, day, siteIDs); err != nil {
 		return err

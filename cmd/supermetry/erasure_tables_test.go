@@ -33,6 +33,7 @@ var siteColumns = map[string]string{
 	"id": "", "org_id": "", "public_id": "", "kind": "", "timezone": "", "retention_class": "", "created_at": "", "deleted_at": "", "deleted_with_org": "",
 	"deletion_notified_at": "", "deletion_reminded_at": "", "revenue_currency": "", "revenue_currency_state": "",
 	"is_demo": "", "demo_seeded_at": "", "demo_live_through": "", "demo_viewed_at": "", "demo_started_at": "",
+	"detail_retention": "", "detail_removal_since": "",
 }
 
 // checkColumns compares the whole row 1 of sites or orgs with the one before its erase.
@@ -163,8 +164,10 @@ var otherTables = map[string]string{
 		notification_channels notification_settings notification_templates`,
 	"a user": `users email_changes password_resets two_factor_exemptions user_identities user_sessions`,
 	// dict has the ID of the project that first sent a word, and its words are shared.
+	// old_storage_deletions has names of files that an old storage must still delete, also for
+	// projects that are erased: a row goes when the file is gone.
 	"the server": `app_remote_symbols dict github_trending_list_state github_trending_run instance_settings instance_update_jobs
-		open_counter_views_daily open_counters rollup_state salts schema_migrations setup_state storage_usage_run_work storage_usage_runs used_sign_in_answers`,
+		old_storage_deletions old_storage_kinds old_storage_looks open_counter_views_daily open_counters detail_removal_state rollup_state salts schema_migrations server_signs server_state setup_state storage_usage_run_work storage_usage_runs used_sign_in_answers`,
 }
 
 // checkAllTablesKnown fails for a table that is neither linked to projects nor listed.

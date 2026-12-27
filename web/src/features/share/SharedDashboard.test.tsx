@@ -212,6 +212,31 @@ describe('shared dashboard', () => {
     expect(rows.at(-1)).toHaveAccessibleName(last)
   })
 
+  it('says once from when on activity is kept, when an answer depends on older activity', async () => {
+    const meta = { cohort_available_from: '2026-10-03' }
+    const section = vi.fn().mockResolvedValue({ totals: {}, columns: ['page', 'visitors'], rows: [], meta })
+    renderDashboard(vi.fn().mockResolvedValue({ ...summary, sections: ['pages', 'sources'], data: { ...summary.data, meta } }), undefined, section)
+    expect(await screen.findAllByText('No data in this range.')).toHaveLength(2)
+    expect(screen.getAllByText(/Oct 3, 2026/)).toHaveLength(1)
+    expect(screen.getByText('Some activity from before Oct 3, 2026 is no longer kept. The numbers here depend on it and can be too low or too high.')).toHaveAttribute('role', 'status')
+  })
+
+  it('says under a list when names with few visitors are counted under Other', async () => {
+    renderDashboard(undefined, undefined, vi.fn().mockResolvedValue({ totals: {}, columns: ['page', 'visitors'], rows: [{ page: '/docs', visitors: 42 }], meta: { names_grouped: true } }))
+    expect(await screen.findByText(/^On days without details, names with few visitors/)).toBeVisible()
+  })
+
+  it('says why a section has no numbers, and does not call a failure an empty range', async () => {
+    const goals = vi.fn().mockResolvedValue({ ...summary, sections: ['goals'] })
+    renderDashboard(goals, undefined, vi.fn().mockRejectedValue(new ShareProblem('bad-request', 'A goal was changed.', 400, { availableFrom: '2026-10-03' })))
+    expect(await screen.findByText('A goal was changed.')).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    cleanup()
+    renderDashboard(goals, undefined, vi.fn().mockRejectedValue(new ShareProblem('query-timeout', 'busy', 503)))
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible()
+    expect(screen.queryByText('No data in this range.')).not.toBeInTheDocument()
+  })
+
   it('says that a range without a visit has no data', async () => {
     chart([{ time: '2026-10-12', visitors: 0, pageviews: 0 }])
     expect(await screen.findByText('No data in this range.')).toBeVisible()
@@ -333,6 +358,12 @@ describe('shared dashboard', () => {
       await wait(200_000)
       expect(share.openShare).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('does not call a link unavailable when only the range is too old for its details', async () => {
+    renderDashboard(vi.fn().mockRejectedValue(new ShareProblem('bad-request', 'Details for this view are available from Oct 3, 2026.', 400, { availableFrom: '2026-10-03' })))
+    expect(await screen.findByText('Details for this view are available from Oct 3, 2026.')).toBeVisible()
+    expect(screen.queryByText('Link unavailable')).not.toBeInTheDocument()
   })
 
   it('shows the same unavailable state for inaccessible links without expiry details', async () => {

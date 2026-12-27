@@ -1,3 +1,4 @@
+import { DetailsGone, detailsGone } from '@/components/ErrorState'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -76,6 +77,8 @@ function CountryDetailsBody({ country, query, onClear, onFilter, sticky = false 
         ))}
       </div>
     )
+  const refused = [summary, ...breakdowns].find((result) => detailsGone(result.error))
+  if (refused) return <DetailsGone detail={refused.error?.detail} />
   if (failed)
     return (
       <div className="flex flex-col items-start gap-3 p-4" role="alert">

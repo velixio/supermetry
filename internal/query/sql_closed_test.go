@@ -58,3 +58,20 @@ func containsArgument(args []any, want string) bool {
 	}
 	return false
 }
+
+func TestEntryAndExitNeedPageViews(t *testing.T) {
+	on := testDate("2026-10-07")
+	for route, build := range map[Route]closedSQLBuilder{RouteClosed: buildClosedSQL, RouteHot: buildHotSQL} {
+		for _, by := range [][]string{nil, {"source"}, {"entry"}, {"exit"}} {
+			req := Normalized{SiteID: 1, From: on, To: on, Metrics: []api.Metric{api.Visits}, Dimensions: by}
+			sql, _, err := build(req, Part{Route: route, From: on, To: on})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := len(by) > 0 && by[0] != "source"
+			if strings.Contains(sql, " and s.pageviews>0") != want {
+				t.Errorf("%s %v: page view required should be %v in %s", route, by, want, sql)
+			}
+		}
+	}
+}

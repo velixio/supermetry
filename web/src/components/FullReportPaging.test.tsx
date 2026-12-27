@@ -4,9 +4,11 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { renderAuthorized as render } from '@/test/authorization'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const { post, stats } = vi.hoisted(() => ({ post: vi.fn(), stats: { data: undefined as unknown, isError: false, isPending: false } }))
+const { post, asked, csv, json, stats } = vi.hoisted(() => ({ post: vi.fn(), asked: vi.fn(), csv: vi.fn(), json: vi.fn(), stats: { data: undefined as unknown, isError: false, isPending: false } }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), api: { POST: post } }))
-vi.mock('@/lib/stats', async (original) => ({ ...await original<typeof import('@/lib/stats')>(), useStats: () => stats }))
+vi.mock('@/lib/stats', async (original) => ({ ...await original<typeof import('@/lib/stats')>(), useStats: (query: unknown) => { asked(query); return stats } }))
+vi.mock('@/lib/csv', async (original) => ({ ...await original<typeof import('@/lib/csv')>(), downloadStatsCSV: csv }))
+vi.mock('./fullReportExport', () => ({ downloadStatsJSON: json }))
 
 import type { StatsQuery } from '@/lib/stats'
 
@@ -17,8 +19,8 @@ const answer = (rows: [string, number][], next: string | null) => ({ data: page(
 const query = { siteId: 1, dateRange: { from: '2026-10-01', to: '2026-10-02' }, metrics: ['visitors'], filters: [] } as unknown as StatsQuery
 const row = (name: string) => screen.getByText(name).closest('tr')
 
-function open() {
-  render(<FullReportDialog dimension="browser" query={query} title="Browsers" onClose={() => undefined} />)
+function open(report = query) {
+  render(<FullReportDialog dimension="browser" query={report} title="Browsers" onClose={() => undefined} />)
 }
 function press() {
   const button = screen.getByRole('button', { name: 'Load more rows' })
@@ -80,4 +82,24 @@ it('leaves the focus where the person has moved it while the rows load', async (
   await act(async () => answered(answer([['Opera', 7]], null)))
   expect(await screen.findByText('Opera')).toBeInTheDocument()
   expect(screen.getByRole('searchbox')).toHaveFocus()
+})
+
+it('says in the full report that names with few visitors are counted under Other', () => {
+  stats.data = { ...page([['Firefox', 9]], null), meta: { names_grouped: true } }
+  open()
+  expect(screen.getAllByText(/counted under “Other”/)).toHaveLength(1)
+})
+
+it('exports the comparison of the report, which the list itself does not ask for', async () => {
+  asked.mockClear()
+  csv.mockResolvedValue(undefined)
+  json.mockResolvedValue({ name: 'report.json' })
+  open({ ...query, compare: 'previous_period' } as StatsQuery)
+  expect(asked).toHaveBeenCalled()
+  for (const [report] of asked.mock.calls) expect(report.compare).toBeUndefined()
+  fireEvent.click(screen.getByRole('button', { name: /CSV/ }))
+  await waitFor(() => expect(csv).toHaveBeenCalledWith(expect.objectContaining({ compare: 'previous_period' })))
+  await waitFor(() => expect(screen.getByRole('button', { name: /JSON/ })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: /JSON/ }))
+  await waitFor(() => expect(json).toHaveBeenCalledWith(expect.objectContaining({ compare: 'previous_period' }), 'browser', ['browser', 'visitors']))
 })

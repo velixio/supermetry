@@ -10,13 +10,18 @@ Invalid values stop startup with an error naming the variable (`internal/config/
 
 ## Required
 
-`supermetry serve` will not start without these three.
+Set the secret key, the base URL and a database connection. Use a connection URL or the [separate database settings](#database).
 
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
-| `SUPERMETRY_DATABASE_URL` | PostgreSQL connection URL. Must parse as a URL with a scheme and host. | none (required) | `postgres://supermetry:CHANGE_ME@127.0.0.1:5432/supermetry` |
+| `SUPERMETRY_DATABASE_URL` | PostgreSQL connection URL. Must have a scheme and host. Takes precedence over separate settings. | empty | `postgres://supermetry:CHANGE_ME@127.0.0.1:5432/supermetry` |
 | `SUPERMETRY_SECRET_KEY` | Base64 (standard encoding) of at least 32 random bytes. Encrypts stored TOTP secrets and alert secrets. | none (required) | output of `openssl rand -base64 32` |
 | `SUPERMETRY_BASE_URL` | Public URL of the install, `http` or `https`. Used to build the tracking snippet (absolute script and event URLs). | none (required) | `https://analytics.supermetry.com` |
+
+## Optional branding and counters
+
+| Variable | Meaning | Default | Example |
+|---|---|---|---|
 | `SUPERMETRY_HOMEPAGE_URL` | Public brand link used by “Powered by Supermetry”. It never changes auth, API, tracker, email-link, or cookie origins. | `https://supermetry.com` | `https://company.example/analytics` |
 | `SUPERMETRY_BADGE_BRANDING` | Show the small Supermetry mark on pixel and open-counter SVG badges, and "powered by Supermetry" on the stats badge. | `true` | `false` |
 | `SUPERMETRY_OPEN_COUNTERS` | Enable account-free GitHub-shaped counters under `/c/github.com/…`. Direct browser requests do not count. | `false` | `true` |
@@ -28,6 +33,20 @@ Gotchas:
 - The dashboard entry is `/app`. Organization and site routes remain same-origin. Do not use `SUPERMETRY_HOMEPAGE_URL` as the instance origin; it is an ordinary external link only.
 - Losing or changing `SUPERMETRY_SECRET_KEY` makes stored TOTP secrets unreadable (see below).
 
+## Database
+
+Leave `SUPERMETRY_DATABASE_URL` empty to use these settings. Both Compose setups use them for the bundled database. Set a unique password before the first start.
+
+| Variable | Meaning | Default | Example |
+|---|---|---|---|
+| `SUPERMETRY_DATABASE_HOST` | Required when the URL is empty. | empty | `postgres` |
+| `SUPERMETRY_DATABASE_PORT` | Server port. | `5432` | `5433` |
+| `SUPERMETRY_DATABASE_USER` | Login name. | `POSTGRES_USER`, then `supermetry` | `analytics` |
+| `SUPERMETRY_DATABASE_PASSWORD` | Login password. | `POSTGRES_PASSWORD`, then `supermetry` | `CHANGE_ME` |
+| `SUPERMETRY_DATABASE_NAME` | Database name. | `POSTGRES_DB`, then `supermetry` | `analytics` |
+| `SUPERMETRY_DATABASE_SSLMODE` | TLS mode. | `disable` | `verify-full` |
+| `SUPERMETRY_DATABASE_MAX_CONNS` | Connections to PostgreSQL for receiving data, signing in and reports, a whole number from 2 to 200. Scheduled jobs use a second pool of at most the same size, so Supermetry can open up to twice this number. It works with `SUPERMETRY_DATABASE_URL` and with the separate settings, and wins over `pool_max_conns` in the URL. Reports use at most half of the connections. Keep twice the number below `max_connections` of PostgreSQL (default 100), with room for other programs: the number is used as it is, also when the database allows fewer. See [Limits on queries](apps.md#limits-on-queries). | empty: `pool_max_conns` of the URL, otherwise two for each CPU, at least 8 and at most 32 (with more than 32 CPUs, one for each), and fewer when the database allows only a few | `16` |
+
 ## Server
 
 Each server counts [short-link clicks](../api.md#short-links-and-tracking-pixels) locally and writes them to the database every five seconds. Servers cache counts, so a deployment with multiple servers can substantially exceed a link’s click limit.
@@ -35,10 +54,11 @@ Each server counts [short-link clicks](../api.md#short-links-and-tracking-pixels
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
 | `SUPERMETRY_LISTEN` | Address the HTTP server listens on. | `:8787` | `127.0.0.1:8787` |
+| `SUPERMETRY_HTTP_READ_TIMEOUT` | Time to read a request, including its body. Use a positive duration. | `30s` | `45s` |
+| `SUPERMETRY_HTTP_WRITE_TIMEOUT` | Time allowed to write a response. Use a positive duration. | `60s` | `90s` |
+| `SUPERMETRY_METRICS_TOKEN` | Bearer token for `/metrics`. Without one, only direct loopback requests without forwarding headers work. | empty | `CHANGE_ME` |
 | `SUPERMETRY_TRUSTED_PROXIES` | Comma-separated IPs or CIDR prefixes of reverse proxies whose `X-Forwarded-For` is trusted. A bare IP means a single-host prefix. `docker-gateway` selects the single private IPv4 default gateway at startup. | empty: loopback and private networks (`127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). `none` trusts no proxy. | `127.0.0.1/32,10.0.0.5` |
 | `SUPERMETRY_SIGNUP` | Signup mode: `open` or `invite`. Any other value is rejected. With `open`, sign-up starts once the first account has been created with the setup link. | `invite` | `open` |
-| `SUPERMETRY_DATABASE_HOST` | Alternative to `SUPERMETRY_DATABASE_URL` when that is not set: the app builds the URL from separate settings. Also `SUPERMETRY_DATABASE_PORT` (`5432`), `SUPERMETRY_DATABASE_USER`, `SUPERMETRY_DATABASE_PASSWORD`, `SUPERMETRY_DATABASE_NAME` (each falls back to `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, then `supermetry`) and `SUPERMETRY_DATABASE_SSLMODE` (`disable`). The Docker Compose setup uses this for its bundled database. | empty | `postgres` |
-| `SUPERMETRY_DATABASE_MAX_CONNS` | Connections to PostgreSQL for receiving data, signing in and reports, a whole number from 2 to 200. Scheduled jobs use a second pool of at most the same size, so Supermetry can open up to twice this number. It works with `SUPERMETRY_DATABASE_URL` and with the separate settings, and wins over `pool_max_conns` in the URL. Reports use at most half of the connections. Keep twice the number below `max_connections` of PostgreSQL (default 100), with room for other programs: the number is used as it is, also when the database allows fewer. See [Limits on queries](apps.md#limits-on-queries). | empty: `pool_max_conns` of the URL, otherwise two for each CPU, at least 8 and at most 32 (with more than 32 CPUs, one for each), and fewer when the database allows only a few | `16` |
 | `SUPERMETRY_MAX_ORGS_PER_USER` | Most organizations one user may own. Instance admins are exempt. Must be a positive integer. | `3` | `5` |
 | `SUPERMETRY_MAX_GITHUB_REPOS_PER_ORG` | Most GitHub repositories one organization may track for star history. An instance admin can override it for one organization through the admin API (a number, 0 for none, or null for unlimited). Lowering a limit never removes repositories already tracked. Must be a positive integer. | `5` | `10` |
 | `SUPERMETRY_MAX_SITES_PER_ORG` | Most sites one organization may have. Instance admins are exempt, and the demo project does not count. Must be a positive integer. | `10` | `25` |
@@ -90,6 +110,7 @@ To check the setup, set `SUPERMETRY_INGEST_DIAG=1` (below) and look at `peer_tru
 | `SUPERMETRY_EVENT_PATH` | URL path the tracker posts events to. Must start with `/`. | `/api/public/v1/events` | `/a/e` |
 | `SUPERMETRY_TRACKER_PATH` | URL path the tracker script is served from. Must start with `/`. | `/js/script.js` | `/a/t.js` |
 | `SUPERMETRY_NEUTRAL_PATHS` | Per-site scripts loaded straight from `SUPERMETRY_BASE_URL` send events and replay to the site's own `/e/<site>` paths (see below). `false` keeps the classic paths. The `/e/` routes are served either way. | `true` | `false` |
+| `SUPERMETRY_TRACKING_PUBLIC_PATHS` | JSON array of exact public paths to keep readable in anonymous mode. An empty string is invalid. | unset | `["/","/about"]` |
 | `SUPERMETRY_TRACKING_MODE` | `identified` collects real page paths, referrers and campaigns, and new projects start with profiles on. `anonymous` is the strictest mode. See [Tracking and privacy](../tracking-privacy.md). Changing it needs a restart. | `identified` | `anonymous` |
 
 Ad blockers match well-known names such as `script.js` or `/events`. You can change either path independently. For example, `SUPERMETRY_TRACKER_PATH=/a/t.js` serves the shared scripts at `/a/t.js` and `/a/t.full.js` and each project script at `/a/<site>.js`. With `/tracker.js`, the project script is `/<site>.js`. Setting `SUPERMETRY_EVENT_PATH=/a/e` moves the classic event endpoint to `/a/e`.
@@ -98,7 +119,7 @@ After a change, copy the updated examples from **Settings → Installation** and
 
 ### Neutral per-site paths
 
-Each site also has its own intake paths under `/e/<site public ID>`. None of them contains a word that ad blocker rules look for:
+Each site also has its own intake paths under `/e/<site public ID>`. These paths omit names such as `events` and `replay`.
 
 | Classic path | Neutral path |
 |---|---|
@@ -138,6 +159,53 @@ Supermetry ships a list of referrer-spam domains that changes only with a releas
 
 For one site only, use the site's **blocked referrers** setting (Site settings, Tracking).
 
+## Session replay
+
+Recording needs both the server switch and project opt-in. The table shows the defaults for new projects. Server caps can lower a project's values. See [storage and backups](../../deploy/README.md#session-replay).
+
+| Variable | Meaning | Default | Example |
+|---|---|---|---|
+| `SUPERMETRY_REPLAY_ENABLED` | Allow projects to record sessions. | `false` | `true` |
+| `SUPERMETRY_REPLAY_MASK` | Set to `true` to require page content masking for every project. | project choice | `true` |
+| `SUPERMETRY_REPLAY_SAMPLE_RATE` | Maximum percentage of sessions to record, 0–100. Projects start at 15%. | unset | `10` |
+| `SUPERMETRY_REPLAY_RETENTION_DAYS` | Maximum days per project, 1–365. Projects start at 30 days. | unset | `14` |
+| `SUPERMETRY_REPLAY_QUOTA` | Maximum storage per project. Projects start at 5 GiB. Use a positive binary size. | unset | `2GB` |
+| `SUPERMETRY_REPLAY_DIR` | Directory for disk storage. | `$SUPERMETRY_DATA_DIR/replay` | `/data/replay` |
+
+Disk is the default. Set `SUPERMETRY_REPLAY_S3_URL` to use object storage. It overrides the separate fields below. Percent-encode special characters in the keys and keep the URL private.
+
+```text
+https://ACCESS_KEY:SECRET_KEY@host/bucket/prefix?region=REGION
+```
+
+Alternatively, set all five connection fields together. The prefix is optional. All are empty by default.
+
+| Variable | Meaning |
+|---|---|
+| `SUPERMETRY_REPLAY_S3_ENDPOINT` | Service URL including the scheme. |
+| `SUPERMETRY_REPLAY_S3_BUCKET` | Bucket name. |
+| `SUPERMETRY_REPLAY_S3_REGION` | Storage region. |
+| `SUPERMETRY_REPLAY_S3_ACCESS_KEY` | Access key ID. |
+| `SUPERMETRY_REPLAY_S3_SECRET_KEY` | Secret access key. |
+| `SUPERMETRY_REPLAY_S3_PREFIX` | Optional path within the bucket. |
+
+## Outbound requests
+
+- On release builds, requesting admin system or update status can trigger a release check. The server caches results for six hours. A manual check can refresh them. There is no separate switch for release checks.
+- Native crash processing can fetch missing public symbols by default. Set `SUPERMETRY_ELECTRON_SYMBOLS=false` and restart to stop those downloads.
+- Country lookups use bundled data by default. Optional [location databases](#geoip) download and refresh when you configure credentials.
+- For offline use, leave external integrations off and block outbound internet access from the server. Allow access to your database and any local services you use. Stage installation files and updates separately.
+
+### Integrations
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `SUPERMETRY_GSC_CLIENT_ID` | OAuth client ID for search performance data. | empty |
+| `SUPERMETRY_GSC_CLIENT_SECRET` | Matching client secret. | empty |
+| `SUPERMETRY_GA4_OAUTH_CLIENT_ID` | OAuth client ID for analytics imports. | empty |
+| `SUPERMETRY_GA4_OAUTH_CLIENT_SECRET` | Matching client secret for imports. | empty |
+| `SUPERMETRY_ALLOW_PRIVATE_EXPORT_ENDPOINTS` | Allow scheduled exports to private storage endpoints or over plain HTTP. | `false` |
+
 ## GeoIP
 
 GeoIP is required to start. There are two modes (`cmd/supermetry/geoip.go`).
@@ -158,7 +226,7 @@ While running, a `geoip-update` job runs every 24 hours (`geoIPUpdateInterval`).
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
 | `SUPERMETRY_GEOIP_PATH` | Path to a MaxMind-format country database. In Mode 2 it is used as the country database. | empty (bundled DB-IP Lite) | `/var/lib/supermetry/country.mmdb` |
-| `SUPERMETRY_DATA_DIR` | Directory for downloaded MaxMind databases. | `./data` | `/var/lib/supermetry` |
+| `SUPERMETRY_DATA_DIR` | Base directory for downloaded location databases, replay storage and symbol caches. | `./data` | `/var/lib/supermetry` |
 | `SUPERMETRY_MAXMIND_ACCOUNT_ID` | MaxMind account ID. Must be set together with the license key. | empty | `123456` |
 | `SUPERMETRY_MAXMIND_LICENSE_KEY` | MaxMind license key. Must be set together with the account ID. Treat as a secret. | empty | `YOUR_LICENSE_KEY` |
 | `SUPERMETRY_MAXMIND_EDITIONS` | Comma-separated editions. Allowed: `GeoLite2-City`, `GeoLite2-ASN`, `GeoLite2-Country`. Duplicates and unknown names are rejected. | `GeoLite2-City,GeoLite2-ASN` | `GeoLite2-City` |
@@ -176,6 +244,8 @@ Defaults suit most installs. Durations use Go syntax (`500ms`, `2s`, `1m`) and m
 
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
+| `SUPERMETRY_DEDUP_ENTRIES` | Maximum number of entries used to detect duplicate events. Positive integer. | `250000` | `500000` |
+| `SUPERMETRY_TOMBSTONE_POLL` | How often to check for profile erasures. | `2s` | `1s` |
 | `SUPERMETRY_QUEUE_SIZE` | Capacity of the in-memory event queue; positive integer. The minimum is 20, the most events in one request of an app: for a smaller value the server uses 20 and writes a line in the log. Behavior when full: see source (`internal/ingest`, `internal/writer`). | `65536` | `131072` |
 | `SUPERMETRY_FLUSH_EVERY` | How often queued events are flushed to PostgreSQL. | `1s` | `2s` |
 | `SUPERMETRY_SESSION_FLUSH` | How often session state is flushed. | `10s` | `30s` |
@@ -205,6 +275,13 @@ These limits protect the server from one app that sends too much. See
 
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
+| `SUPERMETRY_ELECTRON_SYMBOLS` | Allow downloads of public symbols for native crashes. | `true` | `false` |
+| `SUPERMETRY_REMOTE_SYMBOLS_MB` | Shared cache for downloaded symbols in MiB. | `4096` | `2048` |
+| `SUPERMETRY_SYMBOLICATE_WORKERS` | Workers that resolve stack frames. | `2` | `4` |
+| `SUPERMETRY_SYMBOLICATE_CACHE_MB` | Parsed source map cache in MiB. | `256` | `128` |
+| `SUPERMETRY_MINIDUMP_INFLIGHT_MB` | Total MiB of raw crash dumps queued or in processing. | `128` | `64` |
+| `SUPERMETRY_DIF_MAX_MB` | Largest accepted debug file in MiB. | `512` | `256` |
+| `SUPERMETRY_SYMCACHE_DISK_MB` | Disk cache for native symbols in MiB under `$SUPERMETRY_DATA_DIR/symcache`. | `2048` | `1024` |
 | `SUPERMETRY_SENTRY_IP_PER_MIN` | Requests per minute from one IP address to the Sentry SDK endpoints. At most 120 at once. | `600` | `3000` |
 | `SUPERMETRY_APP_SPIKE_PER_MIN` | Errors and feedback per minute for one app project. A value above 600 also raises the limit for the events and session updates of each key and linked website, so one key can use the whole value. That limit is never below 600. | `600` | `1800` |
 | `SUPERMETRY_SPANS_PER_MIN` | Spans per minute for one app project. | `60000` | `120000` |
@@ -259,6 +336,8 @@ Do not set these on a normal install.
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
 | `SUPERMETRY_ADMIN_API_KEY` | A static API key, at least 32 characters (shorter values turn key auth off and log a startup warning). As `Authorization: Bearer <key>` it authenticates `/api/private/admin/*` only, acting as a hidden system user shown in the audit log as `admin-key@system.invalid`; see [Instance admin API](instance-admin-api.md). It also remains the fallback key in compatibility mode and the public-API key in the router (`cmd/supermetry/serve.go`, `internal/api/router.go`). | empty | `CHANGE_ME` |
+| `SUPERMETRY_E2E_LOGIN_LIMIT` | Override the login attempt limit for end-to-end tests. Positive integer. | unset | `5` |
+| `SUPERMETRY_ROUTE_HITS` | File for recording which routes tests exercise. | empty | `route-hits.txt` |
 | `SUPERMETRY_SITES_FILE` | Path to a sites file. `supermetry load` requires it. `supermetry serve` uses it only when no platform user exists yet, and logs a warning. | empty | `bench/sites.json` |
 | `SUPERMETRY_INGEST_DIAG` | Set to exactly `1` for temporary ingest diagnostics. Each event logs an "ingest ip diag" line with address class (loopback, private, link-local, public, ...), a masked peer address, whether the peer is trusted, masked `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP` and `Forwarded` headers, and the country. Public addresses are never logged. | `0` (off) | `1` |
 

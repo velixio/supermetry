@@ -17,6 +17,7 @@ import { useStats } from '@/lib/stats'
 import { useHeatmapReport, useHeatmapSite } from './api'
 import type { HeatmapCell, HeatmapDevice, ScrollBand } from './types'
 import { previewURL } from './previewURL'
+import { dataErrors } from '@/messages/dataErrors'
 import { pagesReportHeatmaps } from '@/messages/pagesReportHeatmaps'
 
 const frameWidths: Record<HeatmapDevice, number> = {
@@ -214,7 +215,7 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
   }
 
   if (site.isError) {
-    return <ErrorState level="page" detail={site.error?.detail} onRetry={() => void site.refetch()} />
+    return <ErrorState level="page" detail={site.error?.detail} error={site.error} onRetry={() => void site.refetch()} />
   }
 
   if (!enabled) {
@@ -232,6 +233,9 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
   const totalClicks = report.data?.totals.clicks ?? 0
   const pageviews = report.data?.totals.pageviews_sampled ?? 0
   const host = site.data?.allowed_hosts[0] ?? ''
+  // Without the scroll depth, one note is for both: the day from which on the map has everything.
+  const scrollFrom = report.data?.scroll_available_from
+  const detailsFrom = scrollFrom && [scrollFrom, report.data?.clicks_available_from ?? ''].sort().at(-1)
 
   return (
     <PageContainer>
@@ -282,9 +286,10 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
       {cells.reduce((sum, cell) => sum + cell.clicks, 0) < totalClicks ? (
         <p className="rounded-md bg-muted px-3 py-2 text-sm" role="status">{pagesReportHeatmaps.busiestOnly}</p>
       ) : null}
-      {report.data?.clicks_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportHeatmaps.clicksFrom(fmt.date(report.data.clicks_available_from, 'UTC'))}</p> : null}
+      {detailsFrom ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{dataErrors.common.rawRange(fmt.date(detailsFrom, 'UTC'))}</p>
+        : report.data?.clicks_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{pagesReportHeatmaps.clicksFrom(fmt.date(report.data.clicks_available_from, 'UTC'))}</p> : null}
       {query.isError ? (
-        <ErrorState level="page" detail={query.error?.detail} onRetry={() => void query.refetch()} />
+        <ErrorState level="page" detail={query.error?.detail} error={query.error} onRetry={() => void query.refetch()} />
       ) : query.isPending || query.isLoading ? (
         <Skeleton aria-label={pagesReportHeatmaps.loadingReport} className="h-96 w-full" />
       ) : selectedPath === '' || (totalClicks === 0 && pageviews === 0) ? (
@@ -301,7 +306,7 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
           host={host}
           path={selectedPath}
           scrollBands={scrollBands}
-          showScroll={showScroll}
+          showScroll={showScroll && !scrollFrom}
         />
       )}
     </PageContainer>

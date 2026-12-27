@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"supermetry/internal/visitdays"
 )
 
 const (
@@ -140,9 +142,6 @@ func (q *Querier) FeatureAdoption(ctx context.Context, scope Scope, f Filter, se
 		return FeatureAdoption{}, err
 	}
 	out := FeatureAdoption{}
-	if out.DataAvailableFrom, err = q.availableFrom(ctx, w, w.firstRawDay()); err != nil {
-		return out, err
-	}
 	tz := scope.loc().String()
 	rows, err := q.db.Query(ctx, `
 with scoped as (
@@ -150,7 +149,7 @@ with scoped as (
          (e.kind = 1 and n.value = any($5::text[])) as hit
   from events e
   left join dict n on n.kind = 7 and n.id = e.name_id and e.kind = 1
-  where e.site_id = $1 and e.retention_class = any($6) and e.ts >= $2 and e.ts < $3
+  where e.site_id = $1 and e.retention_class = any($6) and `+visitdays.VisibleSQL("$1", visitdays.EventDaySQL("e"))+` and e.ts >= $2 and e.ts < $3
 )
 select day, count(distinct visitor_id) filter (where hit)::int8, 0::int8 from scoped group by day
 union all
@@ -174,6 +173,9 @@ select null, count(distinct visitor_id) filter (where hit)::int8, count(distinct
 		}
 	}
 	if err := rows.Err(); err != nil {
+		return FeatureAdoption{}, err
+	}
+	if out.DataAvailableFrom, err = q.visitsAvailableFrom(ctx, w); err != nil {
 		return FeatureAdoption{}, err
 	}
 	for i, d := range w.days {

@@ -51,6 +51,38 @@ type siteResponse struct {
 	DemoReady             *bool                          `json:"demo_ready,omitempty"`
 	DemoFailed            *bool                          `json:"demo_failed,omitempty"`
 	DemoExpiresAt         *time.Time                     `json:"demo_expires_at,omitempty"`
+	detailResponse
+}
+
+// detailResponse says what the project keeps of the days after its retention period. Without a
+// value of DetailRetention the server could not read it.
+type detailResponse struct {
+	DetailRetention string `json:"detail_retention,omitempty"`
+	// DetailRemovalStartsAt is when the first details can be removed, after somebody has chosen
+	// that or a shorter period. DetailAvailableFrom is the first day after those with totals only.
+	DetailRemovalStartsAt *time.Time `json:"detail_removal_starts_at,omitempty"`
+	DetailAvailableFrom   *string    `json:"detail_available_from,omitempty"`
+}
+
+// detailColumns are for a query with the table sites as s, and detailRow for what it returns.
+// Each marked day has a row in detail_removal_day.
+const detailColumns = `s.detail_retention,s.detail_removal_since,s.retention_class,
+	(select to_char(max(day)+1,'YYYY-MM-DD') from detail_removal_day where site_id=s.id)`
+
+type detailRow struct {
+	detailResponse
+	since *time.Time
+	days  int
+}
+
+func (d *detailRow) targets() []any {
+	return []any{&d.DetailRetention, &d.since, &d.days, &d.DetailAvailableFrom}
+}
+
+func (d *detailRow) response() detailResponse {
+	response := d.detailResponse
+	response.DetailRemovalStartsAt = sitesvc.RemovalStarts(d.DetailRetention, d.days, d.since)
+	return response
 }
 
 func (h *handler) listSites(w http.ResponseWriter, r *http.Request) {
@@ -127,8 +159,8 @@ func (h *handler) listStoredSites(r *http.Request, principal authz.Principal, li
 		coalesce(settings->'strict_origin'='true'::jsonb,false),coalesce(settings->'blocked_referrers','[]'::jsonb),
 		coalesce(settings->>'icon_url',''),coalesce(revenue_currency::text,''),revenue_currency_state,
 		is_demo,demo_seeded_at is not null,settings ? 'demo_seed_failed_at',coalesce(demo_started_at,created_at),
-		(select last_event_at from site_last_event where site_id=sites.id),created_at
-		from sites where org_id=$1 and deleted_at is null and ($2::integer[] is null or id=any($2))
+		(select last_event_at from site_last_event where site_id=s.id),created_at,` + detailColumns + `
+		from sites s where org_id=$1 and deleted_at is null and ($2::integer[] is null or id=any($2))
 		order by created_at,id limit $3`
 	args := []any{principal.OrgID, principal.SiteIDs, limit + 1}
 	if hasCursor {
@@ -141,8 +173,8 @@ func (h *handler) listStoredSites(r *http.Request, principal authz.Principal, li
 			coalesce(settings->'strict_origin'='true'::jsonb,false),coalesce(settings->'blocked_referrers','[]'::jsonb),
 			coalesce(settings->>'icon_url',''),coalesce(revenue_currency::text,''),revenue_currency_state,
 			is_demo,demo_seeded_at is not null,settings ? 'demo_seed_failed_at',coalesce(demo_started_at,created_at),
-			(select last_event_at from site_last_event where site_id=sites.id),created_at
-			from sites where org_id=$1 and deleted_at is null and ($2::integer[] is null or id=any($2))
+			(select last_event_at from site_last_event where site_id=s.id),created_at,` + detailColumns + `
+			from sites s where org_id=$1 and deleted_at is null and ($2::integer[] is null or id=any($2))
 			and (created_at,id)>($3,$4) order by created_at,id limit $5`
 		args = []any{principal.OrgID, principal.SiteIDs, cursor.CreatedAt, cursor.ID, limit + 1}
 	}
@@ -164,16 +196,18 @@ func (h *handler) listStoredSites(r *http.Request, principal authz.Principal, li
 		var trackerRaw []byte
 		var isDemo, demoReady, demoFailed bool
 		var demoStartedAt *time.Time
-		if err := rows.Scan(&item.response.ID, &item.response.OrgID, &item.response.PublicID, &item.response.Kind, &item.response.Slug, &item.response.Name,
+		var details detailRow
+		if err := rows.Scan(append([]any{&item.response.ID, &item.response.OrgID, &item.response.PublicID, &item.response.Kind, &item.response.Slug, &item.response.Name,
 			&item.response.AllowedHosts, &timezone, &retention, &item.response.ExcludeIPs,
 			&item.response.ExcludePaths, &item.response.ExcludeCountries, &trackerRaw,
 			&item.response.ProfilesEnabled, &item.response.HeatmapsEnabled,
 			&item.response.RespectPrivacySignals,
 			&item.response.StrictOrigin, &item.response.BlockedReferrers,
 			&item.response.IconURL, &item.response.RevenueCurrency, &item.response.RevenueCurrencyState,
-			&isDemo, &demoReady, &demoFailed, &demoStartedAt, &item.response.LastSeenAt, &item.createdAt); err != nil {
+			&isDemo, &demoReady, &demoFailed, &demoStartedAt, &item.response.LastSeenAt, &item.createdAt}, details.targets()...)...); err != nil {
 			return nil, "", err
 		}
+		item.response.detailResponse = details.response()
 		item.response.Timezone = timezone
 		item.response.RetentionDays = int(db.RetentionClass(retention))
 		if item.response.LastSeenAt == nil {
@@ -330,6 +364,9 @@ func (h *handler) updateSite(w http.ResponseWriter, r *http.Request) {
 		RevenueCurrency       *string         `json:"revenue_currency"`
 		IsDemo                *bool           `json:"is_demo"`
 		Slug                  *string         `json:"slug"`
+		DetailRetention       *string         `json:"detail_retention"`
+		ConfirmDetailRemoval  bool            `json:"confirm_detail_removal"`
+		SeenRetentionDays     *int            `json:"seen_retention_days"`
 	}
 	if !decodeJSON(w, r, &request) {
 		return
@@ -367,7 +404,7 @@ func (h *handler) updateSite(w http.ResponseWriter, r *http.Request) {
 		unavailable(w, "site")
 		return
 	}
-	updated, err := h.deps.Mutations.UpdateSite(r.Context(), principal, site.ID, sitesvc.SitePatch{
+	patch := sitesvc.SitePatch{
 		Name: request.Name, Hosts: request.Hosts, TZ: request.Timezone, RetentionDays: request.RetentionDays,
 		ExcludeIPs: request.ExcludeIPs, ExcludePaths: request.ExcludePaths,
 		ExcludeCountries: request.ExcludeCountries, Tracker: tracker,
@@ -377,7 +414,17 @@ func (h *handler) updateSite(w http.ResponseWriter, r *http.Request) {
 		BlockedReferrers:      request.BlockedReferrers,
 		RevenueCurrency:       request.RevenueCurrency,
 		Slug:                  request.Slug,
-	})
+		DetailRetention:       request.DetailRetention,
+		Confirmed:             sitesvc.Confirmation{Removal: request.ConfirmDetailRemoval, SeenDays: request.SeenRetentionDays},
+	}
+	updated, err := h.deps.Mutations.UpdateSite(r.Context(), principal, site.ID, patch)
+	if errors.Is(err, sitesvc.ErrRecentSignIn) {
+		if !h.requireRecentAuth(w, r, principal) {
+			return
+		}
+		patch.RecentSignIn = true
+		updated, err = h.deps.Mutations.UpdateSite(r.Context(), principal, site.ID, patch)
+	}
 	if err != nil {
 		serviceError(w, err)
 		return
@@ -452,12 +499,14 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 	if h.deps.Store != nil {
 		var isDemo, demoReady, demoFailed bool
 		var demoStartedAt *time.Time
+		var details detailRow
 		_ = h.deps.Store.Pool.QueryRow(r.Context(), `
 			select s.name,coalesce(s.settings->>'icon_url',''),s.is_demo,s.demo_seeded_at is not null,
 			       s.settings ? 'demo_seed_failed_at',coalesce(s.demo_started_at,s.created_at),
-			       (select last_event_at from site_last_event where site_id=s.id)
+			       (select last_event_at from site_last_event where site_id=s.id),`+detailColumns+`
 			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID).
-			Scan(&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt)
+			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt}, details.targets()...)...)
+		response.detailResponse = details.response()
 		if response.LastSeenAt == nil {
 			response.LastSeenAt, _ = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, site.ID, site.Retention, coresites.NewEventSearch())
 		}

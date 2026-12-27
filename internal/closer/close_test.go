@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -591,6 +592,78 @@ func TestCloseDayKeepsTotalsWhenRawDayExpires(t *testing.T) {
 	}
 	if recreated != nil {
 		t.Errorf("rebuilding an expired day created raw partition %s", *recreated)
+	}
+}
+
+// beforeStatement calls do once, before the first statement that contains text.
+type beforeStatement struct {
+	text string
+	do   func()
+	once sync.Once
+}
+
+func (b *beforeStatement) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(data.SQL, b.text) {
+		b.once.Do(b.do)
+	}
+	return ctx
+}
+
+func (*beforeStatement) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// The retention can begin to detach a partition while a day is closed from it. The day then
+// keeps its totals and is closed at the next try.
+func TestCloseDayStopsWhenItsRawEventsAreRemovedMeanwhile(t *testing.T) {
+	for _, table := range []string{"events", "sessions"} {
+		t.Run(table, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			loadFixture(t, pool)
+			ctx := context.Background()
+			day := fixtureDays()[1]
+			state := func() (row string) {
+				t.Helper()
+				if err := pool.QueryRow(ctx, `select concat(to_jsonb(r),(select count(*) from sessions_closed where site_id=1 and day=$1),(select version from day_close where site_id=1 and day=$1))
+					from rollup_day r where site_id=1 and day=$1`, day).Scan(&row); err != nil {
+					t.Fatal(err)
+				}
+				return row
+			}
+			if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+				t.Fatal(err)
+			}
+			before := state()
+			var parent, partition string
+			if err := pool.QueryRow(ctx, `select i.inhparent::regclass::text,i.inhrelid::regclass::text from pg_inherits i
+				where i.inhrelid=(select tableoid from `+table+` where site_id=1 and local_day=$1 and retention_class<>0 limit 1)`, day).Scan(&parent, &partition); err != nil {
+				t.Fatal(err)
+			}
+			config := pool.Config()
+			config.ConnConfig.Tracer = &beforeStatement{text: "insert into visitor_day", do: func() {
+				short, cancel := context.WithTimeout(ctx, time.Second)
+				defer cancel()
+				if _, err := pool.Exec(short, `alter table `+parent+` detach partition `+partition+` concurrently`); err == nil {
+					t.Error("the detaching did not wait for the closing")
+				}
+			}}
+			closing, err := pgxpool.NewWithConfig(ctx, config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closing.Close()
+			if _, err := closer.CloseDay(ctx, closing, []int32{1}, day); err == nil || !strings.Contains(err.Error(), "removed while it was closed") {
+				t.Fatalf("closing: %v", err)
+			}
+			if after := state(); after != before {
+				t.Errorf("%s, want %s", after, before)
+			}
+			if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+				t.Fatal(err)
+			}
+			visits := func(row string) string { return row[:strings.Index(row, "}")+1] }
+			if after := state(); visits(after) != visits(before) {
+				t.Errorf("closed again: %s, want %s", after, before)
+			}
+		})
 	}
 }
 

@@ -385,6 +385,119 @@ func TestWorkerResumesClosedErasureAfterCrash(t *testing.T) {
 	}
 }
 
+// An erasure that failed for good after it deleted visits goes on with its own list, so the
+// totals are right once it is asked for again, also for a profile that was created again.
+func TestErasureAskedForAgainAfterAFailureCorrectsTheTotals(t *testing.T) {
+	for _, how := range []string{"retry", "new request"} {
+		t.Run(how, func(t *testing.T) {
+			fixture := newWorkerFixture(t)
+			ctx := context.Background()
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				if _, err := fixture.pool.Exec(ctx, sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			day := time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC)
+			if err := db.EnsurePartitions(ctx, fixture.pool, day.AddDate(0, 0, -1), day.AddDate(0, 0, 2)); err != nil {
+				t.Fatal(err)
+			}
+			insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 700, visitor: 70, start: day.Add(8 * time.Hour), profile: fixture.profileID, source: 1, paths: []int32{1}, names: []int32{7}})
+			insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 710, visitor: 80, start: day.Add(12 * time.Hour), source: 1, paths: []int32{1}})
+			closeFixtureDays(t, fixture, []int32{fixture.siteID}, day)
+			state := func(want string) {
+				t.Helper()
+				var got string
+				if err := fixture.pool.QueryRow(ctx, `select format('%s: %s visits, %s in the totals', r.status,
+					(select count(*) from sessions_closed where site_id=$1 and day=$2),(select visits from rollup_day where site_id=$1 and day=$2))
+					from profile_erasure_requests r where r.id=$3`, fixture.siteID, day, fixture.request.ID).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got != want {
+					t.Fatalf("%s, want %s", got, want)
+				}
+			}
+			exec(`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused by the test'; end $$`)
+			exec(`create trigger refuse before delete on custom_closed for each row execute function refuse()`)
+			worker := NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now})
+			for range 2 * maxAttempts {
+				exec(`update profile_erasure_requests set settle_after=null where status='pending'`)
+				if err := worker.RunOnce(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			state("failed: 1 visits, 2 in the totals")
+			exec(`drop trigger refuse on custom_closed`)
+			// Its days wait to be closed again, so the totals do not depend on the next request.
+			if _, err := closer.CloseDay(ctx, fixture.pool, dirtySites(t, fixture, day), day); err != nil {
+				t.Fatal(err)
+			}
+			state("failed: 1 visits, 1 in the totals")
+
+			if err := pgx.BeginFunc(ctx, fixture.pool, func(tx pgx.Tx) error {
+				if how == "retry" {
+					return fixture.store.RetryTx(ctx, tx, fixture.request.ID)
+				}
+				if _, err := tx.Exec(ctx, `delete from profiles where id=$1`, fixture.profileID); err != nil {
+					return err
+				}
+				var created int64
+				if err := tx.QueryRow(ctx, `insert into profiles(site_id,external_id,first_seen_at,last_seen_at) values ($1,'customer-1',now(),now()) returning id`, fixture.siteID).Scan(&created); err != nil {
+					return err
+				}
+				request, err := fixture.store.CreateOrGetTx(ctx, tx, fixture.siteID, created, "customer-1", RequestedByUser(1))
+				if err == nil && request.ID != fixture.request.ID {
+					t.Errorf("request %d, want the failed one", request.ID)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			finishErasure(t, fixture, worker)
+			state("done: 1 visits, 1 in the totals")
+		})
+	}
+}
+
+func dirtySites(t *testing.T, fixture workerFixture, day time.Time) []int32 {
+	t.Helper()
+	var ids []int32
+	if err := fixture.pool.QueryRow(context.Background(), `select coalesce(array_agg(site_id),'{}') from dirty_day where day=$1`, day).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+// A request that fails since its server stopped too often leaves the same.
+func TestErasureThatLostItsServerClosesTheDaysAgain(t *testing.T) {
+	fixture := newWorkerFixture(t)
+	ctx := context.Background()
+	day := fixture.now.UTC().Truncate(24 * time.Hour)
+	for _, sql := range []string{
+		`insert into day_close(site_id,day,status,version,rows) select id,'2026-10-09','done',1,1 from sites`,
+		`insert into profile_erasure_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts) select id,100,10,'2026-10-09',now(),now() from profile_erasure_requests`,
+	} {
+		if _, err := fixture.pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		attempts int
+		status   Status
+	}{{maxAttempts - 2, StatusRunning}, {maxAttempts - 1, StatusFailed}} {
+		if _, err := fixture.pool.Exec(ctx, `update profile_erasure_requests set status='running',attempts=$1,updated_at=now()-interval '11 minutes'`, c.attempts); err != nil {
+			t.Fatal(err)
+		}
+		requests, err := fixture.store.Claim(ctx, 1)
+		if err != nil || len(requests) != 1 || requests[0].Status != c.status {
+			t.Fatalf("claimed %+v, %v, want %s", requests, err, c.status)
+		}
+		if got := len(dirtySites(t, fixture, day)); (got == 1) != (c.status == StatusFailed) {
+			t.Errorf("%s: %d days wait to be closed again", c.status, got)
+		}
+	}
+}
+
 // newYorkDay returns a fixture site in another time zone and a day of it that
 // spans two UTC days, 04:00Z to 04:00Z.
 func newYorkDay(t *testing.T) (workerFixture, time.Time, int64) {
@@ -405,6 +518,43 @@ func dropRawDay(t *testing.T, fixture workerFixture, day time.Time) {
 	for _, table := range []string{"events_r30_", "sessions_r30_"} {
 		if _, err := fixture.pool.Exec(context.Background(), `drop table `+table+day.Format("20060102")); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// detachRawDay leaves the partitions of the day as tables of their own. With half the
+// detaching stops in the middle, because a reader holds it up.
+func detachRawDay(t *testing.T, fixture workerFixture, day time.Time, half bool) {
+	t.Helper()
+	ctx := context.Background()
+	for _, parent := range []string{"events_r30", "sessions_r30"} {
+		partition := parent + "_" + day.Format("20060102")
+		detach := `alter table ` + parent + ` detach partition ` + partition
+		if !half {
+			if _, err := fixture.pool.Exec(ctx, detach); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		reader, err := fixture.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reader.Exec(ctx, `select count(*) from `+partition); err != nil {
+			t.Fatal(err)
+		}
+		short, cancel := context.WithTimeout(ctx, time.Second)
+		_, err = fixture.pool.Exec(short, detach+` concurrently`)
+		cancel()
+		if err == nil {
+			t.Fatal("the detaching was not held up")
+		}
+		if err := reader.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var pending bool
+		if err := fixture.pool.QueryRow(ctx, `select inhdetachpending from pg_inherits where inhrelid=$1::text::regclass`, partition).Scan(&pending); err != nil || !pending {
+			t.Fatalf("%s is half detached: %t, %v", partition, pending, err)
 		}
 	}
 }
@@ -522,6 +672,67 @@ func TestWorkerFollowsClosedLabelWithoutRawEvents(t *testing.T) {
 		t.Errorf("recordings left=%s, want [12 14]", got)
 	}
 	assertCounts(t, fixture, 0, 1)
+}
+
+// Two people share a visit, and the raw events of the first one have expired. Erasing the
+// second one leaves the closed visit and its pages. They must also stay when the day is closed
+// again while a later visit still has raw events.
+func TestClosingAgainKeepsWhatAnErasureLeft(t *testing.T) {
+	expire := map[string]func(*testing.T, workerFixture, time.Time){
+		"dropped":       dropRawDay,
+		"detached":      func(t *testing.T, f workerFixture, day time.Time) { detachRawDay(t, f, day, false) },
+		"half detached": func(t *testing.T, f workerFixture, day time.Time) { detachRawDay(t, f, day, true) },
+	}
+	for name, remove := range expire {
+		for _, nextDay := range []bool{false, true} {
+			t.Run(map[bool]string{false: "the closed visit", true: "its pages on the next day"}[nextDay]+", "+name, func(t *testing.T) {
+				fixture, day, other := newYorkDay(t)
+				ctx := context.Background()
+				gone, closed, start := day, day, day.AddDate(0, 0, 1) // UTC midnight, 20:00 in New York
+				if nextDay {
+					gone, closed, start = day.AddDate(0, 0, 1), day.AddDate(0, 0, 1), start.Add(4*time.Hour) // midnight in New York
+					insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 10, visitor: 10, start: start.Add(-20 * time.Minute), profile: other, source: 1, paths: []int32{1}, day: day})
+					insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 10, visitor: 10, start: start.Add(2 * time.Minute), profile: other, source: 1, paths: []int32{1}, day: closed})
+				} else {
+					insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 10, visitor: 10, start: start.Add(-20 * time.Minute), profile: other, source: 1, paths: []int32{1}, day: day})
+				}
+				insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 10, visitor: 10, start: start.Add(5 * time.Minute), profile: fixture.profileID, source: 1, paths: []int32{2}, day: closed})
+				later := closed.AddDate(0, 0, 1).Add(time.Hour)
+				insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 11, visitor: 11, start: later, source: 1, paths: []int32{1}, day: closed})
+				// One visit has one row, that of its start.
+				if _, err := fixture.pool.Exec(ctx, `delete from sessions where site_id=$1 and session_id=10 and start<>$2`, fixture.siteID, start.Add(-20*time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+				if nextDay { // the retention of the project was made longer during the visit
+					if _, err := fixture.pool.Exec(ctx, `update events set retention_class=90 where site_id=$1 and session_id=10 and profile_id=$2`, fixture.siteID, fixture.profileID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				closeFixtureDays(t, fixture, []int32{fixture.siteID}, day, closed)
+				remove(t, fixture, gone)
+				finishErasure(t, fixture, NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now}))
+
+				state := func() (text string) {
+					t.Helper()
+					if err := fixture.pool.QueryRow(ctx, `select concat_ws(', ',
+					(select 'visits '||string_agg(session_id||'/'||pageviews,' ' order by session_id) from sessions_closed where site_id=$1 and day=$2),
+					(select 'pages '||string_agg(session_id||'/'||path_id||'/'||pageviews,' ' order by session_id,path_id) from verified_page_sessions where site_id=$1 and day=$2),
+					(select 'totals '||visits||'/'||pageviews from rollup_day where site_id=$1 and day=$2))`, fixture.siteID, closed).Scan(&text); err != nil {
+						t.Fatal(err)
+					}
+					return text
+				}
+				left := state()
+				if !strings.Contains(left, "10/1/1") {
+					t.Fatalf("after the erasure: %s", left)
+				}
+				closeFixtureDays(t, fixture, []int32{fixture.siteID}, closed)
+				if got := state(); got != left {
+					t.Errorf("closed again: %s\nwant %s", got, left)
+				}
+			})
+		}
+	}
 }
 
 // addRecording stores a recording the way an upload does, without a profile.

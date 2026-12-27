@@ -78,7 +78,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
   // At the same place in every state: after a filter that fails, the filters are the way out.
   const actions = <>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>
   if (detail.isPending) return <PageContainer><PageHeader titleIsData title={release} actions={actions} /><AvailableFrom /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>
-  if (detail.isError) return <PageContainer><PageHeader titleIsData title={release} actions={actions} /><ErrorState level="page" detail={detail.error.message} onRetry={() => void detail.refetch()} /></PageContainer>
+  if (detail.isError) return <PageContainer><PageHeader titleIsData title={release} actions={actions} /><ErrorState level="page" detail={detail.error.message} error={detail.error} onRetry={() => void detail.refetch()} /></PageContainer>
   const data = detail.data
   const fromEvents = data.health_source === 'events'
   const note = fromEvents ? <span className="block text-xs font-normal text-muted-foreground">{t.common.eventsNote}</span> : null

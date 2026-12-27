@@ -603,6 +603,95 @@ func TestCohortFilterNarrowsTheSessionsList(t *testing.T) {
 	}
 }
 
+// The window of a cohort can reach back to days that the range of the report has not.
+func TestCohortFilterSaysFromWhenItsEventsAreComplete(t *testing.T) {
+	pool, engine := setupCohortFixture(t, privacy.Identified, true, nil)
+	ctx := context.Background()
+	ids := map[string]int64{}
+	for name, def := range map[string]api.CohortDefinition{
+		"reaches back": definition("any", 20, condEvent("signup", 1), condAge("last_seen", "within", 1)),
+		"short":        definition("all", 7, condEvent("signup", 1)),
+		"first day":    definition("all", 14, condEvent("signup", 1)),
+		"no events":    definition("all", 20, condAge("last_seen", "within", 1)),
+	} {
+		ids[name] = saveCohort(t, pool, 1, name, def)
+	}
+	check := func(want string, names ...string) {
+		t.Helper()
+		filters := []api.Filter{{Dimension: "country", Operator: api.IsNot, Values: []string{"XX"}}}
+		for _, name := range names {
+			filters = append(filters, api.Filter{Dimension: "cohort", Operator: api.Is, Values: []string{strconv.FormatInt(ids[name], 10)}})
+		}
+		day := func(value string) types.Date { return types.Date{Time: dateForTest(value)} }
+		report, err := engine.Query(ctx, api.QueryRequest{SiteId: 1, DateRange: &api.DateRange{From: day("2026-10-05"), To: day("2026-10-10")}, Metrics: []api.Metric{api.Visits}, Filters: &filters})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := engine.Sessions(ctx, 1, api.ListSessionsParams{From: day("2026-10-05"), To: day("2026-10-10")}, filters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for where, got := range map[string]*types.Date{"report": report.Meta.CohortAvailableFrom, "sessions": list.CohortAvailableFrom} {
+			if got == nil && want != "" || got != nil && got.Format(time.DateOnly) != want {
+				t.Errorf("%s with %v: complete from %v, want %q", where, names, got, want)
+			}
+		}
+	}
+	check("", "reaches back")
+	if _, err := pool.Exec(ctx, `insert into day_close(site_id,day,status,version,detail_removed_at) values (1,'2026-09-25','done',1,now())`); err != nil {
+		t.Fatal(err)
+	}
+	engine.InvalidateSite(1)
+	check("2026-09-26", "reaches back")
+	check("2026-09-26", "short", "reaches back")
+	check("", "short")
+	check("", "first day") // 26 September
+	check("", "no events")
+	check("")
+}
+
+// The same when the events have expired by the setting of the project, without a mark on a day.
+func TestCohortFilterSaysFromWhenExpiredEventsAreComplete(t *testing.T) {
+	engine := setupRawSite(t, rawSite{first: "2026-10-01", last: "2026-11-09", now: time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)})
+	want := firstCompleteDay(t, engine)
+	if want <= "2026-10-02" {
+		t.Fatalf("nothing has expired: %q", want)
+	}
+	// Five visits a day with two events each; the person has more only with the expired days.
+	for name, c := range map[string]struct {
+		days   int
+		negate bool
+		want   string
+		visits float64
+	}{
+		"at least": {40, false, want, 0},
+		"not":      {40, true, want, 35},
+		"kept":     {20, true, "", 35},
+	} {
+		condition := condActivity("events", 390)
+		condition.Negate = &c.negate
+		id := saveCohort(t, engine.pool, 1, name, definition("all", c.days, condition))
+		filters := []api.Filter{{Dimension: "cohort", Operator: api.Is, Values: []string{strconv.FormatInt(id, 10)}}}
+		dates := rawRange("2026-11-01", "2026-11-07")
+		report, err := engine.Query(context.Background(), api.QueryRequest{SiteId: 1, DateRange: &dates, Metrics: []api.Metric{api.Visits}, Filters: &filters})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := engine.Sessions(context.Background(), 1, api.ListSessionsParams{From: dates.From, To: dates.To}, filters)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Totals["visits"] != c.visits || float64(list.Total) != c.visits {
+			t.Errorf("%s: %v visits in the report, %d in the list, want %v", name, report.Totals["visits"], list.Total, c.visits)
+		}
+		for where, got := range map[string]*types.Date{"report": report.Meta.CohortAvailableFrom, "list": list.CohortAvailableFrom} {
+			if got == nil && c.want != "" || got != nil && got.Format(time.DateOnly) != c.want {
+				t.Errorf("%s %s: complete from %v, want %q", name, where, got, c.want)
+			}
+		}
+	}
+}
+
 func TestCohortFilterRejectsBadReferences(t *testing.T) {
 	pool, engine := setupCohortFixture(t, privacy.Identified, true, nil)
 	ctx := context.Background()
@@ -637,5 +726,34 @@ func TestCohortFilterRejectsBadReferences(t *testing.T) {
 	_, err := anonymous.resolveCohortFilters(ctx, 1, []api.Filter{{Dimension: "cohort", Operator: api.Is, Values: []string{"1"}}})
 	if !errors.Is(err, ErrCohortsUnavailable) {
 		t.Fatalf("anonymous mode: %v", err)
+	}
+}
+
+func TestPowerUsersSkipMarkedDayAfterTimeZoneChange(t *testing.T) {
+	pool, engine := setupCohortFixture(t, privacy.Identified, true, time.FixedZone("UTC+14", 14*3600))
+	if _, err := pool.Exec(t.Context(), `insert into day_close(site_id,day,status,version,detail_removed_at) values (1,'2026-10-03','done',1,now())`); err != nil {
+		t.Fatal(err)
+	}
+	day := dateForTest("2026-10-04")
+	users, err := engine.PowerUsers(t.Context(), 1, day, day, "sessions", 1, 10)
+	if err != nil || len(users.Data) != 0 {
+		t.Fatalf("users %+v, %v", users, err)
+	}
+}
+
+func TestCohortWindowSkipsMarkedActivity(t *testing.T) {
+	pool, engine := setupCohortFixture(t, privacy.Identified, true, nil)
+	if _, err := pool.Exec(t.Context(), `insert into day_close(site_id,day,status,version,detail_removed_at) values (1,'2026-10-04','done',1,now())`); err != nil {
+		t.Fatal(err)
+	}
+	def := definition("all", 7, condActivity("sessions", 2))
+	got, err := engine.EvaluateCohort(t.Context(), 1, 0, &def, 1, true)
+	if err != nil || got.Size != 2 || len(got.Sample) != 1 || got.Sample[0].Sessions != 2 || got.Sample[0].Events != 4 {
+		t.Fatalf("sample %+v, %v", got, err)
+	}
+	def = definition("all", 7, condActivity("sessions", 3))
+	got, err = engine.EvaluateCohort(t.Context(), 1, 0, &def, 0, false)
+	if err != nil || got.Size != 0 {
+		t.Fatalf("members %+v, %v", got, err)
 	}
 }

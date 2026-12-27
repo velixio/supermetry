@@ -5,8 +5,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
+import { AppProjectForm } from './AppProjectForm'
 import { SiteForm } from './SiteForm'
 import { SitesPage, siteActions } from './SitesPage'
+import { detailRetention } from '@/messages/detailRetention'
 import { ApiProblem } from '@/lib/apiProblem'
 import { renderWithRouter } from '@/test/renderWithRouter'
 import { settle } from '@/test/settle'
@@ -130,9 +132,35 @@ describe('SiteForm', () => {
     expect(screen.queryByRole('option', { name: 'Keep forever' })).not.toBeInTheDocument()
   })
 
+  it('updates the deletion hint and omits a choice the instance no longer allows', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    const form = (forever: boolean) => <SiteForm submitLabel="Add project" onSubmit={onSubmit} retention={{ defaultDays: 90, forever }} />
+    const { rerender } = render(form(true))
+    fireEvent.change(screen.getByLabelText('Domain'), { target: { value: 'shop.example.com' } })
+    const retention = screen.getByLabelText('Raw data retention')
+    fireEvent.change(retention, { target: { value: '0' } })
+    expect(retention).toHaveAccessibleDescription(detailRetention.newProjectForever)
+    rerender(form(false))
+    expect(retention).toHaveValue('90')
+    expect(retention).toHaveAccessibleDescription(detailRetention.newProject)
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('retention_days')
+  })
+
   it('offers keep forever only when the instance allows it', () => {
     render(<SiteForm submitLabel="Add project" onSubmit={vi.fn()} retention={{ defaultDays: 30, forever: true }} />)
     expect(screen.getByRole('option', { name: 'Keep forever' })).toBeInTheDocument()
+  })
+
+  it('says that everything is kept for ever when that is chosen, and what a shorter period deletes', () => {
+    render(<><SiteForm submitLabel="Add project" onSubmit={vi.fn()} retention={{ defaultDays: 30, forever: true }} /><AppProjectForm submitLabel="Create app" onSubmit={vi.fn()} retention={{ defaultDays: 30, forever: true }} /></>)
+    for (const id of ['site-retention', 'app-retention']) {
+      const period = document.getElementById(id)!
+      expect(period).toHaveAccessibleDescription(/^Visits, events and recordings of older days are deleted for good/)
+      fireEvent.change(period, { target: { value: '0' } })
+      expect(period).toHaveAccessibleDescription(/^Everything is kept for ever/)
+    }
   })
 
   it('shows a server error next to the field it concerns and focuses it', async () => {

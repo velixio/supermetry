@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -393,6 +394,9 @@ func TestReadsDuringTheMove(t *testing.T) {
 	assertBlob(t, ctx, moving, "chunks/abc", "old")
 	assertBlob(t, ctx, moving, secondRecording, "new")
 	assertBlobMissing(t, ctx, moving, "chunks/none")
+	if _, err := pool.Exec(ctx, `update instance_settings set settings=jsonb_set(settings, '{replay_storage_owner}', '{"id":"id"}')`); err != nil {
+		t.Fatal(err)
+	}
 	putBlobs(t, from, "id", "supermetry-installation.txt")
 	assertBlobMissing(t, ctx, moving, "supermetry-installation.txt")
 
@@ -552,6 +556,14 @@ func (s hookTaker) take(ctx context.Context, key string, source openFunc, size i
 	return had, err
 }
 
+// deleteInOld is what a server does in the old storage when it deletes a file.
+func deleteInOld(t *testing.T, server *MovingStore, key string) {
+	t.Helper()
+	if _, err := server.deleteOld(t.Context(), key, func(ctx context.Context, old BlobStore) (int64, error) { return old.Delete(ctx, key) }); err != nil {
+		t.Error(err)
+	}
+}
+
 // Another server deletes the file in both storages before the copy has its name in the
 // new one.
 func TestADeletionByAnotherServerDuringTheCopy(t *testing.T) {
@@ -560,11 +572,10 @@ func TestADeletionByAnotherServerDuringTheCopy(t *testing.T) {
 	from, to := newMigrationDiskStore(t), newMigrationDiskStore(t)
 	putBlobs(t, from, "text", firstRecording, "difs/1/abc")
 	mustIndex(t, pool, from)
+	second := newMoving(pool, &MoveRequest{}, from, to)
 	first := newMoving(pool, &MoveRequest{}, from, hookTaker{to, func() {
 		for _, key := range []string{firstRecording, "difs/1/abc"} {
-			if _, err := from.Delete(ctx, key); err != nil {
-				t.Error(err)
-			}
+			deleteInOld(t, second, key)
 		}
 	}})
 	if err := first.Move(ctx); err != nil {
@@ -720,10 +731,9 @@ func TestTheRequestEndsAfterTheCopy(t *testing.T) {
 	from, to := newMigrationDiskStore(t), newMigrationDiskStore(t)
 	putBlobs(t, from, "text", firstRecording)
 	mustIndex(t, pool, from)
+	other := newMoving(pool, &MoveRequest{}, from, to)
 	hook := func() {
-		if _, err := from.Delete(ctx, firstRecording); err != nil {
-			t.Error(err)
-		}
+		deleteInOld(t, other, firstRecording)
 		tag, err := pool.Exec(ctx, `
 			update instance_settings
 			set settings = jsonb_set(settings, '{replay_migration}', '{"from":{"x":1}}')`)
@@ -893,12 +903,12 @@ func TestTheStateOfTheOldStorage(t *testing.T) {
 type refusingStore struct {
 	*DiskStore
 	refuses bool
-	opened  int
+	opened  atomic.Int32
 }
 
 func (s *refusingStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	if isMoved(key) {
-		s.opened++
+		s.opened.Add(1)
 	}
 	return s.DiskStore.Open(ctx, key)
 }
@@ -939,9 +949,9 @@ func TestAnOldStorageThatRefusesDeletions(t *testing.T) {
 	}
 	want(OldRefuses)
 
-	from.opened = 0
-	if err := server.Move(ctx); err != nil || from.opened != 0 {
-		t.Errorf("the next run reads %d files again, %v", from.opened, err)
+	from.opened.Store(0)
+	if err := server.Move(ctx); err != nil || from.opened.Load() != 0 {
+		t.Errorf("the next run reads %d files again, %v", from.opened.Load(), err)
 	}
 
 	from.refuses = false

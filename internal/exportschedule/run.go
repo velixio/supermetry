@@ -169,6 +169,7 @@ with bounds as (
  where s.id=$1 and `+siteActive+`
 )
 select coalesce(next_day, least(created,
+ (select min(day) from day_close where site_id=$1 and detail_removed_at is not null),
  (select min(d.day) from imported_day d join imports i on i.id=d.import_id
   where d.site_id=$1 and i.site_id=$1 and i.status='completed'),
  (select min(d.day) from imported_day_dim d join imports i on i.id=d.import_id

@@ -1,3 +1,4 @@
+import { DetailsGone, detailsGone } from '@/components/ErrorState'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { fmt } from '@/lib/format'
 import { appsMoreProduct as t } from '@/messages/appsMoreProduct'
@@ -21,6 +22,7 @@ const decimal = (value: number | null) => (value === null ? t.common.notAvailabl
 export function EngagementCard({ siteId, search, timezone }: { siteId: number; search: AppSearch; timezone: string }) {
   const engagement = useEngagement(siteId, search, timezone)
   if (engagement.isPending) return <p role="status" className="text-sm text-muted-foreground">{t.engagement.loading}</p>
+  if (detailsGone(engagement.error)) return <DetailsGone detail={engagement.error?.message} />
   if (engagement.isError) return <p role="alert" className="text-sm text-destructive">{engagement.error.message}</p>
   const data = engagement.data
   return (

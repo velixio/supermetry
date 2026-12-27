@@ -8,6 +8,7 @@ import { privateRequest } from "@/features/settings/privateApi";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DroppedTrafficCard, reasonLabels } from "./DroppedTrafficCard";
 import { ObsIngestCard } from "./ObsIngestCard";
+import { LeftStoragesNotice } from "./LeftStoragesNotice";
 import { OpenErasuresCard, type ErasureSite } from "./OpenErasuresCard";
 import { pagesReportHealth } from "@/messages/pagesReportHealth";
 
@@ -37,7 +38,7 @@ const collectionCounters: { key: HealthCounterKey }[] = [
   { key: "clock_skew_clamps" },
 ];
 
-export function HealthPage({ orgId, version = "dev", appSites = [], siteNames, erasureSites = [] }: { siteNames?: Record<number, string>; orgId?: number; version?: string; appSites?: { id: number; name: string }[]; erasureSites?: ErasureSite[] } = {}) {
+export function HealthPage({ orgId, version = "dev", appSites = [], siteNames, erasureSites = [], storagesOrg }: { /** Address of the organization, for its owners only. */ storagesOrg?: string; siteNames?: Record<number, string>; orgId?: number; version?: string; appSites?: { id: number; name: string }[]; erasureSites?: ErasureSite[] } = {}) {
   const health = useQuery({
     queryKey: ["data-health", orgId],
     queryFn: () =>
@@ -97,6 +98,7 @@ export function HealthPage({ orgId, version = "dev", appSites = [], siteNames, e
           </AlertDescription>
         </Alert>
       ) : null}
+      {storagesOrg ? <LeftStoragesNotice org={storagesOrg} /> : null}
       {erasureSites.map((site) => (
         <OpenErasuresCard key={site.id} orgId={orgId} site={site} />
       ))}
