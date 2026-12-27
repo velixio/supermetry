@@ -224,7 +224,7 @@ func TestDifsAuth(t *testing.T) {
 		"other org site":  {good, "appsite00030", 404},
 		"unknown project": {good, "nosuch", 404},
 		"restricted ok":   {restricted, "appsite00010", 200},
-		"restricted deny": {restricted, "appsite00020", 403},
+		"restricted deny": {restricted, "appsite00020", 404},
 		"numeric project": {good, "20", 200},
 	} {
 		if s, _ := e.difs(t, tc.token, tc.project, body); s != tc.want {

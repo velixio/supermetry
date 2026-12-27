@@ -77,6 +77,15 @@ lifecycle() { # major id|slug: every release command on a project of its own
   rel="app@1.$major.0-$by"
   local relpath="/api/0/organizations/$org/releases/$rel/"
 
+  if [ "$major" = 2 ] && [ "$by" = id ]; then
+    local mapping="$root/internal/sentryingest/testdata/android/mapping.txt"
+    local upload=(upload-proguard --uuid 6a1b8c0e-3d5f-3e2a-9b47-0c1d2e3f4a5b)
+    local app_version=(--app-id com.example.fixture --version 1.0)
+    cli_run "ProGuard" "" "${upload[@]}" "$mapping"
+    cli_run "ProGuard with app version" "" "${upload[@]}" "${app_version[@]}" "$mapping"
+    cli_run "ProGuard with version code" "" "${upload[@]}" "${app_version[@]}" --version-code 1 "$mapping"
+  fi
+
   cli_run "releases new" "" releases new "$rel"
   cli_run "releases set-commits --auto" "local git" releases set-commits "$rel" --auto
   expect "commitCount via API" "200 3" "$(api_field "$relpath" commitCount)"

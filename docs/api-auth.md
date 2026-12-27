@@ -34,7 +34,7 @@ A key can do only what its scopes allow.
 | `profiles:read` | Read profiles and profile identity fields within allowed sites |
 | `replay:read` | Read replay lists, recordings and replay metadata within allowed sites |
 | `data:export` | Download analytics CSV/ZIP, in addition to the relevant read scope |
-| `releases:write` | Upload source maps and create releases and deploys through the Sentry-compatible API under `/api/0/` (for `sentry-cli` and the bundler plugins). A key with only this scope is an upload token and can be shown as a `sntrys_` token |
+| `releases:write` | Upload source maps and debug files and create releases and deploys through the Sentry-compatible API under `/api/0/` (for `sentry-cli` and the bundler plugins). A key with only this scope is an upload token and can be shown as a `sntrys_` token |
 | `sites:write` | Update/delete allowed sites; creating a site requires an unrestricted organization key |
 | `goals:write` | Create, update and delete goals and funnels |
 | `annotations:write` | Create, update and delete chart annotations |
@@ -42,6 +42,11 @@ A key can do only what its scopes allow.
 | `keys:manage` | List, create and revoke keys within the caller's authority (see below). Only an owner or admin can grant it. |
 
 Give each integration the smallest set it needs. A JSON analytics script needs only `stats:read`; CSV/ZIP export also needs `data:export`. Profile or recording access requires its own explicit scope.
+
+For `sentry-cli` 2.x, `POST /api/0/projects/{org}/{project}/files/dsyms/` takes a
+multipart `file` containing a ZIP of `proguard/<uuid>.txt` mappings. It requires
+`releases:write` for the project and returns a JSON array of debug files, including
+each mapping's `uuid`, `debugId` and `sha1`. See [app symbols](guide/apps.md) for limits.
 
 ## Site restriction and expiry
 

@@ -466,6 +466,9 @@ Sentry tools; only the server address and token change.
    - **By hand**: `sentry-cli debug-files upload <dir>` for dSYM bundles, Mach-O and ELF files
      (shared libraries and executables with DWARF or a symbol table), and
      `sentry-cli upload-proguard --uuid <uuid> mapping.txt` for ProGuard/R8 mappings.
+     This command works with `sentry-cli` 2.x (bundled with older Android Gradle plugins),
+     3.x and 4.x. The 2.x client sends one ZIP per request, limited to 32 MiB compressed
+     and 64 mappings totaling at most 2 GiB unpacked. The per-file limit below still applies.
 3. Open **Settings, Symbols** to see every uploaded file and its state, and the
    debug files that events asked for and nobody uploaded.
 
