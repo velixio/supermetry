@@ -62,9 +62,10 @@
       const bytes = value => new TextEncoder().encode(value)
       const after = comments.value.slice(caret)
       const before = bytes(comments.value.slice(0, caret))
-      const room = Math.max(0, 5000 - bytes(after).length)
+      let room = Math.max(0, 5000 - bytes(after).length)
       if (before.length <= room) return
-      const kept = new TextDecoder().decode(before.slice(0, room)).replace(/\uFFFD+$/, '')
+      while (room && (before[room] & 0xC0) === 0x80) room-- // never cut inside a letter
+      const kept = new TextDecoder('utf-8', { ignoreBOM: true }).decode(before.slice(0, room))
       comments.value = kept + after
       comments.setSelectionRange(kept.length, kept.length)
     }
@@ -85,6 +86,7 @@
       comments.setCustomValidity('')
       if (!event.isComposing) limit()
     })
+    comments.addEventListener('compositionend', limit) // its last input event still counts as composing
     form.addEventListener('submit', async event => {
       event.preventDefault()
       if (!comments.value.trim()) {
@@ -94,7 +96,6 @@
       }
       if (submit.hasAttribute('aria-disabled')) return
       submit.setAttribute('aria-disabled', 'true')
-      limit()
       for (const input of [name, email, comments]) input.readOnly = true
       error.textContent = ''
       try {

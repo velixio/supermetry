@@ -81,6 +81,13 @@ it('treats SDK options as text and submits only feedback to the script host', as
   comments.dispatchEvent(new Event('input'))
   expect(comments.value).toBe('ab' + '崩'.repeat(1666))
   expect(comments.selectionEnd).toBe(2)
+  comments.value = '\uFFFD' + '崩'.repeat(1665)
+  comments.setRangeText('新', 1, 1, 'end')
+  comments.dispatchEvent(new Event('input'))
+  expect(comments.value).toBe('\uFFFD' + '崩'.repeat(1665))
+  comments.value = '崩'.repeat(1700)
+  comments.dispatchEvent(new CompositionEvent('compositionend'))
+  expect(comments.value).toBe('崩'.repeat(1666))
   comments.value = 'Crash & burn'
   comments.dispatchEvent(new Event('input'))
   submit.click()
