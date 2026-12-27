@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,8 @@ func (s *revenueStub) RevenueReport(_ context.Context, _ int32, req api.RevenueR
 	return s.report, s.err
 }
 
-func (s *revenueStub) RevenueCustomers(_ context.Context, _ int32, _, _ time.Time, _ string, _ int) ([]api.RevenueCustomer, error) {
+func (s *revenueStub) RevenueCustomers(_ context.Context, _ int32, _, _ time.Time, _ string, _ int, filters ...api.Filter) ([]api.RevenueCustomer, error) {
+	s.lastRequest.Filters = filters
 	s.calls++
 	return s.customers, s.err
 }
@@ -162,5 +164,28 @@ func TestRevenueCustomersEndpointNeedsProfileScope(t *testing.T) {
 	empty := revenueRequest(t, &revenueStub{}, allowed, path)
 	if !strings.Contains(empty.Body.String(), `"data":[]`) {
 		t.Fatalf("an empty list must serialize as [], got %s", empty.Body.String())
+	}
+}
+
+func TestRevenueFilters(t *testing.T) {
+	reader := api.Principal{OrgID: 7, Scopes: []string{"stats:read", "profiles:read", "data:export"}, SiteIDs: []int32{1}}
+	for _, tc := range []struct{ path, accept string }{
+		{revenueQuery, "application/json"}, {revenueQuery, "text/csv"},
+		{"/api/private/sites/1/revenue/customers?from=2026-10-01&to=2026-10-05", "application/json"},
+	} {
+		stub := &revenueStub{}
+		response := revenueRequest(t, stub, reader, tc.path+"&filter=source:is:", "Accept", tc.accept)
+		if response.Code != http.StatusBadRequest || stub.calls != 0 {
+			t.Errorf("%s %s status=%d calls=%d", tc.path, tc.accept, response.Code, stub.calls)
+		}
+		response = revenueRequest(t, stub, reader, tc.path+"&filter=source:is:Newsletter&filter=prop:product:contains:a%252Cb", "Accept", tc.accept)
+		got := stub.lastRequest.Filters
+		want := []api.Filter{
+			{Dimension: "source", Operator: api.Is, Values: []string{"Newsletter"}},
+			{Dimension: "prop:product", Operator: api.Contains, Values: []string{"a,b"}},
+		}
+		if response.Code != http.StatusOK || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s %s status=%d filters=%+v", tc.path, tc.accept, response.Code, got)
+		}
 	}
 }

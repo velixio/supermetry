@@ -258,10 +258,9 @@ func hotEventRangeArgs(builder *sqlBuilder, part Part) (string, string) {
 	return builder.arg(start), builder.arg(end)
 }
 
-func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
-	builder := &sqlBuilder{classes: req.classes}
+func hotCustomResolver(builder *sqlBuilder, req Normalized) dimensionResolver {
 	baseResolver := customResolver("e", builder)
-	resolver := func(dimension string) (string, *dict.Kind, error) {
+	return func(dimension string) (string, *dict.Kind, error) {
 		switch dimension {
 		case "browser_version":
 			return "s.browser_ver_id", dictionaryKind(dict.BrowserVersion), nil
@@ -290,6 +289,19 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 			return baseResolver(dimension)
 		}
 	}
+}
+
+func hotCustomFrom(builder *sqlBuilder, req Normalized) string {
+	from := "events e"
+	if customQueryNeedsSession(req) {
+		from += " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id and " + builder.inClasses("s")
+	}
+	return from
+}
+
+func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
+	builder := &sqlBuilder{classes: req.classes}
+	resolver := hotCustomResolver(builder, req)
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)
 	if err != nil {
 		return "", nil, err
@@ -311,10 +323,7 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 		"least(coalesce(sum(e.revenue_micros),0),9223372036854775807)::int8",
 		"count(*) filter (where e.revenue_micros>0)::int8",
 	}
-	from := "events e"
-	if customQueryNeedsSession(req) {
-		from += " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id and " + builder.inClasses("s")
-	}
+	from := hotCustomFrom(builder, req)
 	if containsDimension(req.Dimensions, "goal") {
 		join, err := goalRowsJoin(builder, req, "e")
 		if err != nil {

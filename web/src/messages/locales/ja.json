@@ -2531,6 +2531,7 @@
   "mainLinks.pixelNote": "メールクライアントによりカウントに偏りが出ます。インプレッションは傾向として見てください。",
   "mainRevenue.title": "内訳別の収益",
   "mainRevenue.description": "1つのディメンションごとの注文数と収益です。アトリビューションも指定できます。",
+  "mainRevenue.filterScope": "フィルターは注文に適用されます。訪問者数には期間中の各日の全訪問者が含まれます。初回クリックと最終クリックでは、フィルターに一致しない訪問にも注文が紐付くことがあります。",
   "mainRevenue.breakdown": "内訳の基準",
   "mainRevenue.attribution": "アトリビューション",
   "mainRevenue.lookback": "遡及日数",

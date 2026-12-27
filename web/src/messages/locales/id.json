@@ -2531,6 +2531,7 @@
   "mainLinks.pixelNote": "Klien email memengaruhi hitungan. Anggap tayangan sebagai tren.",
   "mainRevenue.title": "Pendapatan menurut rincian",
   "mainRevenue.description": "Pesanan dan pendapatan menurut satu dimensi, dengan atribusi opsional.",
+  "mainRevenue.filterScope": "Filter berlaku untuk pesanan. Jumlah pengunjung mencakup semua pengunjung harian selama periode ini. Atribusi klik pertama dan terakhir dapat mengaitkan pesanan dengan kunjungan yang tidak sesuai dengan filter.",
   "mainRevenue.breakdown": "Rinci menurut",
   "mainRevenue.attribution": "Atribusi",
   "mainRevenue.lookback": "Hari tinjauan balik",

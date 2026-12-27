@@ -15,6 +15,7 @@ import (
 	"supermetry/internal/dict"
 	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
+	"supermetry/internal/sites"
 )
 
 const (
@@ -117,7 +118,11 @@ func (e *Engine) RevenueReport(ctx context.Context, siteID int32, req RevenueRep
 	start, end := localday.Range(req.From, req.To, loc)
 	identified := e.trackingMode == privacy.Identified && site.ProfilesEnabled
 
-	orders, truncated, err := e.loadRevenueOrders(ctx, siteID, classes, start, end, identified)
+	selection, err := e.revenueSelection(ctx, site, req.From, req.To, req.Filters, classes)
+	if err != nil {
+		return api.RevenueReport{}, err
+	}
+	orders, truncated, err := e.loadRevenueOrders(ctx, selection, start, end, identified)
 	if err != nil {
 		return api.RevenueReport{}, err
 	}
@@ -178,16 +183,59 @@ func (e *Engine) RevenueReport(ctx context.Context, siteID int32, req RevenueRep
 
 func micros(value int64) float64 { return float64(value) / 1_000_000 }
 
-func (e *Engine) loadRevenueOrders(ctx context.Context, siteID int32, classes []int16, start, end time.Time, identified bool) ([]RevenueOrder, bool, error) {
+func (e *Engine) revenueSelection(ctx context.Context, site sites.Site, from, to time.Time, filters []api.Filter, classes []int16) (Normalized, error) {
+	if len(filters) == 0 {
+		return Normalized{SiteID: site.ID, classes: classes}, nil
+	}
+	request := api.QueryRequest{
+		SiteId: site.ID, Metrics: []api.Metric{api.TotalRevenue, api.AverageRevenue}, Filters: &filters,
+		DateRange: &api.DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: to}},
+	}
+	if e.trackingMode != privacy.Identified {
+		if err := api.ValidateAnonymousQuery(request); err != nil {
+			return Normalized{}, err
+		}
+	}
+	req, problem := Normalize(request, site, e.reportNow())
+	if problem != nil {
+		return Normalized{}, inputError(problemDetail(problem))
+	}
+	req.classes = classes
+	if filterHasDimension(filters, "weekday") || filterHasDimension(filters, "hour_of_day") || filterHasDimension(filters, "hour") {
+		req.PGZone = postgresZone(ctx, e.pool, req.Location)
+	}
+	if err := e.resolveGoalFilters(&req); err != nil {
+		return Normalized{}, err
+	}
+	return req, nil
+}
+
+func revenueOrderSQL(builder *sqlBuilder, req Normalized, start, end time.Time, customers bool) (string, error) {
+	from := hotCustomFrom(builder, req)
+	if customers {
+		from += " join profiles p on p.id=e.profile_id and p.site_id=e.site_id"
+	}
+	where := "e.site_id=" + builder.arg(req.SiteID) + " and " + builder.inClasses("e") + " and e.kind=1 and e.revenue_micros>0 and e.ts>=" + builder.arg(start) + " and e.ts<" + builder.arg(end)
+	conditions, err := customFilterConditions(builder, req, hotCustomResolver(builder, req), "e")
+	if err != nil {
+		return "", err
+	}
+	return " from " + from + " where " + where + andSQL(conditions), nil
+}
+
+func (e *Engine) loadRevenueOrders(ctx context.Context, req Normalized, start, end time.Time, identified bool) ([]RevenueOrder, bool, error) {
+	builder := &sqlBuilder{classes: req.classes}
+	selection, err := revenueOrderSQL(builder, req, start, end, false)
+	if err != nil {
+		return nil, false, err
+	}
+	limit := builder.arg(maxRevenueOrders + 1)
 	var orders []RevenueOrder
-	err := e.read(ctx, func(tx pgx.Tx) error {
+	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 select e.ts, e.visitor_id, e.session_id, coalesce(e.profile_id,0), e.revenue_micros, coalesce(e.revenue_currency::text,''),
        e.country::text, e.region_id, e.path_id, e.source_id, e.campaign_id, coalesce(e.props->>'product','')
-from events e
-where e.site_id=$1 and e.retention_class=any($2) and e.kind=1 and e.revenue_micros>0 and e.ts>=$3 and e.ts<$4
-order by e.ts, e.session_id
-limit $5`, siteID, classes, start, end, maxRevenueOrders+1)
+`+selection+" order by e.ts, e.session_id limit "+limit, builder.args...)
 		if err != nil {
 			return err
 		}
@@ -321,7 +369,7 @@ select count(*) from (select distinct local_day, visitor_id from sessions
 // RevenueCustomers lists identified customers by revenue. It is available only
 // in identified mode with profiles enabled, and external ids may be personal
 // data, so callers must gate it behind a permission.
-func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to time.Time, search string, limit int) ([]api.RevenueCustomer, error) {
+func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to time.Time, search string, limit int, filters ...api.Filter) ([]api.RevenueCustomer, error) {
 	if e == nil || e.pool == nil || e.registry == nil {
 		return nil, errors.New("query engine is not configured")
 	}
@@ -362,16 +410,25 @@ func (e *Engine) RevenueCustomers(ctx context.Context, siteID int32, from, to ti
 	if search != "" {
 		pattern = "%" + escapeLike(search) + "%"
 	}
+	req, err := e.revenueSelection(ctx, site, from, to, filters, classes)
+	if err != nil {
+		return nil, err
+	}
+	builder := &sqlBuilder{classes: classes}
+	selection, err := revenueOrderSQL(builder, req, start, end, true)
+	if err != nil {
+		return nil, err
+	}
+	searchArg, limitArg := builder.arg(pattern), builder.arg(limit)
 	var customers []api.RevenueCustomer
 	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 select p.id, p.external_id, count(*), least(coalesce(sum(e.revenue_micros),0),9223372036854775807)::int8, min(e.ts), max(e.ts)
-from events e join profiles p on p.id=e.profile_id and p.site_id=e.site_id
-where e.site_id=$1 and e.retention_class=any($2) and e.kind=1 and e.revenue_micros>0 and e.ts>=$3 and e.ts<$4
-  and p.external_id ilike $5 escape '\'
+`+selection+`
+  and p.external_id ilike `+searchArg+` escape '\'
 group by p.id, p.external_id
 order by sum(e.revenue_micros) desc, p.id
-limit $6`, siteID, classes, start, end, pattern, limit)
+limit `+limitArg, builder.args...)
 		if err != nil {
 			return err
 		}

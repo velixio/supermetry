@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { ApiProblem } from '@/lib/apiProblem'
+import type { Filter } from '@/lib/search'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
 import { mainRevenue } from '@/messages/mainRevenue'
@@ -34,6 +35,7 @@ type Props = {
   timezone: string
   from: string
   to: string
+  filters?: Filter[]
 }
 
 const selectClass = 'max-sm:min-h-11 w-full rounded-lg border border-input bg-background px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm'
@@ -59,11 +61,11 @@ function useDebounced(value: string, delay = 300): string {
   return debounced
 }
 
-function Customers({ siteId, orgId, currency, timezone, from, to }: Props) {
+function Customers({ siteId, orgId, currency, timezone, from, to, filters }: Props) {
   const formatter = money(currency)
   const [search, setSearch] = useState('')
   const debounced = useDebounced(search.trim())
-  const query = useRevenueCustomers(siteId, orgId, from, to, debounced, true)
+  const query = useRevenueCustomers(siteId, orgId, from, to, debounced, true, filters)
   const searchId = useId()
   const status = query.error instanceof ApiProblem ? query.error.status : 0
   const rawRange = query.error instanceof ApiProblem && query.error.available_from !== undefined
@@ -118,7 +120,7 @@ export function RevenueBreakdown(props: Props) {
   const ids = { breakdown: useId(), attribution: useId(), lookback: useId(), hint: useId() }
   const lookbackNumber = Number(lookbackText)
   const lookbackValid = lookbackText.trim() !== '' && Number.isInteger(lookbackNumber) && lookbackNumber >= 1 && lookbackNumber <= 90
-  const params: RevenueReportParams = { from, to, breakdown, attribution, lookbackDays: lookbackValid ? lookbackNumber : clampLookback(lookbackNumber) }
+  const params: RevenueReportParams = { from, to, filters: props.filters, breakdown, attribution, lookbackDays: lookbackValid ? lookbackNumber : clampLookback(lookbackNumber) }
   const query = useRevenueBreakdown(siteId, orgId, params)
   const formatter = money(currency)
 
@@ -190,6 +192,7 @@ export function RevenueBreakdown(props: Props) {
       <CardHeader>
         <CardTitle id={`${ids.breakdown}-title`}>{t.title}</CardTitle>
         <CardDescription>{t.description}</CardDescription>
+        {props.filters?.length ? <p role="status" className="text-sm text-muted-foreground">{t.filterScope}</p> : null}
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
