@@ -190,7 +190,7 @@ export function DashboardSummary(props: DashboardSummaryProps) {
   const content = { ...props, onFailed: setFailed }
   if (props.compact) {
     return (
-      <section aria-label={en.dashboardSummary.title} className="min-w-0 flex-1 px-2 max-md:order-last max-md:basis-full max-md:pb-1" data-testid="dashboard-summary" hidden={failed}>
+      <section aria-label={en.dashboardSummary.title} className="min-w-0 px-4 pb-1" data-testid="dashboard-summary" hidden={failed}>
         {props.anonymous ? <TotalsLead {...content} /> : <FullLead {...content} />}
       </section>
     )

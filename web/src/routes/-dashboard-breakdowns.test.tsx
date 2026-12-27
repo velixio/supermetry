@@ -126,6 +126,10 @@ describe('dashboard breakdown route', () => {
     get.mockResolvedValue({ data: inNepal, response: new Response(null, { status: 200 }) })
     await renderDashboard()
     expect(await screen.findAllByText('Times in Asia/Kathmandu')).toHaveLength(1)
+    const reference = screen.getByTestId('kpi-reference')
+    expect(reference.parentElement).toContainElement(screen.getByText('Times in Asia/Kathmandu'))
+    expect(reference.parentElement?.nextElementSibling).toBe(screen.getByTestId('dashboard-summary'))
+    expect(screen.getByTestId('kpi-chart')).toHaveClass('border')
   })
 
   it('keeps dates and filters at the start of the one sticky row, view options and export at its end, and compare on the chart', async () => {
@@ -140,6 +144,7 @@ describe('dashboard breakdown route', () => {
     const chart = screen.getByTestId('chart-controls')
     expect(within(chart).getByRole('combobox', { name: 'Compare' })).toBeInTheDocument()
     expect(chart).toHaveAttribute('data-pinned', 'false')
+    expect(chart).toHaveClass('@max-2xl/chart:order-last')
     // No visible title row: the h1 is for assistive tech, the actions close the filter row.
     expect(screen.getByRole('heading', { level: 1 })).toHaveClass('sr-only')
     const actions = within(row).getByTestId('filters-trailing')
@@ -187,6 +192,8 @@ describe('dashboard breakdown route', () => {
     const band = screen.getByTestId('where-when-band')
     expect(band).toHaveClass('lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]')
     expect(band).toHaveClass('items-start')
+    expect(band).toHaveClass('lg:grid-rows-[max-content_1fr]')
+    expect(band.querySelector('[data-dashboard-band-item="goals-events"]')).toHaveClass('self-stretch')
     expect(band).not.toHaveClass('items-stretch')
     expect(Array.from(band.children).map((child) => child.getAttribute('data-dashboard-band-item'))).toEqual(['where', 'weekly-rhythm', 'goals-events'])
     expect(band.querySelector('[data-dashboard-band-item="weekly-rhythm"]')).toHaveClass('lg:col-start-2', 'lg:row-span-2')
@@ -269,6 +276,8 @@ describe('dashboard breakdown route', () => {
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual(['Countries', 'Regions', 'Cities', 'Language'])
+    expect(within(locations).getByRole('tab', { selected: true })).toHaveTextContent('Regions')
+    expect(within(locations).getByRole('button', { description: /Filter by region California/ })).toBeVisible()
     expect(within(locations).queryByRole('button', { name: 'Map' })).not.toBeInTheDocument()
     expect(within(locations).queryByRole('link', { name: 'Open full map' })).not.toBeInTheDocument()
 
@@ -279,6 +288,16 @@ describe('dashboard breakdown route', () => {
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual(['Source', 'Channels', 'UTM source', 'Medium', 'Campaign', 'Content', 'Term'])
+  })
+
+  it('wraps long tab lists and lets the keyboard reach the last option', async () => {
+    await renderDashboard()
+    for (const [title, last] of [['Sources', 'Term'], ['Environment', 'Screen size']]) {
+      const card = within(screen.getByRole('region', { name: title }))
+      expect(card.getByRole('tablist')).toHaveClass('flex-wrap', 'h-auto')
+      fireEvent.keyDown(card.getByRole('tab', { selected: true }), { key: 'End' })
+      expect(card.getByRole('tab', { name: last, selected: true })).toHaveFocus()
+    }
   })
 
   it('shows the new device tabs and hides Hostname for a single-host site', async () => {
@@ -361,6 +380,12 @@ describe('dashboard breakdown route', () => {
     },
   )
 
+  async function selectCountries() {
+    const location = await screen.findByRole('region', { name: 'Location' })
+    fireEvent.click(within(location).getByRole('tab', { name: 'Countries' }))
+    await settled()
+  }
+
   it('clicking a country row adds the is filter to router search', async () => {
     const router = await renderDashboard()
 
@@ -372,6 +397,7 @@ describe('dashboard breakdown route', () => {
     await waitFor(() => expect(router.state.location.search.period).toBe('30d'))
 
     await settled()
+    await selectCountries()
     fireEvent.click(within(screen.getByRole('region', { name: 'Location' })).getByRole('button', { description: 'Filter by country India' }))
 
     await waitFor(() =>
@@ -556,6 +582,7 @@ describe('dashboard breakdown route', () => {
 
   it('opens the inspector from an Inspect control without filtering, and the same control closes it', async () => {
     const router = await renderAt(range)
+    await selectCountries()
     const start = router.history.length
     const { india } = inspectControls()
     expect(india).toHaveAttribute('aria-pressed', 'false')
@@ -576,6 +603,7 @@ describe('dashboard breakdown route', () => {
 
   it('switches the inspector to another row and returns focus to the row that opened it last', async () => {
     const router = await renderAt(range)
+    await selectCountries()
     const { india, direct } = inspectControls()
     fireEvent.click(india)
     await screen.findByRole('dialog', { name: 'India' })
@@ -594,6 +622,7 @@ describe('dashboard breakdown route', () => {
 
   it('goes back through the inspected rows one by one', async () => {
     const router = await renderAt(range)
+    await selectCountries()
     const { india, direct } = inspectControls()
     fireEvent.click(india)
     await screen.findByRole('dialog', { name: 'India' })
@@ -610,6 +639,7 @@ describe('dashboard breakdown route', () => {
 
   it('returns focus to the Inspect button when the inspector closes with Esc', async () => {
     const router = await renderAt(range)
+    await selectCountries()
     const location = await screen.findByRole('region', { name: 'Location' })
     const inspect = await within(location).findByRole('button', { name: 'Inspect India' })
     fireEvent.click(inspect)
@@ -621,6 +651,7 @@ describe('dashboard breakdown route', () => {
 
   it('keeps the row filter control working beside Inspect', async () => {
     const router = await renderAt(range)
+    await selectCountries()
     const location = await screen.findByRole('region', { name: 'Location' })
     fireEvent.click(await within(location).findByRole('button', { description: 'Filter by country India' }))
     await waitFor(() => expect(router.state.location.search.f).toEqual(['country:is:IN']))

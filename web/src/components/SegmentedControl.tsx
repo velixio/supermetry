@@ -11,6 +11,7 @@ type SegmentedControlProps<T extends string> = {
   /** Accessible name of the group, e.g. "Chart view". Required. */
   'aria-label': string
   size?: 'sm' | 'md'
+  wrap?: boolean
   /** Id of the panel the control switches; each option points at it via aria-controls. */
   panelId?: string
   className?: string
@@ -26,6 +27,7 @@ export function SegmentedControl<T extends string>({
   onValueChange,
   options,
   size = 'md',
+  wrap = false,
   panelId,
   className,
   ...rest
@@ -61,7 +63,7 @@ export function SegmentedControl<T extends string>({
       data-size={size}
       className={cn(
         'inline-flex items-center rounded-lg bg-muted p-[3px] text-muted-foreground',
-        size === 'sm' ? 'h-8' : 'h-9',
+        wrap ? 'h-auto max-w-full flex-wrap' : size === 'sm' ? 'h-8' : 'h-9',
         className,
       )}
     >
@@ -82,6 +84,8 @@ export function SegmentedControl<T extends string>({
             className={cn(
               'inline-flex min-w-6 items-center justify-center rounded-md font-medium whitespace-nowrap transition-colors outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
               size === 'sm' ? 'h-[calc(100%-1px)] px-2 text-xs' : 'h-[calc(100%-1px)] px-2.5 text-sm',
+              wrap && 'h-auto min-h-7 whitespace-normal wrap-anywhere focus-visible:outline-2 focus-visible:outline-foreground',
+              wrap && selected && 'ring-1 ring-muted-foreground',
               selected
                 ? 'bg-background text-foreground dark:bg-input/30'
                 : 'text-muted-foreground hover:text-foreground',

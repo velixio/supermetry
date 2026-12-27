@@ -11,6 +11,7 @@ test('full report dialog searches, sorts, traps focus, restores focus and export
   await page.setViewportSize({ width: 1440, height: 1000 })
   await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}?period=custom&from=${range.from}&to=${range.to}`)
   const card = page.getByRole('region', { name: 'Location' })
+  await card.getByRole('tab', { name: 'Countries' }).click()
   const trigger = card.getByRole('button', { name: 'View all Location' })
   await trigger.focus()
   await page.keyboard.press('Enter')

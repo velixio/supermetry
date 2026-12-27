@@ -35,7 +35,7 @@ type StatsStripProps = {
   metrics?: readonly Metric[]
   /** `tabs` joins the figures into one strip that heads the chart below it (the dashboard); `cards` are separate tiles (widgets). */
   variant?: 'cards' | 'tabs'
-  /** Tabs only: a line of prose (the dashboard summary) in the block's footer, between the toggle and the reference. */
+  zone?: ReactNode
   footnote?: ReactNode
 }
 
@@ -226,6 +226,7 @@ export function StatsStrip({
   metrics: shownMetrics,
   revenueCurrency,
   variant = 'cards',
+  zone,
   footnote,
 }: StatsStripProps) {
   const tabs = variant === 'tabs'
@@ -316,12 +317,13 @@ export function StatsStrip({
         {moreGrid ? <div className="overflow-hidden">{moreGrid}</div> : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 [&>button]:shrink-0">
           {toggle}
-          {footnote ?? <span className="flex-1" />}
-          <span className="flex shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground" data-testid="kpi-reference">
+          {zone}
+          <span className="flex min-w-0 flex-wrap items-center gap-2 px-2 text-xs md:ms-auto text-muted-foreground" data-testid="kpi-reference">
             {importedIncluded ? <span className="rounded-sm bg-muted px-2 py-0.5">{dashboardView.importedChip}</span> : null}
             {comparisonLoading ? null : missing ?? dashboardView.kpi.changesVs(referenceText)}
           </span>
         </div>
+        {footnote}
       </div>
     )
   }

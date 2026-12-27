@@ -42,6 +42,7 @@ export function DashboardBelowFold({
       key={card.id}
       title={page ? ui.breakdown.verifiedPages : anonymous && card.id === 'sources' ? ui.breakdown.channels : card.title}
       tabs={tabs}
+      defaultTab={card.id === 'location' ? 'region' : undefined}
       query={page ? { ...query, includeImported: false } : query}
       onFilter={onFilter}
       inspect={inspect}
@@ -54,17 +55,17 @@ export function DashboardBelowFold({
   }
 
   return <>
-    <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+    <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2 [&>section]:border">
       {breakdownCards().slice(0, 4).map(renderBreakdownCard)}
     </div>
-    <div className="mt-4 grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[auto_auto]" data-testid="where-when-band">
+    <div className="mt-4 grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[max-content_1fr] [&>div>section]:border" data-testid="where-when-band">
       <div className="min-w-0 lg:col-start-1 lg:row-start-1" data-dashboard-band-item="where">
         <WhereCard query={query} metric={metric === 'pageviews' ? 'pageviews' : 'visitors'} onFilter={onFilter} inspect={inspect} />
       </div>
       <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1" data-dashboard-band-item="weekly-rhythm">
         <WeeklyRhythmCard query={query} metric={metric === 'pageviews' ? 'pageviews' : 'visitors'} onShorten={onShorten} inspect={inspect} />
       </div>
-      <div className="min-w-0 lg:col-start-1 lg:row-start-2" data-dashboard-band-item="goals-events">
+      <div className="grid min-w-0 grid-cols-1 self-stretch lg:col-start-1 lg:row-start-2" data-dashboard-band-item="goals-events">
         {breakdownCards().slice(4).map(renderBreakdownCard)}
       </div>
     </div>

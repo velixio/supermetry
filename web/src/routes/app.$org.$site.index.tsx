@@ -372,8 +372,7 @@ function WebDashboardStateRoute() {
           />
         ) : fallback}
       >
-      {/* Every chart below is of this project, those of saved dashboards too. */}
-      <OtherZone timeZone={timezone} />
+      {edit || goalProblem || dashboardId !== undefined ? <OtherZone timeZone={timezone} /> : null}
       {edit ? (
         <Suspense fallback={<Skeleton className="h-64 w-full rounded-lg" />}>
           <DashboardEditor
@@ -433,13 +432,14 @@ function WebDashboardStateRoute() {
           main={
             <>
               {/* Figures and chart are one block: the figures are the chart's tabs. */}
-              <div className="overflow-hidden rounded-lg bg-card text-card-foreground" data-testid="kpi-chart">
+              <div className="overflow-hidden rounded-lg border bg-card text-card-foreground" data-testid="kpi-chart">
               <StatsStrip
                 query={query}
                 compare={search.compare}
                 selected={search.metric}
                 variant="tabs"
                 onSelectMetric={(metric) => updateSearch({ ...search, metric })}
+                zone={<OtherZone timeZone={timezone} />}
                 footnote={<DashboardSummary
                   compact
                   anonymous={anonymous}
