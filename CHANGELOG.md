@@ -11,6 +11,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The setup help shows how to find the first-account link on Windows, macOS and Linux.
 - The install page says that localhost and automated browsers are not counted, and how to test locally.
 - The new-project form shows the data retention and the revenue currency without opening the advanced options.
+- App Monitoring settings show which Sentry items and attachments were left out although the request succeeded, why, and what to do about it.
 
 ### Fixed
 

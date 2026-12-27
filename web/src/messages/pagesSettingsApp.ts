@@ -4,6 +4,18 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 // issue rules, issue webhooks and the link from a website project to an app project.
 // Read them when rendering, never at module scope.
 export const pagesSettingsApp = {
+  omissions: {
+    title: 'Sentry omissions in the last 7 days',
+    help: 'HTTP 200 can mean only part of an envelope was kept. Counts are for individual items or files. SDK losses are shown separately.',
+    reasons: {
+      unsupported_item: 'Unsupported or disabled items. Check which data types your SDK sends.',
+      attachment_limit: 'Attachments over the limit. Send up to 32 files per event, 1 MiB each and 5 MiB in total.',
+      attachment_content: 'Attachment content refused. Use text, JSON, PNG, JPEG or WebP.',
+      attachment_no_event: 'Attachments without an event. Include the event in the same envelope.',
+      attachment_symbolication: 'Attachments too large for stack trace processing. Keep their total within 128 KiB.',
+      sdk_discarded: 'Events the SDK reported discarding. Check sampling and SDK filters.',
+    },
+  },
   settings: {
     tagAllowlist: 'Tag allowlist',
     tagAllowlistHelp: 'Comma or line separated. Reports may only carry these tags.',

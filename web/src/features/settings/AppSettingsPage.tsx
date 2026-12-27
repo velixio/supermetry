@@ -18,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { AppRulesSection } from '@/features/settings/AppRulesSection'
 import { privateRequest } from '@/features/settings/privateApi'
 import { IssueWebhooks } from '@/features/settings/IssueWebhooks'
+import type { components } from '@/lib/api.gen'
 import { fmt } from '@/lib/format'
 import { focusInstead } from '@/lib/returnFocus'
 import { AppKeyDialog } from '@/features/sites/AppKeyDialog'
@@ -27,7 +28,30 @@ import { ui } from '@/messages/ui'
 /** As maxAppUserIDBytes of the server. */
 const maxUserIdBytes = 512
 
+type Omissions = NonNullable<components['schemas']['AppSettings']['sentry_omissions']>
+
+function SentryOmissions({ counts }: { counts: Omissions }) {
+  const messages = pagesSettingsApp.omissions
+  const reasons = (Object.keys(messages.reasons) as (keyof Omissions)[]).filter((key) => (counts[key] ?? 0) > 0)
+  if (!reasons.length) return null
+  return (
+    <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-labelledby="sentry-omissions">
+      <h2 className="font-medium" id="sentry-omissions">{messages.title}</h2>
+      <p className="text-sm text-muted-foreground">{messages.help}</p>
+      <dl className="flex flex-col gap-2 text-sm">
+        {reasons.map((key) => (
+          <div key={key} className="flex flex-wrap justify-between gap-2">
+            <dt className="min-w-0 flex-1 basis-56 break-words">{messages.reasons[key]}</dt>
+            <dd className="font-medium tabular-nums">{fmt.number(counts[key]!)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
 type AppSettings = {
+  sentry_omissions?: Omissions
   tag_allowlist: string[]
   max_report_age_days: number
   environments: string[]
@@ -123,7 +147,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
         log_retention_days: Number(logDays), log_daily_quota: Number(logQuota), metric_daily_quota: Number(metricQuota),
       },
     }),
-    onSuccess: (value) => { show(value); client.setQueryData(['app-settings', siteId], value) },
+    onSuccess: (value) => { show(value); client.setQueryData(['app-settings', siteId], { sentry_omissions: settings.data?.sentry_omissions, ...value }) },
   })
   const rotate = useMutation({
     mutationFn: () => rotateAppIngestKey(siteId, orgId),
@@ -176,6 +200,7 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={ui.sidebar.subPages.app} />
+      {settings.data?.sentry_omissions && <SentryOmissions counts={settings.data.sentry_omissions} />}
       <form className="flex flex-col gap-4 rounded-lg bg-card p-4" onSubmit={submit}>
         <FieldGroup>
           <Field>
