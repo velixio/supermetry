@@ -67,3 +67,19 @@ func TestSeedAfterUnrecordedExpiry(t *testing.T) {
 	}
 	check(today)
 }
+
+// An SDK can send only summaries of sessions. They are in app_events, so an empty
+// app_sessions does not say that something expired.
+func TestSeedWithSessionSummariesOnly(t *testing.T) {
+	f := appfixture.New(t)
+	if _, err := f.Pool.Exec(t.Context(), `insert into app_session_daily (site_id, day, release, environment, platform, sessions) values ($1, current_date, '1.0', 'production', 'ios', 5)`, f.SiteID); err != nil {
+		t.Fatal(err)
+	}
+	if err := rawcoverage.Seed(t.Context(), f.Pool); err != nil {
+		t.Fatal(err)
+	}
+	var marked bool
+	if err := f.Pool.QueryRow(t.Context(), "select settings ? 'raw_expired_app_sessions' from instance_settings where id").Scan(&marked); err != nil || marked {
+		t.Fatalf("marked %v, error %v", marked, err)
+	}
+}

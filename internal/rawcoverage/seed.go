@@ -31,6 +31,10 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) error {
 			if err != nil {
 				return err
 			}
+			if bound.IsZero() && t.raw == "app_sessions" {
+				// Session totals can come from summaries in app_events alone.
+				return nil
+			}
 			if bound.IsZero() {
 				var newest *time.Time
 				if err := tx.QueryRow(ctx, "select max("+t.column+") from "+t.totals).Scan(&newest); err != nil || newest == nil {
