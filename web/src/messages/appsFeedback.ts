@@ -38,7 +38,7 @@ export const appsFeedback = {
     own: 'Send the text yourself, in the browser or Node. With the ID of an error, the report is linked to its issue.',
     codeLabel: 'Example code',
     dialogBefore: 'The older report dialog,',
-    dialogAfter: ', does not work with Supermetry. Use the widget instead.',
+    dialogAfter: ', also sends feedback from the browser.',
   },
 }
 

@@ -17,6 +17,57 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /api/embed/error-page/:
+    parameters:
+      - { name: dsn, in: query, required: true, description: Public Sentry DSN for the app, schema: { type: string, format: uri } }
+      - { name: eventId, in: query, required: true, schema: { type: string } }
+    get:
+      operationId: getCrashDialog
+      security: []
+      summary: Load the Sentry browser crash report dialog
+      parameters:
+        - { name: lang, in: query, schema: { type: string } }
+        - { name: title, in: query, schema: { type: string } }
+        - { name: subtitle, in: query, schema: { type: string } }
+        - { name: subtitle2, in: query, schema: { type: string } }
+        - { name: labelName, in: query, schema: { type: string } }
+        - { name: labelEmail, in: query, schema: { type: string } }
+        - { name: labelComments, in: query, schema: { type: string } }
+        - { name: labelClose, in: query, schema: { type: string } }
+        - { name: labelSubmit, in: query, schema: { type: string } }
+        - { name: name, in: query, schema: { type: string } }
+        - { name: email, in: query, schema: { type: string } }
+        - { name: errorGeneric, in: query, schema: { type: string } }
+        - { name: errorFormEntry, in: query, schema: { type: string } }
+        - { name: successMessage, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Dialog script, content: { application/javascript: { schema: { type: string } } } }
+        '400': { description: Invalid event ID }
+        '401': { description: Invalid DSN }
+        '403': { description: Origin refused }
+        '429': { description: Client rate limit reached }
+    post:
+      operationId: submitCrashReport
+      security: []
+      summary: Queue feedback for an event that may still be in transit
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [comments]
+              properties:
+                comments: { type: string }
+                email: { type: string, description: Kept only as a keyed hash when available }
+      responses:
+        '200': { description: Report queued, content: { application/json: { schema: { type: object } } } }
+        '400': { description: Invalid form or event ID }
+        '401': { description: Invalid DSN }
+        '403': { description: Origin refused }
+        '413': { description: Report exceeds 64 KiB }
+        '429': { description: Client or project rate limit reached }
+        '503': { description: Intake busy }
   /api/private/admin/users:
     get:
       operationId: adminListUsers

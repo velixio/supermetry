@@ -322,6 +322,7 @@ func TestSecurityHeadersByRouteClass(t *testing.T) {
 		{name: "replay CSS", path: "/api/replay/css/abc", want: with(map[string]string{"Cross-Origin-Resource-Policy": "cross-origin"})},
 		{name: "neutral event", path: "/e/abc123", want: with(map[string]string{"Cross-Origin-Resource-Policy": "cross-origin"})},
 		{name: "neutral replay start", path: "/e/abc123/s", want: with(map[string]string{"Cross-Origin-Resource-Policy": "cross-origin"})},
+		{name: "crash dialog script", path: "/api/embed/error-page/", want: with(map[string]string{"Cross-Origin-Resource-Policy": "cross-origin"})},
 		{name: "neutral replay CSS", path: "/e/abc123/k/abc", want: with(map[string]string{"Cross-Origin-Resource-Policy": "cross-origin"})},
 		{name: "neutral recorder", path: "/e/abc123/r.js", want: with(map[string]string{"Cross-Origin-Resource-Policy": "cross-origin"})},
 		{name: "health", path: "/healthz", want: with(map[string]string{"Content-Security-Policy": apiCSP, "X-Frame-Options": "DENY", "Cross-Origin-Resource-Policy": "same-origin"})},

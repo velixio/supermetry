@@ -1250,6 +1250,10 @@ func classifySecurityRoute(cfg config.Config, requestPath string) securityRouteC
 	if requestPath == cfg.EventPath || requestPath == "/api/replay/start" || requestPath == "/api/replay/chunk" || strings.HasPrefix(requestPath, "/api/replay/css/") {
 		return securityRouteCrossOriginIntake
 	}
+	if requestPath == sentryingest.DialogPath {
+		// A script that pages of other origins load.
+		return securityRouteCrossOriginIntake
+	}
 	if requestPath == "/replay.js" || isTrackerPath(cfg.TrackerPath, requestPath) {
 		return securityRouteTracker
 	}

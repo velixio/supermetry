@@ -98,7 +98,7 @@ function FeedbackSetup({ org, site }: { org: string; site: string }) {
           <pre role="group" aria-label={`${step.title}: ${m.codeLabel}`} dir="ltr" tabIndex={0} className="overflow-auto rounded-lg bg-muted p-3 text-xs"><code>{step.code}</code></pre>
         </div>
       ))}
-      <p className="text-sm text-muted-foreground">{m.dialogBefore} <code>{feedbackSnippets.unsupportedDialog}</code>{m.dialogAfter}</p>
+      <p className="text-sm text-muted-foreground">{m.dialogBefore} <code>{feedbackSnippets.dialog}</code>{m.dialogAfter}</p>
     </section>
   )
 }

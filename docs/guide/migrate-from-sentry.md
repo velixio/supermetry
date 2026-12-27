@@ -29,7 +29,7 @@ Ruby 7.3.0, Java 8.69.1 and .NET 7.1.0. Logs from the Go SDK need a version newe
 | Performance (transactions, spans, traces) | Works |
 | Logs | Works |
 | Cron monitors | Works |
-| User feedback (widget and `captureFeedback`) | Works. The older dialog, `Sentry.showReportDialog()`, does not open. See [User feedback](apps.md#user-feedback) |
+| User feedback (widget, `captureFeedback` and [crash report dialog](#crash-report-dialog)) | Works. See [User feedback](apps.md#user-feedback) |
 | Attachments | PNG, JPEG, WebP, scrubbed text and JSON. Other files keep metadata only |
 | CSP reports (`/api/<project id>/security/?sentry_key=<public key>`) | Up to 20 per request |
 | Session replay and profiles from the Sentry SDK | Not supported |
@@ -167,6 +167,18 @@ sentry_sdk.flush(5)
 Open **Issues** in the project. The error is there after a few seconds. `sent` only
 means that the SDK has nothing left to send. If the issue does not appear, see
 [When something is missing](#when-something-is-missing).
+
+### Crash report dialog
+
+Keep your browser SDK call to `Sentry.showReportDialog({ eventId })`. Use the ID returned
+by `Sentry.captureException(error)`. The SDK loads the script from `/api/embed/error-page/`
+on the DSN host and the form posts there. Allow that host in `script-src` and `connect-src`
+if you use a Content Security Policy. Reports appear in **User feedback** even if the
+event has not arrived yet.
+
+You can set `lang`, the title, subtitles, labels and success or error messages. The SDK
+puts prefilled names and emails in the script URL, so omit them if a proxy logs query
+strings. Supermetry discards the name and keeps at most a keyed hash of the email.
 
 ## 4. Upload source maps
 

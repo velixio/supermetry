@@ -229,6 +229,11 @@ func NewRouter(deps Deps) http.Handler {
 		mux.Handle("POST /api/public/v1/app-events", deps.AppIngest)
 		mux.Handle("OPTIONS /api/public/v1/app-events", deps.AppIngest)
 	}
+	if deps.SentryIngest != nil {
+		mux.Handle("GET /api/embed/error-page/", deps.SentryIngest)
+		mux.Handle("POST /api/embed/error-page/", deps.SentryIngest)
+		mux.Handle("OPTIONS /api/embed/error-page/", deps.SentryIngest)
+	}
 	if deps.SentryAPI != nil {
 		// The Sentry intake matches only /api/{positive id}/..., so /api/0/ never collides with it.
 		mux.Handle("/api/0/", deps.SentryAPI)
