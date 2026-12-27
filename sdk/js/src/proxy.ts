@@ -3,6 +3,10 @@ import { DEFAULT_HOST } from "./host.js";
 export interface ProxyOptions {
   /** Supermetry origin to forward to. Defaults to Supermetry Cloud. */
   host?: string;
+  /** Upstream SUPERMETRY_TRACKER_PATH. Browser routes stay under /js/. */
+  trackerPath?: string;
+  /** Upstream SUPERMETRY_EVENT_PATH. */
+  eventPath?: string;
   getClientIp?: (request: Request) => string | null | undefined;
   /**
    * Supermetry Cloud first-party proxy key for this site (`smpk_…`). With it,
@@ -72,6 +76,16 @@ function copyHeaders(from: Headers, names: string[]): Headers {
   return headers;
 }
 
+function upstreamScript(pathname: string, trackerPath: string): string | undefined {
+  const file = pathname.match(/\/js\/([\w.-]+\.js)$/)?.[1];
+  if (!file) return;
+  if (file === "script.js") return trackerPath;
+  if (file === "script.full.js") return trackerPath.replace(/\.js$/, "") + ".full.js";
+  // A root tracker must never expose unrelated application assets.
+  if (trackerPath !== "/js/script.js" && !/^[a-z0-9]{12}\.js$/.test(file)) return;
+  return trackerPath.slice(0, trackerPath.lastIndexOf("/") + 1) + file;
+}
+
 export function createProxyHandler(options: ProxyOptions = {}): ProxyHandler {
   const host = (options.host || DEFAULT_HOST).replace(/\/+$/, "");
   const send = options.fetch ?? fetch;
@@ -87,20 +101,20 @@ export function createProxyHandler(options: ProxyOptions = {}): ProxyHandler {
     // Stripe attribution ids are bound to the visitor's address and browser,
     // so they must come through the same proxy as the events.
     const isAttribution = request.method === "POST" && pathname.endsWith(attributionPath);
-    const isScript = read && /\/js\/[\w.-]+\.js$/.test(pathname);
+    const script = read && upstreamScript(pathname, options.trackerPath ?? "/js/script.js");
     // Session replay: the recorder script and its uploads, kept next to the
     // events endpoint (so under the same path prefix).
     const isRecorder = read && pathname.endsWith("/replay.js");
     const replay = pathname.match(/\/api\/replay\/(start|chunk|css\/[0-9a-f]+)$/);
     const isReplay = replay !== null && (replay[1].startsWith("css/") ? request.method === "PUT" : request.method === "POST");
-    if (!isEvent && !isAttribution && !isScript && !isRecorder && !isReplay) return new Response("Not Found", { status: 404 });
+    if (!isEvent && !isAttribution && !script && !isRecorder && !isReplay) return new Response("Not Found", { status: 404 });
 
     const target = isEvent
-      ? `${host}${eventsPath}`
+      ? `${host}${options.eventPath ?? eventsPath}`
       : isAttribution
         ? `${host}${attributionPath}`
-        : isScript
-        ? `${host}${pathname.slice(pathname.lastIndexOf("/js/"))}${search}`
+        : script
+        ? `${host}${script}${search}`
         : isRecorder
           ? `${host}/replay.js${search}`
           : `${host}/api/replay/${replay![1]}${search}`;

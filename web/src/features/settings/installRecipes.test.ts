@@ -194,3 +194,48 @@ describe('first-party proxy recipes with a custom tracker path', () => {
     }
   })
 })
+
+describe('configured tracking addresses', () => {
+  const host = 'https://stats.example'
+  const snippet = (dir: string) => `<script defer src="${host}${dir}/abc123def456.js"></script>`
+  const custom = parseSnippet(snippet('/a'), input.publicId, host, { tracker_path: '/a/t.js', event_path: '/collect' })
+
+  it('passes the project script and event address through every installation', () => {
+    for (const recipe of buildRecipes(custom)) {
+      if (recipe.group === 'browser') expect(recipe.code, recipe.id).toContain(host + '/a/abc123def456.js')
+      if (recipe.install || recipe.group !== 'browser') expect(recipe.code, recipe.id).toContain(host + '/collect')
+      if (recipe.install && recipe.group !== 'browser') expect(recipe.code).toContain('endpoint:')
+      expect(recipe.code).not.toContain('/api/public/v1/events')
+    }
+    expect(aiInstallPrompt(custom)).toContain(host + '/collect')
+  })
+
+  it('only overrides the event address when the script is unchanged', () => {
+    const parsed = parseSnippet(snippet('/js'), input.publicId, host, { tracker_path: '/js/script.js', event_path: '/a/e' })
+    const react = buildRecipes(parsed).find(recipe => recipe.id === 'react')!
+    expect(react.code).toContain('api="https://stats.example/a/e"')
+    expect(react.code).not.toContain('src=')
+    const defaults = parseSnippet(snippet('/js'), input.publicId, host, { tracker_path: '/js/script.js', event_path: '/api/public/v1/events' })
+    for (const recipe of buildRecipes(defaults).filter(recipe => recipe.install)) {
+      expect(recipe.code, recipe.id).not.toMatch(/\b(src|api|endpoint)[:=]/)
+    }
+  })
+
+  it('distinguishes a renamed script in /js from the defaults', () => {
+    for (const tracker_path of ['/js/script.js', '/js/t.js']) {
+      const parsed = parseSnippet(snippet('/js'), input.publicId, host, { tracker_path })
+      const react = buildRecipes(parsed).find(recipe => recipe.id === 'react')!
+      expect(react.code.includes('src=')).toBe(tracker_path === '/js/t.js')
+      expect(react.code).not.toContain('api=')
+    }
+  })
+
+  it('proxies the root script and custom event without forwarding the entire origin', () => {
+    const root = parseSnippet(snippet(''), input.publicId, host, { tracker_path: '/tracker.js', event_path: '/collect' })
+    expect(firstPartySnippet(root)).toContain('/sm/abc123def456.js')
+    for (const recipe of buildProxyRecipes(root, { managed: false })) {
+      expect(recipe.code, recipe.id).toContain('collect')
+      expect(recipe.code).not.toContain('/sm/* ')
+    }
+  })
+})

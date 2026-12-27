@@ -1385,6 +1385,33 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LifecycleError' }
+  /api/private/sites/{site}/snippet:
+    get:
+      operationId: getSiteSnippet
+      security: [{ cookieAuth: [] }]
+      summary: Get the project installation snippet and configured tracking paths
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: integer, format: int32 }
+      responses:
+        '200':
+          description: Project script tags and the instance paths used by SDK installations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snippet, full_snippet, tracker_path, event_path]
+                properties:
+                  snippet: { type: string }
+                  full_snippet: { type: string }
+                  tracker_path: { type: string, example: /js/script.js }
+                  event_path: { type: string, example: /api/public/v1/events }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { description: Snippet generation is unavailable. }
   /api/private/sites/{site}/demo/heartbeat:
     post:
       operationId: heartbeatDemoProject

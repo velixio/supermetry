@@ -756,3 +756,20 @@ func TestListSitesReturnsKindAndSlug(t *testing.T) {
 		t.Fatalf("list kind/slug wrong: %s", response.Body)
 	}
 }
+
+func TestSnippetIncludesTrackingPaths(t *testing.T) {
+	handler := platformhttp.New(platformhttp.Deps{
+		Authenticator: actorAuthenticator{"owner": {UserID: 1, OrgID: 1, Role: authz.RoleOwner}},
+		Sites:         siteRegistry{7: {ID: 7, OrgID: 1, PublicID: "abc123def456", TZ: time.UTC}},
+		TrackerPath:   "/a/t.js", EventPath: "/collect",
+		Snippet: func(id string, full bool) string {
+			return sitesvc.Snippet("https://stats.example", "/a/t.js", "/collect", id, full)
+		},
+	})
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, authenticatedRequest(http.MethodGet, "/api/private/sites/7/snippet", ""))
+	var body map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != 200 || body["tracker_path"] != "/a/t.js" || body["event_path"] != "/collect" {
+		t.Fatalf("snippet response %d: %s", w.Code, w.Body)
+	}
+}
