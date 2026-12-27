@@ -31,7 +31,7 @@ it off. The first part is for anyone who runs or visits a site. The
 | The daily random key for visitor IDs | Until about 48 hours after that day |
 | Profiles, only when your site calls `identify`: the ID and traits it sends | Until you delete the profile or the project |
 | Heatmaps, off by default: number of clicks per spot of a page and device type, not per visitor | 90 days, removed a month at a time |
-| Session replay, off by default. A recording contains the page as the visitor saw it and its address, without the query string. Password, one-time code, hidden and card fields are always masked | 30 days (1 to 365), and at most 5 GiB per project |
+| Session replay, off by default. A recording contains the page as the visitor saw it and its address, without the query string. Password, one-time code, hidden and card fields are always masked | 30 days (1 to 365), and a default quota of 5 GiB per project. Active recordings can temporarily exceed it |
 | Short links: number of clicks per day, country, device type and referring site (only its host name), not per visitor | Until you delete the link or the project |
 | Imported daily totals from another analytics tool, with their sources and page paths | Until you undo the import or delete the project |
 | With Stripe connected and profiles on: source, medium, campaign, country and product of a paying customer, under a keyed hash of the customer ID | 400 days after the last payment, or until you disconnect Stripe |
@@ -252,8 +252,8 @@ A page that was recorded with masking is recorded without it only after the next
 The same holds for a page that asked for the settings while masking was on and was not recorded.
 A page that waits for consent learns the settings only when the visitor agrees: text that is
 visible at that moment is recorded under the settings of that moment.
-Other settings do not end a running recording: retention and quota apply to it when
-the cleanup runs, and the sample rate is checked for every upload. A lower rate ends
+The hourly cleanup applies the retention period and storage quota. The server checks
+the sample rate for every upload. A lower rate ends
 only the recordings that it no longer selects; a rate of zero ends all.
 
 **Changes of the replay settings** are in the audit log of the organization as
@@ -269,9 +269,11 @@ the audit log.
 **Replay limits:** consent is a client assertion, not a cryptographically verified
 consent receipt. Masking runs in the recorder; the server accepts opaque compressed
 recordings and cannot prove a forged payload was masked. Required masking and
-fingerprint checks are not server-side content anonymization. Quota/retention are
-resolved configuration ceilings consumed by the existing asynchronous cleanup;
-active recordings and concurrent writes can exceed instantaneous storage targets.
+fingerprint checks are not server-side content anonymization. To meet the storage quota, cleanup removes the oldest recordings first.
+It can remove a whole older day if every recording on it has been idle for at least
+30 minutes. Otherwise it skips active recordings, even if they started before
+midnight in the project's time zone. If active recordings alone exceed the quota,
+the server logs a warning and waits for the next hourly cleanup.
 
 **Replay retention caps:** a site's effective replay retention is the smallest of
 `SUPERMETRY_REPLAY_RETENTION_DAYS` (when set), its organization's cap (when set)

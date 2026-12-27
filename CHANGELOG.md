@@ -25,6 +25,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The TypeScript kit preserves saved crashes during startup and retries failed background uploads during shutdown.
 - Python and TypeScript now count sessions started after consent and ignore invalid numeric tags without losing reports.
 - Python, TypeScript and Ruby now respect the time you give them to finish sending reports.
+- Recordings that continue past midnight now stay intact when the project exceeds its storage quota.
+- If cleanup stops after detaching an expired database partition, a later run can finish removing it.
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)

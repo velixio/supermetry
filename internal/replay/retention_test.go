@@ -1,16 +1,19 @@
 package replay
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/config"
@@ -328,4 +331,93 @@ func TestRetentionGoesOnAfterAProjectWithAnError(t *testing.T) {
 	}
 	assertBlob(t, ctx, store, kept, strings.Repeat("x", 10))
 	assertBlobMissing(t, ctx, store, deleted)
+}
+
+type quotaIndex struct{}
+
+func (quotaIndex) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, nil
+}
+
+func TestQuotaAcrossMidnight(t *testing.T) {
+	midnight := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	now := midnight.Add(10 * time.Minute)
+	store, err := NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := retentionSite{id: 1}
+	site.settings.QuotaBytes.V = 5
+	rows := []retainedReplay{
+		{sessionID: 1, day: midnight.AddDate(0, 0, -1), lastSeen: now.Add(-30 * time.Minute), bytes: 10, blobKey: "idle"},
+		{sessionID: 2, day: midnight.AddDate(0, 0, -1), lastSeen: now, bytes: 10, blobKey: "active"},
+		{sessionID: 3, day: midnight, lastSeen: now, bytes: 10, blobKey: "new"},
+	}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	kept, err := applyQuota(t.Context(), quotaIndex{}, store, site, now, rows, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 2 || kept[0].sessionID != 2 || kept[1].sessionID != 3 {
+		t.Fatalf("kept %v, want both active recordings", kept)
+	}
+	if !strings.Contains(logs.String(), "only active recordings") || !strings.Contains(logs.String(), "bytes=20 quota_bytes=5") {
+		t.Errorf("missing quota warning in %q", logs.String())
+	}
+}
+
+func TestQuotaKeepsRecordingStartedYesterday(t *testing.T) {
+	pool, store, siteID, noon := newRetentionFixture(t, 30, 5)
+	midnight := noon.Add(-12 * time.Hour)
+	now := midnight.Add(40 * time.Minute)
+	active := addReplaySession(t, pool, store, siteID, 1, midnight.Add(-5*time.Minute), 10, nil)
+	idle := addReplaySession(t, pool, store, siteID, 2, midnight.Add(time.Minute), 10, nil)
+	newest := addReplaySession(t, pool, store, siteID, 3, now, 10, nil)
+	if _, err := pool.Exec(t.Context(), "update replay_sessions set last_seen_at=$1 where session_id=1", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunRetention(t.Context(), pool, store, now); err != nil {
+		t.Fatal(err)
+	}
+	assertReplaySessions(t, pool, siteID, []int64{1, 3})
+	assertBlobPresent(t, store, active)
+	assertBlobPresent(t, store, newest)
+	assertRetainedBlobMissing(t, store, idle)
+}
+
+func TestQuotaStopsWithinMixedDay(t *testing.T) {
+	now := time.Date(2026, 10, 8, 0, 10, 0, 0, time.UTC)
+	day := now.AddDate(0, 0, -1)
+	store, err := NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := retentionSite{id: 1}
+	site.settings.QuotaBytes.V = 40
+	rows := []retainedReplay{
+		{sessionID: 1, day: day, lastSeen: day, bytes: 10, blobKey: "shared"},
+		{sessionID: 2, day: day, lastSeen: day, bytes: 10, blobKey: "first"},
+		{sessionID: 3, day: day, lastSeen: day, bytes: 10, blobKey: "second"},
+		{sessionID: 1, day: day, lastSeen: now, bytes: 10, blobKey: "shared"},
+		{sessionID: 4, day: now, lastSeen: now, bytes: 10, blobKey: "new"},
+	}
+	for _, key := range []string{"shared", "first", "second", "new"} {
+		if _, err := store.Append(t.Context(), key, strings.NewReader("part")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept, err := applyQuota(t.Context(), quotaIndex{}, store, site, now, rows, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 4 || kept[0].sessionID != 1 || kept[1].sessionID != 3 || kept[2].sessionID != 1 || kept[3].sessionID != 4 {
+		t.Fatalf("kept %v, want only the oldest idle recording removed", kept)
+	}
+	assertRetainedBlobMissing(t, store, "first")
+	for _, key := range []string{"shared", "second", "new"} {
+		assertBlobPresent(t, store, key)
+	}
 }
