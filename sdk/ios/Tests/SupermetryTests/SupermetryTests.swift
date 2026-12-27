@@ -16,9 +16,11 @@ final class StubURLProtocol: URLProtocol {
     private static var _requests: [Recorded] = []
     private static var _statuses: [Int] = []
     private static var _failNetwork = 0
+    private static var onRequest: (() -> Void)?
 
-    static func reset(statuses: [Int] = [], failNetwork: Int = 0) {
+    static func reset(statuses: [Int] = [], failNetwork: Int = 0, onRequest: (() -> Void)? = nil) {
         lock.lock(); defer { lock.unlock() }
+        self.onRequest = onRequest
         _requests = []
         _statuses = statuses
         _failNetwork = failNetwork
@@ -49,7 +51,9 @@ final class StubURLProtocol: URLProtocol {
         let failNetwork = Self._failNetwork > 0
         if failNetwork { Self._failNetwork -= 1 }
         let status = Self._statuses.isEmpty ? 202 : Self._statuses.removeFirst()
+        let onRequest = Self.onRequest
         Self.lock.unlock()
+        onRequest?()
 
         if failNetwork {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
@@ -88,10 +92,16 @@ final class SupermetryTests: XCTestCase {
     }
 
     private func makeClient(configure: (inout SupermetryConfig) -> Void = { _ in }) -> Supermetry {
+        var config = makeConfig()
+        configure(&config)
+        return Supermetry(config: config)
+    }
+
+    private func makeConfig(delegateQueue: OperationQueue? = nil) -> SupermetryConfig {
         var config = SupermetryConfig(site: "site_123", host: "https://analytics.supermetry.com/", appUrl: "https://app.supermetry.com")
         let sessionConfig = URLSessionConfiguration.ephemeral
         sessionConfig.protocolClasses = [StubURLProtocol.self]
-        config.urlSession = URLSession(configuration: sessionConfig)
+        config.urlSession = URLSession(configuration: sessionConfig, delegate: nil, delegateQueue: delegateQueue)
         config.storageDirectory = directory
         config.userDefaults = defaults
         config.screenWidth = 390
@@ -101,8 +111,7 @@ final class SupermetryTests: XCTestCase {
             guard let self else { return }
             self.errorsLock.lock(); self.errors.append(error); self.errorsLock.unlock()
         }
-        configure(&config)
-        return Supermetry(config: config)
+        return config
     }
 
     private func flush(_ client: Supermetry) {
@@ -193,6 +202,70 @@ final class SupermetryTests: XCTestCase {
         relaunched.reset()
         XCTAssertNil(relaunched.profileId)
         XCTAssertNil(makeClient().profileId)
+    }
+
+    func testFlushCompletionCanReadClientState() {
+        let client = makeClient()
+        let done = expectation(description: "read state")
+        client.flush {
+            XCTAssertEqual(client.queuedCount, 0)
+            XCTAssertNil(client.profileId)
+            XCTAssertFalse(client.isOptedOut)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+    }
+
+    func testSharedReplacementKeepsSavedEventsAfterLateResponse() throws {
+        let firstResponses = OperationQueue()
+        let nextResponses = OperationQueue()
+        firstResponses.isSuspended = true
+        nextResponses.isSuspended = true
+
+        let first = Supermetry.configure(makeConfig(delegateQueue: firstResponses))
+        first.track("A")
+        XCTAssertEqual(first.queuedCount, 1)
+        let replacement = Supermetry.configure(makeConfig(delegateQueue: nextResponses))
+        replacement.track("B")
+        XCTAssertEqual(replacement.queuedCount, 2)
+
+        firstResponses.isSuspended = false
+        flush(first)
+        defer {
+            nextResponses.isSuspended = false
+            flush(replacement)
+            XCTAssertEqual(replacement.queuedCount, 0)
+            var disabled = makeConfig()
+            disabled.disabled = true
+            Supermetry.configure(disabled)
+        }
+        let file = directory.appendingPathComponent("queue-site_123.json")
+        let saved = try JSONDecoder().decode([QueuedEvent].self, from: Data(contentsOf: file))
+        XCTAssertEqual(saved.map { $0.payload.name }, ["A", "B"])
+    }
+
+    func testOptInResumesAutomaticDeliveryDuringBackoff() throws {
+        StubURLProtocol.reset(statuses: [503])
+        let retry = expectation(description: "retry scheduled")
+        let client = makeClient { config in
+            config.onError = { error in
+                if case .retrying = error { retry.fulfill() }
+            }
+        }
+        client.track("Offline")
+        wait(for: [retry], timeout: 2)
+        XCTAssertEqual(client.queuedCount, 1)
+
+        let sent = expectation(description: "automatic delivery")
+        StubURLProtocol.reset { sent.fulfill() }
+        client.optOut()
+        client.optIn()
+        client.track("Visible")
+        wait(for: [sent], timeout: 2)
+        let request = try XCTUnwrap(StubURLProtocol.requests.first)
+        let body = try JSONDecoder().decode(EventPayload.self, from: request.body)
+        XCTAssertEqual(body.name, "Visible")
+        flush(client)
     }
 
     func testRetryKeepsIdAndTimestampThenSucceeds() throws {

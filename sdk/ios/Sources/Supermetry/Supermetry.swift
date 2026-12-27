@@ -69,6 +69,8 @@ public final class Supermetry: @unchecked Sendable {
     /// Lock-protected holder for the shared instance.
     private final class SharedBox: @unchecked Sendable {
         let lock = NSLock()
+        let queue = DispatchQueue(label: "com.supermetry.shared")
+        let queueKey = DispatchSpecificKey<ObjectIdentifier>()
         var instance: Supermetry?
     }
 
@@ -81,7 +83,7 @@ public final class Supermetry: @unchecked Sendable {
         if let instance = sharedBox.instance { return instance }
         var config = SupermetryConfig(site: "", host: "", appUrl: "")
         config.disabled = true
-        let placeholder = Supermetry(config: config)
+        let placeholder = Supermetry(config: config, queue: sharedBox.queue)
         sharedBox.instance = placeholder
         return placeholder
     }
@@ -95,9 +97,15 @@ public final class Supermetry: @unchecked Sendable {
     /// Configure the shared instance with full options.
     @discardableResult
     public static func configure(_ config: SupermetryConfig) -> Supermetry {
-        let instance = Supermetry(config: config)
+        let instance = Supermetry(config: config, queue: sharedBox.queue)
         sharedBox.lock.lock()
         let previous = sharedBox.instance
+        // Order retirement and loading with all writes, even when configure runs in a callback.
+        sharedBox.queue.async {
+            previous?.retired = true
+            previous?.retryWork?.cancel()
+            instance.restoreQueue()
+        }
         sharedBox.instance = instance
         sharedBox.lock.unlock()
         previous?.stopObserving()
@@ -107,7 +115,8 @@ public final class Supermetry: @unchecked Sendable {
     // MARK: State (only touched on `queue`)
 
     private let config: SupermetryConfig
-    private let queue = DispatchQueue(label: "com.supermetry.client")
+    private let queue: DispatchQueue
+    private var retired = false
     private let enabled: Bool
     private let endpoint: URL?
     private let session: URLSession
@@ -126,7 +135,14 @@ public final class Supermetry: @unchecked Sendable {
     private var observers: [NSObjectProtocol] = []
 
     /// Create a standalone client (most apps use `configure` + `shared` instead).
-    public init(config: SupermetryConfig) {
+    public convenience init(config: SupermetryConfig) {
+        self.init(config: config, queue: DispatchQueue(label: "com.supermetry.client"))
+        queue.async { self.restoreQueue() }
+    }
+
+    private init(config: SupermetryConfig, queue: DispatchQueue) {
+        self.queue = queue
+        queue.setSpecific(key: Supermetry.sharedBox.queueKey, value: ObjectIdentifier(queue))
         self.config = config
         self.defaultsPrefix = "supermetry.\(config.site)."
         self.userAgent = config.userAgent ?? Device.userAgent()
@@ -187,11 +203,6 @@ public final class Supermetry: @unchecked Sendable {
                 self.queue.async { self.screenWidth = width }
             }
         }
-        queue.async {
-            self.loadQueue()
-            if self.optedOutValue { self.pending.removeAll(); self.persistQueue() }
-            self.drain()
-        }
         startObserving()
     }
 
@@ -199,13 +210,20 @@ public final class Supermetry: @unchecked Sendable {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
+    private func readState<T>(_ read: () -> T) -> T {
+        if DispatchQueue.getSpecific(key: Supermetry.sharedBox.queueKey) == ObjectIdentifier(queue) {
+            return read()
+        }
+        return queue.sync(execute: read)
+    }
+
     // MARK: Public API
 
     /// The identified profile ID, persisted across launches.
-    public var profileId: String? { queue.sync { profileIDValue } }
+    public var profileId: String? { readState { profileIDValue } }
 
     /// Whether tracking is opted out (persisted).
-    public var isOptedOut: Bool { queue.sync { optedOutValue } }
+    public var isOptedOut: Bool { readState { optedOutValue } }
 
     /// Whether the client is configured and enabled.
     public var isEnabled: Bool { enabled }
@@ -263,6 +281,7 @@ public final class Supermetry: @unchecked Sendable {
             self.config.userDefaults.set(true, forKey: self.defaultsPrefix + "optOut")
             self.pending.removeAll()
             self.retryWork?.cancel()
+            self.retryWork = nil
             self.persistQueue()
         }
     }
@@ -298,13 +317,13 @@ public final class Supermetry: @unchecked Sendable {
     }
 
     /// Number of events waiting to be delivered.
-    public var queuedCount: Int { queue.sync { pending.count } }
+    public var queuedCount: Int { readState { pending.count } }
 
     // MARK: Queueing
 
     private func enqueue(name: String, url: String, props: [String: SupermetryValue], revenue: SupermetryRevenue?,
                          traits: [String: String]?) {
-        guard !optedOutValue else { return }
+        guard !retired, !optedOutValue else { return }
         guard Validation.validName(name) else {
             config.onError?(.invalidEvent("name must be 1-300 bytes"))
             return
@@ -347,7 +366,7 @@ public final class Supermetry: @unchecked Sendable {
     /// Deliver events one by one. Runs on `queue`.
     private func drain() {
         guard !inFlight else { return }
-        guard !optedOutValue, let next = pending.first else {
+        guard !retired, !optedOutValue, let next = pending.first else {
             finishFlush()
             return
         }
@@ -382,6 +401,10 @@ public final class Supermetry: @unchecked Sendable {
     }
 
     private func handleResult(eventID: String, status: Int?, error: Error?, retryAfter: TimeInterval?) {
+        guard !retired else {
+            finishFlush()
+            return
+        }
         let index = pending.firstIndex { $0.payload.id == eventID }
         if let status, error == nil, (200..<300).contains(status) {
             if let index { pending.remove(at: index) }
@@ -441,6 +464,13 @@ public final class Supermetry: @unchecked Sendable {
         return base.appendingPathComponent("Supermetry", isDirectory: true)
     }
 
+    private func restoreQueue() {
+        guard enabled else { return }
+        loadQueue()
+        if optedOutValue { pending.removeAll(); persistQueue() }
+        drain()
+    }
+
     private func loadQueue() {
         guard let queueFile, let data = try? Data(contentsOf: queueFile) else { return }
         if let stored = try? JSONDecoder().decode([QueuedEvent].self, from: data) {
@@ -449,7 +479,7 @@ public final class Supermetry: @unchecked Sendable {
     }
 
     private func persistQueue() {
-        guard let queueFile else { return }
+        guard !retired, let queueFile else { return }
         do {
             if pending.isEmpty {
                 if FileManager.default.fileExists(atPath: queueFile.path) {
