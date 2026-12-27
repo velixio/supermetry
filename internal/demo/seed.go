@@ -9,14 +9,20 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"supermetry/internal/closer"
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/replay"
 	"supermetry/internal/retention"
+	"supermetry/internal/salts"
 	"supermetry/internal/sites"
 	"supermetry/internal/synth"
 )
+
+func (s *Service) historyStart(now time.Time, location *time.Location) time.Time {
+	today := salts.LocalDay(now, location)
+	return localday.Start(today.AddDate(0, 0, 1-s.deps.Window), location)
+}
 
 // Create inserts the organization's sole active demo and starts its seed.
 func (s *Service) Create(ctx context.Context, principal authz.Principal, orgID int64, timezone string) (store.Site, error) {
@@ -37,8 +43,7 @@ func (s *Service) Create(ctx context.Context, principal authz.Principal, orgID i
 		return store.Site{}, fmt.Errorf("%w: %s", ErrInvalidTimezone, timezone)
 	}
 	now := s.deps.Now()
-	localNow := now.In(location)
-	createdAt := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location).AddDate(0, 0, -s.deps.Window+1)
+	createdAt := s.historyStart(now, location)
 
 	var created store.Site
 	err = pgx.BeginFunc(ctx, s.deps.Pool, func(tx pgx.Tx) error {
@@ -172,28 +177,18 @@ func (s *Service) seed(ctx context.Context, siteID int32) error {
 		return err
 	}
 	now := s.deps.Now()
-	location := site.TZ
-	if location == nil {
-		location = time.UTC
+	if site.TZ == nil {
+		site.TZ = time.UTC
 	}
-	localNow := now.In(location)
-	today := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location)
-	start := today.AddDate(0, 0, -s.deps.Window+1)
-	seed := s.deps.Seed
-	if seed == 0 {
-		seed = int64(site.ID)
-	}
+	start := s.historyStart(now, site.TZ)
 	visits := synth.NewDemo(synth.DemoConfig{
-		Seed: seed, TZ: location, Visitors: s.deps.Visitors, Anchor: today,
+		Seed: s.demoSeed(site.ID), TZ: site.TZ, Visitors: s.deps.Visitors, Anchor: now,
 	}).Visits(start, now)
 	if err := s.writeHistory(ctx, site, visits); err != nil {
 		return fmt.Errorf("seed demo history: %w", err)
 	}
-	for day := start; day.Before(today); day = day.AddDate(0, 0, 1) {
-		civilDay := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-		if _, err := closer.CloseDay(ctx, s.deps.Pool, []int32{site.ID}, civilDay); err != nil {
-			return fmt.Errorf("close demo day %s: %w", civilDay.Format(time.DateOnly), err)
-		}
+	if err := s.closePastDays(ctx, site, start, now); err != nil {
+		return err
 	}
 	ownerID, err := s.demoOwner(ctx, site.OrgID)
 	if err != nil {

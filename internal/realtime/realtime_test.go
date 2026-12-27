@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"supermetry/internal/privacy"
 	"supermetry/internal/realtime"
 	"supermetry/internal/session"
+	"supermetry/internal/sites"
 )
 
 type minuteSource struct {
@@ -248,5 +250,39 @@ func TestDirectSourcesCountFirstTouches(t *testing.T) {
 	ranked := realtime.RichSnapshot(store, 1, now).Sources
 	if len(ranked) != 2 || ranked[0].ID != 0 || ranked[0].Visitors != 2 || ranked[1].ID != 21 || ranked[1].Visitors != 1 {
 		t.Fatalf("ranked = %+v", ranked)
+	}
+}
+
+func TestSourcePolicyForPollingAndStream(t *testing.T) {
+	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		mode privacy.Mode
+		site sites.Site
+		kept bool
+	}{
+		{"profiles off", privacy.Identified, sites.Site{}, false},
+		{"anonymous", privacy.Anonymous, sites.Site{ProfilesEnabled: true}, false},
+		{"app", privacy.Identified, sites.Site{Kind: sites.KindApp, ProfilesEnabled: true}, false},
+		{"demo", privacy.Anonymous, sites.Site{Demo: true}, true},
+		{"identified", privacy.Identified, sites.Site{ProfilesEnabled: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := session.NewMemory(1, nil)
+			store.SetSourcePolicy(tc.mode, func(id int32) (sites.Site, bool) { return tc.site, id == 1 })
+			for i, source := range []int32{0, 21} {
+				store.Touch(session.Hit{SiteID: 1, VisitorID: int64(i + 1), PathID: 1, Source: source, TS: now, LocalDay: now})
+			}
+			poll := realtime.RichSnapshot(store, 1, now)
+			stream := store.LiveSnapshots([]session.LiveQuery{{SiteID: 1, Details: true}}, realtime.LiveWindow, now)[0]
+			_, _, legacy := realtime.Snapshot(store, 1, now)
+			want := 0
+			if tc.kept {
+				want = 2
+			}
+			if len(poll.Sources) != want || len(stream.Details.Sources) != want || len(legacy) != want {
+				t.Fatalf("poll=%v stream=%v legacy=%v, want %d sources", poll.Sources, stream.Details.Sources, legacy, want)
+			}
+		})
 	}
 }

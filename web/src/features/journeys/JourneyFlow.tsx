@@ -118,7 +118,8 @@ export function JourneyFlow({ nodes, links }: { nodes: JourneyNode[]; links: Jou
             const curve = (to.x - fromX) / 2
             const connected = active === from.key || active === to.key
             const exit = from.exit || to.exit
-            const opacity = (0.18 + 0.72 * share) * (exit ? 0.4 : 1)
+            // Keep links subtle (formerly 25%) since boxes show counts, Journey links lists every connection and hover or focus gives full contrast.
+            const opacity = exit ? 0.2 + 0.16 * share : 0.35 + 0.55 * share
             return (
               <path
                 className={exit ? 'fill-none stroke-muted-foreground' : 'fill-none stroke-chart-1'}

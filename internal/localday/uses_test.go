@@ -16,10 +16,7 @@ var allowed = map[string]string{
 	"internal/cronexpr/cronexpr.go":   "finds the next midnight after a moment, and knows of days without one",
 	"internal/approllup/approllup.go": "lastHourMoved asks how older servers did it",
 	"internal/appissues/digest.go":    "a Monday; the clocks change at midnight only on Fridays and Sundays",
-	"internal/synth/demo.go":          "invented visits",
 	"internal/synth/unit.go":          "invented visits",
-	"internal/demo/seed.go":           "invented visits",
-	"internal/demo/live.go":           "invented visits",
 }
 
 // The start of a local day comes from Start or Range. time.Date is right only for days with

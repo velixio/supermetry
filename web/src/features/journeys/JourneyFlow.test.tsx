@@ -40,6 +40,20 @@ describe('JourneyFlow', () => {
     expect(table).toHaveTextContent('/ → Exit')
   })
 
+  it('keeps even the smallest page and exit links visible', () => {
+    const nodes = [
+      { step: 0, path: '/', visitors: 102 },
+      { step: 1, path: '/shop', visitors: 100 },
+      { step: 1, path: '/cart', visitors: 1 },
+      { step: 1, path: 'Exit', visitors: 1 },
+    ]
+    const links = nodes.slice(1).map(({ path, visitors }) => ({ from_step: 0, from_path: '/', to_path: path, visitors }))
+    const { container } = render(<JourneyFlow nodes={nodes} links={links} />)
+    const [, page, exit] = container.querySelectorAll('path')
+    expect(Number(page.getAttribute('stroke-opacity'))).toBeGreaterThanOrEqual(0.35)
+    expect(Number(exit.getAttribute('stroke-opacity'))).toBeGreaterThanOrEqual(0.2)
+  })
+
   it('distinguishes the same path and count at different steps', () => {
     render(<JourneyFlow nodes={[1, 3].map((step) => ({ step, path: '/shop', visitors: 6 }))} links={[]} />)
     for (const step of [1, 3]) {
@@ -72,7 +86,7 @@ describe('JourneyFlow', () => {
     expect(startY(shop)).toBeLessThan(startY(leave))
     expect(Number(shop.getAttribute('stroke-width'))).toBeGreaterThan(Number(leave.getAttribute('stroke-width')))
     expect(opacity(shop)).toBeGreaterThan(opacity(leave))
-    expect(opacity(leave)).toBeCloseTo((0.18 + 0.72 * (10 / 90)) * 0.4)
+    expect(opacity(leave)).toBeCloseTo(0.2 + 0.16 * (10 / 90))
     expect(shop).toHaveClass('stroke-chart-1')
     expect(leave).toHaveClass('stroke-muted-foreground')
 

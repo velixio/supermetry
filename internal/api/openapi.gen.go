@@ -7197,7 +7197,9 @@ type RealtimeResponse struct {
 	Regions          []RealtimeLocation `json:"regions"`
 	TopEntryPages    []TopPage          `json:"top_entry_pages"`
 	TopPages         []TopPage          `json:"top_pages"`
-	TopSources       []TopSource        `json:"top_sources"`
+
+	// TopSources Empty for projects that do not collect sources.
+	TopSources []TopSource `json:"top_sources"`
 
 	// VisitorsLast30m Unique visitors active in the last 30 minutes, the window used by the charts and breakdowns.
 	VisitorsLast30m   int64            `json:"visitors_last_30m"`
@@ -7239,7 +7241,9 @@ type RealtimeStreamDelta struct {
 	SiteId           int32               `json:"site_id"`
 	TopEntryPages    *[]TopPage          `json:"top_entry_pages,omitempty"`
 	TopPages         *[]TopPage          `json:"top_pages,omitempty"`
-	TopSources       *[]TopSource        `json:"top_sources,omitempty"`
+
+	// TopSources Empty for projects that do not collect sources.
+	TopSources *[]TopSource `json:"top_sources,omitempty"`
 
 	// V Frame version, now 1.
 	V               int    `json:"v"`
@@ -7288,7 +7292,9 @@ type RealtimeStreamSnapshot struct {
 	SiteId           int32                     `json:"site_id"`
 	TopEntryPages    *[]TopPage                `json:"top_entry_pages,omitempty"`
 	TopPages         *[]TopPage                `json:"top_pages,omitempty"`
-	TopSources       *[]TopSource              `json:"top_sources,omitempty"`
+
+	// TopSources Empty for projects that do not collect sources.
+	TopSources *[]TopSource `json:"top_sources,omitempty"`
 
 	// V Frame version, now 1.
 	V                 int               `json:"v"`
@@ -8185,6 +8191,7 @@ type TopPage struct {
 
 // TopSource defines model for TopSource.
 type TopSource struct {
+	// Source An empty string means a direct visit.
 	Source   string `json:"source"`
 	Visitors int64  `json:"visitors"`
 }

@@ -612,3 +612,19 @@ func TestDemoLiveIdentitiesAfterUpgrade(t *testing.T) {
 		t.Fatal("busy visitor reused an old ID")
 	}
 }
+
+func TestDemoVisitsStayOnDayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 9, 6, 1, 0, 0, 0, loc)
+	next := time.Date(2026, 9, 7, 0, 0, 0, 0, loc)
+	model := NewDemo(DemoConfig{TZ: loc, Anchor: first, Seed: 123, Visitors: 500})
+	if model.anchorDay != civilDay(first) {
+		t.Fatal("anchor moved to the previous date")
+	}
+	if got, want := len(model.Visits(first, next)), model.visitCount(civilDay(first)); got != want {
+		t.Fatalf("generated %d visits on the short day, want %d", got, want)
+	}
+}

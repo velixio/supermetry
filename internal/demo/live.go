@@ -12,6 +12,7 @@ import (
 
 	"supermetry/internal/closer"
 	"supermetry/internal/enrich"
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/realtime"
 	"supermetry/internal/replay"
@@ -207,17 +208,18 @@ func (s *Service) writeBusy(ctx context.Context, site sites.Site, model *synth.D
 		hit := session.Hit{SiteID: site.ID, VisitorID: demoVisitorID(p.visit), TS: now}
 		return s.deps.Sessions.Join(hit).SessionID != p.sessionID
 	})
-	if err := s.writePending(ctx, site, nil, now, s.busyPending); err != nil {
+	if err := s.writePending(ctx, site, nil, now, true); err != nil {
 		return err
 	}
 	active := s.deps.Sessions.ActiveVisitorsSince(site.ID, now.Add(-realtime.LiveWindow), now)
+	// When the target falls, visitors age out of the live window as on a real site.
 	need := synth.BusyTarget(now.In(site.TZ)) - active
 	visits := s.busyVisits(site.ID, model, now.In(site.TZ), warm, need)
 	s.busyWatching[site.ID] = true
 	if len(visits) == 0 {
 		return nil
 	}
-	return s.writePending(ctx, site, visits, now, s.busyPending)
+	return s.writePending(ctx, site, visits, now, true)
 }
 
 func (s *Service) busyVisits(siteID int32, model *synth.Demo, now time.Time, warm bool, need int) []synth.DemoVisit {
@@ -311,10 +313,14 @@ func (s *Service) setDemoLiveThrough(ctx context.Context, siteID int32, at time.
 
 func (s *Service) writeLive(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time) error {
 	s.cursors[site.ID] = through
-	return s.writePending(ctx, site, visits, through, s.pending)
+	return s.writePending(ctx, site, visits, through, false)
 }
 
-func (s *Service) writePending(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time, pendingBySite map[int32][]pendingVisit) error {
+func (s *Service) writePending(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time, busy bool) error {
+	pendingBySite := s.pending
+	if busy {
+		pendingBySite = s.busyPending
+	}
 	work := append([]pendingVisit(nil), pendingBySite[site.ID]...)
 	for _, visit := range visits {
 		work = append(work, pendingVisit{visit: visit})
@@ -363,7 +369,7 @@ func (s *Service) writePending(ctx context.Context, site sites.Site, visits []sy
 			pending.localDay = salts.LocalDay(item.at, site.TZ)
 			pending.pathID = dims.path[syntheticHit.Path]
 		}
-		if pending.next == len(pending.visit.Hits) {
+		if !busy && pending.next == len(pending.visit.Hits) {
 			s.deps.Sessions.FinishVisit(site.ID, demoVisitorID(pending.visit), pending.sessionID)
 		}
 		if pending.visit.Replay && pending.sessionID != 0 && !pending.replayWritten {
@@ -491,13 +497,11 @@ func (s *Service) writeLiveReplay(ctx context.Context, siteID int32, pending *pe
 }
 
 func (s *Service) closePastDays(ctx context.Context, site sites.Site, from, through time.Time) error {
-	day := localMidnight(from, site.TZ)
-	for next := day.AddDate(0, 0, 1); !next.After(through); next = next.AddDate(0, 0, 1) {
-		civilDay := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+	end := salts.LocalDay(through, site.TZ)
+	for civilDay := salts.LocalDay(from, site.TZ); civilDay.Before(end); civilDay = civilDay.AddDate(0, 0, 1) {
 		if _, err := closer.CloseDay(ctx, s.deps.Pool, []int32{site.ID}, civilDay); err != nil {
 			return fmt.Errorf("close demo day %s: %w", civilDay.Format(time.DateOnly), err)
 		}
-		day = next
 	}
 	return nil
 }
@@ -513,6 +517,5 @@ func localMidnight(at time.Time, location *time.Location) time.Time {
 	if location == nil {
 		location = time.UTC
 	}
-	local := at.In(location)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+	return localday.Start(at.In(location), location)
 }

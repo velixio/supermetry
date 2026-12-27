@@ -89,6 +89,8 @@ type memoryShard struct {
 // Memory is a sharded in-memory Store. A session is owned by exactly one
 // shard at a time, including its dirty-queue and overflow-count state.
 type Memory struct {
+	sourcesKept func(int32) bool
+
 	shards   []memoryShard
 	clock    Clock
 	activity activityIndex
@@ -345,7 +347,7 @@ func (m *Memory) ActiveBreakdownsSince(siteID int32, since time.Time) (int, []Ac
 		sh.mu.Unlock()
 	}
 
-	return visitors, rankActiveValues(pathCounts), rankActiveValues(sourceCounts)
+	return visitors, rankActiveValues(pathCounts), m.rankSources(siteID, sourceCounts, len(sourceCounts))
 }
 
 func rankActiveValues(counts map[int32]int) []ActiveValue {

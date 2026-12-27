@@ -5,6 +5,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"supermetry/internal/privacy"
+	"supermetry/internal/sites"
 )
 
 const (
@@ -245,7 +248,7 @@ func (m *Memory) RealtimeSnapshot(siteID int32, now time.Time) RealtimeSnapshot 
 	}
 	result.Pages = rankActiveValuesLimit(pageCounts, realtimeTopLimit)
 	result.Countries = rankCountries(countryCounts)
-	ranked := details.rank()
+	ranked := m.rankDetails(siteID, details)
 	result.EntryPages, result.Sources = ranked.EntryPages, ranked.Sources
 	result.Regions, result.Cities = ranked.Regions, ranked.Cities
 	result.Devices, result.Browsers, result.OperatingSystems = ranked.Devices, ranked.Browsers, ranked.OperatingSystems
@@ -280,9 +283,24 @@ func (c *detailCounts) add(s *memorySession) {
 	incrementID(c.systems, s.os)
 }
 
-func (c *detailCounts) rank() *LiveDetails {
+// SetSourcePolicy configures realtime rankings before the store starts serving requests.
+func (m *Memory) SetSourcePolicy(mode privacy.Mode, lookup func(int32) (sites.Site, bool)) {
+	m.sourcesKept = func(id int32) bool {
+		site, ok := lookup(id)
+		return ok && site.Kind != sites.KindApp && (site.Demo || mode == privacy.Identified && site.ProfilesEnabled)
+	}
+}
+
+func (m *Memory) rankSources(siteID int32, counts map[int32]int, limit int) []ActiveValue {
+	if m.sourcesKept != nil && !m.sourcesKept(siteID) {
+		return nil
+	}
+	return rankActiveValuesLimit(counts, limit)
+}
+
+func (m *Memory) rankDetails(siteID int32, c *detailCounts) *LiveDetails {
 	return &LiveDetails{
-		EntryPages: rankActiveValuesLimit(c.entries, realtimeTopLimit), Sources: rankActiveValuesLimit(c.sources, realtimeTopLimit),
+		EntryPages: rankActiveValuesLimit(c.entries, realtimeTopLimit), Sources: m.rankSources(siteID, c.sources, realtimeTopLimit),
 		Regions: rankLocations(c.regions), Cities: rankLocations(c.cities),
 		Devices: rankActiveValuesLimit(c.devices, realtimeTopLimit), Browsers: rankActiveValuesLimit(c.browsers, realtimeTopLimit),
 		OperatingSystems: rankActiveValuesLimit(c.systems, realtimeTopLimit),

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"supermetry/internal/localday"
 )
 
 // DemoConfig controls the deterministic demo traffic model.
@@ -89,7 +91,7 @@ func NewDemo(cfg DemoConfig) *Demo {
 	if cfg.Anchor.IsZero() {
 		cfg.Anchor = time.Now().In(cfg.TZ)
 	}
-	cfg.Anchor = localMidnight(cfg.Anchor, cfg.TZ)
+	cfg.Anchor = cfg.Anchor.In(cfg.TZ)
 	return &Demo{cfg: cfg, anchorDay: civilDay(cfg.Anchor)}
 }
 
@@ -99,7 +101,7 @@ func (d *Demo) Visits(from, to time.Time) []DemoVisit {
 	if !to.After(from) {
 		return nil
 	}
-	day := localMidnight(from, d.cfg.TZ)
+	day := localday.Start(from.In(d.cfg.TZ), d.cfg.TZ)
 	visits := make([]DemoVisit, 0, int(to.Sub(from).Hours()/24*d.cfg.Visitors)+16)
 	for day.Before(to) {
 		for _, visit := range d.dayVisits(day) {
@@ -107,7 +109,7 @@ func (d *Demo) Visits(from, to time.Time) []DemoVisit {
 				visits = append(visits, visit)
 			}
 		}
-		day = day.AddDate(0, 0, 1)
+		_, day = localday.Range(day, day, d.cfg.TZ)
 	}
 	return visits
 }
@@ -313,7 +315,7 @@ func (d *Demo) makeVisit(day time.Time, dayNumber, delta, ordinal int, visitorKe
 	place := geo.places[person.intn(int64(len(geo.places)))]
 	device := demoDevices[pickDemoWeighted(&person, len(demoDevices), func(i int) int64 { return int64(demoDevices[i].weight) })]
 	hour := pickDemoWeighted(r, len(demoHourly), func(i int) int64 { return demoHourly[i] })
-	start := time.Date(day.Year(), day.Month(), day.Day(), hour, int(r.intn(60)), int(r.intn(60)), 0, d.cfg.TZ)
+	start := time.Date(day.Year(), day.Month(), day.Day(), max(hour, day.Hour()), int(r.intn(60)), int(r.intn(60)), 0, d.cfg.TZ)
 	visit := DemoVisit{
 		Start: start, VisitorKey: visitorKey,
 		Referrer: channel.referrer, UTMSource: channel.source, UTMMedium: channel.medium,
@@ -500,9 +502,4 @@ func hostForPath(path string) string {
 func civilDay(t time.Time) int {
 	y, m, d := t.Date()
 	return dayNum(time.Date(y, m, d, 0, 0, 0, 0, time.UTC))
-}
-
-func localMidnight(t time.Time, loc *time.Location) time.Time {
-	y, m, d := t.In(loc).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, loc)
 }

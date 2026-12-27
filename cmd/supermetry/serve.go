@@ -324,6 +324,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	w.SetProfileTombstones(profileTombstones)
 	w.SetTrackingPolicy(cfg.Tracking.Mode, registry)
+	sessions.SetSourcePolicy(cfg.Tracking.Mode, registry.Site)
 	w.SetPathPolicy(cfg.TrackingPaths, dictionary)
 	engine := query.NewEngine(pool, dictionary, registry)
 	engine.SetQueryTimeout(cfg.QueryTimeout)

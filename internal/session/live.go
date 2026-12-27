@@ -140,7 +140,7 @@ func (m *Memory) LiveSnapshots(queries []LiveQuery, liveWindow time.Duration, no
 		}
 		result[i].Countries = rankCountries(countries)
 		if rankings[i].details != nil {
-			result[i].Details = rankings[i].details.rank()
+			result[i].Details = m.rankDetails(result[i].SiteID, rankings[i].details)
 			result[i].Details.Events = rankEvents(rankings[i].events)
 		}
 	}
