@@ -94,6 +94,8 @@ traffic should not rely on origin checks.
 
 ## Behaviour
 
+- `shutdown(seconds)` gives the queue and worker a single time budget (default 5 seconds).
+  It returns `false` if events are still pending when the flush times out. The worker may finish later.
 - Tracking methods never raise. They return `true` when the event was queued (async) or
   accepted (sync), `false` otherwise; errors go to `logger` and `on_error`.
 - Each event gets `v: 1`, an `id` (UUID without dashes) and `ts` (Unix ms). Retries reuse
