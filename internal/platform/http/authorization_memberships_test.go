@@ -283,8 +283,11 @@ func TestInvitationHTTPPasswordLengthBoundary(t *testing.T) {
 func TestMeShowsReplayVisibilityWithoutChangingGrants(t *testing.T) {
 	f := newMembershipHTTPFixture(t)
 	f.handler = platformhttp.New(platformhttp.Deps{Store: f.data, Orgs: orgs.New(f.data), Admin: admin.New(f.data), Authenticator: f.authenticator})
-	for _, visible := range []bool{true, false} {
-		if _, err := f.data.Pool.Exec(t.Context(), `update instance_settings set replay_visible_override=$1 where id`, visible); err != nil {
+	shown, hidden := true, false
+	// This server records nothing. Without a choice of the administrator replay stays visible, so that its pages can say so.
+	for _, choice := range []*bool{nil, &shown, &hidden} {
+		visible := choice == nil || *choice
+		if _, err := f.data.Pool.Exec(t.Context(), `update instance_settings set replay_visible_override=$1 where id`, choice); err != nil {
 			t.Fatal(err)
 		}
 		w := f.request(http.MethodGet, "/api/private/me", "owner", "")

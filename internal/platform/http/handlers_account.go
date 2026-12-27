@@ -65,7 +65,7 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 	}
 	replayVisible := true
 	if h.deps.Admin != nil {
-		settings, err := h.deps.Admin.EffectiveSettings(r.Context(), h.deps.Signup, h.deps.ReplayEnv.Enabled)
+		settings, err := h.deps.Admin.EffectiveSettings(r.Context(), h.deps.Signup)
 		if err != nil {
 			serviceError(w, err)
 			return

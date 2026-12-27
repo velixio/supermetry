@@ -552,13 +552,14 @@ func (s *nullableStorageUsage) value() *StorageUsage {
 	}
 }
 
-func (s *Service) EffectiveSettings(ctx context.Context, defaultSignup string, defaultReplay bool) (Settings, error) {
+func (s *Service) EffectiveSettings(ctx context.Context, defaultSignup string) (Settings, error) {
 	var signup *string
 	var replay *bool
 	if err := s.store.Pool.QueryRow(ctx, `select signup_mode_override,replay_visible_override from instance_settings where id`).Scan(&signup, &replay); err != nil {
 		return Settings{}, err
 	}
-	settings := Settings{SignupMode: defaultSignup, ReplayVisible: defaultReplay}
+	// Only an administrator hides replay. While the server records nothing, the pages stay and say why.
+	settings := Settings{SignupMode: defaultSignup, ReplayVisible: true}
 	if signup != nil {
 		settings.SignupMode = *signup
 	}

@@ -416,7 +416,7 @@ func (h *handler) adminGetSettings(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.adminPrincipal(w, r); !ok {
 		return
 	}
-	settings, err := h.deps.Admin.EffectiveSettings(r.Context(), h.deps.Signup, h.deps.ReplayEnv.Enabled)
+	settings, err := h.deps.Admin.EffectiveSettings(r.Context(), h.deps.Signup)
 	if err != nil {
 		adminError(w, err)
 		return
@@ -440,7 +440,7 @@ func (h *handler) adminUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		adminError(w, err)
 		return
 	}
-	settings, err := h.deps.Admin.EffectiveSettings(r.Context(), h.deps.Signup, h.deps.ReplayEnv.Enabled)
+	settings, err := h.deps.Admin.EffectiveSettings(r.Context(), h.deps.Signup)
 	if err != nil {
 		adminError(w, err)
 		return
