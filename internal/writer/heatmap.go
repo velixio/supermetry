@@ -29,11 +29,11 @@ const (
 // HeatmapEvent is accepted only for the dedicated heatmap intake event. It is
 // aggregated before persistence and never written to the raw events table.
 type HeatmapEvent struct {
-	SiteID        int32
-	LocalDay      time.Time
-	PathID        int32
-	ViewportWidth int
-	Clicks        [][2]int
+	SiteID   int32
+	LocalDay time.Time
+	PathID   int32
+	Device   int16
+	Clicks   [][2]int
 }
 
 type heatmapCell struct {
@@ -187,16 +187,10 @@ func aggregateHeatmaps(events []HeatmapEvent) map[heatmapCell]int32 {
 }
 
 func mergeHeatmap(cells map[heatmapCell]int32, event HeatmapEvent) {
-	device := DeviceDesktop
-	if event.ViewportWidth < 768 {
-		device = DeviceMobile
-	} else if event.ViewportWidth < 1024 {
-		device = DeviceTablet
-	}
 	for _, click := range event.Clicks {
 		gx := min(click[0]/10, 99)
 		key := heatmapCell{
-			siteID: event.SiteID, day: event.LocalDay, pathID: event.PathID, device: device,
+			siteID: event.SiteID, day: event.LocalDay, pathID: event.PathID, device: event.Device,
 			gx: int16(gx), gy: int32(click[1] / 20),
 		}
 		cells[key]++

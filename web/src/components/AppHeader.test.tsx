@@ -11,6 +11,8 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { renderWithRouter } from '@/test/renderWithRouter'
 
+import { en } from '@/messages/en'
+import { switchLocale } from '@/lib/i18n'
 import { AppHeader } from './AppHeader'
 
 beforeEach(() => {
@@ -25,7 +27,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function show(path: string, onOpenPalette = vi.fn(), _locale: string = '', instanceAdmin = false, extra: Partial<React.ComponentProps<typeof AppHeader>> = {}) {
+function show(path: string, onOpenPalette = vi.fn(), locale: string = '', instanceAdmin = false, extra: Partial<React.ComponentProps<typeof AppHeader>> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   renderWithRouter(
     <QueryClientProvider client={client}>
@@ -37,7 +39,7 @@ function show(path: string, onOpenPalette = vi.fn(), _locale: string = '', insta
     </QueryClientProvider>,
     path,
   )
-  return screen.findByRole('banner', { name: 'Application header' })
+  return screen.findByRole('banner', { name: locale ? en.a11y2.applicationHeader : 'Application header' })
 }
 
 describe('AppHeader outside an organization', () => {
@@ -75,6 +77,24 @@ describe('AppHeader outside an organization', () => {
 describe('AppHeader live badge', () => {
   const membership = { org: { id: 1, name: 'Acme', slug: 'acme' }, role: 'owner' as const, sites: [] }
   beforeEach(() => useLiveSummary.mockReturnValue({ data: { count: 2 }, isPending: false }))
+  it.each([
+    ['en', 1, '1 visitor in'], ['en', 2, '2 visitors in'],
+    ['es', 1, '1 visitante en'], ['fr', 1, '1 visiteur au'],
+  ] as const)('describes the live count in %s for %i', async (locale, count, phrase) => {
+    useLiveSummary.mockReturnValue({ data: { active_visitors: count, visitors_last_30m: 9 } })
+    await switchLocale(locale)
+    try {
+      await show('/app/acme/docs', vi.fn(), locale, false, { membership, site: { id: 7, name: 'Docs', kind: 'web' }, requestedSite: 'docs' })
+      const description = new RegExp(phrase + '.*9')
+      const badge = screen.getByRole('status').closest('[aria-describedby]')!
+      expect(badge).toHaveAccessibleDescription(description)
+      fireEvent.focus(badge)
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(description)
+    } finally {
+      await switchLocale('en')
+    }
+  })
+
   it('shows the live badge for a web site but not for an app', async () => {
     await show('/app/acme/docs', vi.fn(), '', false, { membership, site: { id: 7, name: 'Docs', kind: 'web' }, requestedSite: 'docs' })
     expect(useLiveSummary).toHaveBeenCalled()

@@ -23,6 +23,7 @@
       observer.kind = kind;
       observer.observe({type: type, buffered: buffered, durationThreshold: 40});
       observers.push(observer);
+      return observer;
     } catch (_) {}
   }
   function stop(kind) {
@@ -48,14 +49,16 @@
         if (ttfb >= 0) values.ttfb = "" + Math.round(ttfb);
       } catch (_) {}
     }
-    observe("layout-shift", 2, !soft);
+    if (observe("layout-shift", 2, !soft) && PerformanceObserver.supportedEntryTypes?.includes("layout-shift")) {
+      values.cls = "0";
+    }
     observe("event", 3, !soft);
   }
   function send() {
-    if (sent) return;
+    if (sent || !window.supermetry._url) return;
     sent = true;
     stop();
-    if (values.lcp || values.cls || values.inp) track("Web Vitals", values);
+    if (Object.keys(values).length) track("Web Vitals", values);
   }
   document.addEventListener("pointerdown", () => stop(1), true);
   document.addEventListener("keydown", () => stop(1), true);

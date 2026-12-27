@@ -244,7 +244,7 @@ func stopServerWithWork(t *testing.T, state string) {
 		envelope(fmt.Sprintf("{}\n{\"type\":\"log\",\"item_count\":1,\"content_type\":\"application/vnd.sentry.items.log+json\"}\n{\"items\":[{\"timestamp\":%d,\"trace_id\":\"%032d\",\"level\":\"info\",\"body\":\"x\"}]}\n", now.Unix(), i))
 		in.writer.Enqueue(writer.Event{SiteID: 42, Retention: db.Ret30, TS: now, LocalDay: day, VisitorID: int64(i), SessionID: int64(i)})
 		in.sessions.Touch(session.Hit{SiteID: 42, Retention: db.Ret30, TS: now, LocalDay: day, VisitorID: int64(i)})
-		in.writer.EnqueueHeatmap(writer.HeatmapEvent{SiteID: 42, LocalDay: day, PathID: 1, ViewportWidth: 1000, Clicks: [][2]int{{i, i}}})
+		in.writer.EnqueueHeatmap(writer.HeatmapEvent{SiteID: 42, LocalDay: day, PathID: 1, Device: writer.DeviceDesktop, Clicks: [][2]int{{i, i}}})
 		in.spans.Enqueue([]spans.Span{{SiteID: 42, TraceID: [16]byte{1, byte(i)}, SpanID: [8]byte{1, byte(i)}, Start: now}})
 		value, series := 1.0, obsmetrics.SeriesKey{Name: "m", Kind: "gauge"}
 		in.metrics.Enqueue([]obsmetrics.Point{{SiteID: 42, TS: now, SeriesKey: series, Hash: series.Hash(), Value: &value}})

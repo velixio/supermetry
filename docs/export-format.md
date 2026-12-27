@@ -23,6 +23,10 @@ precedence for the whole day. For each day without live data, the most recently
 completed import covering that day supplies both totals and breakdowns.
 If that import lacks a breakdown, the export leaves it out for that day.
 
+For Matomo breakdowns without a pageview count, Supermetry uses the action
+count. This can include downloads and outbound clicks, so the breakdown can
+add up to more than the daily pageview total.
+
 `pages.csv` contains only pages. Imported custom events appear in
 `custom_events.csv` with the day, event name and count. Imports keep only
 daily counts by event name, so `page`, `revenue_micros` and

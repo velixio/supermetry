@@ -30,7 +30,8 @@ export function ReviewStep({ siteId, orgId, item, onUndone, onAnother }: Props) 
   const client = useQueryClient()
   const to = (item.date_to ?? item.date_from ?? '').slice(0, 10)
   const rawFrom = (item.date_from ?? to).slice(0, 10)
-  const from = rawFrom < addDays(to, -(MAX_COMPARE_DAYS - 1)) ? addDays(to, -(MAX_COMPARE_DAYS - 1)) : rawFrom
+  const earliest = to ? addDays(to, -(MAX_COMPARE_DAYS - 1)) : ''
+  const from = rawFrom < earliest ? earliest : rawFrom
   const compare = useQuery({
     queryKey: importKeys.compare(siteId, from, to, item.id),
     queryFn: () => importsApi.compare(siteId, orgId, from, to, item.id),

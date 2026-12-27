@@ -61,7 +61,7 @@ type matomoRow struct {
 	UniqVisitors     matomoNum   `json:"nb_uniq_visitors"`
 	Visitors         matomoNum   `json:"nb_visitors"`
 	Actions          matomoNum   `json:"nb_actions"`
-	Pageviews        matomoNum   `json:"nb_pageviews"`
+	Pageviews        *matomoNum  `json:"nb_pageviews"`
 	Hits             matomoNum   `json:"nb_hits"`
 	Events           matomoNum   `json:"nb_events"`
 	Conversions      matomoNum   `json:"nb_conversions"`
@@ -201,6 +201,9 @@ func (p *matomoPuller) Fetch(ctx context.Context, chunk DayRange) (Aggregate, Pa
 	}
 	for _, table := range matomoTables {
 		extra := url.Values{"filter_limit": {strconv.Itoa(matomoRowLimit)}}
+		if table.dim != DimPage && table.dim != DimEvent {
+			extra.Set("showColumns", "label,code,nb_visits,nb_uniq_visitors,nb_visitors,nb_pageviews,nb_actions,bounce_count,sum_visit_length")
+		}
 		for key, values := range table.extra {
 			extra[key] = values
 		}
@@ -267,16 +270,20 @@ func (p *matomoPuller) daily(ctx context.Context, chunk DayRange, result Aggrega
 		if err != nil || !ok {
 			continue
 		}
-		if views := row.Pageviews.int(); views > 0 {
-			result.addDay(day, Metrics{Pageviews: views})
+		if row.Pageviews != nil && *row.Pageviews > 0 {
+			result.addDay(day, Metrics{Pageviews: row.Pageviews.int()})
 		}
 	}
 	return nil
 }
 
 func (p *matomoPuller) addRow(table matomoTable, day time.Time, row matomoRow, result Aggregate) {
+	views := row.Actions.int()
+	if row.Pageviews != nil {
+		views = row.Pageviews.int()
+	}
 	metrics := Metrics{
-		Visitors: row.visitors(), Visits: row.Visits.int(), Pageviews: row.Actions.int(),
+		Visitors: row.visitors(), Visits: row.Visits.int(), Pageviews: views,
 		Bounces: row.Bounces.int(), VisitDurationS: row.VisitLength.int(),
 	}
 	switch table.dim {

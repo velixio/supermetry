@@ -7392,12 +7392,15 @@ type SitesOverviewItem struct {
 	Id      int32   `json:"id"`
 
 	// InstallStatus Tracking state (waiting, receiving, or quiet).
-	InstallStatus string     `json:"install_status"`
-	LastEventAt   *time.Time `json:"last_event_at"`
-	LiveVisitors  int        `json:"live_visitors"`
-	Name          string     `json:"name"`
-	OrgId         int64      `json:"org_id"`
-	Organization  struct {
+	InstallStatus string `json:"install_status"`
+
+	// IsDemo Demo projects cannot be restored after deletion.
+	IsDemo       *bool      `json:"is_demo,omitempty"`
+	LastEventAt  *time.Time `json:"last_event_at"`
+	LiveVisitors int        `json:"live_visitors"`
+	Name         string     `json:"name"`
+	OrgId        int64      `json:"org_id"`
+	Organization struct {
 		Id   int64  `json:"id"`
 		Name string `json:"name"`
 		Slug string `json:"slug"`
@@ -8729,7 +8732,9 @@ type StatsSummaryParams struct {
 
 // StatsTimeseriesParams defines parameters for StatsTimeseries.
 type StatsTimeseriesParams struct {
-	SiteId SiteID `form:"site_id" json:"site_id"`
+	// Limit 1-1000, or all for a CSV export capped at 100,000 rows. The header X-Supermetry-Row-Limit of such an export names that number; a file with as many rows can lack the rest. CSV requires stats:read and data:export.
+	Limit  *StatsLimit `form:"limit,omitempty" json:"limit,omitempty"`
+	SiteId SiteID      `form:"site_id" json:"site_id"`
 
 	// Period custom requires both date_from and date_to; all is capped to the latest 366 days.
 	Period   StatsPeriod `form:"period" json:"period"`
@@ -22531,6 +22536,19 @@ func (siw *ServerInterfaceWrapper) StatsTimeseries(w http.ResponseWriter, r *htt
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params StatsTimeseriesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
 
 	// ------------- Required query parameter "site_id" -------------
 

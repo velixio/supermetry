@@ -20,7 +20,7 @@ import (
 const (
 	defaultLimit    = 100
 	maxLimit        = 1000
-	maxRangeDays    = 366
+	maxRangeDays    = api.MaxStatsRangeDays
 	maxDimensions   = 3
 	maxFilters      = 10
 	maxFilterValues = 50

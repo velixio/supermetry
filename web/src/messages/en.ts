@@ -276,7 +276,7 @@ export const en = {
   liveAccuracy: {
     definition: 'Visitors with a pageview or event in the last 5 minutes.',
     exclusions: 'Bots, privacy signals and exclusions are not counted.',
-    badgeDescription: '{count} visitors in the last 5 minutes, {thirty} in the last 30. Bots, privacy signals and exclusions are not counted.',
+    badgeDescription: '{count, plural, one {# visitor} other {# visitors}} in the last 5 minutes, {thirty} in the last 30. Bots, privacy signals and exclusions are not counted.',
   },
 
   setupStrip: {
@@ -401,6 +401,8 @@ export const en = {
     goalRate: 'Rate',
     funnel: 'Funnel',
     funnelMissing: 'Funnel deleted or unavailable.',
+    kpiPageMetrics: 'KPI strips cannot show exit rate or time on page.',
+    funnelFilters: 'Filters do not apply to this funnel.',
     funnelShort: 'This funnel needs at least two steps.',
     retention: 'Retention',
     retentionEmpty: 'No returning visitors in this range yet.',

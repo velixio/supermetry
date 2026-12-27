@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiProblem } from '@/lib/apiProblem'
 import { ImportsExportPage, importPollInterval } from './ImportsExportPage'
 import { downloadSiteExport, previewSiteImport, privateRequest, uploadSiteImport } from './privateApi'
 
@@ -120,6 +121,35 @@ describe('imports and export', () => {
         orgId: 3,
       })
     })
+  })
+
+  it('retries the same ZIP after identity confirmation', async () => {
+    download.mockRejectedValueOnce(new ApiProblem(403, { code: 'reauth_required' })).mockResolvedValueOnce(undefined)
+    const auth = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+    try {
+      renderPage(false)
+      fireEvent.click(screen.getByRole('button', { name: 'Download ZIP' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Confirm it is you' })
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+      await waitFor(() => expect(download).toHaveBeenCalledTimes(2))
+      expect(download.mock.calls[1]).toEqual(download.mock.calls[0])
+      expect(dialog).not.toBeInTheDocument()
+    } finally { auth.mockRestore() }
+  })
+
+  it('reviews a completed import with no dates without comparing days', async () => {
+    request.mockResolvedValue([{ id: 8, site_id: 7, source: 'plausible', status: 'completed',
+      file_name: 'plausible_api', rows: 0, date_from: null, date_to: null, created_at: '2026-01-01',
+      error: 'the remote service returned no data for this range' }])
+    renderPage()
+    const review = await screen.findByRole('button', { name: 'Review import plausible_api' })
+    request.mockClear()
+    fireEvent.click(review)
+    expect(await screen.findByRole('button', { name: 'Import more data' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Undo import' })).toBeEnabled()
+    expect(screen.getByText('The import finished with a warning: the remote service returned no data for this range')).toBeVisible()
+    expect(request.mock.calls.some(([, path]) => path.includes('/imports/compare'))).toBe(false)
   })
 
   it('downloads an export for the selected date range', async () => {

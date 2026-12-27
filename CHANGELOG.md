@@ -14,6 +14,38 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Manual pageviews now keep clicks on the right page and load timings on the first page.
+- Web Vitals now counts pages with no layout shifts when the browser supports CLS.
+- Web Vitals now reports FCP and TTFB even when no other measurements are available.
+- New heatmap clicks use the same device type as scroll depth, even in narrow windows.
+- The feedback guide now gives the message limit in bytes (5,000).
+- Project ZIP and settings bundle downloads resume after you confirm your identity.
+- Settings imports show which projects were created or failed, along with any warnings.
+- You can review and undo completed imports even when the source returned no data.
+- Changing one notification switch no longer undoes a previous change on a slow connection.
+- Today’s reports use the new project time zone as soon as you save it.
+- If copying an emailed invitation fails, you can select and copy the link manually.
+- Incremental exports now wait for a day’s data to be ready before moving past it.
+- The Umami migration guide now sends events to the correct host when Supermetry runs on another domain.
+- Matomo breakdowns now use pageviews when available, and the preview explains when action counts are used.
+- Scheduled exports now include older imports containing only custom events.
+- Import previews now flag days with collected traffic even before the day ends.
+- Short session recordings now show their duration and match duration filters even with a single upload.
+- Heatmaps show an empty state or a retry button when no pages are available or the page list fails to load.
+- Heatmap hotspots stay aligned with the page when the preview is wider than the dashboard.
+- Deleting a project now asks you to confirm your identity when needed and retries after confirmation.
+- Search, filters and sorting on Projects now include projects beyond the first 200.
+- Clear filters on Projects clears both the search and organization while keeping the period and sort order.
+- Projects now warns that deleting a demo project is permanent.
+- The live visitor tooltip and screen reader description now use the correct singular and plural forms.
+- Weekly and monthly charts now average revenue across purchases in each interval.
+- All-time statistics and CSV filenames now cover the latest 366 days.
+- Time series CSV exports keep the selected interval and fill gaps with `limit=all`.
+- Short-link guidance explains why multiple servers can exceed a click limit.
+- API headers now show how many requests remain and when the full allowance returns.
+- CSV exports now include saved dashboard filters.
+- Funnel widgets now explain when active filters do not apply.
+- Saved KPI widgets now show selected metrics such as events and revenue and flag unsupported page metrics.
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.

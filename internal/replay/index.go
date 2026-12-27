@@ -52,6 +52,7 @@ type IndexUpdate struct {
 	SessionID int64
 	Day       time.Time
 	At        time.Time
+	Captured  time.Duration
 	Bytes     int64
 	Page      bool
 	Trigger   string
@@ -232,7 +233,7 @@ func coalesceIndexUpdate(pending map[indexKey]indexRow, started map[indexKey]ses
 	key := indexKey{siteID: update.SiteID, sessionID: update.SessionID}
 	start, ok := started[key]
 	if !ok {
-		start = sessionStart{at: update.At, day: update.Day}
+		start = sessionStart{at: update.At.Add(-update.Captured), day: update.Day}
 	}
 	start.used = time.Now()
 	started[key] = start
@@ -357,7 +358,7 @@ func (w *IndexWriter) findStarts(ctx context.Context, pending map[indexKey]index
 		var since time.Time
 		for i, key := range batch {
 			row := pending[key]
-			siteIDs[i], sessionIDs[i], files[i], before[i] = key.siteID, key.sessionID, SessionKey(key.siteID, row.day, key.sessionID), row.startedAt
+			siteIDs[i], sessionIDs[i], files[i], before[i] = key.siteID, key.sessionID, SessionKey(key.siteID, row.day, key.sessionID), row.lastSeenAt
 			if at := earliestStart(row.day); i == 0 || at.Before(since) {
 				since = at
 			}
@@ -367,7 +368,7 @@ select k.n, r.started_at
 from unnest($1::int[],$2::bigint[],$3::text[],$4::timestamptz[]) with ordinality k(site_id,session_id,file,before,n)
 cross join lateral (
   select started_at from replay_sessions r
-  where r.site_id=k.site_id and r.session_id=k.session_id and r.blob_key=k.file and r.started_at>=$5 and r.started_at<k.before
+  where r.site_id=k.site_id and r.session_id=k.session_id and r.blob_key=k.file and r.started_at>=$5 and r.started_at<=k.before
   order by r.started_at limit 1) r`, siteIDs, sessionIDs, files, before, since)
 		if err != nil {
 			return fmt.Errorf("look for the entries of recordings: %w", err)

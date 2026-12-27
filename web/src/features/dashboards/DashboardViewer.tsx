@@ -15,6 +15,7 @@ const t = en.dashView
 
 export type DashboardViewerProps = {
   dashboardId: number
+  revenueCurrency?: string
   base: StatsQuery
   timezone: string
   urlFilters: Filter[]
@@ -79,6 +80,7 @@ export function DashboardViewer(props: DashboardViewerProps) {
             <WidgetBoundary title={title}>
               <WidgetBody
                 anonymous={props.anonymous}
+                revenueCurrency={props.revenueCurrency}
                 compare={compare}
                 query={widgetQuery(layout, widget, props.urlFilters, { ...context, compare })}
                 widget={widget}

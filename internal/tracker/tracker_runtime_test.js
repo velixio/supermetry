@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const test = require("node:test");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(`${__dirname}/tracker.js`, "utf8");
@@ -868,3 +869,78 @@ testDisabledProfilesDoNotCollectIdentity();
 testTaggedFormCountsOncePerSubmitInFullBuild();
 testTaggedFormCountsOncePerSubmitInClicksModule();
 testTaggedButtonInsideFormStillCountsOnClick();
+
+function loadVitals(build, {entries = {}, supported = [], navigation = [], dataset = {}} = {}) {
+  class PerformanceObserver {
+    static supportedEntryTypes = supported;
+    observe({type}) { this.type = type; }
+    takeRecords() { return entries[this.type] || []; }
+    disconnect() {}
+  }
+  return loadTracker({
+    ...build, full: true, dataset, windowValues: {PerformanceObserver},
+    prelude: `var PerformanceObserver = window.PerformanceObserver;
+      var performance = {getEntriesByType: () => ${JSON.stringify(navigation)}};\n`,
+  });
+}
+
+for (const [name, build] of Object.entries({
+  full: {withExtensions: true},
+  modules: {modules: ["tracker.vitals.js", "tracker.heatmap.js"]},
+})) {
+  test(name + " separates manual clicks and keeps load timings on the first page", () => {
+    const tracker = loadVitals(build, {
+      dataset: {manual: "true", heatmap: "true"},
+      entries: {"largest-contentful-paint": [{startTime: 800}]},
+    });
+    const click = (pageY) => tracker.events.get("document:click")({target: element(), pageX: 0, pageY});
+    click(5);
+    tracker.supermetry.pageview({url: "/first"});
+    click(10);
+    tracker.context.history.pushState({}, "", "/b");
+    tracker.supermetry.pageview();
+    click(20);
+    tracker.events.get("window:pagehide")();
+    assert.deepEqual(tracker.payloads.filter(p => p.name == "heatmap").map(p => [p.url, p.clicks]), [
+      ["https://supermetry.com/first", [[0, 10]]],
+      ["https://supermetry.com/b", [[0, 20]]],
+    ]);
+    assert.deepEqual(tracker.payloads.filter(p => p.name == "Web Vitals").map(p => [p.url, p.props]),
+      [["https://supermetry.com/first", {lcp: "800"}]]);
+  });
+
+  test(name + " counts stable pages and ignores shifts after input", () => {
+    const tracker = loadVitals(build, {
+      supported: ["layout-shift"],
+      entries: {"layout-shift": [{hadRecentInput: true, value: 0.3, startTime: 100}]},
+    });
+    tracker.context.history.pushState({}, "", "/next");
+    tracker.events.get("window:pagehide")();
+    assert.deepEqual(tracker.payloads.filter(p => p.name == "Web Vitals").map(p => p.props),
+      [{cls: "0"}, {cls: "0"}]);
+  });
+
+  test(name + " includes stable loads alongside measured shifts", () => {
+    const samples = [];
+    for (let i = 0; i < 10; i++) {
+      const tracker = loadVitals(build, {
+        supported: ["layout-shift"],
+        entries: i == 9 ? {"layout-shift": [{startTime: 100, value: 0.3}]} : {},
+      });
+      tracker.events.get("window:pagehide")();
+      samples.push(...tracker.payloads.filter(p => p.name == "Web Vitals").map(p => p.props.cls));
+    }
+    assert.deepEqual(samples, [...Array(9).fill("0"), "300"]);
+  });
+
+  for (const metric of ["fcp", "ttfb"]) {
+    test(name + " sends " + metric + " alone without unsupported CLS", () => {
+      const tracker = loadVitals(build, metric == "fcp"
+        ? {entries: {paint: [{name: "first-contentful-paint", startTime: 500}]}}
+        : {navigation: [{startTime: 0, responseStart: 200}]});
+      tracker.events.get("window:pagehide")();
+      assert.deepEqual(tracker.payloads.filter(p => p.name == "Web Vitals").map(p => p.props),
+        [metric == "fcp" ? {fcp: "500"} : {ttfb: "200"}]);
+    });
+  }
+}

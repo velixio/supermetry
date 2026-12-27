@@ -42,8 +42,20 @@ describe('site URL name', () => {
         <SiteGeneralPage orgId={3} role="owner" siteId={7} onSlugChange={onSlugChange} />
       </QueryClientProvider>,
     )
-    return { onSlugChange, invalidate }
+    return { onSlugChange, invalidate, queryClient }
   }
+
+  it('updates the account project immediately even when the URL name stays the same', async () => {
+    const saved = { ...site, name: 'Renamed', timezone: 'America/Los_Angeles' }
+    privateRequest.mockImplementation(async method => method === 'GET' ? site : saved)
+    const { queryClient } = renderPage()
+    const other = { id: 9, name: 'Other' }
+    queryClient.setQueryData(['me'], { memberships: [{ org: { id: 3 }, sites: [site, other] }] })
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: saved.name } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText('Project settings saved.')
+    expect(queryClient.getQueryData(['me'])).toEqual({ memberships: [{ org: { id: 3 }, sites: [saved, other] }] })
+  })
 
   it('shows the current slug and saves a new one, then reports the change', async () => {
     const { onSlugChange, invalidate } = renderPage()

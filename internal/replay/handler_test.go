@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -473,6 +474,71 @@ func TestChunkDropsTombstonedProfileSession(t *testing.T) {
 	if len(blob.keys) != 0 || len(index.updates) != 0 {
 		t.Fatalf("tombstoned session wrote blobs=%d index=%d", len(blob.keys), len(index.updates))
 	}
+}
+
+func TestChunkRecordingDuration(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		offsets []time.Duration
+		want    time.Duration
+	}{
+		{"one upload", []time.Duration{-8 * time.Second, 0}, 8 * time.Second},
+		{"delayed upload", []time.Duration{-9 * time.Second, -time.Second}, 8 * time.Second},
+		{"outside window", []time.Duration{-time.Hour, -8 * time.Second, 0, time.Hour}, 8 * time.Second},
+		{"missing timestamps", nil, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, sessions, _, index, visitor := newReplayTestHandler(t, replayInput(100))
+			now := h.clock.Now()
+			sessions.Touch(session.Hit{SiteID: 7, Retention: 30, TS: now.Add(-session.IdleTimeout), LocalDay: salts.LocalDay(now, time.UTC), VisitorID: visitor})
+			var events bytes.Buffer
+			events.WriteString("{}\n")
+			fmt.Fprintf(&events, `{"type":2,"data":"%s","timestamp":%d}`+"\n", strings.Repeat("x", 70<<10), now.UnixMilli())
+			for _, offset := range test.offsets {
+				fmt.Fprintf(&events, `{"type":3,"data":{},"timestamp":%d}`+"\n", now.Add(offset).UnixMilli())
+			}
+			response := requestChunk(h, 0, true, "", gzipBody(t, events.Bytes()), "192.0.2.1:1234", "test-agent")
+			if response.Code != http.StatusAccepted || len(index.updates) != 1 {
+				t.Fatalf("status %d, %d updates", response.Code, len(index.updates))
+			}
+			pending := make(map[indexKey]indexRow)
+			started := make(map[indexKey]sessionStart)
+			update := index.updates[0]
+			key := indexKey{siteID: update.SiteID, sessionID: update.SessionID}
+			coalesceIndexUpdate(pending, started, update)
+			row := pending[key]
+			if !row.lastSeenAt.Equal(now) || row.lastSeenAt.Sub(row.startedAt) != test.want {
+				t.Errorf("bounds %v to %v, want %v ending at %v", row.startedAt, row.lastSeenAt, test.want, now)
+			}
+			coalesceIndexUpdate(pending, started, IndexUpdate{SiteID: update.SiteID, SessionID: update.SessionID, At: now.Add(time.Minute)})
+			if got := pending[key].lastSeenAt.Sub(pending[key].startedAt); got != time.Minute+test.want {
+				t.Errorf("after second upload got %v, want %v", got, time.Minute+test.want)
+			}
+		})
+	}
+}
+
+func TestSingleChunkDurationFilter(t *testing.T) {
+	pool, day := restartFixture(t)
+	update := IndexUpdate{SiteID: 1, SessionID: 7, Day: day, At: day.Add(time.Minute), Captured: 8 * time.Second, Bytes: 10, Page: true}
+	runWriter(t, pool, update)
+	minimum := int64(5)
+	check := func(seconds int64) {
+		t.Helper()
+		result, err := List(t.Context(), pool, ListFilter{SiteID: 1, From: day, To: day, MinDuration: &minimum, Limit: 10, TotalCap: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Total != 1 || len(result.Items) != 1 || result.Items[0].DurationS != seconds {
+			t.Fatalf("got %+v, want one recording of %d seconds", result, seconds)
+		}
+	}
+	check(8)
+	// After a restart a buffered page can overlap the existing recording.
+	update.At = update.At.Add(time.Second)
+	update.Captured = 12 * time.Second
+	runWriter(t, pool, update)
+	check(9)
 }
 
 func TestChunkJoinsLiveSessionAcrossPages(t *testing.T) {

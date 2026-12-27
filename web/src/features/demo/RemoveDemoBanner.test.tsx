@@ -74,6 +74,13 @@ describe('RemoveDemoBanner', () => {
     expect(screen.queryByText('Your project is ready. Remove the demo project?')).not.toBeInTheDocument()
   })
 
+  it('asks for identity confirmation when removing the demo', async () => {
+    deleteSite.mockRejectedValueOnce({ code: 'reauth_required' })
+    renderBanner()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(await screen.findByLabelText('Password')).toBeVisible()
+  })
+
   it('removes the demo from the real-project banner', async () => {
     renderBanner()
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))

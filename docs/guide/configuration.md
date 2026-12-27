@@ -30,6 +30,8 @@ Gotchas:
 
 ## Server
 
+Each server counts [short-link clicks](../api.md#short-links-and-tracking-pixels) locally and writes them to the database every five seconds. Servers cache counts, so a deployment with multiple servers can substantially exceed a link’s click limit.
+
 | Variable | Meaning | Default | Example |
 |---|---|---|---|
 | `SUPERMETRY_LISTEN` | Address the HTTP server listens on. | `:8787` | `127.0.0.1:8787` |

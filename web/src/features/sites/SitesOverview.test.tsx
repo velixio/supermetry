@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import { SitesOverviewLanding } from './SitesOverviewLanding'
+import { parseSitesOverviewSearch } from './overviewSearch'
 import { listSitesOverview } from './api'
 import { SitesOverview, sitesOverviewKey, type OverviewSite } from './SitesOverview'
 import { ApiProblem } from '@/lib/apiProblem'
@@ -72,6 +75,78 @@ describe('sites overview', () => {
     privateRequest.mockResolvedValue({ data: [site], next_cursor: null })
     await expect(listSitesOverview('24h')).resolves.toEqual({ data: [site], next_cursor: null })
     expect(privateRequest).toHaveBeenCalledWith('GET', '/api/private/sites/overview?period=24h&limit=200')
+  })
+
+  it('waits for all pages before filtering and sorting the results', async () => {
+    let finish = (_page: { data: OverviewSite[] }) => {}
+    privateRequest.mockResolvedValueOnce({ data: [site], next_cursor: 'next' })
+      .mockResolvedValueOnce({ data: [{ ...site, id: 8, name: 'Docs B' }], next_cursor: 'last' })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const { loaded } = renderOverview({ period: '7d', query: 'docs', org: 'acme' })
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledTimes(3))
+    expect(privateRequest).toHaveBeenNthCalledWith(2, 'GET', '/api/private/sites/overview?period=7d&limit=200&cursor=next')
+    expect(privateRequest).toHaveBeenNthCalledWith(3, 'GET', '/api/private/sites/overview?period=7d&limit=200&cursor=last')
+    expect(screen.getByRole('status', { name: 'Loading projects' })).toBeVisible()
+    finish({ data: [
+      { ...site, id: 9, name: 'Docs C', visitors: 500 },
+      { ...site, id: 10, name: 'Shop', domain: 'shop.example' },
+      { ...site, id: 11, name: 'Docs D', organization: { id: 4, name: 'Beta', slug: 'beta' } },
+    ] })
+    await loaded()
+    expect(screen.getAllByTestId('site-overview-card').map((card) => card.querySelector('a')?.textContent)).toEqual([
+      'Docs C', 'Docs', 'Docs B',
+    ])
+  })
+
+  it('clears both landing filters in one navigation and keeps period and sort', async () => {
+    privateRequest.mockResolvedValue({ data: [site] })
+    const root = createRootRoute()
+    const app = createRoute({ getParentRoute: () => root, path: 'app' })
+    const index = createRoute({
+      getParentRoute: () => app, path: '/', validateSearch: parseSitesOverviewSearch,
+      component: () => <SitesOverviewLanding me={{
+        user: { id: 1, name: 'Owner', email: 'owner@example.test' },
+        memberships: [{ org: site.organization, role: 'owner', sites: [site] }],
+        preferences: { landing_page: 'overview', sites_view: 'cards' },
+      }} />,
+    })
+    const history = createMemoryHistory({ initialEntries: ['/app?org=acme&q=missing&period=7d&sort=name'] })
+    const router = createRouter({ routeTree: root.addChildren([app.addChildren([index])]), history })
+    render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ period: '7d', sort: 'name' }))
+    expect(await screen.findByText('Docs')).toBeVisible()
+  })
+
+  async function openDelete(is_demo: boolean) {
+    privateRequest.mockResolvedValue({ data: [{ ...site, is_demo }] })
+    await renderOverview().loaded()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Docs' }), { key: 'ArrowDown' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete project' }))
+    return screen.findByRole('alertdialog')
+  }
+
+  it('warns that demo deletion is immediate without promising recovery', async () => {
+    const dialog = await openDelete(true)
+    expect(dialog).toHaveAccessibleDescription('The demo project and its data are deleted now.')
+  })
+
+  it('retries the same deletion after identity confirmation', async () => {
+    const dialog = await openDelete(false)
+    expect(dialog).toHaveAccessibleDescription(/restore it for 7 days/)
+    privateRequest.mockRejectedValueOnce(new ApiProblem(403, { code: 'reauth_required' }))
+      .mockResolvedValueOnce(undefined).mockResolvedValue({ data: [] })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete project' }))
+      fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      const deletion = ['DELETE', '/api/private/sites/7', { orgId: 3 }]
+      expect(privateRequest.mock.calls.filter(([method]) => method === 'DELETE')).toEqual([deletion, deletion])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('renders figures, an accessible sparkline, and keyboard actions', async () => {

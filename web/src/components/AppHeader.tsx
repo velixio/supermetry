@@ -12,6 +12,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useLiveSummary } from '@/features/realtime/useLiveSummary'
 import { useUpdateStatus } from '@/features/admin/adminApi'
+import { interpolate } from '@/lib/i18n'
 import type { Membership, Site } from '@/lib/me'
 import { isApplePlatform } from '@/lib/shortcuts'
 import { isAnonymousTracking } from '@/lib/tracking-policy'
@@ -24,9 +25,10 @@ function SiteLiveBadge({ siteId, org, site, detailsAvailable }: { siteId: number
   if (summary.isError) return null
 
   const description = summary.data
-    ? en.liveAccuracy.badgeDescription
-      .replace('{count}', String(summary.data.active_visitors))
-      .replace('{thirty}', String(summary.data.visitors_last_30m))
+    ? interpolate(en.liveAccuracy.badgeDescription, {
+      count: summary.data.active_visitors,
+      thirty: summary.data.visitors_last_30m,
+    })
     : ui.appShell.loadingLive
 
   const badge = (

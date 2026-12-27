@@ -113,7 +113,7 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 		"site events": func(in backgroundInput, i int) {
 			in.writer.Enqueue(writer.Event{SiteID: 42, Retention: db.Ret30, TS: now, LocalDay: day, VisitorID: int64(i), SessionID: int64(i)})
 			in.sessions.Touch(session.Hit{SiteID: 42, Retention: db.Ret30, TS: now, LocalDay: day, VisitorID: int64(i)})
-			in.writer.EnqueueHeatmap(writer.HeatmapEvent{SiteID: 42, LocalDay: day, PathID: 1, ViewportWidth: 1000, Clicks: [][2]int{{i, i}}})
+			in.writer.EnqueueHeatmap(writer.HeatmapEvent{SiteID: 42, LocalDay: day, PathID: 1, Device: writer.DeviceDesktop, Clicks: [][2]int{{i, i}}})
 		},
 		"app events": func(backgroundInput, int) { appEvent() },
 		"spans":      func(in backgroundInput, _ int) { in.spans.Enqueue([]spans.Span{{SiteID: 42, Start: now}}) },

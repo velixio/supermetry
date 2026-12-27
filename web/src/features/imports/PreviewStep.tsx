@@ -64,6 +64,7 @@ export function PreviewStep({ timezone, preview, loading, error, partial, starti
 
       <section aria-labelledby="preview-found" className="flex flex-col gap-2">
         <h4 id="preview-found" className="text-sm font-medium">{t.foundHeading}</h4>
+        {preview.source === 'matomo' ? <p className="text-sm text-muted-foreground">{t.matomoPageviews}</p> : null}
         {found.length === 0 ? <p className="text-sm text-muted-foreground">{t.nothingFound}</p> : (
           <ul className="grid gap-1 text-sm sm:grid-cols-2">
             {found.map(([name, count]) => (

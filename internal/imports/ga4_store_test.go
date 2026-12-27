@@ -94,3 +94,30 @@ func TestGA4PreviewReportsOverlapLiveDaysAndSameFile(t *testing.T) {
 		t.Fatalf("none = %+v err=%v", none, err)
 	}
 }
+
+func TestPreviewCountsOpenDaysOnce(t *testing.T) {
+	store, siteID, _ := newImportStore(t)
+	ctx := t.Context()
+	if err := db.EnsurePartitions(ctx, store.pool, date(t, "2024-03-01"), date(t, "2024-03-05")); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day)
+		 values ($1,30,1,1,'2024-03-01 10:00+00','2024-03-01 10:05+00','2024-03-01'),
+		        ($1,30,4,4,'2024-03-04 10:00+00','2024-03-04 10:05+00','2024-03-04')`,
+		`insert into events(site_id,retention_class,session_id,visitor_id,ts,local_day,kind)
+		 select $1,30,n,n,date '2024-03-01'+n-1,date '2024-03-01'+n-1,0 from generate_series(2,4) n`,
+	} {
+		if _, err := store.pool.Exec(ctx, q, siteID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agg := newAggregate()
+	for _, day := range []string{"2024-03-01", "2024-03-03", "2024-03-04"} {
+		agg.addDimension(DimensionKey{date(t, day), DimEvent, "Signup"}, Metrics{Events: 1})
+	}
+	overlap, err := store.Preview(ctx, siteID, [32]byte{}, agg)
+	if err != nil || overlap.LiveDays != 3 {
+		t.Fatalf("overlap = %+v, err = %v", overlap, err)
+	}
+}

@@ -13,10 +13,10 @@ import (
 func TestAggregateHeatmapsUsesDeviceAndGridCells(t *testing.T) {
 	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
 	events := []HeatmapEvent{
-		{SiteID: 7, LocalDay: day, PathID: 11, ViewportWidth: 390, Clicks: [][2]int{{0, 0}, {9, 19}, {10, 20}, {1000, 100000}}},
-		{SiteID: 7, LocalDay: day, PathID: 11, ViewportWidth: 767, Clicks: [][2]int{{0, 0}}},
-		{SiteID: 7, LocalDay: day, PathID: 11, ViewportWidth: 768, Clicks: [][2]int{{10, 20}}},
-		{SiteID: 7, LocalDay: day, PathID: 11, ViewportWidth: 1024, Clicks: [][2]int{{10, 20}}},
+		{SiteID: 7, LocalDay: day, PathID: 11, Device: DeviceMobile, Clicks: [][2]int{{0, 0}, {9, 19}, {10, 20}, {1000, 100000}}},
+		{SiteID: 7, LocalDay: day, PathID: 11, Device: DeviceMobile, Clicks: [][2]int{{0, 0}}},
+		{SiteID: 7, LocalDay: day, PathID: 11, Device: DeviceTablet, Clicks: [][2]int{{10, 20}}},
+		{SiteID: 7, LocalDay: day, PathID: 11, Device: DeviceDesktop, Clicks: [][2]int{{10, 20}}},
 	}
 
 	got := aggregateHeatmaps(events)
@@ -35,7 +35,7 @@ func TestAggregateHeatmapsUsesDeviceAndGridCells(t *testing.T) {
 func TestRunHeatmapsFlushesAggregatesOnShutdown(t *testing.T) {
 	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
 	w := New(nil, nil, 4, time.Hour, time.Hour)
-	if !w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 2, ViewportWidth: 820, Clicks: [][2]int{{100, 40}, {100, 40}}}) {
+	if !w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 2, Device: DeviceTablet, Clicks: [][2]int{{100, 40}, {100, 40}}}) {
 		t.Fatal("heatmap rejected")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -103,7 +103,7 @@ func TestRunHeatmapsFlushesWhenCellMapIsLarge(t *testing.T) {
 	t.Cleanup(func() { heatmapMaxCells = old })
 	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
 	w := New(nil, nil, 4, time.Hour, time.Hour)
-	if !w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 2, ViewportWidth: 1200, Clicks: [][2]int{{0, 0}, {100, 0}, {200, 0}}}) {
+	if !w.EnqueueHeatmap(HeatmapEvent{SiteID: 1, LocalDay: day, PathID: 2, Device: DeviceDesktop, Clicks: [][2]int{{0, 0}, {100, 0}, {200, 0}}}) {
 		t.Fatal("heatmap rejected")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -127,5 +127,12 @@ func TestRunHeatmapsFlushesWhenCellMapIsLarge(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHeatmapDesktopWithoutViewport(t *testing.T) {
+	cells := aggregateHeatmaps([]HeatmapEvent{{Clicks: [][2]int{{0, 0}}}})
+	if cells[heatmapCell{device: DeviceDesktop}] != 1 {
+		t.Fatalf("default desktop device changed: %v", cells)
 	}
 }

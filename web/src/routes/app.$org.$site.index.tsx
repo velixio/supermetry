@@ -300,7 +300,7 @@ function WebDashboardStateRoute() {
         includeImported={search.include_imported}
         onIncludeImportedChange={(include_imported) => updateSearch({ ...search, include_imported })}
       />}
-      {edit ? null : <DashboardExportMenu query={query} anonymous={anonymous} />}
+      {edit ? null : <DashboardExportMenu dashboardId={dashboardId} query={query} anonymous={anonymous} />}
     </>
   )
 
@@ -377,6 +377,7 @@ function WebDashboardStateRoute() {
       {edit ? (
         <Suspense fallback={<Skeleton className="h-64 w-full rounded-lg" />}>
           <DashboardEditor
+            revenueCurrency={site.revenue_currency}
             anonymous={anonymous}
             base={query}
             canWrite={membership?.role !== 'viewer'}
@@ -395,6 +396,7 @@ function WebDashboardStateRoute() {
       ) : dashboardId !== undefined ? (
         <Suspense fallback={<Skeleton className="h-64 w-full rounded-lg" />}>
           <DashboardViewer
+            revenueCurrency={site.revenue_currency}
             anonymous={anonymous}
             base={query}
             compare={search.compare}

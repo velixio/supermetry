@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -654,7 +655,7 @@ func newTestRouterWithSites(registry sites.Registry) http.Handler {
 		Ingest: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusAccepted)
 		}),
-		RateLimiter: ingest.NewTokenBuckets(0, 30),
+		RateLimiter: ingest.NewTokenBuckets(0.001, 30),
 		Sites:       registry,
 	})
 }
@@ -714,4 +715,48 @@ func assertRecorderProblem(t *testing.T, response *httptest.ResponseRecorder, st
 	result := response.Result()
 	defer result.Body.Close()
 	assertProblem(t, result, status)
+}
+
+func TestPublicRateLimitHeadersTrackTokens(t *testing.T) {
+	start := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	now := start
+	router := identifiedRouter(api.Deps{
+		Config: config.Config{AdminAPIKey: "test-key"}, Query: queryStub{},
+		RateLimitNow: func() time.Time { return now },
+	})
+	check := func(status, limit, remaining int, reset time.Time, retry string) {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, "/api/public/v1/stats/summary?site_id=1&period=30d", nil)
+		request.Header.Set("Authorization", "Bearer test-key")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != status {
+			t.Fatalf("status=%d, want %d", response.Code, status)
+		}
+		for name, want := range map[string]string{
+			"RateLimit-Limit":     strconv.Itoa(limit),
+			"RateLimit-Remaining": strconv.Itoa(remaining),
+			"RateLimit-Reset":     reset.Format(time.RFC3339Nano),
+			"Retry-After":         retry,
+		} {
+			if got := response.Header().Get(name); got != want {
+				t.Fatalf("%s = %q, want %q", name, got, want)
+			}
+		}
+	}
+	for i := 1; i <= 30; i++ {
+		check(http.StatusOK, 30, 30-i, start.Add(time.Duration(i)*500*time.Millisecond), "")
+	}
+	now = start.Add(250 * time.Millisecond)
+	check(http.StatusTooManyRequests, 30, 0, start.Add(15*time.Second), "1")
+	now = start.Add(time.Second)
+	check(http.StatusOK, 30, 1, start.Add(15500*time.Millisecond), "")
+
+	router = identifiedRouter(api.Deps{
+		Config: config.Config{AdminAPIKey: "test-key"}, Query: queryStub{},
+		RateLimiter:  ingest.NewTokenBuckets(0.5, 1),
+		RateLimitNow: func() time.Time { return now },
+	})
+	check(http.StatusOK, 1, 0, now.Add(2*time.Second), "")
+	check(http.StatusTooManyRequests, 1, 0, now.Add(2*time.Second), "2")
 }

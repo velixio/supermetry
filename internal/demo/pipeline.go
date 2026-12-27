@@ -148,7 +148,7 @@ func (s *Service) enqueueVisits(
 			if syntheticHit.Kind == 0 && len(syntheticHit.Clicks) > 0 {
 				heatmap := writer.HeatmapEvent{
 					SiteID: site.ID, LocalDay: localDay, PathID: hit.PathID,
-					ViewportWidth: visit.ScreenW, Clicks: syntheticHit.Clicks,
+					Device: hit.Device, Clicks: syntheticHit.Clicks,
 				}
 				for !w.EnqueueHeatmap(heatmap) {
 					retryTimer.Reset(time.Millisecond)

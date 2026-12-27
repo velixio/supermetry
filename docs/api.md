@@ -11,7 +11,7 @@ Read your analytics, manage sites and send server-side events over HTTP.
 ## Conventions
 
 - **Sites** are addressed by numeric `site_id`. List them with `GET /sites`.
-- **Dates** are `YYYY-MM-DD` in the site's time zone. Ranges are inclusive and can span up to 366 days (except `period=all`).
+- **Dates** are `YYYY-MM-DD` in the site's time zone. Ranges are inclusive and can span up to 366 days. `period=all` covers the latest 366 days including today. Use custom ranges for older dates.
 - **Periods:** `today`, `yesterday`, `7d`, `30d`, `month`, `last_month`, `6mo`, `12mo`, `year`, `all`, or `custom` with `date_from` and `date_to`.
 - **Filters:** `filter=dimension:operator:value1,value2`. Repeat the parameter for several filters (up to 10). A filter takes at most 50 values, and all `contains` and `starts_with` values in one request together are capped at 100. Requests over these limits get a 400 problem response. Operators are `is`, `is_not`, `contains` and `starts_with`. Use `GET /sites/{site_id}/suggestions` to find valid values.
 - **Dimensions:** `page`, `entry`, `exit`, `source`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `region`, `city`, `browser`, `os`, `device`, `event`, `goal`, `prop:<key>`, `weekday`, `hour_of_day`, plus `time` and `hour` for time series.
@@ -171,7 +171,7 @@ Public endpoints, no authentication:
 - `GET /l/{slug}` answers `302` to the stored destination with the default UTM parameters appended unless the destination already sets them. The destination never comes from the request, so there is no open redirect. Disabled and unknown links answer `404`; expired links and links past their click limit answer `410`. Each client address is rate limited (`429` with `Retry-After`).
 - `GET /px/{public_id}.gif?c=campaign` always answers with a 1x1 transparent GIF, whether or not the hit was counted. The optional `c` tag is up to 64 letters, digits, `.`, `_`, `:` or `-`; an invalid tag is ignored.
 
-Bots, and visitors who send Do Not Track or Global Privacy Control on a site that respects them, are redirected but not counted. Counts are aggregated in memory and written in batches every few seconds and on shutdown, so a click appears in statistics after a short delay; click limits are enforced from the same buffer and can overshoot by at most one in-flight request per instance.
+Bots, and visitors who send Do Not Track or Global Privacy Control on a site that respects them, are redirected but not counted. Each server counts clicks locally and writes them to the database every five seconds and on shutdown. Statistics can lag. Servers enforce the limit using cached counts and their own pending clicks, so the total can exceed the limit. For example, two servers can each redirect ten visitors before either sees the other’s clicks, even with a limit of ten.
 
 ## Send events from your server
 
@@ -359,7 +359,7 @@ GA4 input is a CSV from the Data API, a GA4 report export (lines starting with `
 
 - A file with only a date and metrics gives exact daily totals. With breakdown columns, only additive metrics reach the daily totals (views always; sessions only without a page column), because users and per-page sessions do not add up across rows.
 - Exact duplicate rows in one file are ignored and counted. Invalid rows are skipped with their line number. Limits: 512 MB per upload, 3,000,000 rows, 2,000,000 distinct day and value keys.
-- Overlap: per day, the newest completed import wins and live data always wins, so re-importing an overlapping range never double counts. Undo restores the previous source for those days.
+- Overlap: per day, the newest completed import wins and live data always wins, so re-importing an overlapping range never double counts. The preview counts each covered day with collected data once in `live_days`, including days with open sessions or events. Undo restores the previous source for those days.
 - Imported rows stay separate from live data and follow the existing `include_imported` query option.
 
 Mixpanel and Amplitude input is a raw event export, one event per row, uploaded as a plain `.json`, `.jsonl`, `.ndjson` or `.csv` file, a `.gz`, or a ZIP of such files (Amplitude exports a ZIP of hourly `.json.gz` files). CSV needs a header naming the event fields. JSON arrays are rejected: export JSON lines instead.
@@ -392,6 +392,7 @@ Pull body: `method` (`plausible_api`, `matomo_api` or `ga4_api`), `from` and `to
 - Background job: the range is fetched in chunks (31 days for Plausible and GA4, 14 for Matomo); each stored chunk advances a cursor, so a run interrupted by a restart continues after the last completed chunk. A removed (undone) import stops the run. Rate limits (`429`, `502`, `503`, `504`) are retried with exponential backoff and `Retry-After`.
 - Credentials: a Plausible key or Matomo token is stored sealed with the installation secret key only while the pull runs, and deleted when it ends. A GA4 refresh token is stored sealed and scoped to the organization until it is disconnected. Tokens are never logged or returned.
 - Data is visible to queries only after the import completes, and the same per-day overlap rules apply as for files. Matomo import keeps up to 1,000 rows per report and day, and no region or city breakdown.
+- Matomo daily totals use pageviews. For sources, countries, devices, browsers and operating systems, Supermetry requests `nb_pageviews`. If a report omits it, Supermetry uses `nb_actions` for that breakdown. Actions can include downloads and outbound clicks, so the breakdown can exceed the daily pageview total in reports and ZIP exports.
 
 ## Operations endpoints
 

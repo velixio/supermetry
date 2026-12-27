@@ -43,7 +43,7 @@ export const mainLinks = {
     expires: 'Expires',
     expiresHint: 'Optional. Link stops redirecting then.',
     clickLimit: 'Click limit',
-    clickLimitHint: 'Optional. Stops redirecting after this many clicks.',
+    clickLimitHint: 'Optional. Each server counts clicks locally and saves them every five seconds. With multiple servers, the total can exceed the limit.',
   },
   copy: 'Copy',
   copyShortUrl: 'Copy short URL for {name}',

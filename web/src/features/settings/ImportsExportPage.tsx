@@ -1,6 +1,7 @@
 import { pagesSettingsImports } from '@/messages/pagesSettingsImports'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
+import { useReauth } from '@/lib/useReauth'
 import { useCapability } from '@/lib/authorization'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -55,6 +56,7 @@ type PageProps = {
 }
 
 export function ImportsExportPage({ siteId, orgId, timezone, canImport, search, onSearchChange }: PageProps) {
+  const { withReauth, reauthDialog } = useReauth()
   const canExport = useCapability('data.export')
   const [reviewTarget, setReviewTarget] = useState<SiteImport>()
   const imports = useQuery({
@@ -65,7 +67,7 @@ export function ImportsExportPage({ siteId, orgId, timezone, canImport, search, 
   })
   const exportData = useMutation({
     mutationFn: ({ from, to }: { from: string; to: string }) =>
-      downloadSiteExport(siteId, orgId, from, to),
+      withReauth(() => downloadSiteExport(siteId, orgId, from, to)),
   })
 
   function submitExport(event: FormEvent<HTMLFormElement>) {
@@ -111,6 +113,7 @@ export function ImportsExportPage({ siteId, orgId, timezone, canImport, search, 
           {exportData.error ? <p role="alert" className="text-sm text-destructive">{exportData.error.message}</p> : null}
         </form>
       </Surface> : null}
+      {reauthDialog}
     </PageContainer>
   )
 }

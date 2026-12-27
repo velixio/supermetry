@@ -71,7 +71,17 @@ func newTokenBucketsWithClock(rate float64, burst int, now func() time.Time) *to
 }
 
 func (l *tokenBuckets) Allow(key string) bool {
-	now := l.now()
+	return l.TakeAt(key, l.now()).Allowed
+}
+
+// TokenBudget describes the bucket immediately after a request.
+type TokenBudget struct {
+	Allowed      bool
+	Limit        int
+	Tokens, Rate float64
+}
+
+func (l *tokenBuckets) TakeAt(key string, now time.Time) TokenBudget {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -93,7 +103,7 @@ func (l *tokenBuckets) Allow(key string) bool {
 	if l.calls%1024 == 0 {
 		l.removeIdle(now)
 	}
-	return allowed
+	return TokenBudget{Allowed: allowed, Limit: int(l.burst), Tokens: bucket.tokens, Rate: l.rate}
 }
 
 // Refund restores one previously spent token without exceeding the burst.

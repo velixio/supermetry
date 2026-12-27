@@ -146,33 +146,32 @@ var errSiteDeleted = errors.New("the project is deleted")
 // runSite exports the days not yet exported (all days on the first run or for
 // non-incremental schedules) up to the last closed day in the site's time zone.
 func (s *Service) runSite(ctx context.Context, client *S3, sc Schedule, siteID int32) (string, error) {
-	var lastClosed, earliest string
+	// The closer only fills gaps since creation and within retention. Older
+	// imports and retained rollups can be exported without a close marker.
+	var from, to time.Time
 	err := s.pool.QueryRow(ctx, `
-select (($2::timestamptz at time zone s.timezone)::date - 1)::text,
- least((s.created_at at time zone s.timezone)::date, coalesce((select min(day) from imported_day where site_id=s.id),'infinity'::date))::text
-from sites s join orgs o on o.id=s.org_id where s.id=$1 and `+siteActive, siteID, s.now()).Scan(&lastClosed, &earliest)
+with bounds as (
+ select (s.created_at at time zone s.timezone)::date as created,
+        ($2::timestamptz at time zone s.timezone)::date as today,
+        nullif(s.retention_class,0) as retention, p.exported_through + 1 as next_day
+ from sites s join orgs o on o.id=s.org_id
+ left join export_schedule_progress p on $3 and p.schedule_id=$4 and p.site_id=s.id
+ where s.id=$1 and `+siteActive+`
+)
+select coalesce(next_day, least(created,
+ (select min(d.day) from imported_day d join imports i on i.id=d.import_id
+  where d.site_id=$1 and i.site_id=$1 and i.status='completed'),
+ (select min(d.day) from imported_day_dim d join imports i on i.id=d.import_id
+  where d.site_id=$1 and i.site_id=$1 and i.status='completed'))),
+ coalesce((select min(today-n) from generate_series(1, today-greatest(created,today-retention,next_day)) n
+           where not exists (select 1 from day_close c where c.site_id=$1 and c.day=today-n and c.status='done')),
+          today) - 1
+from bounds`, siteID, s.now(), sc.Incremental, sc.ID).Scan(&from, &to)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errSiteDeleted
 	}
 	if err != nil {
 		return "", fmt.Errorf("load site: %w", err)
-	}
-	to, err := time.Parse(time.DateOnly, lastClosed)
-	if err != nil {
-		return "", err
-	}
-	from, err := time.Parse(time.DateOnly, earliest)
-	if err != nil {
-		return "", err
-	}
-	if sc.Incremental {
-		var through time.Time
-		err := s.pool.QueryRow(ctx, `select exported_through from export_schedule_progress where schedule_id=$1 and site_id=$2`, sc.ID, siteID).Scan(&through)
-		if err == nil {
-			from = through.AddDate(0, 0, 1)
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return "", err
-		}
 	}
 	var runID int64
 	if from.After(to) {

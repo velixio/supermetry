@@ -109,6 +109,9 @@ func newRig(t *testing.T, exporter func(*pgxpool.Pool) Exporter) *rig {
 		t.Fatal(err)
 	}
 	r := &rig{pool: pool, exp: &recordingExporter{}, s3: newFakeS3(t), mail: &fakeMail{}, now: time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC), ctx: ctx}
+	r.exec(t, `insert into day_close(site_id,day,status)
+		select id, date '2026-10-01'+n,'done' from sites cross join generate_series(0,10) n
+		where date '2026-10-01'+n >= (created_at at time zone timezone)::date`)
 	var e Exporter = r.exp
 	if exporter != nil {
 		e = exporter(pool)
@@ -637,6 +640,8 @@ func TestFailureThatCannotBeRecordedIsMailedOnce(t *testing.T) {
 		t.Fatalf("%d emails, %+v", len(r.mail.sent), got)
 	}
 	// The next failing streak has its own email.
+	exec(`insert into day_close(site_id,day,status)
+		select 7,d::date,'done' from generate_series('2026-10-01'::date,'2026-10-31','1 day') d on conflict do nothing`)
 	for _, fail := range []bool{false, true} {
 		r.s3.FailPut = fail
 		r.now = r.now.Add(48 * time.Hour)
@@ -644,5 +649,43 @@ func TestFailureThatCannotBeRecordedIsMailedOnce(t *testing.T) {
 	}
 	if len(r.mail.sent) != 2 {
 		t.Fatalf("%d emails after a new streak", len(r.mail.sent))
+	}
+}
+
+func TestIncrementalWaitsForMissingClose(t *testing.T) {
+	r := newRig(t, nil)
+	r.now = time.Date(2026, 10, 10, 3, 0, 0, 0, time.UTC)
+	r.exec(t, `update sites set timezone='America/Sao_Paulo',retention_class=7 where id=7;
+		delete from day_close where site_id=7 and day in ('2026-10-02','2026-10-09')`)
+	s, err := r.svc.Create(r.ctx, 1, 11, r.input(i32(7)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.runNow(t, s.ID)
+	r.now = r.now.AddDate(0, 0, 1)
+	r.runNow(t, s.ID) // October 10 closed before October 9.
+	r.exec(t, `insert into day_close(site_id,day,status) values (7,'2026-10-09','done')`)
+	r.runNow(t, s.ID)
+	want := []call{{7, "2026-10-01", "2026-10-08"}, {7, "2026-10-09", "2026-10-10"}}
+	if !slices.Equal(r.exp.calls, want) {
+		t.Fatalf("calls = %v, want %v", r.exp.calls, want)
+	}
+}
+
+func TestFullExportIncludesEarlierEventOnlyImport(t *testing.T) {
+	r := newRig(t, nil)
+	r.exec(t, `with i as (
+		insert into imports(site_id,source,status,file_name) values (7,'ga4','completed','events.csv'),(7,'ga4','running','pending.csv') returning id,status)
+		insert into imported_day_dim(site_id,import_id,day,dim,value,events)
+		select 7,id,case when status='completed' then date '2025-01-01' else date '2024-01-01' end,1,chr(30)||':supermetry:event:v1:Signup',3 from i`)
+	in := r.input(i32(7))
+	in.Incremental = false
+	s, err := r.svc.Create(r.ctx, 1, 11, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.runNow(t, s.ID)
+	if want := []call{{7, "2025-01-01", "2026-10-09"}}; !slices.Equal(r.exp.calls, want) {
+		t.Fatalf("calls = %v, want %v", r.exp.calls, want)
 	}
 }
