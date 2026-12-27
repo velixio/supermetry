@@ -35,17 +35,17 @@ export function SegmentedControl<T extends string>({
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const enabled = options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0)
 
-  function move(from: number, key: string): number | undefined {
+  function move(from: number, key: string, rtl: boolean): number | undefined {
     const pos = enabled.indexOf(from)
-    if (key === 'ArrowRight' || key === 'ArrowDown') return enabled[(pos + 1) % enabled.length]
-    if (key === 'ArrowLeft' || key === 'ArrowUp') return enabled[(pos - 1 + enabled.length) % enabled.length]
+    if (key === (rtl ? 'ArrowLeft' : 'ArrowRight') || key === 'ArrowDown') return enabled[(pos + 1) % enabled.length]
+    if (key === (rtl ? 'ArrowRight' : 'ArrowLeft') || key === 'ArrowUp') return enabled[(pos - 1 + enabled.length) % enabled.length]
     if (key === 'Home') return enabled[0]
     if (key === 'End') return enabled[enabled.length - 1]
     return undefined
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const next = move(index, event.key)
+    const next = move(index, event.key, event.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl')
     if (next === undefined) return
     event.preventDefault()
     refs.current[next]?.focus()
@@ -86,7 +86,7 @@ export function SegmentedControl<T extends string>({
               size === 'sm' ? 'h-[calc(100%-1px)] px-2 text-xs' : 'h-[calc(100%-1px)] px-2.5 text-sm',
               wrap && 'h-auto min-h-7 whitespace-normal wrap-anywhere focus-visible:outline-2 focus-visible:outline-foreground',
               selected
-                ? 'bg-background text-foreground dark:bg-input/30'
+                ? 'bg-background text-foreground inset-ring inset-ring-selected-edge dark:bg-input/30'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >

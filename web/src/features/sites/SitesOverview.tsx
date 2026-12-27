@@ -29,6 +29,7 @@ import { ApiProblem } from '@/lib/apiProblem'
 import { copyWithToast } from '@/lib/copyWithToast'
 import { fmt, knownZone } from '@/lib/format'
 import { en } from '@/messages/en'
+import { pagesSettingsMembers } from '@/messages/pagesSettingsMembers'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { shell } from '@/messages/shell'
 
@@ -61,8 +62,8 @@ async function loadOverview(client: QueryClient, period: OverviewPeriod) {
   }
 }
 
-function DemoHeartbeat({ siteId }: { siteId: number }) {
-  useDemoHeartbeat(siteId)
+function DemoHeartbeat({ site }: { site: OverviewSite }) {
+  useDemoHeartbeat(site.id, site.org_id)
   return null
 }
 
@@ -199,11 +200,12 @@ function SitesTable({ sites, multipleOrganizations, onDelete }: { sites: Overvie
   return (
     <div className="rounded-lg bg-card">
       <Table aria-label={t.tableLabel}><TableHeader><TableRow>
-        <TableHead>{t.columns.project}</TableHead>{multipleOrganizations ? <TableHead>{t.columns.organization}</TableHead> : null}<TableHead>{t.columns.created}</TableHead><TableHead>{t.columns.visitors}</TableHead><TableHead>{t.columns.change}</TableHead><TableHead>{t.columns.traffic}</TableHead><TableHead>{t.columns.live}</TableHead><TableHead>{t.columns.lastEvent}</TableHead><TableHead>{t.columns.status}</TableHead><TableHead><span className="sr-only">{t.columns.actions}</span></TableHead>
+        <TableHead>{t.columns.project}</TableHead>{multipleOrganizations ? <TableHead>{t.columns.organization}</TableHead> : null}<TableHead>{pagesSettingsMembers.access.role}</TableHead><TableHead>{t.columns.created}</TableHead><TableHead>{t.columns.visitors}</TableHead><TableHead>{t.columns.change}</TableHead><TableHead>{t.columns.traffic}</TableHead><TableHead>{t.columns.live}</TableHead><TableHead>{t.columns.lastEvent}</TableHead><TableHead>{t.columns.status}</TableHead><TableHead><span className="sr-only">{t.columns.actions}</span></TableHead>
       </TableRow></TableHeader><TableBody>{sites.map((site) => (
         <TableRow className="h-24" key={site.id}>
           <TableCell><div className="flex items-center gap-3"><SiteIcon iconUrl={site.icon_url} name={site.name} size={32} /><div className="min-w-0"><Link className="font-medium hover:underline" to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{site.name}</Link><p className="max-w-52 truncate text-xs text-muted-foreground">{site.domain}</p><ProjectHighlights className="max-w-72" site={site} /></div></div></TableCell>
-          {multipleOrganizations ? <TableCell>{site.organization.name}<p className="text-xs capitalize text-muted-foreground">{site.role}</p></TableCell> : null}
+          {multipleOrganizations ? <TableCell>{site.organization.name}</TableCell> : null}
+          <TableCell>{pagesSettingsMembers.roles[site.role]}</TableCell>
           <TableCell>{fmt.date(site.created_at, site.timezone)}</TableCell><TableCell className="tabular-nums">{fmt.number(site.visitors)}</TableCell><TableCell><ChangeBadge site={site} /></TableCell><TableCell className="w-36"><Sparkline site={site} /></TableCell><TableCell className="tabular-nums">{fmt.number(site.live_visitors)}</TableCell><TableCell>{lastEvent(site)}</TableCell><TableCell><InstallStatusView status={site.install_status} lastSeenAt={site.last_event_at} /></TableCell><TableCell><SiteActions site={site} onDelete={onDelete} /></TableCell>
         </TableRow>
       ))}</TableBody></Table>
@@ -236,7 +238,12 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
     queryKey: sitesOverviewKey(period),
     queryFn: () => loadOverview(queryClient, period),
     enabled,
-    refetchInterval: (query) => query.state.data?.data.length ? 60_000 : false,
+    refetchInterval: (query) => {
+      const total = query.state.data?.data.length ?? 0
+      return total > 0 && total <= 20 ? 60_000 : false
+    },
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     refetchIntervalInBackground: false,
   })
   const { withReauth, reauthDialog } = useReauth()
@@ -274,7 +281,7 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
 
   return (
     <PageContainer>
-      {enabled && filtered.map((site) => site.is_demo ? <DemoHeartbeat key={site.id} siteId={site.id} /> : null)}
+      {enabled && filtered.map((site) => site.is_demo ? <DemoHeartbeat key={site.id} site={site} /> : null)}
       <PageHeader
         title={en.sitesOverview.title}
         description={en.sitesOverview.description}

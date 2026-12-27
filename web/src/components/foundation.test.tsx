@@ -29,6 +29,21 @@ describe('SegmentedControl', () => {
     expect(screen.getByRole('tablist', { name: 'Chart view' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Chart' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: 'Table' })).toHaveAttribute('aria-selected', 'false')
+    expect(screen.getByRole('tab', { selected: true })).toHaveClass('inset-ring', 'inset-ring-selected-edge')
+    expect(screen.getByRole('tab', { name: 'Table' })).not.toHaveClass('inset-ring-selected-edge')
+  })
+
+  it('moves horizontally in reading direction in RTL', () => {
+    const change = vi.fn()
+    render(<div dir="rtl"><SegmentedControl aria-label="View" value="b" onValueChange={change}
+      options={['a', 'b', 'c'].map((value) => ({ value, label: value }))} /></div>)
+    const middle = screen.getByRole('tab', { name: 'b' })
+    fireEvent.keyDown(middle, { key: 'ArrowLeft' })
+    expect(screen.getByRole('tab', { name: 'c' })).toHaveFocus()
+    expect(change).toHaveBeenLastCalledWith('c')
+    fireEvent.keyDown(middle, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: 'a' })).toHaveFocus()
+    expect(change).toHaveBeenLastCalledWith('a')
   })
 
   it('moves and selects with arrow keys, skipping disabled options, and keeps one tab stop', async () => {

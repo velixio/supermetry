@@ -82,6 +82,8 @@ describe('BreakdownCard', () => {
   it('does not render unverified page labels or false zeros as verified analytics', () => {
     useStats.mockReturnValue(result({ data: data('page', '/private', 99) }))
     render(<BreakdownCard title="Verified pages" tabs={tabs('page')} query={baseQuery} onFilter={vi.fn()} verifiedPaths allowFilter={false} />)
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.queryByRole('tabpanel')).toBeNull()
     expect(screen.getByText(/Verified page coverage could not be confirmed/)).toBeVisible()
     expect(screen.queryByText('/private')).not.toBeInTheDocument()
     expect(screen.queryByText('99')).not.toBeInTheDocument()

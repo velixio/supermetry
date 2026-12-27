@@ -45,8 +45,9 @@ export async function dismissDemoPrompt(): Promise<void> {
   if (error) throw error
 }
 
-export async function heartbeatDemo(siteId: number): Promise<void> {
+export async function heartbeatDemo(siteId: number, orgId: number): Promise<void> {
   const { error, response } = await api.POST('/api/private/sites/{site}/demo/heartbeat', {
+    headers: { 'X-Supermetry-Org': String(orgId) },
     params: { path: { site: siteId } },
   })
   if (!response.ok) {

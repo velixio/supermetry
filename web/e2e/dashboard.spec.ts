@@ -7,18 +7,32 @@ import { setTheme } from './theme'
 
 const range = { from: '2026-09-28', to: '2026-09-30' }
 
-async function expectTabsToFit(page: Page) {
-  for (const name of ['Sources', 'Environment']) {
+async function expectTabsToFit(page: Page, names = ['Sources', 'Environment']) {
+  for (const name of names) {
     const list = page.getByRole('region', { name, exact: true }).getByRole('tablist')
     await expect(list).toBeVisible()
+    await expect(list.getByRole('tab')).not.toHaveCount(0)
     expect(await list.evaluate((element) => {
       const card = element.closest('section')!.getBoundingClientRect()
       return Array.from(element.querySelectorAll('[role="tab"]')).every((tab) => {
         const box = tab.getBoundingClientRect()
         return box.width >= 24 && box.height >= 24 && box.left >= card.left && box.right <= card.right
+          && tab.scrollWidth <= tab.clientWidth && tab.scrollHeight <= tab.clientHeight
       })
     })).toBe(true)
   }
+}
+
+for (const [locale, names] of Object.entries({ de: ['Quellen', 'Umgebung'], ar: ['المصادر', 'البيئة'] })) {
+  test(`dashboard tabs fit on desktop and phone (${locale})`, async ({ page, owner }) => {
+    await page.addInitScript((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}?period=custom&from=${range.from}&to=${range.to}`)
+    await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr')
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expectTabsToFit(page, names)
+    }
+  })
 }
 
 test('dashboard numbers equal the API and click-to-filter refetches every card', async ({

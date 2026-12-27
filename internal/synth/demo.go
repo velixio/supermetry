@@ -70,10 +70,12 @@ type Demo struct {
 }
 
 const (
-	demoTagDay        uint64 = 1001
-	demoTagVisitorKey uint64 = 1002
-	demoTagPerson     uint64 = 1003
-	demoTagBusyVisit  uint64 = 1004
+	// The new traffic model assigns different people to the same pool positions.
+	demoIdentityVersion uint64 = 1
+	demoTagDay          uint64 = 1001
+	demoTagVisitorKey   uint64 = 1002
+	demoTagPerson       uint64 = 1003
+	demoTagBusyVisit    uint64 = 1004
 )
 
 // NewDemo builds a demo model. A zero Anchor means the current site-local day.
@@ -127,7 +129,7 @@ func (d *Demo) dayVisits(day time.Time) []DemoVisit {
 		if i < returnCount {
 			poolIndex = r.intn(poolBefore)
 		}
-		visitorKey := key(uint64(d.cfg.Seed), demoTagVisitorKey, uint64(poolIndex), 0, 0)
+		visitorKey := key(uint64(d.cfg.Seed), demoTagVisitorKey, uint64(poolIndex), 0, demoIdentityVersion)
 		channel := launch
 		if i < n-extra {
 			channel = demoChannels[pickDemoWeighted(&r, len(demoChannels), func(i int) int64 { return demoChannels[i].weight })]
@@ -143,7 +145,7 @@ func (d *Demo) dayVisits(day time.Time) []DemoVisit {
 // BusyVisit returns one deterministic long-running session for watched demos.
 func (d *Demo) BusyVisit(start time.Time, busyKey uint64) DemoVisit {
 	r := rng{key(uint64(d.cfg.Seed), demoTagBusyVisit, busyKey, 0, 0)}
-	visitorKey := key(uint64(d.cfg.Seed), demoTagBusyVisit, busyKey, 1, 0)
+	visitorKey := key(uint64(d.cfg.Seed), demoTagBusyVisit, busyKey, 1, demoIdentityVersion)
 	visitorKey = visitorKey&^((uint64(1)<<63)|(uint64(1)<<62)) | (uint64(1) << 62)
 	geo := demoGeos[pickDemoWeighted(&r, len(demoGeos), func(i int) int64 { return demoGeos[i].weight })]
 	place := geo.places[r.intn(int64(len(geo.places)))]

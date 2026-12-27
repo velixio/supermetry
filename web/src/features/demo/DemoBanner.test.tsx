@@ -117,7 +117,7 @@ describe('DemoBanner', () => {
     vi.useFakeTimers()
     const view = renderBanner({ ...demo, demo_ready: true })
     expect(heartbeatDemo).toHaveBeenCalledTimes(1)
-    expect(heartbeatDemo).toHaveBeenLastCalledWith(7)
+    expect(heartbeatDemo).toHaveBeenLastCalledWith(7, 1)
 
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
     expect(heartbeatDemo).toHaveBeenCalledTimes(2)

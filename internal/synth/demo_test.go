@@ -574,3 +574,38 @@ func BenchmarkDemoHistory(b *testing.B) {
 	b.ReportMetric(float64(pages)/float64(len(visits)), "pages/visit")
 	b.ReportMetric(100*float64(bounces)/float64(len(visits)), "bounce%")
 }
+
+func TestDemoLiveIdentitiesAfterUpgrade(t *testing.T) {
+	anchor := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	model := NewDemo(DemoConfig{Seed: 1, Visitors: 150, Anchor: anchor})
+	oldIDs := map[uint64]bool{}
+	profiles := map[string]bool{}
+	// The previous model had 7,998 slots at this anchor. Storage drops the sign and busy bits.
+	for slot := range uint64(7998) {
+		k := key(1, 1002, slot, 0, 0)
+		oldIDs[k&((1<<62)-1)] = true
+		profiles["user_"+strconv.FormatUint(k, 16)] = true
+	}
+	signups := 0
+	for _, visit := range model.Visits(anchor, anchor.AddDate(0, 0, 7)) {
+		if oldIDs[visit.VisitorKey&((1<<63)-1)] {
+			t.Fatal("live visitor reused an old visitor ID")
+		}
+		for _, hit := range visit.Hits {
+			if hit.Name != "Signup" {
+				continue
+			}
+			if visit.Profile == nil || profiles[visit.Profile.ExternalID] {
+				t.Fatal("signup without a new profile")
+			}
+			profiles[visit.Profile.ExternalID] = true
+			signups++
+		}
+	}
+	if signups == 0 {
+		t.Fatal("no signups")
+	}
+	if model.BusyVisit(anchor, 42).VisitorKey == key(1, 1004, 42, 1, 0)&((1<<62)-1)|(1<<62) {
+		t.Fatal("busy visitor reused an old ID")
+	}
+}

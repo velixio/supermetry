@@ -87,19 +87,50 @@ describe('sites overview', () => {
     ] })
     const { loaded, unmount } = renderOverview({ query: 'docs', view: 'table' })
     await loaded()
-    expect(heartbeatDemo.mock.calls).toEqual([[8]])
+    expect(heartbeatDemo.mock.calls).toEqual([[8, 3]])
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
-    expect(heartbeatDemo.mock.calls).toEqual([[8], [8]])
+    expect(heartbeatDemo.mock.calls).toEqual([[8, 3], [8, 3]])
     visibility.mockReturnValue('hidden')
     fireEvent(document, new Event('visibilitychange'))
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     expect(heartbeatDemo).toHaveBeenCalledTimes(2)
     visibility.mockReturnValue('visible')
     fireEvent(document, new Event('visibilitychange'))
-    expect(heartbeatDemo.mock.calls).toEqual([[8], [8], [8]])
+    expect(heartbeatDemo.mock.calls).toEqual([[8, 3], [8, 3], [8, 3]])
     unmount()
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
     expect(heartbeatDemo).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([400, 401, 403, 422, 429, 503])('handles a demo heartbeat response of %i', async (status) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    heartbeatDemo.mockRejectedValueOnce({ status })
+    privateRequest.mockResolvedValue({ data: [site, {
+      ...site, id: 9, org_id: 4, organization: { id: 4, slug: 'beta', name: 'Beta' }, is_demo: true,
+    }] })
+    await renderOverview().loaded()
+    expect(heartbeatDemo).toHaveBeenCalledWith(9, 4)
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(heartbeatDemo).toHaveBeenCalledTimes(status === 429 || status === 503 ? 2 : 1)
+  })
+
+  it('shows the role for a single organization in table view', async () => {
+    privateRequest.mockResolvedValue({ data: [site] })
+    await renderOverview({ view: 'table' }).loaded()
+    expect(screen.getByRole('columnheader', { name: 'Role' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'Owner' })).toBeVisible()
+  })
+
+  it.each([20, 21])('uses all %i projects before filtering to decide whether to refresh', async (total) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const others = Array.from({ length: total - 1 }, (_, i) => ({ ...site, id: i + 10, name: 'Shop', domain: 'shop.example' }))
+    privateRequest.mockResolvedValue({ data: [site, ...others] })
+    await renderOverview({ query: 'docs' }).loaded()
+    expect(screen.getAllByTestId('site-overview-card')).toHaveLength(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_999) })
+    expect(privateRequest).toHaveBeenCalledTimes(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(privateRequest).toHaveBeenCalledTimes(total === 20 ? 2 : 1)
   })
 
   it('refreshes live counts through the same overview request only while visible', async () => {

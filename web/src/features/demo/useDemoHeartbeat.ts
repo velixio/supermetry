@@ -2,11 +2,15 @@ import { useEffect } from 'react'
 
 import { heartbeatDemo } from './api'
 
-export function isNotFound(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'status' in error && error.status === 404
+function responseStatus(error: unknown) {
+  return typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined
 }
 
-export function useDemoHeartbeat(siteId: number) {
+export function isNotFound(error: unknown): boolean {
+  return responseStatus(error) === 404
+}
+
+export function useDemoHeartbeat(siteId: number, orgId: number) {
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined
     let stopped = false
@@ -15,8 +19,9 @@ export function useDemoHeartbeat(siteId: number) {
       timer = undefined
     }
     const send = () => {
-      void heartbeatDemo(siteId).catch((error: unknown) => {
-        if (isNotFound(error)) {
+      void heartbeatDemo(siteId, orgId).catch((error: unknown) => {
+        const status = responseStatus(error)
+        if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) {
           stopped = true
           stop()
         }
@@ -35,5 +40,5 @@ export function useDemoHeartbeat(siteId: number) {
       stop()
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [siteId])
+  }, [siteId, orgId])
 }

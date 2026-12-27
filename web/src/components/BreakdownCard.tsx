@@ -139,7 +139,7 @@ export function BreakdownCard({ title, tabs, defaultTab, limit = 10, visibleMetr
           />
         ) : null}
       </header>
-      <div className="flex min-w-0 flex-1 flex-col" id={panelId} role="tabpanel">
+      <div className="flex min-w-0 flex-1 flex-col" id={panelId} role={tabs.length > 1 ? 'tabpanel' : undefined}>
       {description ? <p className="px-4 py-2 text-xs text-muted-foreground">{description}</p> : null}
       {result.isError ? (
         <ErrorState detail={result.error?.detail} error={result.error} onRetry={() => void result.refetch()} />
@@ -231,7 +231,7 @@ export function BreakdownCard({ title, tabs, defaultTab, limit = 10, visibleMetr
             const accessible = filterAccessibleLabel(activeTab.dimension, label, display, country)
             const icon = leading(activeTab.dimension, label, country)
             return (
-              <li key={`${label}:${index}`} className="grid max-h-14 min-w-0 grow grid-cols-1 items-center">
+              <li key={`${label}:${index}`} className="grid max-h-13 min-w-0 grow grid-cols-1 items-center">
                 {label === '' || !allowFilter || placeWithoutCountry ? (
                   <div className={`${topListRowClass} flex w-full min-w-0 items-center gap-1`}>
                     <div className="relative grid h-8 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 text-start text-foreground">

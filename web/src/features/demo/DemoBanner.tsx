@@ -46,7 +46,7 @@ export function DemoBanner({
   site: DemoSiteSummary
 }) {
   const t = pagesSiteSites.demo.banner
-  useDemoHeartbeat(site.id)
+  useDemoHeartbeat(site.id, org.id)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const current = useQuery({
