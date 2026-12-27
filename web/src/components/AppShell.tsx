@@ -1,3 +1,4 @@
+import { resolveSite } from '@/lib/matchSite'
 import { AuthorizationCacheBoundary, authorizationScope } from '@/lib/authorization-cache'
 import { AuthorizationProvider } from '@/lib/authorization'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -33,7 +34,7 @@ import { useTheme } from '@/lib/theme'
 import { en } from '@/messages/en'
 import { siteNeedsDetails, type Me, type Membership } from '@/lib/me'
 
-import { matchesSite, SupermetrySidebar, useCurrentRoute } from './Sidebar'
+import { SupermetrySidebar, useCurrentRoute } from './Sidebar'
 import { DemoBanner } from '@/features/demo/DemoBanner'
 import { useLiveStream } from '@/features/realtime/liveConnection'
 import { getSite } from '@/features/sites/api'
@@ -99,7 +100,7 @@ export function AppShell({
       recent: readRecentCommands(me.user.id),
     }) }
   const commands = lastCommands.current.scope === paletteScope ? lastCommands.current.list : []
-  const scopedSite = membership?.sites.find((item) => matchesSite(item, requestedSite))
+  const scopedSite = resolveSite(membership?.sites, requestedSite)
   // Page controls render in the header; a page title that only repeats the last breadcrumb leaves the page.
   const pageLabel = buildCrumbs(pathname, membership).at(-1)?.label
   const toolbarSlot = useMemo(() => ({ node: toolbarNode, pageLabel }), [toolbarNode, pageLabel])

@@ -33,6 +33,7 @@ export const en = {
     totpDescription: 'Six-digit code from your authenticator app, or one of your recovery codes.',
     genericError: 'Sign in failed. Check your details.',
     invalidCredentials: 'Email, password, or authentication code is incorrect.',
+    setupCheckFailed: 'We could not check whether setup is available.',
     invalidToken: 'This link is invalid, expired or already used. Request a new one.',
     rateLimited: 'Too many attempts. Wait a moment before trying again.',
     originMismatch: 'Open Supermetry at its configured base URL, then try again.',

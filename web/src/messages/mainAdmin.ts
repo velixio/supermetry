@@ -46,6 +46,7 @@ export const mainAdmin = {
   versionStatus: 'Version status',
   newRelease: 'A newer release is available.',
   updateCheckFailed: 'The update check could not be completed',
+  buildNotComparable: 'This build cannot be compared with the latest release.',
   updateUnknown: 'Latest release unknown.',
   currentVersion: 'Installed version',
   latestVersion: 'Latest version',

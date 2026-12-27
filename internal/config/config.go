@@ -643,6 +643,13 @@ func LoadLookup(lookup func(string) (string, bool)) (Config, error) {
 		// X-Forwarded-For is used without extra setup. Public peers are never
 		// trusted by default, so internet clients cannot spoof their address.
 		c.TrustedProxies = defaultTrustedProxies()
+	case raw == DockerGateway:
+		gateway, err := loadDockerGateway()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("SUPERMETRY_TRUSTED_PROXIES: %w", err))
+		} else {
+			c.TrustedProxies = []netip.Prefix{gateway}
+		}
 	case strings.EqualFold(raw, "none"):
 	default:
 		for _, item := range strings.Split(raw, ",") {

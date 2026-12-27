@@ -263,11 +263,17 @@ export function usePasswordLinkState(userId: number, resetId: string | undefined
   return ends && ended === ends ? 'expired' : data?.state ?? 'open'
 }
 
+const fetchUpdateStatus = () => privateRequest<AdminUpdateStatus>('GET', `${base}/update`)
+
+function uncertainUpdateResponse(error: unknown) {
+  return !(error instanceof ApiProblem) || error.status >= 500 || error.status === 408
+}
+
 export function useUpdateStatus(enabled: boolean) {
   return useQuery({
     queryKey: adminKeys.update,
     enabled,
-    queryFn: () => privateRequest<AdminUpdateStatus>('GET', `${base}/update`),
+    queryFn: fetchUpdateStatus,
     staleTime: 6 * 60 * 60 * 1000,
     retry: false,
     refetchOnWindowFocus: false,
@@ -291,6 +297,17 @@ export function useApplyUpdate(confirm: Confirm = unconfirmed) {
   return useMutation({
     mutationFn: (body: AdminApplyUpdateRequest) =>
       confirm(() => privateRequest<AdminUpdateJob>('POST', `${base}/update/apply`, { body })),
+    onError: async (error) => {
+      if (!uncertainUpdateResponse(error)) return
+      await client.cancelQueries({ queryKey: adminKeys.update, exact: true })
+      // The job may already be running. Retry only the status read through a restart.
+      void client.fetchQuery({
+        queryKey: adminKeys.update,
+        queryFn: fetchUpdateStatus,
+        staleTime: 0,
+        retry: (_, failure) => uncertainUpdateResponse(failure),
+      }).catch(() => undefined)
+    },
     onSuccess: (job) => {
       client.setQueryData<AdminUpdateStatus>(adminKeys.update, (current) => current ? { ...current, job } : current)
       void client.invalidateQueries({ queryKey: adminKeys.update, exact: true })

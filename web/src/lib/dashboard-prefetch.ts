@@ -1,3 +1,4 @@
+import { resolveSite } from '@/lib/matchSite'
 import { isAnonymousFilterAllowed, isAnonymousTracking, trackingPolicyKnown } from '@/lib/tracking-policy'
 import type { Me } from '@/lib/me'
 import { rememberedInterval, resolveInterval } from '@/lib/chart'
@@ -9,7 +10,7 @@ import { timeseriesQueryOptions, type StatsQuery } from '@/lib/stats'
 export async function prefetchDashboard(org: string, siteSlug: string, search: ReturnType<typeof dashboardSearch.parse>) {
   const me = queryClient.getQueryData<Me>(['me'])
   const membership = me?.memberships.find((item) => item.org.slug === org)
-  const site = membership?.sites.find((item) => item.slug === siteSlug || item.public_id === siteSlug || String(item.id) === siteSlug)
+  const site = resolveSite(membership?.sites, siteSlug)
   // Apps and pixels have other dashboards, which do not show this chart.
   if (!site || site.kind !== 'web' || !trackingPolicyKnown(site)) return
   // A saved dashboard has its own charts.

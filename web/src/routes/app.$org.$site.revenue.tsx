@@ -1,3 +1,4 @@
+import { resolveSite } from '@/lib/matchSite'
 import { createFileRoute, Link } from '@tanstack/react-router'
 
 import { PageContainer } from '@/components/PageContainer'
@@ -26,7 +27,7 @@ function RevenueRoute() {
   const navigate = Route.useNavigate()
   const me = useMe()
   const membership = me.data?.memberships.find((item) => item.org.slug === org)
-  const site = membership?.sites.find((item) => item.slug === siteSlug || item.public_id === siteSlug || String(item.id) === siteSlug)
+  const site = resolveSite(membership?.sites, siteSlug)
   const { filters, dropped } = parseFilters(search.f)
   const goalProblem = useGoalFilterProblem(site?.id ?? 0, site ? filters : [], 'event')
   if (!site) return null

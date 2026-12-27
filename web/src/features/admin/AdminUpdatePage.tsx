@@ -15,7 +15,7 @@ import { useMe } from '@/lib/me'
 import { useReauth } from '@/lib/useReauth'
 import { en } from '@/messages/en'
 import { mainAdmin } from '@/messages/mainAdmin'
-import { AdminPage, formatDate } from './AdminCommon'
+import { AdminPage, formatDate, versionCheckNotice } from './AdminCommon'
 import { UpdateHistory } from './UpdateHistory'
 import { UpdateProgress } from './UpdateProgress'
 import { useApplyUpdate, useCheckUpdate, useUpdateStatus, type AdminUpdateJob } from './adminApi'
@@ -223,7 +223,9 @@ export function AdminUpdatePage() {
               <CardTitle>{mainAdmin.versionStatus}</CardTitle>
               {status.data.deployment_mode ? <Badge variant="outline">{deploymentLabel(status.data.deployment_mode)}</Badge> : null}
             </div>
-            <CardDescription>{status.data.check_error ? mainAdmin.updateUnknown : status.data.update_available ? mainAdmin.newRelease : mainAdmin.upToDate}</CardDescription>
+            <CardDescription role="status" aria-label={mainAdmin.versionStatus}>
+              {versionCheckNotice(status.data) ?? (status.data.update_available ? mainAdmin.newRelease : mainAdmin.upToDate)}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
