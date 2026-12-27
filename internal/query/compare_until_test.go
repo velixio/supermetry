@@ -494,3 +494,17 @@ func TestComparisonUntilWithoutRawRows(t *testing.T) {
 		}
 	})
 }
+
+func TestComparisonUntilIgnoresWebVitalsInVisit(t *testing.T) {
+	now := time.Date(2026, 10, 7, 13, 0, 0, 0, time.UTC)
+	site := setupCutSite(t, "UTC", "2026-10-05", "2026-10-07", now)
+	if _, err := site.engine.pool.Exec(t.Context(), `
+		insert into dict(kind,id,value) values(7,2,'Web Vitals');
+		insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,path_id)
+		select site_id,retention_class,local_day,last+interval '1 minute',visitor_id,session_id,1,2,1 from sessions where local_day='2026-10-06'`); err != nil {
+		t.Fatal(err)
+	}
+	want := site.want("2026-10-06", "2026-10-06", now.AddDate(0, 0, -1), func(cutVisit) bool { return true })
+	got := site.query(t, "2026-10-07", "2026-10-07", api.PreviousPeriod).Comparison.Totals
+	checkTotals(t, got, want)
+}

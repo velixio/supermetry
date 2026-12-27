@@ -112,6 +112,14 @@ A site's script (`/js/<site>.js` by default) uses the neutral paths when loaded 
 
 Neutral paths do not help when a filter list blocks the Supermetry host itself. A first-party proxy on your own domain, or server-side events, avoids that: see [Ad blockers](ad-blockers.md).
 
+### How tracking affects reports
+
+For new visits, Web Vitals measurements do not change the visit’s event count, bounce status, engagement time or duration. They still appear in Web Vitals reports. Days already closed keep their original figures. A visit with one pageview and no custom events is a bounce even if the browser reports time on the page and scroll depth.
+
+Realtime counts each visitor once across the last 30 minutes. Its 30 bars show the current minute and the preceding 29 calendar minutes. A visitor can still count after their bar leaves the chart.
+
+Heatmaps show up to 20,000 cells with the most clicks. When quieter spots are omitted, the map says so and the total still includes their clicks.
+
 ### Visitors on the Projects page
 
 On **Projects**, each website visitor counts once per day in the project’s time zone, including today. The 7-day and 30-day totals add up the daily counts. In the 24-hour view, the chart counts a visitor in the hour of their first visit each day within the window. The preceding 24 hours are counted separately.

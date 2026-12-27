@@ -370,7 +370,7 @@ func (s *Service) enqueueLiveHit(
 			_ = linker.LinkProfile(site.ID, result.SessionID, visit.Profile.ExternalID)
 		}
 	}
-	if s.deps.Activity != nil && syntheticHit.Kind != 2 {
+	if s.deps.Activity != nil && syntheticHit.Kind != 2 && !hit.JoinOnly {
 		s.deps.Activity.RecordActivity(session.Activity{
 			SiteID: site.ID, Timestamp: timestamp, VisitorID: result.VisitorID, Kind: syntheticHit.Kind,
 			PathID: hit.PathID, NameID: hit.NameID, Country: hit.Country, CityID: hit.City,

@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "جهاز لوحي",
   "pagesReportHeatmaps.devices.desktop": "سطح المكتب",
   "pagesReportHeatmaps.totals": "{clicks} نقرة · {pageviews} مشاهدة صفحة (عيّنة)",
+  "pagesReportHeatmaps.busiestOnly": "تظهر فقط المواضع التي تلقّت أكبر عدد من النقرات. يشمل المجموع النقرات في المواضع الأقل نشاطًا أيضًا.",
   "pagesReportHeatmaps.clicksFrom": "النقرات متاحة من {date}. لا تظهر النقرات الأقدم في هذا النطاق، أما عمق التمرير فيغطي النطاق كله.",
   "pagesReportHeatmaps.emptyTitle": "لا توجد بيانات خريطة حرارية لهذا التحديد",
   "pagesReportHeatmaps.emptyDescription": "جرّب صفحة أو جهازًا أو نطاق تواريخ آخر.",

@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tablet",
   "pagesReportHeatmaps.devices.desktop": "Masaüstü",
   "pagesReportHeatmaps.totals": "{clicks} tıklama · {pageviews} sayfa görüntülemesi örneklendi",
+  "pagesReportHeatmaps.busiestOnly": "Yalnızca en çok tıklanan yerler gösterilir. Toplama daha az tıklanan yerlerdeki tıklamalar da dahildir.",
   "pagesReportHeatmaps.clicksFrom": "Tıklamalar şu tarihten itibaren mevcut: {date}. Bu aralıktaki daha eski tıklamalar gösterilmez; kaydırma derinliği tüm aralığı kapsar.",
   "pagesReportHeatmaps.emptyTitle": "Bu seçim için ısı haritası verisi yok",
   "pagesReportHeatmaps.emptyDescription": "Başka bir sayfa, cihaz veya tarih aralığı deneyin.",

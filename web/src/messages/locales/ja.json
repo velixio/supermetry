@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "タブレット",
   "pagesReportHeatmaps.devices.desktop": "デスクトップ",
   "pagesReportHeatmaps.totals": "クリック{clicks}件・ページビュー{pageviews}件をサンプリング",
+  "pagesReportHeatmaps.busiestOnly": "クリック数が多い場所のみを表示しています。合計にはクリック数が少ない場所でのクリックも含まれます。",
   "pagesReportHeatmaps.clicksFrom": "クリックは{date}から利用できます。この範囲のそれより前のクリックは表示されません。スクロール深度は範囲全体が対象です。",
   "pagesReportHeatmaps.emptyTitle": "この条件のヒートマップデータはありません",
   "pagesReportHeatmaps.emptyDescription": "別のページ、デバイス、期間をお試しください。",

@@ -9038,6 +9038,7 @@ components:
       properties:
         cells:
           type: array
+          description: Cells with the most clicks first, breaking ties by gx then gy. If their clicks sum to less than totals.clicks, quieter cells were omitted.
           maxItems: 20000
           items:
             $ref: '#/components/schemas/HeatmapCell'

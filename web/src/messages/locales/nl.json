@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tablet",
   "pagesReportHeatmaps.devices.desktop": "Desktop",
   "pagesReportHeatmaps.totals": "{clicks} klikken · {pageviews} paginaweergaven in de steekproef",
+  "pagesReportHeatmaps.busiestOnly": "Alleen de plekken met de meeste klikken worden getoond. Het totaal telt ook klikken op minder drukke plekken mee.",
   "pagesReportHeatmaps.clicksFrom": "Klikken zijn beschikbaar vanaf {date}. Eerdere klikken in deze periode worden niet getoond; de scrolldiepte omvat de hele periode.",
   "pagesReportHeatmaps.emptyTitle": "Geen heatmapgegevens voor deze selectie",
   "pagesReportHeatmaps.emptyDescription": "Probeer een andere pagina, ander apparaat of andere periode.",

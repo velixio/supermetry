@@ -23,6 +23,7 @@ import (
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/replay"
 	"supermetry/internal/scheduler"
+	"supermetry/internal/session"
 	"supermetry/internal/shownerror"
 )
 
@@ -496,6 +497,7 @@ func (w *Worker) eraseDatabaseRows(ctx context.Context, request Request) error {
 					from events e
 					where e.site_id=s.site_id and e.session_id=s.session_id
 					  and e.ts between s.start-interval '1 day' and s.last+interval '1 day'
+					  and ` + session.VisitEventSQL + `
 				) rest
 				where exists (
 					select 1 from profile_erasure_sessions k where k.request_id=$3 and k.session_id=s.session_id

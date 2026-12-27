@@ -13,6 +13,8 @@ const (
 	activityFeedLimit  = 100
 	realtimeTopLimit   = 10
 	realtimeMinutes    = 30
+	// Both partial minutes and the five minutes of clock skew allowed by intake.
+	activityMinutes = realtimeMinutes + 1 + 5
 	// recentActivityLimit is how many feed entries one snapshot returns.
 	recentActivityLimit = 50
 )
@@ -36,7 +38,7 @@ type siteActivity struct {
 	// was pruned and created again never repeats an earlier value; the low bits
 	// count the activities, which is also the position in feed.
 	seq     atomic.Uint64
-	minutes [realtimeMinutes]minuteActivity
+	minutes [activityMinutes]minuteActivity
 	feed    [activityFeedLimit]RecentActivity
 	next    int
 	length  int
@@ -117,9 +119,9 @@ func (m *Memory) RecordActivity(activity Activity) {
 		return
 	}
 	minute := activity.Timestamp.UTC().Truncate(time.Minute).Unix()
-	index := int((minute / 60) % realtimeMinutes)
+	index := int((minute / 60) % activityMinutes)
 	if index < 0 {
-		index += realtimeMinutes
+		index += activityMinutes
 	}
 	var site *siteActivity
 	for {
@@ -380,9 +382,9 @@ func (m *Memory) snapshotActivity(siteID int32, now time.Time, result *RealtimeS
 	for i := range realtimeMinutes {
 		minute := currentMinute.Add(time.Duration(i-realtimeMinutes+1) * time.Minute)
 		result.VisitorsPerMinute[i].Minute = minute
-		index := int((minute.Unix() / 60) % realtimeMinutes)
+		index := int((minute.Unix() / 60) % activityMinutes)
 		if index < 0 {
-			index += realtimeMinutes
+			index += activityMinutes
 		}
 		bucket := &site.minutes[index]
 		if bucket.minute != minute.Unix() {

@@ -77,8 +77,8 @@ WITH aggregate AS MATERIALIZED (
            count(DISTINCT visitor_id)::integer AS visitors,
            count(*) FILTER (WHERE kind = 0)::integer AS pageviews,
            count(*) FILTER (WHERE kind = 1)::integer AS events
-    FROM events
-    WHERE ts >= $1 AND ts < $2 AND kind IN (0, 1)
+    FROM events e
+    WHERE ts >= $1 AND ts < $2 AND kind IN (0, 1) AND `+session.VisitEventSQL+`
     GROUP BY site_id, date_trunc('minute', ts, 'UTC')
 ), upserted AS (
     INSERT INTO visitors_per_minute(site_id, minute, visitors, pageviews, events)

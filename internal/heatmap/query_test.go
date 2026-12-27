@@ -165,6 +165,17 @@ from generate_series(0,99) gx cross join generate_series(0,200) gy`)
 	if response.Totals.Clicks != 20_100 {
 		t.Fatalf("click total = %d, want 20100", response.Totals.Clicks)
 	}
+	if _, err := pool.Exec(t.Context(), `update heatmap_cells set clicks=500 where gx=99 and gy=200`); err != nil {
+		t.Fatal(err)
+	}
+	response, err = service.Query(t.Context(), request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Cells) != 20_000 || response.Totals.Clicks != 20_599 || response.Cells[0] != (api.HeatmapCell{Gx: 99, Gy: 200, Clicks: 500}) || response.Cells[1] != (api.HeatmapCell{Gx: 0, Gy: 0, Clicks: 1}) {
+		t.Fatalf("unexpected busiest cells or total: %d cells, %d clicks", len(response.Cells), response.Totals.Clicks)
+	}
+
 }
 
 func TestService_QueryRejectsInvalidRequests(t *testing.T) {

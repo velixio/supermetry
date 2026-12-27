@@ -11,6 +11,10 @@ import (
 // IdleTimeout is the maximum gap between hits in one session.
 const IdleTimeout = 30 * time.Minute
 
+// VisitEventSQL selects the rows of events e that affect visit totals.
+// JoinOnly is not stored. Dictionary kind 7 is the event name.
+const VisitEventSQL = "(e.kind <> 1 or e.name_id not in (select id from dict where kind=7 and value='Web Vitals'))"
+
 // Clock supplies the current time.
 type Clock interface {
 	Now() time.Time

@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tablet",
   "pagesReportHeatmaps.devices.desktop": "Komputer",
   "pagesReportHeatmaps.totals": "Kliknięcia: {clicks} · próbkowane wyświetlenia stron: {pageviews}",
+  "pagesReportHeatmaps.busiestOnly": "Widać tylko miejsca z największą liczbą kliknięć. Suma obejmuje też kliknięcia w mniej aktywnych miejscach.",
   "pagesReportHeatmaps.clicksFrom": "Kliknięcia są dostępne od {date}. Wcześniejsze kliknięcia z tego zakresu nie są pokazywane; głębokość przewijania obejmuje cały zakres.",
   "pagesReportHeatmaps.emptyTitle": "Brak danych mapy cieplnej dla tego wyboru",
   "pagesReportHeatmaps.emptyDescription": "Spróbuj innej strony, urządzenia lub zakresu dat.",

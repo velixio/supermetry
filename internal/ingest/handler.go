@@ -426,7 +426,7 @@ func (h *Handler) acceptHeatmap(w http.ResponseWriter, ctx context.Context, payl
 }
 
 func recordAcceptedActivity(store session.Store, hit session.Hit, visitorID int64, receivedAt time.Time) {
-	if hit.Kind == 2 {
+	if hit.JoinOnly {
 		return
 	}
 	if recorder, ok := store.(session.ActivityRecorder); ok {

@@ -5921,6 +5921,7 @@ type HeatmapRequest struct {
 
 // HeatmapResponse defines model for HeatmapResponse.
 type HeatmapResponse struct {
+	// Cells Cells with the most clicks first, breaking ties by gx then gy. If their clicks sum to less than totals.clicks, quieter cells were omitted.
 	Cells []HeatmapCell `json:"cells"`
 
 	// ClicksAvailableFrom Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.

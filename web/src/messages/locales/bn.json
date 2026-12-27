@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "ট্যাবলেট",
   "pagesReportHeatmaps.devices.desktop": "ডেস্কটপ",
   "pagesReportHeatmaps.totals": "{clicks}টি ক্লিক · নমুনায় {pageviews}টি পেজভিউ",
+  "pagesReportHeatmaps.busiestOnly": "শুধু সবচেয়ে বেশি ক্লিক হওয়া জায়গাগুলি দেখানো হয়েছে। মোট সংখ্যায় কম ক্লিক হওয়া জায়গাগুলির ক্লিকও ধরা হয়েছে।",
   "pagesReportHeatmaps.clicksFrom": "ক্লিক {date} থেকে পাওয়া যায়। এই সীমার আগের ক্লিকগুলো দেখানো হয় না; স্ক্রল গভীরতা পুরো সীমা জুড়ে।",
   "pagesReportHeatmaps.emptyTitle": "এই নির্বাচনের জন্য কোনো হিটম্যাপ ডেটা নেই",
   "pagesReportHeatmaps.emptyDescription": "অন্য পেজ, ডিভাইস বা তারিখসীমা দিয়ে চেষ্টা করুন।",

@@ -949,3 +949,44 @@ func testCloseDayWithSplitVisit(t *testing.T, second string) {
 		t.Errorf("log %q does not name the site and the day", line)
 	}
 }
+
+func TestWebVitalsLeaveVisitUnchangedOnBothClosePaths(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := t.Context()
+	day := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		insert into dict(kind,id,value) values(7,45,'Web Vitals');
+		insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id,name_id,engagement_ms)
+		values (1,90,'2026-09-30','2026-09-30 12:00Z',1,1,0,1,0,0),
+		       (1,30,'2026-09-30','2026-09-30 12:01Z',1,1,2,1,0,5000),
+		       (1,30,'2026-09-30','2026-09-30 12:03Z',1,1,1,1,45,7000);
+		insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,entry_path,exit_path,pageviews,events,engagement_ms,bounce)
+		values (1,90,1,1,'2026-09-30 12:00Z','2026-09-30 12:01Z','2026-09-30',1,1,1,0,5000,true)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, split := range []bool{false, true} {
+		if split {
+			if _, err := pool.Exec(ctx, `insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,entry_path,exit_path,pageviews)
+				values (1,30,1,1,'2026-09-30 12:01Z','2026-09-30 12:01Z','2026-09-30',1,1,0)`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+			t.Fatal(err)
+		}
+		var events, duration, engagement, bounces, raw int
+		if err := pool.QueryRow(ctx, `select custom,duration_ms,engagement_ms,(select bounces from rollup_day),
+			(select count(*) from events where kind=1 and name_id=45) from sessions_closed`).Scan(&events, &duration, &engagement, &bounces, &raw); err != nil {
+			t.Fatal(err)
+		}
+		if events != 0 || duration != 60000 || engagement != 5000 || bounces != 1 || raw != 1 {
+			t.Fatalf("split=%v: events=%d duration=%d engagement=%d bounces=%d raw=%d", split, events, duration, engagement, bounces, raw)
+		}
+	}
+}

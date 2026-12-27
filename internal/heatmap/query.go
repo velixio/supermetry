@@ -139,19 +139,14 @@ func queryCells(ctx context.Context, tx pgx.Tx, req normalizedRequest, start tim
 	if from.Before(start) {
 		from = start
 	}
-	if err := tx.QueryRow(ctx, `
-select coalesce(sum(clicks),0)::bigint
-from heatmap_cells
-where site_id=$1 and day between $2 and $3 and path_id=$4 and device=$5`,
-		req.siteID, from, req.to, pathID, req.device).Scan(&response.Totals.Clicks); err != nil {
-		return fmt.Errorf("query heatmap click total: %w", err)
-	}
+	// The dashboard detects omissions from the total, so read it in the
+	// same snapshot as the cells, before the limit.
 	rows, err := tx.Query(ctx, `
-select gx,gy,sum(clicks)::bigint
+select gx,gy,sum(clicks)::bigint,sum(sum(clicks)) over ()::bigint
 from heatmap_cells
 where site_id=$1 and day between $2 and $3 and path_id=$4 and device=$5
 group by gx,gy
-order by gx,gy
+order by sum(clicks) desc,gx,gy
 limit $6`, req.siteID, from, req.to, pathID, req.device, maxCells)
 	if err != nil {
 		return fmt.Errorf("query heatmap cells: %w", err)
@@ -159,7 +154,7 @@ limit $6`, req.siteID, from, req.to, pathID, req.device, maxCells)
 	defer rows.Close()
 	for rows.Next() {
 		var cell api.HeatmapCell
-		if err := rows.Scan(&cell.Gx, &cell.Gy, &cell.Clicks); err != nil {
+		if err := rows.Scan(&cell.Gx, &cell.Gy, &cell.Clicks, &response.Totals.Clicks); err != nil {
 			return fmt.Errorf("scan heatmap cell: %w", err)
 		}
 		response.Cells = append(response.Cells, cell)

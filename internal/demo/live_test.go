@@ -538,3 +538,20 @@ func generatedHitCount(service *Service, siteID int32, from, to time.Time) int {
 	}
 	return count
 }
+
+func TestLiveWebVitalsDoNotCountAsActivity(t *testing.T) {
+	start := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
+	f := newLiveFixture(t, start)
+	site := f.create("UTC")
+	visits := []synth.DemoVisit{{Start: start, VisitorKey: 77, Host: "www.demo.example", Hits: []synth.DemoHit{
+		{Kind: 0, Path: "/", Offset: time.Second},
+		{Kind: 1, Path: "/", Name: "Web Vitals", Offset: time.Minute},
+	}}}
+	if err := f.service.writeLive(t.Context(), mustDemoSite(t, f, site.ID), visits, start.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got := f.sessions.RealtimeSnapshot(site.ID, start.Add(2*time.Minute))
+	if got.Pageviews != 1 || len(got.Events) != 0 {
+		t.Fatalf("live demo activity: %+v", got)
+	}
+}

@@ -207,3 +207,30 @@ func TestRichSnapshotWithMinutesNilSourceIsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+func TestRollingVisitorsSurviveMinuteCollision(t *testing.T) {
+	now := time.Date(2026, 10, 7, 12, 30, 10, 0, time.UTC)
+	for _, reverse := range []bool{false, true} {
+		store := session.NewMemory(2, nil)
+		a := session.Activity{SiteID: 1, VisitorID: 1, Timestamp: now.Add(-29*time.Minute - 20*time.Second)}
+		b := session.Activity{SiteID: 1, VisitorID: 2, Timestamp: now.Add(-5 * time.Second)}
+		expires := a.Timestamp.Add(session.IdleTimeout)
+		if reverse {
+			a, b = b, a
+		}
+		store.RecordActivity(a)
+		store.RecordActivity(b)
+		store.RecordActivity(session.Activity{SiteID: 1, VisitorID: 3, Timestamp: now.Add(5 * time.Minute)})
+		store.RecordActivity(session.Activity{SiteID: 1, VisitorID: 2, Timestamp: now.Add(-25 * time.Minute)})
+		for at, want := range map[time.Time]int{now: 2, expires: 2, expires.Add(time.Nanosecond): 1} {
+			poll := realtime.RichSnapshot(store, 1, at)
+			stream := store.LiveSnapshots([]session.LiveQuery{{SiteID: 1}}, realtime.LiveWindow, at)[0]
+			if poll.VisitorsLast30m != want || stream.VisitorsLast30m != want || len(poll.VisitorsPerMinute) != 30 || len(stream.VisitorsPerMinute) != 30 || poll.VisitorsPerMinute[29].Visitors != 1 || stream.VisitorsPerMinute[29].Visitors != 1 {
+				t.Fatalf("at %s want %d visitors and 30 bars, poll=%+v stream=%+v", at, want, poll, stream)
+			}
+			if at.Equal(now) && !stream.DueAt.Equal(expires.Add(time.Nanosecond)) {
+				t.Errorf("stream refresh at %s, want just after %s", stream.DueAt, expires)
+			}
+		}
+	}
+}

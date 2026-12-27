@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tablet",
   "pagesReportHeatmaps.devices.desktop": "Desktop",
   "pagesReportHeatmaps.totals": "{clicks} clic · {pageviews} visualizzazioni di pagina campionate",
+  "pagesReportHeatmaps.busiestOnly": "Sono mostrate solo le zone con più clic. Il totale include anche i clic nelle zone meno attive.",
   "pagesReportHeatmaps.clicksFrom": "I clic sono disponibili dal {date}. I clic precedenti di questo intervallo non sono mostrati; la profondità di scorrimento copre l'intero intervallo.",
   "pagesReportHeatmaps.emptyTitle": "Nessun dato heatmap per questa selezione",
   "pagesReportHeatmaps.emptyDescription": "Prova un’altra pagina, un altro dispositivo o un altro intervallo di date.",
