@@ -16,13 +16,11 @@ import { needsSetupHelp } from './setupStatus'
 // one that still works. Linux Compose needs sudo because the installer's .env is readable by root only.
 export function setupLinkCommands() {
   const t = routePagesAuth.setupHelp
-  const compose = 'docker compose logs --no-log-prefix supermetry'
-  const unix = "grep 'setup?token=' | tail -n 1"
   return [
-    { name: 'systemd', command: `sudo journalctl -u supermetry -o cat | ${unix}` },
-    { name: t.composeOn('Linux'), command: `sudo ${compose} | ${unix}`, compose: true },
-    { name: t.composeOn('macOS'), command: `${compose} | ${unix}`, compose: true },
-    { name: t.composeOn('Windows (PowerShell)'), command: `${compose} | Select-String -SimpleMatch 'setup?token=' | Select-Object -Last 1`, compose: true },
+    { name: 'systemd', command: "sudo journalctl -u supermetry -o cat | grep 'setup?token=' | tail -n 1" },
+    { name: t.composeOn('Linux'), command: "sudo docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1", compose: true },
+    { name: t.composeOn('macOS'), command: "docker compose logs --no-log-prefix supermetry | grep 'setup?token=' | tail -n 1", compose: true },
+    { name: t.composeOn('Windows (PowerShell)'), command: "docker compose logs --no-log-prefix supermetry | Select-String -SimpleMatch 'setup?token=' | Select-Object -Last 1", compose: true },
   ]
 }
 
