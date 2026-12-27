@@ -2166,6 +2166,9 @@ paths:
         notifications and response-only messages are acknowledged with 202.
         get_timeseries requests up to 366 daily rows. If a query has more
         rows, an additional text item flags the omission.
+        get_event_breakdown and get_product_overview set names_grouped to true
+        at the top level of the tool output when rare names are counted under
+        "Other" on days whose details were removed.
       parameters:
         - name: MCP-Protocol-Version
           in: header

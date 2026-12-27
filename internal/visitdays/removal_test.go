@@ -63,6 +63,7 @@ func TestReportsWhileVisitsAreRemoved(t *testing.T) {
 	exec(`update instance_settings set settings=jsonb_set(settings,'{replay_storage_owner,since}','"2020-01-01T00:00:00Z"')`)
 	exec(`update detail_removal_state set last_run_at=clock_timestamp()-interval '1 hour'`)
 
+	s.expectGrouping(t, 7)
 	tracer := &stopAt{}
 	config := s.env.Pool.Config()
 	config.ConnConfig.Tracer = tracer

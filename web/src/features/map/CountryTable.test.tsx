@@ -24,6 +24,20 @@ describe('CountryTable', () => {
     expect(screen.getByRole('button', { name: 'Show fewer countries' })).toBeVisible()
   })
 
+  it('scales bars to the metric leader while announcing shares of the total', () => {
+    const countries = [
+      { country: 'US', visitors: 100, pageviews: 120 },
+      { country: 'IN', visitors: 50, pageviews: 240 },
+    ]
+    render(<CountryTable rows={countries} metric="pageviews" onActiveChange={vi.fn()} onSelect={vi.fn()} />)
+
+    const leader = screen.getByRole('button', { name: 'India, rank 1, 240 pageviews, 66.7%' })
+    const second = screen.getByRole('button', { name: 'United States, rank 2, 120 pageviews, 33.3%' })
+    expect(leader.querySelector('.bg-chart-1')).toHaveStyle({ width: '100%' })
+    expect(second.querySelector('.bg-chart-1')).toHaveStyle({ width: '50%' })
+    expect(screen.getByLabelText('United States share')).toHaveAttribute('data-share', '33.3')
+  })
+
   it('links row hover and focus and marks selected and externally active rows', () => {
     const onActiveChange = vi.fn()
     const onSelect = vi.fn()

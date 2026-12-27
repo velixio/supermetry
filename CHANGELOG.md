@@ -4,6 +4,23 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Changed
+
+- The cards of the overview have clear edges and line up without holes, and phones show less empty space. Tabs wrap onto more lines when space is tight. The card **Location** opens on the cities where they are available, because the map shows the countries.
+- Well-known sources such as Google, Reddit and GitHub have their own icon.
+- The projects page uses the width of the window and shows the change next to the visitor count. It refreshes every minute while visible if you have access to 20 projects or fewer. The table shows your role even if you belong to one organization.
+- The sign-in page says what Supermetry is.
+- Demo traffic follows a weekly rhythm, has launches that fade over some days, and includes longer visits.
+
+### Fixed
+
+- The MCP tools `get_event_breakdown` and `get_product_overview` now return `names_grouped: true` when rare names are counted under **Other** on days whose details were removed.
+- The world map shows in clear colours where visitors come from. Before, it was almost grey.
+- The projects page wakes the demo project, so that it has live visitors there too. With more than 20 projects, reload the page to see the number.
+- Selected tabs have a clearer edge in both themes. The left and right arrow keys follow the layout in right-to-left languages.
+
 ## v0.3.0 (2026-12-27)
 
 ### Added

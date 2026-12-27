@@ -5,8 +5,8 @@ import { PoweredBySupermetry } from '@/components/PoweredBySupermetry'
 import { SupportLink } from '@/components/SupportLink'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 
-export function AuthScreen({ title, description, children, keepPlace = false }: {
-  title: string; description: string; children: ReactNode
+export function AuthScreen({ title, description, tagline, children, keepPlace = false }: {
+  title: string; description?: string; tagline?: string; children: ReactNode
   /** The page grows only downwards from where it first appears, although it is centered. */
   keepPlace?: boolean
 }) {
@@ -34,12 +34,15 @@ export function AuthScreen({ title, description, children, keepPlace = false }: 
   }, [keepPlace])
   return (
     <main className="dark relative isolate grid min-h-dvh place-items-center overflow-hidden bg-background px-5 py-12 text-foreground">
-      <section ref={section} className="flex w-full max-w-sm flex-col items-center gap-6">
-        <BrandLogo className="h-8 w-auto" />
-        <Card className="w-full">
+      <section ref={section} className="flex w-full min-w-0 max-w-sm flex-col items-center gap-6">
+        {tagline ? <header className="flex flex-col items-center gap-2 text-center">
+          <BrandLogo className="h-10 w-auto" />
+          <p className="text-sm text-balance text-muted-foreground">{tagline}</p>
+        </header> : <BrandLogo className="h-8 w-auto" />}
+        <Card className={tagline ? 'w-full gap-6 py-6 sm:py-8' : 'w-full'}>
           <CardHeader className="px-6">
             <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-            <CardDescription>{description}</CardDescription>
+            {description ? <CardDescription>{description}</CardDescription> : null}
           </CardHeader>
           <CardContent className="flex flex-col gap-4 px-6">{children}</CardContent>
         </Card>

@@ -34,6 +34,7 @@ export type BreakdownTab = {
 type BreakdownCardProps = {
   title: string
   tabs: BreakdownTab[]
+  defaultTab?: string
   limit?: number
   revenueCurrency?: string
   visibleMetrics?: StatsQuery['metrics']
@@ -54,14 +55,14 @@ function filterAccessibleLabel(dimension: string, label: string, display: string
   return label
 }
 
-export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, revenueCurrency, query, onFilter, allowSearch = true, allowFilter = true, verifiedPaths = false, description, inspect, allowedHosts }: BreakdownCardProps) {
+export function BreakdownCard({ title, tabs, defaultTab, limit = 10, visibleMetrics, revenueCurrency, query, onFilter, allowSearch = true, allowFilter = true, verifiedPaths = false, description, inspect, allowedHosts }: BreakdownCardProps) {
   const filterDescriptionId = useId()
   const sourcesAreKept = useSourcesKept()
   const panelId = useId()
   const siteHost = primaryHost(allowedHosts)
   const fullReportRef = useRef<HTMLButtonElement>(null)
   const [fullReportOpen, setFullReportOpen] = useState(false)
-  const [activeKey, setActiveKey] = useState(tabs[0]?.key ?? '')
+  const [activeKey, setActiveKey] = useState(defaultTab ?? tabs[0]?.key ?? '')
   const activeTab = tabs.find((tab) => tab.key === activeKey) ?? tabs[0]
   const metrics = activeTab ? (activeTab.metrics ?? [activeTab.metric]) : query.metrics
   const cardQuery: StatsQuery = {
@@ -115,30 +116,30 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, revenue
   }
 
   return (
-    <section aria-label={title} className="min-w-0 rounded-lg bg-card text-card-foreground" role="region">
-      <header className="flex min-h-12 items-center justify-between gap-3 px-4 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <h2 className="shrink-0 truncate text-sm font-medium">{title}</h2>
-          {tabs.length > 1 ? (
-            <div className="min-w-0 overflow-x-auto">
-              <SegmentedControl
-                aria-label={ui.breakdown.breakdownOf(title)}
-                options={tabs.map((tab) => ({ value: tab.key, label: tab.label ?? tab.key }))}
-                panelId={panelId}
-                size="sm"
-                value={activeTab?.key ?? ''}
-                onValueChange={setActiveKey}
-              />
-            </div>
+    <section aria-label={title} className="flex min-w-0 flex-col rounded-lg bg-card text-card-foreground" role="region">
+      <header className="flex flex-col gap-1 px-4 py-2">
+        <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-2">
+          <h2 className="text-sm font-medium wrap-anywhere">{title}</h2>
+          {activeTab && !verifiedPaths ? (
+            <Button ref={fullReportRef} aria-haspopup="dialog" aria-label={dashboardView.viewAllLabel(title)} className="shrink-0" size="sm" type="button" variant="ghost" onClick={() => setFullReportOpen(true)}>
+              {dashboardView.viewAll}
+            </Button>
           ) : null}
         </div>
-        {activeTab && !verifiedPaths ? (
-          <Button ref={fullReportRef} aria-haspopup="dialog" aria-label={dashboardView.viewAllLabel(title)} className="shrink-0" size="sm" type="button" variant="ghost" onClick={() => setFullReportOpen(true)}>
-            {dashboardView.viewAll}
-          </Button>
+        {tabs.length > 1 ? (
+          <SegmentedControl
+            aria-label={ui.breakdown.breakdownOf(title)}
+            className="self-start"
+            wrap
+            options={tabs.map((tab) => ({ value: tab.key, label: tab.label ?? tab.key }))}
+            panelId={panelId}
+            size="sm"
+            value={activeTab?.key ?? ''}
+            onValueChange={setActiveKey}
+          />
         ) : null}
       </header>
-      <div id={panelId} role="tabpanel">
+      <div className="flex min-w-0 flex-1 flex-col" id={panelId} role={tabs.length > 1 ? 'tabpanel' : undefined}>
       {description ? <p className="px-4 py-2 text-xs text-muted-foreground">{description}</p> : null}
       {result.isError ? (
         <ErrorState detail={result.error?.detail} error={result.error} onRetry={() => void result.refetch()} />
@@ -217,7 +218,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, revenue
           </table>
         </div>
       ) : (
-        <ol className="flex min-w-0 flex-col p-2">
+        <ol className="flex min-w-0 flex-1 flex-col p-2">
           {rows.map((row, index) => {
             const label = String(row[activeTab.dimension] ?? '')
             const display = displayed(activeTab.dimension, label)
@@ -230,7 +231,7 @@ export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, revenue
             const accessible = filterAccessibleLabel(activeTab.dimension, label, display, country)
             const icon = leading(activeTab.dimension, label, country)
             return (
-              <li key={`${label}:${index}`} className="min-w-0">
+              <li key={`${label}:${index}`} className="grid max-h-13 min-w-0 grow grid-cols-1 items-center">
                 {label === '' || !allowFilter || placeWithoutCountry ? (
                   <div className={`${topListRowClass} flex w-full min-w-0 items-center gap-1`}>
                     <div className="relative grid h-8 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 text-start text-foreground">

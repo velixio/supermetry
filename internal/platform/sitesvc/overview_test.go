@@ -2,6 +2,8 @@ package sitesvc
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 
 	"supermetry/internal/db"
 	"supermetry/internal/platform/store"
+	"supermetry/internal/realtime"
 	"supermetry/internal/session"
 	"supermetry/internal/testpg"
 )
@@ -292,5 +295,41 @@ func TestOverviewHighlightsFromRollupsAndAppTables(t *testing.T) {
 	on := []time.Time{now.AddDate(0, 0, -1)}
 	if err := pool.QueryRow(ctx, topSourceSQL, []int32{webID}, on, on).Scan(&id, &name, &visitors, &total); err != nil || id != webID || name != "google.com" || visitors != 15 || total != 40 {
 		t.Errorf("top source when Other is first: %d %s %d of %d, %v", id, name, visitors, total, err)
+	}
+}
+
+type overviewLiveStore struct {
+	*session.Memory
+	batches int
+}
+
+func (s *overviewLiveStore) LiveSnapshots(queries []session.LiveQuery, window time.Duration, now time.Time) []session.LiveSnapshot {
+	s.batches++
+	snapshots := s.Memory.LiveSnapshots(queries, window, now)
+	slices.Reverse(snapshots)
+	return snapshots
+}
+
+func TestOverviewBatchesLiveVisitors(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	sessions := &overviewLiveStore{Memory: session.NewMemory(4, overviewClock{now})}
+	for _, activity := range []session.Activity{
+		{SiteID: 2, VisitorID: 1, Timestamp: now},
+		{SiteID: 2, VisitorID: 1, Timestamp: now.Add(-time.Minute)},
+		{SiteID: 2, VisitorID: 2, Timestamp: now.Add(-realtime.LiveWindow)},
+		{SiteID: 1, VisitorID: 1, Timestamp: now},
+		{SiteID: 1, VisitorID: 3, Timestamp: now.Add(-6 * time.Minute)},
+		{SiteID: 3, VisitorID: 4, Timestamp: now.Add(time.Minute)},
+	} {
+		sessions.RecordActivity(activity)
+	}
+	items := []OverviewSite{{ID: 2, Name: "Docs", Visitors: 5}, {ID: 3, Role: "owner"}, {ID: 1, Domain: "shop.example"}, {ID: 2, Role: "viewer"}}
+	want := append([]OverviewSite(nil), items...)
+	for i := range want {
+		want[i].LiveVisitors = realtime.RichSnapshot(sessions, want[i].ID, now).ActiveVisitors
+	}
+	NewOverview(nil, sessions).setLiveVisitors(items, now)
+	if sessions.batches != 1 || !reflect.DeepEqual(items, want) {
+		t.Fatalf("got %d batches and %+v, want one batch and %+v", sessions.batches, items, want)
 	}
 }

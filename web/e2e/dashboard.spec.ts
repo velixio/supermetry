@@ -1,11 +1,39 @@
 import { readFileSync } from 'node:fs'
 
-import type { Request } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 
 import { expect, fmtCompact, test } from './fixtures'
 import { setTheme } from './theme'
 
 const range = { from: '2026-09-28', to: '2026-09-30' }
+
+async function expectTabsToFit(page: Page, names = ['Sources', 'Environment']) {
+  for (const name of names) {
+    const list = page.getByRole('region', { name, exact: true }).getByRole('tablist')
+    await expect(list).toBeVisible()
+    await expect(list.getByRole('tab')).not.toHaveCount(0)
+    expect(await list.evaluate((element) => {
+      const card = element.closest('section')!.getBoundingClientRect()
+      return Array.from(element.querySelectorAll('[role="tab"]')).every((tab) => {
+        const box = tab.getBoundingClientRect()
+        return box.width >= 24 && box.height >= 24 && box.left >= card.left && box.right <= card.right
+          && tab.scrollWidth <= tab.clientWidth && tab.scrollHeight <= tab.clientHeight
+      })
+    })).toBe(true)
+  }
+}
+
+for (const [locale, names] of Object.entries({ de: ['Quellen', 'Umgebung'], ar: ['المصادر', 'البيئة'] })) {
+  test(`dashboard tabs fit on desktop and phone (${locale})`, async ({ page, owner }) => {
+    await page.addInitScript((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}?period=custom&from=${range.from}&to=${range.to}`)
+    await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr')
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expectTabsToFit(page, names)
+    }
+  })
+}
 
 test('dashboard numbers equal the API and click-to-filter refetches every card', async ({
   page,
@@ -49,6 +77,7 @@ test('dashboard numbers equal the API and click-to-filter refetches every card',
     fmtCompact(api.totals.pageviews),
   )
 
+  await page.getByRole('region', { name: 'Location' }).getByRole('tab', { name: 'Countries' }).click()
   const indiaFilter = page.getByRole('region', { name: 'Location' }).getByRole('button', { name: /^India/ })
   await expect(indiaFilter).toHaveAttribute('aria-describedby')
   await indiaFilter.click()
@@ -80,9 +109,21 @@ test('dashboard numbers equal the API and click-to-filter refetches every card',
 
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.evaluate(() => window.scrollTo(0, 0))
+  await expectTabsToFit(page)
+  const band = page.getByTestId('where-when-band')
+  const where = await band.locator('[data-dashboard-band-item="where"]').boundingBox()
+  const goals = await band.locator('[data-dashboard-band-item="goals-events"]').boundingBox()
+  const gap = await band.evaluate((element) => parseFloat(getComputedStyle(element).rowGap))
+  expect(goals!.y - where!.y - where!.height).toBeCloseTo(gap, 0)
   await page.screenshot({ path: 'e2e/screenshots/dashboard-light-1440.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => window.scrollTo(0, 0))
+  await expectTabsToFit(page)
+  const plot = page.getByTestId('kpi-chart').locator('[role="img"][aria-describedby]')
+  await expect(plot).toBeVisible()
+  const plotBox = await plot.boundingBox()
+  const controlsBox = await page.getByTestId('chart-controls').boundingBox()
+  expect(controlsBox!.y).toBeGreaterThanOrEqual(plotBox!.y + plotBox!.height)
   await page.screenshot({ path: 'e2e/screenshots/dashboard-light-390.png', fullPage: true })
 })
 
@@ -106,6 +147,7 @@ test('compare, CSV, theme persistence, and the M shortcut work', async ({ page, 
   await expect(page.locator('[data-trend="good"], [data-trend="bad"]').first()).toBeVisible()
 
   const countries = page.getByRole('region', { name: 'Location' })
+  await countries.getByRole('tab', { name: 'Countries' }).click()
   await countries.getByRole('button', { name: 'View all Location' }).click()
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download CSV' }).click()

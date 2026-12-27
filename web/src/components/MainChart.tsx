@@ -369,9 +369,9 @@ export function MainChart({
       aria-label={label}
       data-interval={resolvedInterval}
       data-last-bucket={lastBucket}
-      className={embedded ? 'group/chart p-4 text-card-foreground' : 'rounded-lg bg-card p-4 text-card-foreground'}
+      className={embedded ? 'group/chart @container/chart flex flex-wrap items-center justify-between gap-2 p-4 text-card-foreground' : 'rounded-lg bg-card p-4 text-card-foreground'}
     >
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <div className={embedded ? 'contents' : 'mb-2 flex flex-wrap items-center justify-between gap-2'}>
         <ul aria-label={shellDashboard.chart.notes} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <li className="font-medium text-foreground">{dashboardView.kpi.labels[chartMetric] ?? metricLabel(chartMetric)}</li>
           {trackingStarted ? (
@@ -392,7 +392,7 @@ export function MainChart({
         </ul>
         <div
           className={embedded
-            ? 'flex flex-wrap items-center justify-end gap-2 transition-opacity duration-150 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 group-hover/chart:opacity-100 group-focus-within/chart:opacity-100 has-[[data-state=open]]:opacity-100 data-[pinned=true]:opacity-100'
+            ? 'flex flex-wrap items-center justify-end gap-2 @max-2xl/chart:order-last @max-2xl/chart:justify-start transition-opacity duration-150 motion-reduce:transition-none @2xl/chart:[@media(hover:hover)]:opacity-0 group-hover/chart:opacity-100 group-focus-within/chart:opacity-100 has-[[data-state=open]]:opacity-100 data-[pinned=true]:opacity-100'
             : 'flex flex-wrap items-center justify-end gap-2'}
           data-pinned={embedded ? controlsPinned : undefined}
           data-testid="chart-controls"

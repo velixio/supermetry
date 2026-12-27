@@ -69,6 +69,10 @@ describe.each(Object.entries(themes))('%s theme contrast', (_name, vars) => {
     const rgba = parseOklch(raw)
     return backdrop ? over(rgba, backdrop) : rgba
   }
+  it('keeps the selected edge close to 3:1', () => {
+    const track = resolve('muted')
+    expect(contrastRatio(resolve('selected-edge', track), track)).toBeLessThan(3.2)
+  })
   it.each(pairs)('$fg on $bg is at least $min:1', ({ fg, bg, min }) => {
     const back = resolve(bg)
     const ratio = contrastRatio(resolve(fg, back), back)

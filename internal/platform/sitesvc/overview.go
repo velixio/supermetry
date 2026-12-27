@@ -163,6 +163,7 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 	if err != nil {
 		return nil, "", err
 	}
+	s.setLiveVisitors(items, now)
 	for index := range items {
 		figure := figures[items[index].ID]
 		items[index].Visitors = figure.visitors
@@ -172,7 +173,6 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 			change := (float64(figure.visitors-figure.previous) / float64(figure.previous)) * 100
 			items[index].ChangePercent = &change
 		}
-		items[index].LiveVisitors = realtime.RichSnapshot(s.sessions, items[index].ID, now).ActiveVisitors
 		items[index].InstallStatus = coresites.InstallStatusAt(items[index].LastEventAt, now)
 		items[index].Highlights = buildHighlights(highlightInput{
 			Kind: items[index].Kind, Now: now, LastEventAt: items[index].LastEventAt,
@@ -182,6 +182,27 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 		})
 	}
 	return items, next, nil
+}
+
+func (s *Overview) setLiveVisitors(items []OverviewSite, now time.Time) {
+	source, ok := s.sessions.(session.LiveSource)
+	if !ok {
+		for i := range items {
+			items[i].LiveVisitors = realtime.RichSnapshot(s.sessions, items[i].ID, now).ActiveVisitors
+		}
+		return
+	}
+	queries := make([]session.LiveQuery, len(items))
+	for i := range items {
+		queries[i].SiteID = items[i].ID
+	}
+	live := make(map[int32]int, len(items))
+	for _, snapshot := range source.LiveSnapshots(queries, realtime.LiveWindow, now) {
+		live[snapshot.SiteID] = snapshot.ActiveVisitors
+	}
+	for i := range items {
+		items[i].LiveVisitors = live[items[i].ID]
+	}
 }
 
 func (s *Overview) readableSites(ctx context.Context, userID int64, after overviewCursor, hasAfter bool, limit int) ([]OverviewSite, error) {

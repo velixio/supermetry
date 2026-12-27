@@ -39,6 +39,13 @@ function renderWithRouter(children: ReactNode) {
 }
 
 describe('login form', () => {
+  it('introduces the product by the logo', async () => {
+    renderWithRouter(<LoginForm login={vi.fn()} next="/" onSuccess={vi.fn()} />)
+    const logo = await screen.findByRole('img', { name: 'Supermetry' })
+    expect(logo.nextElementSibling).toHaveTextContent('Analytics for your websites and apps.')
+    expect(screen.getByRole('main')).toHaveClass('dark')
+  })
+
   it('uses the dashboard instead of an unavailable organization after sign in', async () => {
     let signedIn = false
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
