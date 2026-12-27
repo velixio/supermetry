@@ -36,7 +36,7 @@ pageviews as (
          0::integer as engagement_ms, 0::smallint as scroll_pct
   from events e
   join candidate_sessions s using (site_id, session_id)
-  where e.ts >= $2 and e.ts < $3 and e.kind = 1
+  where e.ts >= $2 and e.ts < $3 and e.kind = 1 and ` + session.VisitEventSQL + `
 ), sequence as (
   select * from page_sequence
   union all
@@ -151,7 +151,7 @@ const sessionSourcesSQL = sessionSequencesSQL + `, first_attribution as (
   where e.ts >= $2 and e.ts < $3 and e.profile_id is not null
   order by e.site_id, e.session_id, e.ts
 ), stored_sessions as (
-  -- Only sessions with a pageview or custom event are stored. The visitor
+  -- Only sessions with a pageview or counted custom event are stored. The visitor
   -- columns below have to ignore the others, or a visitor whose first session
   -- of the day is dropped would be missing from the day's totals.`
 

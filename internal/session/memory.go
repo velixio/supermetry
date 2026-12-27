@@ -364,28 +364,33 @@ func rankActiveValues(counts map[int32]int) []ActiveValue {
 	return ranked
 }
 
-// Restore installs the newest snapshot for each visitor. Only visits with
-// a recovered entry need another write.
+// Restore keeps the newest visit active and queues all recovered changes.
 func (m *Memory) Restore(snapshots []Snapshot) {
 	for _, snapshot := range snapshots {
 		index := m.shardIndex(snapshot.VisitorID)
 		sh := &m.shards[index]
 		key := sessionKey{siteID: snapshot.SiteID, visitorID: snapshot.VisitorID}
 		sh.mu.Lock()
-		if current := sh.sessions[key]; current != nil && current.lastNS >= snapshot.Last.UnixNano() {
-			sh.mu.Unlock()
-			continue
-		} else if current != nil {
-			m.deactivate(sh, key, current)
-		}
+		current := sh.sessions[key]
 		s := restoredSession(snapshot)
-		sh.sessions[key] = s
+		if current != nil && current.lastNS >= s.lastNS {
+			if !snapshot.NeedsFlush || current.sessionID == s.sessionID {
+				sh.mu.Unlock()
+				continue
+			}
+			s.status &^= statusActive
+		} else {
+			if current != nil {
+				m.deactivate(sh, key, current)
+			}
+			sh.sessions[key] = s
+		}
 		m.setUTMSource(sh, s, snapshot.UTMSource)
 		m.setUTMMedium(sh, s, snapshot.UTMMedium)
 		m.setUTMContent(sh, s, snapshot.UTMContent)
 		m.setUTMTerm(sh, s, snapshot.UTMTerm)
 		m.setCounts(sh, s, snapshot.Pageviews, snapshot.Events)
-		if snapshot.FlushEntry {
+		if snapshot.NeedsFlush {
 			m.markDirty(sh, s)
 		}
 		sh.mu.Unlock()
