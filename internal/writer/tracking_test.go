@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"supermetry/internal/db"
 	"supermetry/internal/privacy"
@@ -154,4 +158,60 @@ func TestBufferedDowngradePersistsNoIdentity(t *testing.T) {
 	if dimensions != 0 {
 		t.Fatalf("persisted session query dimensions=%d", dimensions)
 	}
+}
+
+func TestStoreRefusesLostRevenueAndReleasesReservation(t *testing.T) {
+	w := New(nil, nil, 1, time.Hour, time.Hour)
+	w.SetTrackingPolicy(privacy.Identified, &policyRegistry{site: sites.Site{
+		ID: 1, RevenueCurrencyState: sites.RevenueCurrencyConfigured, RevenueCurrency: "USD",
+	}})
+	slot, ok := w.ReserveEvent()
+	if !ok {
+		t.Fatal("reserve")
+	}
+	event := Event{Hit: session.Hit{SiteID: 1}, RevenueMicros: 1_000_000, RevenueCurrency: "EUR"}
+	if stored, err := slot.Store(context.Background(), nil, event, time.Now()); err == nil || stored {
+		t.Fatal("accepted payment after currency change")
+	}
+	slot.Cancel()
+	if slot.Commit(event) || len(w.ch) != 0 || len(w.slots) != 0 {
+		t.Fatal("failed write queued an event or held its slot")
+	}
+}
+
+type slowEventTx struct {
+	pgx.Tx
+	rolledBack bool
+}
+
+func (tx *slowEventTx) Begin(context.Context) (pgx.Tx, error) { return tx, nil }
+
+func (tx *slowEventTx) CopyFrom(context.Context, pgx.Identifier, []string, pgx.CopyFromSource) (int64, error) {
+	time.Sleep(lateAfter)
+	return 1, nil
+}
+
+func (tx *slowEventTx) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, nil
+}
+
+func (tx *slowEventTx) Rollback(context.Context) error {
+	tx.rolledBack = true
+	return nil
+}
+
+func TestStoreRetriesWhenPaymentTurnsLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := New(nil, nil, 1, time.Hour, time.Hour)
+		slot, ok := w.ReserveEvent()
+		if !ok {
+			t.Fatal("reserve")
+		}
+		tx := &slowEventTx{}
+		event := Event{Hit: session.Hit{SiteID: 1, TS: time.Now()}}
+		stored, err := slot.Store(context.Background(), tx, event, event.TS)
+		if stored || !errors.Is(err, errTurnLate) || !tx.rolledBack {
+			t.Fatalf("stored=%t err=%v rolled back=%t", stored, err, tx.rolledBack)
+		}
+	})
 }

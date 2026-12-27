@@ -733,3 +733,26 @@ func TestSiteDeletionCascadesImportedData(t *testing.T) {
 		t.Fatal("integration data survived site deletion")
 	}
 }
+
+func TestBackfillDuringSync(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.connect(t, "sc-domain:example.test", 60)
+	f.exec(t, `update integration_connections set synced_through=$1,updated_at=$2 where site_id=$3`, testNow.AddDate(0, 0, -2), testNow, f.siteID)
+	f.fake.onFetch = func() {
+		f.fake.onFetch = nil
+		if err := f.svc.Backfill(ctx, f.owner, f.siteID, "search-console", 60); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.svc.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.fake.fetched = nil
+	if err := f.svc.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.fake.fetched) == 0 || f.fake.fetched[0] != testNow.AddDate(0, 0, -60).Format(time.DateOnly) {
+		t.Fatalf("expected immediate backfill from 60 days ago, fetched %v", f.fake.fetched)
+	}
+}

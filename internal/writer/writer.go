@@ -88,11 +88,11 @@ type Event struct {
 	RevenueMicros        int64
 	RevenueCurrency      string
 
-	received time.Time // when it was queued
+	received time.Time // when queued, or when the sender created a direct delivery
 	erased   []byte    // the hash of its profile, after that was erased
 }
 
-// EventReservation owns one bounded writer slot. Call Commit or Cancel exactly
+// EventReservation owns one bounded writer slot. Call Commit, Store or Cancel exactly
 // once. The writer tracks unresolved reservations separately from its state
 // lock so enrichment and database calls do not block unrelated state changes.
 type EventReservation struct {
@@ -998,26 +998,92 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	w.suppressTombstonedProfiles(events)
 	once := dbretry.Once{Pool: pool, What: "events", Asking: w.eventRows.asks}
 	return storeUndeleted(ctx, w.working(ctx), once, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting, end: w.endVisits, sample: storedEvent}, func(tx pgx.Tx, events []Event) error {
-		lateDays := olderLocalDays(w, events, w.now(), eventDay)
-		if len(lateDays) != 0 {
-			if err := lockDayClose(ctx, tx, w.dayCloseLockWait); err != nil {
-				return err
-			}
-		}
-		if err := upsertProfiles(ctx, tx, events); err != nil {
-			return err
-		}
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"events"}, eventColumns, &eventSource{events: events}); err != nil {
-			return err
-		}
-		if err := upsertSiteLastEvents(ctx, tx, events); err != nil {
-			return err
-		}
-		if len(lateDays) != 0 {
-			return markClosedDays(ctx, tx, lateDays)
-		}
-		return nil
+		return w.writeEvents(ctx, tx, events)
 	})
+}
+
+// Store writes synchronously when a delivery receipt must commit with its event.
+// created is the original event time, even when a resend is reported today.
+// A deletion leaves the receipt in tx and returns false without an error.
+func (r *EventReservation) Store(ctx context.Context, tx pgx.Tx, e Event, created time.Time) (bool, error) {
+	var stored bool
+	err := errors.New("writer: reservation already used")
+	r.once.Do(func() {
+		w := r.w
+		defer w.inflight.Done()
+		defer w.freeSlots(1)
+		rawclass.Note(e.SiteID, e.Retention)
+		copyEventMaps(&e)
+		sanitizeEvent(&e)
+		events := []Event{e}
+		w.suppressRestrictedIdentity(events)
+		w.suppressTombstonedProfiles(events)
+		if events[0].RevenueMicros != e.RevenueMicros {
+			err = errors.New("writer: revenue currency changed")
+			return
+		}
+		events[0].received = created
+		if now := time.Now(); created.After(now) {
+			events[0].received = now
+		}
+		stored, err = w.storeEvent(ctx, tx, events)
+	})
+	return stored, err
+}
+
+func (w *Writer) storeEvent(ctx context.Context, tx pgx.Tx, events []Event) (bool, error) {
+	_, late := lateEvent(&events[0])
+	if late {
+		if err := lockLateRows(ctx, tx, w.dayCloseLockWait); err != nil {
+			return false, err
+		}
+	}
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer savepoint.Rollback(ctx)
+	if err := w.writeEvents(ctx, savepoint, events); err != nil {
+		return false, err
+	}
+	if row, ok := lateEvent(&events[0]); ok {
+		if !late {
+			return false, errTurnLate
+		}
+		// Match the original visit even if the resend is reported on a later day.
+		row.first, row.last = row.received, row.received
+		found, err := findDeleted(ctx, savepoint, []lateRow{row}, func(int) {})
+		if err != nil {
+			return false, err
+		}
+		if len(found) != 0 {
+			return false, savepoint.Rollback(ctx)
+		}
+	}
+	err = savepoint.Commit(ctx)
+	return err == nil, err
+}
+
+func (w *Writer) writeEvents(ctx context.Context, tx pgx.Tx, events []Event) error {
+	lateDays := olderLocalDays(w, events, w.now(), eventDay)
+	if len(lateDays) != 0 {
+		if err := lockDayClose(ctx, tx, w.dayCloseLockWait); err != nil {
+			return err
+		}
+	}
+	if err := upsertProfiles(ctx, tx, events); err != nil {
+		return err
+	}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"events"}, eventColumns, &eventSource{events: events}); err != nil {
+		return err
+	}
+	if err := upsertSiteLastEvents(ctx, tx, events); err != nil {
+		return err
+	}
+	if len(lateDays) != 0 {
+		return markClosedDays(ctx, tx, lateDays)
+	}
+	return nil
 }
 
 // storedEvent asks whether the event is in the table, for dbretry.Once.

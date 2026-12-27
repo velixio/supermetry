@@ -12,6 +12,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Stripe retries no longer restore payments covered by a data purge, profile erasure or project deletion.
+- Stripe saves payments before confirming delivery, so a restart cannot lose an acknowledged payment. Revenue events older than 30 days are rejected to prevent double counting.
+- MCP returns up to 366 days of daily data and flags query results that leave out rows.
+- Search Console now honours backfill requests made during a sync.
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)
