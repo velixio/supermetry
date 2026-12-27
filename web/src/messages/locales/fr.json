@@ -2439,7 +2439,7 @@
   "mainLinks.fields.expires": "Expire",
   "mainLinks.fields.expiresHint": "Facultatif. Le lien cesse alors de rediriger.",
   "mainLinks.fields.clickLimit": "Limite de clics",
-  "mainLinks.fields.clickLimitHint": "Facultatif. Cesse de rediriger après ce nombre de clics.",
+  "mainLinks.fields.clickLimitHint": "Facultatif. Chaque serveur compte les clics localement et les enregistre toutes les cinq secondes. Avec plusieurs serveurs, le total peut dépasser la limite.",
   "mainLinks.copy": "Copier",
   "mainLinks.copyShortUrl": "Copier l'URL courte de {name}",
   "mainLinks.qr": "Code QR",

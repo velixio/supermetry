@@ -38,6 +38,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Clear filters on Projects clears both the search and organization while keeping the period and sort order.
 - Projects now warns that deleting a demo project is permanent.
 - The live visitor tooltip and screen reader description now use the correct singular and plural forms.
+- Weekly and monthly charts now average revenue across purchases in each interval.
+- All-time statistics and CSV filenames now cover the latest 366 days.
+- Time series CSV exports keep the selected interval and fill gaps with `limit=all`.
+- Short-link guidance explains why multiple servers can exceed a click limit.
+- API headers now show how many requests remain and when the full allowance returns.
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.

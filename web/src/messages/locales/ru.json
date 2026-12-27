@@ -2439,7 +2439,7 @@
   "mainLinks.fields.expires": "Истекает",
   "mainLinks.fields.expiresHint": "Необязательно. После этого ссылка перестанет перенаправлять.",
   "mainLinks.fields.clickLimit": "Лимит кликов",
-  "mainLinks.fields.clickLimitHint": "Необязательно. Ссылка перестанет перенаправлять после стольких кликов.",
+  "mainLinks.fields.clickLimitHint": "Необязательно. Каждый сервер считает клики отдельно и сохраняет их каждые пять секунд. Если серверов несколько, общее число кликов может превысить лимит.",
   "mainLinks.copy": "Копировать",
   "mainLinks.copyShortUrl": "Скопировать короткий URL для {name}",
   "mainLinks.qr": "QR-код",

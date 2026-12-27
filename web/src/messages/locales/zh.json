@@ -2439,7 +2439,7 @@
   "mainLinks.fields.expires": "到期时间",
   "mainLinks.fields.expiresHint": "可选。到期后链接将停止跳转。",
   "mainLinks.fields.clickLimit": "点击上限",
-  "mainLinks.fields.clickLimitHint": "可选。达到此点击次数后将停止跳转。",
+  "mainLinks.fields.clickLimitHint": "可选。每台服务器单独统计点击次数，每五秒保存一次。使用多台服务器时，总点击次数可能超过上限。",
   "mainLinks.copy": "复制",
   "mainLinks.copyShortUrl": "复制 {name} 的短 URL",
   "mainLinks.qr": "二维码",

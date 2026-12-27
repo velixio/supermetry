@@ -2439,7 +2439,7 @@
   "mainLinks.fields.expires": "Son kullanma",
   "mainLinks.fields.expiresHint": "İsteğe bağlı. Bağlantı bundan sonra yönlendirmeyi durdurur.",
   "mainLinks.fields.clickLimit": "Tıklama sınırı",
-  "mainLinks.fields.clickLimitHint": "İsteğe bağlı. Bu kadar tıklamadan sonra yönlendirmeyi durdurur.",
+  "mainLinks.fields.clickLimitHint": "İsteğe bağlı. Her sunucu tıklamaları yerel olarak sayar ve beş saniyede bir kaydeder. Birden fazla sunucu varsa toplam tıklama sayısı sınırı aşabilir.",
   "mainLinks.copy": "Kopyala",
   "mainLinks.copyShortUrl": "{name} için kısa URL'yi kopyala",
   "mainLinks.qr": "QR kodu",

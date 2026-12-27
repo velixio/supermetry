@@ -2439,7 +2439,7 @@
   "mainLinks.fields.expires": "Expires",
   "mainLinks.fields.expiresHint": "Optional. Link stops redirecting then.",
   "mainLinks.fields.clickLimit": "Click limit",
-  "mainLinks.fields.clickLimitHint": "Optional. Stops redirecting after this many clicks.",
+  "mainLinks.fields.clickLimitHint": "Optional. Each server counts clicks locally and saves them every five seconds. With multiple servers, the total can exceed the limit.",
   "mainLinks.copy": "Copy",
   "mainLinks.copyShortUrl": "Copy short URL for {name}",
   "mainLinks.qr": "QR code",
