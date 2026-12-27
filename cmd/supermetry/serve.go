@@ -90,7 +90,6 @@ import (
 	"supermetry/internal/profiletombstone"
 	"supermetry/internal/query"
 	"supermetry/internal/querylimit"
-	"supermetry/internal/rawcoverage"
 	"supermetry/internal/realtime"
 	"supermetry/internal/refusedhosts"
 	"supermetry/internal/rehydrate"
@@ -285,9 +284,6 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		return fmt.Errorf("load salts: %w", err)
 	}
 	now := settings.clock.Now()
-	if err := rawcoverage.Seed(ctx, pool); err != nil {
-		slog.Warn("seed raw coverage", "error", err)
-	}
 	if err := ensureStartupPartitions(ctx, pool, now); err != nil {
 		return fmt.Errorf("ensure startup partitions: %w", err)
 	}

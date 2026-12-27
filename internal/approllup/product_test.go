@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"supermetry/internal/appfixture"
 	"supermetry/internal/approllup"
 	"supermetry/internal/db"
@@ -350,26 +352,13 @@ func TestRecomputeDayKeepsInstallsAfterPartitionDrop(t *testing.T) {
 	p := appfixture.NewProduct(t, "UTC")
 	p.AddDataset(t, true)
 	recomputeDays(t, p, "2026-10-06")
+	if err := pgx.BeginFunc(t.Context(), p.Pool, func(tx pgx.Tx) error {
+		return rawcoverage.Expire(t.Context(), tx, "events", day("2026-10-07"))
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.Pool.Exec(t.Context(), "drop table events_r90_20261006"); err != nil {
 		t.Fatal(err)
-	}
-	// A local day just before the oldest UTC day is within the zone margin.
-	if err := rawcoverage.Seed(t.Context(), p.Pool); err != nil {
-		t.Fatal(err)
-	}
-	var marked bool
-	if err := p.Pool.QueryRow(t.Context(), "select settings ? 'raw_expired_events' from instance_settings where id").Scan(&marked); err != nil || marked {
-		t.Fatalf("unexpected events mark %v: %v", marked, err)
-	}
-	if _, err := p.Pool.Exec(t.Context(), "drop table events_r90_20261007"); err != nil {
-		t.Fatal(err)
-	}
-	if err := rawcoverage.Seed(t.Context(), p.Pool); err != nil {
-		t.Fatal(err)
-	}
-	var mark int64
-	if err := p.Pool.QueryRow(t.Context(), "select (settings->>'raw_expired_events')::bigint from instance_settings where id").Scan(&mark); err != nil || mark != day("2026-10-08").Unix() {
-		t.Fatalf("events mark %v, want October 8: %v", time.Unix(mark, 0), err)
 	}
 	recomputeDays(t, p, "2026-10-06")
 	if n := countByDay(t, p)["2026-10-06"]; n != 3 {

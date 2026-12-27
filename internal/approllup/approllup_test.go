@@ -258,12 +258,6 @@ func TestFirstKathmanduAppDay(t *testing.T) {
 			t.Fatalf("%s: %v", q, got)
 		}
 	}
-	if err := rawcoverage.Seed(ctx, f.Pool); err != nil {
-		t.Fatal(err)
-	}
-	if got := dump(t, f, "select k from instance_settings, jsonb_object_keys(settings) k where k like 'raw_expired_%'"); len(got) != 0 {
-		t.Fatalf("unexpected marks: %v", got)
-	}
 	f.Insert(t, appfixture.Event{ID: "same-hour", At: d.Add(time.Minute), Kind: "crash", Issue: "I1", Release: "1", Platform: "linux"})
 	if err := approllup.RecomputeDay(ctx, f.Pool, f.SiteID, d); err != nil {
 		t.Fatal(err)

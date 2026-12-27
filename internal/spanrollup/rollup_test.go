@@ -816,35 +816,3 @@ func TestFirstKathmanduSpanHour(t *testing.T) {
 		}
 	}
 }
-
-// After a quiet time the first raw rows of a project east of UTC are in a local hour that begins
-// on the UTC day before. A late span must still get into it after a start of the server.
-func TestFirstHourAfterAQuietTimeStaysOpen(t *testing.T) {
-	e := setup(t, "Asia/Kathmandu")
-	ctx := t.Context()
-	at := e.hour("2026-11-18T00:01")
-	hour := spanrollup.Wall(at.In(e.loc))
-	for want := 1; want <= 2; want++ {
-		e.write(t, nil, mk(at, 100, "items", "http.server", "", "ok", true))
-		if err := spanrollup.RecomputeHour(ctx, e.pool, 7, e.loc, hour); err != nil {
-			t.Fatal(err)
-		}
-		var count int
-		if err := e.pool.QueryRow(ctx, "select sum(count) from span_hourly where local_hour = $1", hour).Scan(&count); err != nil || count != want {
-			t.Fatalf("%d spans, want %d: %v", count, want, err)
-		}
-		if want == 1 {
-			if _, err := e.pool.Exec(ctx, `create table older as select * from span_hourly;
-				update older set local_hour = local_hour - interval '9 days'; insert into span_hourly select * from older`); err != nil {
-				t.Fatal(err)
-			}
-			if err := rawcoverage.Seed(ctx, e.pool); err != nil {
-				t.Fatal(err)
-			}
-			var mark time.Time
-			if err := e.pool.QueryRow(ctx, "select to_timestamp((settings->>'raw_expired_spans')::bigint) from instance_settings where id").Scan(&mark); err != nil || !mark.Equal(e.hour("2026-11-17T23:00")) {
-				t.Fatalf("mark %v: %v", mark, err)
-			}
-		}
-	}
-}
