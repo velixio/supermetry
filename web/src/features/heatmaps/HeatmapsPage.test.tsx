@@ -78,6 +78,14 @@ describe('HeatmapsPage', () => {
     vi.restoreAllMocks()
   })
 
+  it('announces omitted spots only when the displayed clicks fall short of the total', () => {
+    useHeatmapReport.mockReturnValueOnce({ data: { ...report, totals: { ...report.totals, clicks: 13 } } })
+    const { rerender, props } = renderPage()
+    expect(screen.getByText(/Only the most clicked spots/)).toHaveAttribute('role', 'status')
+    rerender(<HeatmapsPage {...props} />)
+    expect(screen.queryByText(/Only the most clicked spots/)).not.toBeInTheDocument()
+  })
+
   it('has no tab that names a panel which does not exist', () => {
     renderPage()
     expect(screen.getAllByRole('tab')).toHaveLength(3)

@@ -1,5 +1,7 @@
 package closer
 
+import "supermetry/internal/session"
+
 const sessionSequencesSQL = `
 pageviews as (
   select e.site_id, e.session_id, e.ts, e.path_id,
@@ -113,7 +115,7 @@ with candidate_sessions as (
          greatest(p.engagement_ms, least(coalesce(sum(e.engagement_ms), 0), 2147483647))::integer as engagement_ms
   from split_sessions p
   join events e using (site_id, session_id)
-  where e.ts >= $2 and e.ts < $3
+  where e.ts >= $2 and e.ts < $3 and ` + session.VisitEventSQL + `
   group by p.site_id, p.session_id, p.last, p.entry_path, p.exit_path, p.pageviews, p.events, p.engagement_ms
 ), ` + sessionSourcesSQL + `
   select s.site_id, s.visitor_id, s.session_id, s.start,

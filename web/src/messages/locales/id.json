@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tablet",
   "pagesReportHeatmaps.devices.desktop": "Desktop",
   "pagesReportHeatmaps.totals": "{clicks} klik · {pageviews} tayangan halaman disampel",
+  "pagesReportHeatmaps.busiestOnly": "Hanya area dengan klik terbanyak yang ditampilkan. Total juga mencakup klik di area yang lebih jarang diklik.",
   "pagesReportHeatmaps.clicksFrom": "Klik tersedia sejak {date}. Klik sebelumnya dalam rentang ini tidak ditampilkan; kedalaman gulir mencakup seluruh rentang.",
   "pagesReportHeatmaps.emptyTitle": "Tidak ada data peta panas untuk pilihan ini",
   "pagesReportHeatmaps.emptyDescription": "Coba halaman, perangkat, atau rentang tanggal lain.",

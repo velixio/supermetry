@@ -1585,3 +1585,36 @@ func TestNeutralPathSiteMustMatchBody(t *testing.T) {
 	}
 	f.stop(t)
 }
+
+func TestWebVitalsKeepRawMeasurementWithoutChangingVisit(t *testing.T) {
+	f := newHandlerFixture(t, 32, nil)
+	f.h.TrackingMode = privacy.Identified
+	setProfilesEnabled(t, f, true)
+	remote := httptest.NewRequest(http.MethodPost, "/api/event", nil).RemoteAddr
+	for _, body := range []string{
+		okBody,
+		`{"site":"abc123","name":"engagement","url":"https://supermetry.com/","engagement_ms":5000,"scroll_pct":60}`,
+		`{"site":"abc123","name":"Web Vitals","url":"https://supermetry.com/","props":{"lcp":"1200"}}`,
+	} {
+		if rr := post(t, f.h, body, testUA, remote); rr.Code != http.StatusAccepted {
+			t.Fatalf("code=%d", rr.Code)
+		}
+		f.clock.now = f.clock.now.Add(time.Minute)
+	}
+	live := f.h.Sessions.(session.RichRealtimeStore).RealtimeSnapshot(1, f.clock.Now())
+	if len(live.Events) != 0 || len(live.RecentActivity) != 1 {
+		t.Fatal("background reports counted as activity")
+	}
+	f.stop(t)
+	var ok bool
+	if err := f.pool.QueryRow(t.Context(), `
+		select s.bounce and s.pageviews=1 and s.events=0 and s.engagement_ms=5000 and s.last=s.start+interval '1 minute'
+		       and e.kind=1 and e.props->>'lcp'='1200'
+		from sessions s join events e using(site_id,session_id)
+		join dict d on d.kind=7 and d.id=e.name_id where d.value='Web Vitals'`).Scan(&ok); err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("measurement changed the visit or lost its LCP value")
+	}
+}

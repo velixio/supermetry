@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/session"
 )
 
 // reflagVisitorsSQL recomputes what closeSessionsSQL derives across all
@@ -116,7 +118,7 @@ with candidate_sessions as (
          max(e.ts) as last
   from events e
   join candidate_sessions using (site_id, session_id)
-  where e.ts >= $2 and e.ts < $3
+  where e.ts >= $2 and e.ts < $3 and ` + session.VisitEventSQL + `
   group by e.session_id
 )
 update sessions_closed c

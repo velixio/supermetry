@@ -134,6 +134,10 @@ func NewMemory(shards int, clk Clock) *Memory {
 // still-active session to the current visitor's shard while preserving the
 // original visitor ID, session ID, local day, and first-hit dimensions.
 func (m *Memory) Touch(h Hit) Result {
+	// Web Vitals need the visit ID for the raw row, without extending the visit.
+	if h.Kind == 1 && h.JoinOnly {
+		return m.Join(h)
+	}
 	if h.TS.IsZero() && m.clock != nil {
 		h.TS = m.clock.Now()
 	}

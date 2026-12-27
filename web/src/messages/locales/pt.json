@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tablet",
   "pagesReportHeatmaps.devices.desktop": "Desktop",
   "pagesReportHeatmaps.totals": "{clicks} cliques · {pageviews} visualizações de página amostradas",
+  "pagesReportHeatmaps.busiestOnly": "Só são mostradas as áreas com mais cliques. O total também inclui os cliques nas áreas com menos atividade.",
   "pagesReportHeatmaps.clicksFrom": "Os cliques estão disponíveis a partir de {date}. Os cliques anteriores deste intervalo não são exibidos; a profundidade de rolagem cobre todo o intervalo.",
   "pagesReportHeatmaps.emptyTitle": "Nenhum dado de mapa de calor para esta seleção",
   "pagesReportHeatmaps.emptyDescription": "Tente outra página, outro dispositivo ou outro intervalo de datas.",

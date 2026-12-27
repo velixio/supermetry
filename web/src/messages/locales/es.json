@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tableta",
   "pagesReportHeatmaps.devices.desktop": "Escritorio",
   "pagesReportHeatmaps.totals": "{clicks} clics · {pageviews} páginas vistas muestreadas",
+  "pagesReportHeatmaps.busiestOnly": "Solo se muestran las zonas con más clics. El total también incluye los clics en las zonas con menos actividad.",
   "pagesReportHeatmaps.clicksFrom": "Los clics están disponibles desde el {date}. Los clics anteriores de este rango no se muestran; la profundidad de desplazamiento cubre todo el rango.",
   "pagesReportHeatmaps.emptyTitle": "No hay datos de mapa de calor para esta selección",
   "pagesReportHeatmaps.emptyDescription": "Prueba otra página, dispositivo o rango de fechas.",

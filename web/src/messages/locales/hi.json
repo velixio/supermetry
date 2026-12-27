@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "टैबलेट",
   "pagesReportHeatmaps.devices.desktop": "डेस्कटॉप",
   "pagesReportHeatmaps.totals": "{clicks} क्लिक · {pageviews} पेजव्यू का नमूना",
+  "pagesReportHeatmaps.busiestOnly": "सिर्फ़ सबसे ज़्यादा क्लिक वाली जगहें दिखाई गई हैं। कुल संख्या में कम क्लिक वाली जगहों के क्लिक भी शामिल हैं।",
   "pagesReportHeatmaps.clicksFrom": "क्लिक {date} से उपलब्ध हैं। इस सीमा के पुराने क्लिक नहीं दिखाए गए हैं; स्क्रॉल गहराई पूरी सीमा की है।",
   "pagesReportHeatmaps.emptyTitle": "इस चयन के लिए हीटमैप डेटा नहीं है",
   "pagesReportHeatmaps.emptyDescription": "कोई दूसरा पेज, डिवाइस या तारीख़ सीमा आज़माएं।",

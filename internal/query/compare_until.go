@@ -136,14 +136,15 @@ var visitColumns = strings.Fields(`site_id retention_class session_id visitor_id
 func cutSessionsSQL(builder *sqlBuilder, siteArg string, part Part) string {
 	startArg, untilArg := hotEventRangeArgs(builder, part)
 	return `cut_events as (
-  select ce.session_id, max(ce.ts) as last,
-         count(*) filter (where ce.kind=0)::int8 as pageviews,
-         count(*) filter (where ce.kind not in (0,2))::int8 as events,
-         coalesce(sum(ce.engagement_ms) filter (where ce.kind=2),0)::int8 as engagement_ms,
-         (array_agg(ce.path_id order by ce.ts desc) filter (where ce.kind=0))[1] as exit_path
-  from events ce
-  where ce.site_id=` + siteArg + ` and ` + builder.inClasses("ce") + ` and ce.ts>=` + startArg + ` and ce.ts<` + untilArg + `
-  group by ce.session_id
+  select e.session_id, max(e.ts) as last,
+         count(*) filter (where e.kind=0)::int8 as pageviews,
+         count(*) filter (where e.kind not in (0,2))::int8 as events,
+         coalesce(sum(e.engagement_ms) filter (where e.kind=2),0)::int8 as engagement_ms,
+         (array_agg(e.path_id order by e.ts desc) filter (where e.kind=0))[1] as exit_path
+  from events e
+  where e.site_id=` + siteArg + ` and ` + builder.inClasses("e") + ` and e.ts>=` + startArg + ` and e.ts<` + untilArg + `
+    and ` + session.VisitEventSQL + `
+  group by e.session_id
 ), cut_sessions as (
   select v.` + strings.Join(visitColumns, ", v.") + `,
          case when ce.pageviews>0 then v.entry_path else 0 end as entry_path, coalesce(ce.exit_path,0) as exit_path,

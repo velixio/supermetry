@@ -14,16 +14,14 @@ import (
 )
 
 // Run restores sessions active within the idle window before the later of
-// now and the newest durable event. Durable events rebuild the session shape;
+// now and the newest durable visit activity. Durable events rebuild the session shape;
 // a newer sessions row supplies counts or activity not yet reflected there.
 func Run(ctx context.Context, pool *pgxpool.Pool, store session.Store, now time.Time) (restored int, err error) {
-	var newest time.Time
-	if err := pool.QueryRow(ctx, `SELECT coalesce(max(ts), $1::timestamptz) FROM events`, now).Scan(&newest); err != nil {
+	var reference time.Time
+	if err := pool.QueryRow(ctx, `
+SELECT coalesce(max(e.ts), $1::timestamptz)
+FROM events e WHERE e.ts > $1 AND `+session.VisitEventSQL, now).Scan(&reference); err != nil {
 		return 0, fmt.Errorf("find durable event watermark: %w", err)
-	}
-	reference := now
-	if newest.After(reference) {
-		reference = newest
 	}
 	cutoff := reference.Add(-session.IdleTimeout)
 
@@ -93,7 +91,7 @@ WITH candidates AS MATERIALIZED (
 		(array_agg(e.device ORDER BY e.ts, e.tableoid, e.ctid))[1] AS device
     FROM events AS e
     JOIN candidates AS c USING (site_id, session_id)
-    WHERE e.ts >= $2
+    WHERE e.ts >= $2 AND `+session.VisitEventSQL+`
     GROUP BY e.site_id, e.session_id
 )
 SELECT
@@ -191,6 +189,34 @@ ORDER BY e.site_id, e.session_id`, cutoff, lower)
 		return 0, fmt.Errorf("iterate open sessions: %w", err)
 	}
 
+	if recorder, ok := store.(session.ActivityRecorder); ok {
+		if err := restoreActivity(ctx, pool, recorder, now); err != nil {
+			return 0, err
+		}
+	}
 	store.Restore(snapshots)
 	return len(snapshots), nil
+}
+
+// Minute totals cannot tell whether two minutes shared a visitor. Replay the
+// accepted activity in time order so the bounded feed keeps the newest rows.
+func restoreActivity(ctx context.Context, pool *pgxpool.Pool, recorder session.ActivityRecorder, now time.Time) error {
+	rows, err := pool.Query(ctx, `
+SELECT site_id, ts, visitor_id, kind, path_id, name_id, country, city_id, device, browser_id, source_id
+FROM events e
+WHERE ts BETWEEN $1 AND $2 AND kind IN (0, 1) AND `+session.VisitEventSQL+`
+ORDER BY ts`, now.Add(-session.IdleTimeout), now.Add(5*time.Minute))
+	if err != nil {
+		return fmt.Errorf("load realtime activity: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a session.Activity
+		if err := rows.Scan(&a.SiteID, &a.Timestamp, &a.VisitorID, &a.Kind, &a.PathID, &a.NameID,
+			&a.Country, &a.CityID, &a.Device, &a.BrowserID, &a.SourceID); err != nil {
+			return fmt.Errorf("scan realtime activity: %w", err)
+		}
+		recorder.RecordActivity(a)
+	}
+	return rows.Err()
 }

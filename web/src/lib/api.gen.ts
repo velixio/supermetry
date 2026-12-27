@@ -8028,6 +8028,7 @@ export interface components {
             clicks: number;
         };
         HeatmapResponse: {
+            /** @description Cells with the most clicks first, breaking ties by gx then gy. If their clicks sum to less than totals.clicks, quieter cells were omitted. */
             cells: components["schemas"]["HeatmapCell"][];
             scroll_bands: components["schemas"]["ScrollBand"][];
             totals: components["schemas"]["HeatmapTotals"];

@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "태블릿",
   "pagesReportHeatmaps.devices.desktop": "데스크톱",
   "pagesReportHeatmaps.totals": "클릭 {clicks}회 · 페이지뷰 {pageviews}회 샘플링",
+  "pagesReportHeatmaps.busiestOnly": "클릭이 가장 많은 위치만 표시됩니다. 총 클릭 수에는 클릭이 적은 위치의 클릭도 포함됩니다.",
   "pagesReportHeatmaps.clicksFrom": "클릭은 {date}부터 제공됩니다. 이 범위의 이전 클릭은 표시되지 않으며, 스크롤 깊이는 전체 범위를 포함합니다.",
   "pagesReportHeatmaps.emptyTitle": "이 선택에 해당하는 히트맵 데이터가 없습니다",
   "pagesReportHeatmaps.emptyDescription": "다른 페이지, 기기 또는 기간을 선택해 보세요.",

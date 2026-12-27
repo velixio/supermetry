@@ -1028,3 +1028,30 @@ func TestWorkerKeepsExpiredVisitsAfterLongerRetention(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedVisitRebuildIgnoresWebVitals(t *testing.T) {
+	fixture := newWorkerFixture(t)
+	ctx := t.Context()
+	day := fixture.now.Truncate(24*time.Hour).AddDate(0, 0, -1)
+	start := day.Add(9 * time.Hour)
+	other := addProfile(t, fixture, fixture.siteID, "customer-2")
+	insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 500, visitor: 50, start: start, profile: fixture.profileID, source: 1, paths: []int32{1}})
+	if _, err := fixture.pool.Exec(ctx, `insert into dict(kind,id,value) values(7,45,'Web Vitals')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.pool.Exec(ctx, `
+		insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id,name_id,source_id,country,profile_id)
+		values ($1,30,$2,$3,50,500,0,2,0,1,'IN',$5),($1,30,$2,$4,50,500,1,2,45,1,'IN',$5)`, fixture.siteID, day, start.Add(time.Minute), start.Add(2*time.Minute), other); err != nil {
+		t.Fatal(err)
+	}
+	closeFixtureDays(t, fixture, []int32{fixture.siteID}, day)
+	finishErasure(t, fixture, NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now}))
+	var raw, closed bool
+	if err := fixture.pool.QueryRow(ctx, `select s.events=0 and s.bounce and s.last=$2, c.custom=0 and c.duration_ms=60000
+		from sessions s join sessions_closed c using(site_id,session_id) where s.site_id=$1 and s.session_id=500`, fixture.siteID, start.Add(time.Minute)).Scan(&raw, &closed); err != nil {
+		t.Fatal(err)
+	}
+	if !raw || !closed {
+		t.Fatalf("visit rebuilt correctly: raw=%v closed=%v", raw, closed)
+	}
+}

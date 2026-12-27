@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tablet",
   "pagesReportHeatmaps.devices.desktop": "Desktop",
   "pagesReportHeatmaps.totals": "{clicks} Klicks · {pageviews} Seitenaufrufe erfasst (Stichprobe)",
+  "pagesReportHeatmaps.busiestOnly": "Nur die am häufigsten angeklickten Stellen werden angezeigt. Die Gesamtzahl enthält auch Klicks auf weniger häufig angeklickte Stellen.",
   "pagesReportHeatmaps.clicksFrom": "Klicks sind ab dem {date} verfügbar. Frühere Klicks in diesem Zeitraum werden nicht angezeigt; die Scrolltiefe umfasst den ganzen Zeitraum.",
   "pagesReportHeatmaps.emptyTitle": "Keine Heatmap-Daten für diese Auswahl",
   "pagesReportHeatmaps.emptyDescription": "Versuchen Sie eine andere Seite, ein anderes Gerät oder einen anderen Zeitraum.",

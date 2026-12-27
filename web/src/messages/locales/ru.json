@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Планшет",
   "pagesReportHeatmaps.devices.desktop": "Компьютер",
   "pagesReportHeatmaps.totals": "Кликов: {clicks} · просмотров страниц в выборке: {pageviews}",
+  "pagesReportHeatmaps.busiestOnly": "Показаны только места, где кликают чаще всего. В общее число входят и клики в менее активных местах.",
   "pagesReportHeatmaps.clicksFrom": "Клики доступны с {date}. Более ранние клики этого диапазона не показаны; глубина прокрутки охватывает весь диапазон.",
   "pagesReportHeatmaps.emptyTitle": "Для этой выборки нет данных тепловой карты",
   "pagesReportHeatmaps.emptyDescription": "Попробуйте другую страницу, устройство или диапазон дат.",

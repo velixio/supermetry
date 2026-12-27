@@ -3036,6 +3036,7 @@
   "pagesReportHeatmaps.devices.tablet": "Tablet",
   "pagesReportHeatmaps.devices.desktop": "Desktop",
   "pagesReportHeatmaps.totals": "{clicks} clicks · {pageviews} pageviews sampled",
+  "pagesReportHeatmaps.busiestOnly": "Only the most clicked spots are shown. The total includes clicks in quieter spots too.",
   "pagesReportHeatmaps.clicksFrom": "Clicks are available from {date}. Earlier clicks in this range are not shown; scroll depth covers the whole range.",
   "pagesReportHeatmaps.emptyTitle": "No heatmap data for this selection",
   "pagesReportHeatmaps.emptyDescription": "Try another page, device, or date range.",
