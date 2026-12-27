@@ -73,7 +73,7 @@ import { NAV_CHORDS, SETTINGS_CHORD, chordLabel } from './sidebar/chords'
 import { useRovingNav } from './sidebar/roving'
 import { FILTER_SHORTCUT, filterGroups, flattenRows, NoMatches, SidebarFilterField } from './sidebar/filter'
 import { MenuEntry, MenuGroup, optionId, rowClass, subRowClass, type MenuGroupData, type MenuRow } from './sidebar/menu'
-import { matchesSite, siteSlug } from '@/lib/matchSite'
+import { matchesSite, resolveSite, siteSlug } from '@/lib/matchSite'
 import { canCreateSites, type Me, type Membership, type Site } from '@/lib/me'
 import { en } from '@/messages/en'
 import { useCreateDemo } from '@/features/demo/useDemo'
@@ -235,7 +235,7 @@ export function navigationIsActive(
 export { matchesSite, siteSlug }
 
 export function activeSite(membership: Membership, requested?: string): Site | undefined {
-  return membership.sites.find((site) => matchesSite(site, requested)) ?? membership.sites[0]
+  return resolveSite(membership.sites, requested) ?? membership.sites[0]
 }
 
 export type SettingsDestination = 'site' | 'org'

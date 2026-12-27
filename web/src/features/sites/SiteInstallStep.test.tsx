@@ -44,6 +44,17 @@ describe('SiteInstallStep', () => {
     expect(screen.getByLabelText('Next.js install command')).toHaveTextContent('npm install @supermetry/nextjs')
   })
 
+  it('uses the configured paths from the snippet response for Next.js', async () => {
+    const custom = { ...snippet, snippet: snippet.snippet.replace('/js/script.js', '/a/pub_1.js'), tracker_path: '/a/t.js', event_path: '/a/e' }
+    privateRequest.mockImplementation((_method: string, path: string) =>
+      Promise.resolve(path.endsWith('/snippet') ? custom : { id: 7, install_status: 'waiting' }))
+    await mount()
+    fireEvent.click(await screen.findByRole('tab', { name: 'Next.js' }))
+    const code = screen.getByLabelText('Next.js snippet')
+    expect(code).toHaveTextContent('src="https://stats.example.com/a/pub_1.js"')
+    expect(code).toHaveTextContent('api="https://stats.example.com/a/e"')
+  })
+
   it('copies the snippet and announces it in a live region', async () => {
     await mount()
     fireEvent.click(await screen.findByRole('button', { name: 'Copy snippet' }))

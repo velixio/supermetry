@@ -202,7 +202,7 @@ cp .env.example .env    # then set SUPERMETRY_SECRET_KEY and POSTGRES_PASSWORD i
 docker compose -f deploy/docker-compose.yml --profile bundled-db up -d
 ```
 
-It runs the published image; add `--build` to build your checkout. Use this or the installer on one machine, not both: they share the same project name and data. See [Docker Compose by hand](deploy/README.md#docker-compose-by-hand).
+It runs the published image; add `--build` to build your checkout. Checkout builds report `dev` by default, so **System update** cannot compare them with a published release. Use this or the installer on one machine, not both: they share the same project name and data. See [Docker Compose by hand](deploy/README.md#docker-compose-by-hand).
 
 **Kubernetes:** use the [Helm chart](deploy/helm/supermetry). **Hosted platforms** with a managed PostgreSQL ([details](deploy/README.md#one-click-deploy)):
 

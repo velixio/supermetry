@@ -6,7 +6,7 @@ import { CheckIcon, CopyIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { copyText } from '@/lib/clipboard'
-import { aiInstallPrompt, buildProxyRecipes, buildRecipes, firstPartySnippet, parseSnippet, trackerHost, type Recipe } from './installRecipes'
+import { aiInstallPrompt, buildProxyRecipes, buildRecipes, firstPartySnippet, parseSnippet, trackerHost, type Recipe, type TrackingPaths } from './installRecipes'
 
 export type VerifyResult = { status?: 'waiting' | 'receiving' | 'quiet'; lastSeenAt?: string | null }
 
@@ -91,8 +91,8 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   )
 }
 
-function useRecipeInput(publicId: string, snippet?: string) {
-  return useMemo(() => parseSnippet(snippet, publicId, window.location.origin), [publicId, snippet])
+function useRecipeInput(publicId: string, snippet?: string, paths?: TrackingPaths) {
+  return useMemo(() => parseSnippet(snippet, publicId, window.location.origin, paths), [publicId, snippet, paths])
 }
 
 /** The two values every SDK needs, shown on their own so they are easy to find and copy. */
@@ -124,8 +124,8 @@ export function SiteDetails({ publicId, snippet }: { publicId: string; snippet?:
 }
 
 /** A ready-to-paste prompt for AI coding assistants, with this site's values filled in. */
-export function AiInstallPrompt({ publicId, snippet }: { publicId: string; snippet?: string }) {
-  const input = useRecipeInput(publicId, snippet)
+export function AiInstallPrompt({ publicId, paths, snippet }: { publicId: string; paths?: TrackingPaths; snippet?: string }) {
+  const input = useRecipeInput(publicId, snippet, paths)
   const prompt = useMemo(() => aiInstallPrompt(input), [input])
   return (
     <section aria-labelledby="ai-install-title" className="flex min-w-0 flex-col gap-3">
@@ -157,8 +157,8 @@ function RecipePanel({ recipe }: { recipe: Recipe }) {
   )
 }
 
-export function InstallRecipes({ publicId, snippet, allowedHosts, verify, troubleshooting }: { publicId: string; snippet?: string; allowedHosts?: string[]; verify?: () => Promise<VerifyResult | undefined>; troubleshooting?: ReactNode }) {
-  const input = useRecipeInput(publicId, snippet)
+export function InstallRecipes({ publicId, paths, snippet, allowedHosts, verify, troubleshooting }: { publicId: string; paths?: TrackingPaths; snippet?: string; allowedHosts?: string[]; verify?: () => Promise<VerifyResult | undefined>; troubleshooting?: ReactNode }) {
+  const input = useRecipeInput(publicId, snippet, paths)
   const recipes = useMemo(() => buildRecipes({ ...input, allowedHosts }), [input, allowedHosts])
   const groups: { label: string; items: Recipe[] }[] = [
     { label: pagesSettingsInstall.recipes.groups.browser, items: recipes.filter((recipe) => recipe.group === 'browser') },
@@ -189,8 +189,8 @@ export function InstallRecipes({ publicId, snippet, allowedHosts, verify, troubl
  * first-party proxy on the customer's own domain (with the Cloud proxy key on
  * managed instances), or server-side events.
  */
-export function AdBlockerSetup({ publicId, snippet, managed }: { publicId: string; snippet?: string; managed: boolean }) {
-  const input = useRecipeInput(publicId, snippet)
+export function AdBlockerSetup({ publicId, paths, snippet, managed }: { publicId: string; paths?: TrackingPaths; snippet?: string; managed: boolean }) {
+  const input = useRecipeInput(publicId, snippet, paths)
   const recipes = useMemo(() => buildProxyRecipes(input, { managed }), [input, managed])
   const tag = firstPartySnippet(input)
   let step = 0

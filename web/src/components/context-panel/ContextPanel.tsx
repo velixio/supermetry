@@ -13,7 +13,7 @@ import { goalKeys } from '@/features/goals/api'
 import { replayKeys } from '@/components/replay/api'
 import type { Segment } from '@/features/segments/types'
 import { segmentKeys } from '@/features/segments/api'
-import { matchesSite } from '@/lib/matchSite'
+import { resolveSite } from '@/lib/matchSite'
 import type { Membership } from '@/lib/me'
 import { stringifySearch } from '@/lib/search'
 import { readSidebarPrefs } from '@/lib/shellPrefs'
@@ -116,7 +116,7 @@ export function ContextPanelBody({ membership, onNavigate }: { membership?: Memb
   const { pathname, search } = useRouterState({ select: (state) => ({ pathname: state.location.pathname, search: state.location.search as Record<string, unknown> }) })
   const [collapsed, setCollapsed] = useState(() => readCollapsedSections(userId))
   const page = parsePage(pathname)
-  const site = membership?.sites.find((item) => matchesSite(item, page.site))
+  const site = resolveSite(membership?.sites, page.site)
   const facts = usePanelFacts(membership?.org.id, site?.id)
   const dashboards = useCached<Dashboard[]>(dashboardKeys.list(site?.id ?? 0), site !== undefined)
   const segments = useCached<Segment[]>(segmentKeys.site(site?.id ?? 0), site !== undefined)

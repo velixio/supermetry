@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"supermetry/internal/privacy"
 	"supermetry/internal/refusedhosts"
 	coresites "supermetry/internal/sites"
+	"supermetry/internal/tracker"
 )
 
 type siteResponse struct {
@@ -478,8 +478,7 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 func boolPointer(value bool) *bool { return &value }
 
 func (h *handler) trackerURL(publicID string) string {
-	dir := path.Dir("/" + strings.TrimLeft(h.deps.TrackerPath, "/"))
-	return strings.TrimRight(h.deps.BaseURL, "/") + dir + "/" + publicID + ".js"
+	return strings.TrimRight(h.deps.BaseURL, "/") + tracker.SitePath(h.deps.TrackerPath, publicID)
 }
 
 func (h *handler) startIconDiscovery(principal authz.Principal, siteID int32) {
@@ -575,6 +574,8 @@ func (h *handler) siteSnippet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{
+		"tracker_path": h.deps.TrackerPath,
+		"event_path":   h.deps.EventPath,
 		"snippet":      h.deps.Snippet(site.PublicID, false),
 		"full_snippet": h.deps.Snippet(site.PublicID, true),
 	})

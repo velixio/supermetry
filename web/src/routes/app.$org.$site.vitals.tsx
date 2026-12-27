@@ -1,3 +1,4 @@
+import { resolveSite } from '@/lib/matchSite'
 import { createFileRoute } from '@tanstack/react-router'
 
 import { DatePicker } from '@/components/DatePicker'
@@ -29,9 +30,7 @@ function VitalsRoute() {
   const me = useMe()
   const { filters, dropped } = parseFilters(search.f)
   const membership = me.data?.memberships.find((item) => item.org.slug === org)
-  const site = membership?.sites.find(
-    (item) => item.slug === siteSlug || item.public_id === siteSlug || String(item.id) === siteSlug,
-  )
+  const site = resolveSite(membership?.sites, siteSlug)
   const updateSearch = (next: typeof search) => void navigate({ search: next })
 
   if (!site) return <p className="sr-only">{en.loadingDashboard}</p>

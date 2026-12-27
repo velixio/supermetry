@@ -95,6 +95,26 @@ describe('useUpdateStatus', () => {
 })
 
 describe('useApplyUpdate', () => {
+  it('finds the running job after losing the start response and a status request', async () => {
+    const client = new QueryClient()
+    client.setQueryData(adminKeys.update, { job: null })
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const job = { id: 4, status: 'downloading' }
+    let offline = true
+    privateRequest.mockImplementation(async (method) => {
+      if (method === 'POST') throw new TypeError('offline')
+      if (offline) {
+        offline = false
+        throw new ApiProblem(503)
+      }
+      return { job }
+    })
+    const { result } = renderHook(() => ({ status: useUpdateStatus(true), apply: useApplyUpdate() }), { wrapper })
+    result.current.apply.mutate({ target_version: '1.3.0', idempotency_key: 'update-123', password: 'example' })
+    await waitFor(() => expect(result.current.status.data?.job).toEqual(job), { timeout: 4_000 })
+    expect(privateRequest.mock.calls.map(([method]) => method)).toEqual(['POST', 'GET', 'GET'])
+  })
+
   it('posts the sensitive request and seeds the status cache with the accepted job', async () => {
     const accepted = {
       id: 8, from_version: 'v1.2.0', target_version: 'v1.3.0', deployment_mode: 'docker' as const,

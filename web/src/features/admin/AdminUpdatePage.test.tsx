@@ -263,6 +263,13 @@ describe('AdminUpdatePage', () => {
     expect(screen.queryByRole('button', { name: 'Update to 1.3.0' })).not.toBeInTheDocument()
   })
 
+  it('explains when a checkout build cannot be compared with a release', () => {
+    available({ current_version: 'dev', latest_version: null, checked_at: null, update_available: false, release_url: null })
+    render(<AdminUpdatePage />)
+    expect(screen.queryByText('Supermetry is up to date.')).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Version status' })).toHaveTextContent('This build cannot be compared with the latest release.')
+  })
+
   it('shows an up-to-date state without a release link', () => {
     useUpdateStatus.mockReturnValue({
       data: {

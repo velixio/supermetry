@@ -107,6 +107,7 @@ import (
 	"supermetry/internal/storageusage"
 	"supermetry/internal/symcache"
 	"supermetry/internal/symsource"
+	"supermetry/internal/tracker"
 	"supermetry/internal/updatecheck"
 	"supermetry/internal/writer"
 )
@@ -548,7 +549,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		RefusedHosts:       refusedHosts,
 		MaxOrgsPerUser:     cfg.MaxOrgsPerUser,
 		MaxSitesPerOrg:     cfg.MaxSitesPerOrg,
-		BaseURL:            cfg.BaseURL, HomepageURL: cfg.HomepageURL, GeoIPSource: enricher.GeoIPSource, TrackerPath: cfg.TrackerPath,
+		BaseURL:            cfg.BaseURL, HomepageURL: cfg.HomepageURL, GeoIPSource: enricher.GeoIPSource, TrackerPath: cfg.TrackerPath, EventPath: cfg.EventPath,
 		SupportURL:      cfg.SupportURL,
 		Managed:         cfg.Managed,
 		RetentionPolicy: siteService.RetentionPolicy,
@@ -1283,10 +1284,14 @@ func isTrackerPath(trackerPath, requestPath string) bool {
 	if trackerPath == "" {
 		return false
 	}
-	if requestPath == trackerPath || requestPath == strings.TrimSuffix(trackerPath, ".js")+".full.js" {
+	if requestPath == trackerPath || requestPath == tracker.FullPath(trackerPath) {
 		return true
 	}
-	return strings.HasPrefix(requestPath, path.Dir(trackerPath)+"/") && strings.HasSuffix(requestPath, ".js")
+	dir := path.Dir(trackerPath)
+	if dir == "/" {
+		return tracker.IsRootSitePath(requestPath)
+	}
+	return strings.HasPrefix(requestPath, dir+"/") && strings.HasSuffix(requestPath, ".js")
 }
 
 func secureRequest(r *http.Request, trustedProxies []netip.Prefix) bool {

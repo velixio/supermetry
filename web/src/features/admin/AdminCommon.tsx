@@ -4,9 +4,15 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { AdminSort } from './adminApi'
+import type { AdminSort, AdminSystem } from './adminApi'
 import { mainAdmin } from '@/messages/mainAdmin'
 import { activeLocale } from '@/lib/i18n/intl'
+
+export function versionCheckNotice(update: AdminSystem['update']) {
+  if (!update.current_version || update.current_version === 'dev') return mainAdmin.buildNotComparable
+  if (update.check_error || !update.latest_version || !update.checked_at) return mainAdmin.updateUnknown
+  return null
+}
 
 export function AdminPage({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (

@@ -81,6 +81,8 @@ tests PostgreSQL before it writes files or creates a user or service.
 Until an account exists, Supermetry prints a one-time setup link in its log, and
 the sign-in page shows how to find it. Print the link, open it, create the admin
 account, then sign in. Only the newest link works: every restart prints a new one.
+If the page cannot check whether setup is available, choose **Try again** on
+the same page once the server is reachable.
 If the link starts with `http://localhost:8787` and Supermetry is on a remote
 server, run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer and keep it
 open while you use the link.
@@ -220,8 +222,8 @@ secrets cannot be decrypted.
 Platform load balancers forward the visitor address in `X-Forwarded-For`.
 Supermetry only reads it from trusted proxies (`SUPERMETRY_TRUSTED_PROXIES`,
 private ranges by default). If the dashboard shows one location for everyone,
-set `SUPERMETRY_INGEST_DIAG=1`, check the logged peer address, add its range,
-and remove the flag again.
+set `SUPERMETRY_INGEST_DIAG=1` temporarily and check `peer_trusted`. The log
+shows address classes only. Get the proxy address from your platform.
 
 ### Railway
 
@@ -548,6 +550,10 @@ When everything works and you need nothing more from the updated database, delet
 A Docker install in `/opt/supermetry` can be updated under **Instance administration → System
 update**. The installer writes the image by the digest in the signed release manifest,
 and the updater replaces only that `image:` line. It makes a database backup first.
+
+If the connection drops when you start an update, leave **System update** open.
+The dashboard checks the status again and shows the running job when the server
+responds. You do not need to start the update again.
 
 - **Installed with 0.1.39 or older:** run the installer once, as in step 3 above. From
   then on, dashboard updates work. Your settings and data stay.
@@ -1033,9 +1039,43 @@ pg_restore --exit-on-error --single-transaction --no-owner --schema NAME --dbnam
 ## Reverse proxy
 
 Keep Supermetry on `127.0.0.1:8787` when a proxy runs on the same host. For a
-binary install, set `SUPERMETRY_TRUSTED_PROXIES=127.0.0.1`. For Docker, use the
-proxy's source address on the Compose network. Restart Supermetry after changing
-the setting.
+binary install, set `SUPERMETRY_TRUSTED_PROXIES=127.0.0.1` and restart Supermetry.
+
+On Linux, a new Docker install with nginx or Caddy on the host and a loopback
+port sets `SUPERMETRY_TRUSTED_PROXIES=docker-gateway`. The container sees the
+host through the Compose bridge. At each start Supermetry trusts only its
+single private IPv4 default gateway, even if Docker reassigned the network.
+If it cannot identify one such gateway, startup stops. With an installer proxy
+and a port published on all interfaces, new Docker installs set `none`; without
+an installer proxy the setting stays empty. Keep the port on loopback so outside
+clients cannot bypass the proxy. Before widening it, also in a Compose override
+file, change `docker-gateway` to `none`. Versions up to 0.2.2 do not know
+`docker-gateway` and do not start with it: before going back to one of them, set
+`127.0.0.1`.
+
+**Existing Docker installs keep their settings.** If visitors with the same
+browser appear as one, upgrade to a version supporting `docker-gateway`,
+then run these commands in the installation directory (usually `/opt/supermetry`).
+
+```sh
+sudo docker compose ps supermetry
+```
+
+Check that only a loopback address such as `127.0.0.1:8787` is published and
+that nginx or Caddy runs on the host. If the port is open on all interfaces,
+rerun the installer with `--listen 127.0.0.1:8787` first. For the installer's
+single bridge, replace the old `SUPERMETRY_TRUSTED_PROXIES=127.0.0.1` line in
+`.env` with `SUPERMETRY_TRUSTED_PROXIES=docker-gateway` and recreate the app
+container to load the change.
+
+```sh
+sudoedit .env
+sudo docker compose up -d --no-deps --force-recreate supermetry
+```
+
+For a proxy in
+another container or a custom network, configure the actual proxy's stable
+source address instead. Do not trust the whole subnet.
 
 For nginx, install and edit the example at the required path, test it, and
 reload:

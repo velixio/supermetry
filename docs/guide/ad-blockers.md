@@ -42,6 +42,8 @@ The ready-made configuration, already filled in with your site ID and Supermetry
    | `/sm/replay.js` | `/replay.js` (session replay recorder) |
    | `/sm/api/replay/...` | `/api/replay/...` (session replay uploads) |
 
+   These are the defaults. With [custom paths](configuration.md), use the proxy example in **Settings → Installation**. For example, with `/tracker.js` and `/a/e`, forward `/sm/YOUR_SITE_ID.js` to `/YOUR_SITE_ID.js` and `/sm/a/e` to `/a/e`. Keep the script query string. The Next.js proxy keeps its browser routes and maps them to your server's paths using `trackerPath` and `eventPath`.
+
    On every forwarded request, the proxy should also:
 
    - set `Host` to your Supermetry host;
