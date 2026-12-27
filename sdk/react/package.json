@@ -1,6 +1,6 @@
 {
   "name": "@supermetry/react",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "React provider and hook for Supermetry analytics",
   "license": "Apache-2.0",
   "repository": {

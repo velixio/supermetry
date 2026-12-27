@@ -395,11 +395,16 @@ change. They also:
 
 ### Go back to the previous version
 
+**From 0.2.3 to 0.2.2 you need no backup.** 0.2.3 does not change the structure of the database, and
+everything recorded since the update stays. If `SUPERMETRY_TRUSTED_PROXIES` in your settings is
+`docker-gateway`, set it to `127.0.0.1` first: 0.2.2 does not start with it. Use the commands below
+with `0.2.2` in place of `0.2.0`.
+
 **From 0.2.2 to 0.2.1 you need no backup** and there is nothing to do first. 0.2.2 does not change
 the structure of the database, and everything recorded since the update stays. Shared dashboards
 leave out the names of goals again. Use the commands below with `0.2.1` in place of `0.2.0`.
 
-**From 0.2.2 or 0.2.1 to 0.2.0 you need no backup either,** because neither changes the structure
+**From 0.2.3, 0.2.2 or 0.2.1 to 0.2.0 you need no backup either,** because none of them changes the structure
 of the database. Everything recorded since the update stays. What 0.2.1 has corrected is again as
 it was, so do this first:
 
