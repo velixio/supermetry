@@ -1565,10 +1565,10 @@ func TestRemovalHidesNames(t *testing.T) {
 	f.want("visits with a content", stored, before)
 	f.want("sums of the rollups", sums("2,7,8,11,17,18"), rollups)
 	f.want("page of a person", page, "")
-	campaigns := `select string_agg(distinct extract(day from r.day)||' '||d.value,',') from rollup_day_dim r join dict d on d.id=r.value_id and d.kind=4
+	campaigns := `select string_agg(distinct (extract(day from r.day)||' '||d.value) collate "C",',') from rollup_day_dim r join dict d on d.id=r.value_id and d.kind=4
 		where r.dim=18 and r.site_id=` + f.removing.String() + ` and r.day<'2026-10-03' and d.value in ('common later','few','Other')`
 	f.want("campaigns in the rollups", campaigns, "1 Other,1 common later,2 Other")
-	names := `select string_agg(distinct extract(day from day)||' '||key,',') from detail_totals_day where key in ('common later','few','jane%40example.com')`
+	names := `select string_agg(distinct (extract(day from day)||' '||key) collate "C",',') from detail_totals_day where key in ('common later','few','jane%40example.com')`
 	f.want("names on 1 and 2 October", names, "1 common later")
 	f.want("shared rows", `select count(*) from detail_totals_day where grouped and kind in ('utm_campaign','utm_content','utm_term') and day='2026-10-02'`, "3")
 }
