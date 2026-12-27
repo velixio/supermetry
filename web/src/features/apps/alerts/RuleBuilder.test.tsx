@@ -46,6 +46,16 @@ describe('RuleBuilder', () => {
     expect(screen.queryByRole('button', { name: 'Add tag filter' })).not.toBeInTheDocument()
   })
 
+  it('explains recovery at zero only for an absolute error count', () => {
+    open()
+    pick('When', 'metric')
+    pick('Critical threshold', '0')
+    const hint = 'The incident resolves when the window contains no errors.'
+    expect(screen.getByLabelText('Resolve at (optional)')).toHaveAccessibleDescription(hint)
+    pick('Compare with', 'change')
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
+  })
+
   it('saves a metric rule with the chosen channel', () => {
     const onSave = open()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Crash spike' } })

@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Kritieke drempel",
   "uiAlerts.rules.trigger.warning": "Waarschuwingsdrempel (optioneel)",
   "uiAlerts.rules.trigger.resolve": "Oplossen bij (optioneel)",
+  "uiAlerts.rules.trigger.resolveZero": "Het incident wordt opgelost zodra er geen fouten meer in het tijdvenster zijn.",
   "uiAlerts.rules.trigger.wholeHours": "Hele uren (60 tot 1440).",
   "uiAlerts.rules.trigger.minSample": "Minimale steekproef",
   "uiAlerts.rules.trigger.renotify": "Herinneren elke (minuten)",

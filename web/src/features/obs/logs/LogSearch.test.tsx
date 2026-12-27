@@ -3,7 +3,11 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+const { navigate, useSearch } = vi.hoisted(() => ({ navigate: vi.fn(), useSearch: vi.fn() }))
+vi.mock('@/features/settings/routeContext', () => ({ useSite: () => ({ site: { id: 7, kind: 'app' } }) }))
 vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: () => (options: unknown) => ({ options, useSearch, useParams: () => ({ org: 'acme', site: 'desk' }) }),
+  useNavigate: () => navigate,
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params: Record<string, string> }) => (
     <a href={Object.entries(params).reduce((href, [key, value]) => href.replace('$' + key, value), to)}>{children}</a>
   ),
@@ -12,7 +16,8 @@ const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
 import { ApiProblem } from '@/lib/apiProblem'
-import { renderWithQuery } from '@/features/apps/testing'
+import { Route } from '@/routes/app.$org.$site.obs.logs'
+import { choose, renderWithQuery } from '@/features/apps/testing'
 
 import type { ObsLog } from './api'
 import { formatLogTime } from './LogRow'
@@ -27,6 +32,32 @@ const log = (over: Partial<ObsLog> = {}): ObsLog => ({
 })
 
 describe('LogSearch', () => {
+  it('keeps the range in the address across a new query and a route remount', async () => {
+    privateRequest.mockResolvedValue({ data: [], next_cursor: null })
+    const Logs = Route.options.component!
+    const validate = Route.options.validateSearch
+    if (typeof validate !== 'function') throw new Error('Expected a search validator')
+    const open = (search: Record<string, unknown>) => {
+      useSearch.mockReturnValue(validate(search))
+      return renderWithQuery(<Logs />)
+    }
+    const first = open({ q: 'old', range: 'invalid' })
+    expect(screen.getByRole('combobox')).toHaveTextContent('Last 24 hours')
+    await choose('Range', 'Last 7 days')
+    expect(navigate).toHaveBeenLastCalledWith({ search: { q: 'old', range: '7d' }, replace: true })
+    first.unmount()
+    const second = open(navigate.mock.lastCall![0].search)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'new' } })
+    fireEvent.submit(screen.getByRole('search'))
+    expect(navigate).toHaveBeenLastCalledWith({ search: { q: 'new', range: '7d' }, replace: true })
+    second.unmount()
+    open(navigate.mock.lastCall![0].search)
+    expect(screen.getByRole('combobox')).toHaveTextContent('Last 7 days')
+    const params = new URLSearchParams(privateRequest.mock.lastCall![1].split('?')[1])
+    expect(params.get('q')).toBe('new')
+    expect(Date.parse(params.get('to')!) - Date.parse(params.get('from')!)).toBe(7 * 86_400_000)
+  })
+
   it('shows the parser error at its position', async () => {
     privateRequest.mockRejectedValue(new ApiProblem(400, { detail: 'unknown field', position: 9 }))
     renderWithQuery(<LogSearch org="acme" site="desk" siteId={7} timezone="UTC" initialQuery="severity:bogus" />)

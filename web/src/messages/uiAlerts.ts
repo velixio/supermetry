@@ -204,6 +204,7 @@ export const uiAlerts = {
       critical: 'Critical threshold',
       warning: 'Warning threshold (optional)',
       resolve: 'Resolve at (optional)',
+      resolveZero: 'The incident resolves when the window contains no errors.',
       wholeHours: 'Whole hours (60 to 1440).',
       minSample: 'Minimum sample',
       renotify: 'Remind every (minutes)',

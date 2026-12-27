@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Umbral crítico",
   "uiAlerts.rules.trigger.warning": "Umbral de advertencia (opcional)",
   "uiAlerts.rules.trigger.resolve": "Resolver en (opcional)",
+  "uiAlerts.rules.trigger.resolveZero": "El incidente se resuelve cuando no quedan errores en el intervalo.",
   "uiAlerts.rules.trigger.wholeHours": "Horas completas (60 a 1440).",
   "uiAlerts.rules.trigger.minSample": "Muestra mínima",
   "uiAlerts.rules.trigger.renotify": "Recordar cada (minutos)",

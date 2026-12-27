@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Критический порог",
   "uiAlerts.rules.trigger.warning": "Порог предупреждения (необязательно)",
   "uiAlerts.rules.trigger.resolve": "Считать решённым при (необязательно)",
+  "uiAlerts.rules.trigger.resolveZero": "Инцидент закрывается, когда за выбранный период не остаётся ошибок.",
   "uiAlerts.rules.trigger.wholeHours": "Целые часы (от 60 до 1440).",
   "uiAlerts.rules.trigger.minSample": "Минимальная выборка",
   "uiAlerts.rules.trigger.renotify": "Напоминать каждые (минут)",

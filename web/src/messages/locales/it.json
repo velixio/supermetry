@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Soglia critica",
   "uiAlerts.rules.trigger.warning": "Soglia di avvertimento (facoltativa)",
   "uiAlerts.rules.trigger.resolve": "Risolvi a (facoltativo)",
+  "uiAlerts.rules.trigger.resolveZero": "L’incidente si risolve quando non ci sono più errori nell’intervallo.",
   "uiAlerts.rules.trigger.wholeHours": "Ore intere (da 60 a 1440).",
   "uiAlerts.rules.trigger.minSample": "Campione minimo",
   "uiAlerts.rules.trigger.renotify": "Ricorda ogni (minuti)",

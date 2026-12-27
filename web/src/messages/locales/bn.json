@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "সংকটজনক সীমা",
   "uiAlerts.rules.trigger.warning": "সতর্কতার সীমা (ঐচ্ছিক)",
   "uiAlerts.rules.trigger.resolve": "সমাধান হবে (ঐচ্ছিক)",
+  "uiAlerts.rules.trigger.resolveZero": "নির্ধারিত সময়সীমায় কোনো ত্রুটি না থাকলে ঘটনাটি মিটে যায়।",
   "uiAlerts.rules.trigger.wholeHours": "পূর্ণ ঘণ্টা (৬০ থেকে ১৪৪০)।",
   "uiAlerts.rules.trigger.minSample": "ন্যূনতম নমুনা",
   "uiAlerts.rules.trigger.renotify": "প্রতি কত মিনিটে মনে করাবে",

@@ -69,8 +69,8 @@ func lowestThreshold(m MetricTrigger) float64 {
 	return t
 }
 
-// shouldResolve reports whether an open incident recovers at value. Strict, so
-// a value equal to the resolve level neither opens nor resolves.
+// shouldResolve reports whether an open incident recovers at value. An absolute
+// error count cannot cross strictly below zero.
 func shouldResolve(m MetricTrigger, value float64) bool {
 	resolve := lowestThreshold(m)
 	if m.Resolve != nil {
@@ -79,7 +79,7 @@ func shouldResolve(m MetricTrigger, value float64) bool {
 	if m.Op == "below" {
 		return value > resolve
 	}
-	return value < resolve
+	return value < resolve || (m.Name == MetricErrorCount && m.Comparison != "change" && resolve == 0 && value == 0)
 }
 
 func thresholdFor(m MetricTrigger, severity string) float64 {

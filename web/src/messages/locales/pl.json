@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Próg krytyczny",
   "uiAlerts.rules.trigger.warning": "Próg ostrzegawczy (opcjonalnie)",
   "uiAlerts.rules.trigger.resolve": "Rozwiąż przy (opcjonalnie)",
+  "uiAlerts.rules.trigger.resolveZero": "Incydent zostaje rozwiązany, gdy w przedziale czasowym nie ma już błędów.",
   "uiAlerts.rules.trigger.wholeHours": "Pełne godziny (60 do 1440).",
   "uiAlerts.rules.trigger.minSample": "Minimalna próbka",
   "uiAlerts.rules.trigger.renotify": "Przypominaj co (minuty)",

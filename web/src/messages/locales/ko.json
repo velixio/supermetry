@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "위험 임계값",
   "uiAlerts.rules.trigger.warning": "경고 임계값 (선택)",
   "uiAlerts.rules.trigger.resolve": "해결 기준 (선택)",
+  "uiAlerts.rules.trigger.resolveZero": "해당 기간에 오류가 없으면 인시던트가 해결됩니다.",
   "uiAlerts.rules.trigger.wholeHours": "정수 시간 단위 (60~1440).",
   "uiAlerts.rules.trigger.minSample": "최소 샘플",
   "uiAlerts.rules.trigger.renotify": "재알림 간격 (분)",

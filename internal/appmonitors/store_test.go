@@ -299,6 +299,35 @@ func TestStoredZoneThatIsNoLongerKnown(t *testing.T) {
 	f.wantRefused(t, "repaired", "")
 }
 
+func (f *fixture) checkTimes(t *testing.T, last, next string) {
+	t.Helper()
+	monitors, err := f.store.ListMonitors(t.Context(), 7)
+	if err != nil || len(monitors) != 1 {
+		t.Fatalf("list monitors: %+v, %v", monitors, err)
+	}
+	m := monitors[0]
+	if m.LastCheckinAt == nil || !m.LastCheckinAt.Equal(ts(last)) || m.NextExpectedAt == nil || !m.NextExpectedAt.Equal(ts(next)) {
+		t.Fatalf("last check-in %v, next %v", m.LastCheckinAt, m.NextExpectedAt)
+	}
+}
+
+func TestMonitorActivityKeepsLastReceivedCheckin(t *testing.T) {
+	var m Monitor
+	start := ts("2026-11-20T10:00:00Z")
+	m.recordActivity(start, StatusInProgress, false)
+	m.recordActivity(start.Add(30*time.Minute), StatusTimeout, false)
+	m.recordActivity(start.Add(time.Hour), StatusMissed, false)
+	m.recordActivity(start.Add(2*time.Hour), StatusMissed, false)
+	if !m.LastCheckinAt.Equal(start) || !m.activeAt.Equal(start.Add(2*time.Hour)) {
+		t.Fatalf("last check-in %v, activity %v", m.LastCheckinAt, m.activeAt)
+	}
+	end := start.Add(45 * time.Minute)
+	m.recordActivity(end, StatusOK, false)
+	if !m.LastCheckinAt.Equal(end) || !m.activeAt.Equal(start.Add(2*time.Hour)) {
+		t.Fatalf("after delayed completion: last check-in %v, activity %v", m.LastCheckinAt, m.activeAt)
+	}
+}
+
 // Interval 2 hours after an ok at 10:00Z expects 12:00Z; margin 5 gives no
 // missed at 12:04Z, exactly one at 12:06Z and none at 12:07Z.
 func TestMissedAfterMargin(t *testing.T) {
@@ -319,6 +348,7 @@ func TestMissedAfterMargin(t *testing.T) {
 	if m, _ := f.sweep(t, "2026-11-20T12:07:00Z"); m != 0 {
 		t.Fatal("second miss for the same slot")
 	}
+	f.checkTimes(t, "2026-11-20T10:00:00Z", "2026-11-20T14:00:00Z")
 	ev := f.events(t)
 	if len(ev) != 1 || ev[0].Status != StatusMissed || ev[0].Ends() || !ev[0].ExpectedAt.Equal(ts("2026-11-20T12:00:00Z")) {
 		t.Fatalf("alert events: %+v", ev)
@@ -328,6 +358,7 @@ func TestMissedAfterMargin(t *testing.T) {
 	if err := f.checkin(t, "2026-11-20T12:10:00Z", id2, StatusOK, nil); err != nil {
 		t.Fatal(err)
 	}
+	f.checkTimes(t, "2026-11-20T12:10:00Z", "2026-11-20T14:10:00Z")
 	ev = f.events(t)
 	if len(ev) != 2 || !ev[1].Ends() || ev[0].Ends() {
 		t.Fatalf("expected one failure then one recovery: %+v", ev)
@@ -363,6 +394,7 @@ func TestTimeoutThenLateOK(t *testing.T) {
 	if _, to := f.sweep(t, "2026-11-20T10:32:00Z"); to != 0 {
 		t.Fatal("timeout repeated")
 	}
+	f.checkTimes(t, "2026-11-20T10:00:00Z", "2026-11-21T10:00:00Z")
 	ev := f.events(t)
 	if len(ev) != 1 || ev[0].Status != StatusTimeout || ev[0].Ends() {
 		t.Fatalf("events after timeout: %+v", ev)

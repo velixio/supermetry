@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Kritischer Schwellenwert",
   "uiAlerts.rules.trigger.warning": "Warnschwellenwert (optional)",
   "uiAlerts.rules.trigger.resolve": "Lösen bei (optional)",
+  "uiAlerts.rules.trigger.resolveZero": "Der Vorfall wird geschlossen, sobald im Zeitfenster keine Fehler mehr auftreten.",
   "uiAlerts.rules.trigger.wholeHours": "Ganze Stunden (60 bis 1440).",
   "uiAlerts.rules.trigger.minSample": "Mindeststichprobe",
   "uiAlerts.rules.trigger.renotify": "Erinnern alle (Minuten)",

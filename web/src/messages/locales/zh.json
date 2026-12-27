@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "严重阈值",
   "uiAlerts.rules.trigger.warning": "警告阈值（可选）",
   "uiAlerts.rules.trigger.resolve": "恢复阈值（可选）",
+  "uiAlerts.rules.trigger.resolveZero": "时间窗口内没有错误时，事件自动解决。",
   "uiAlerts.rules.trigger.wholeHours": "整小时数（60 到 1440）。",
   "uiAlerts.rules.trigger.minSample": "最小样本量",
   "uiAlerts.rules.trigger.renotify": "每隔多少分钟提醒一次",

@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "重大のしきい値",
   "uiAlerts.rules.trigger.warning": "警告のしきい値（任意）",
   "uiAlerts.rules.trigger.resolve": "解決とみなす値（任意）",
+  "uiAlerts.rules.trigger.resolveZero": "対象期間内のエラーがゼロになると、インシデントは解決します。",
   "uiAlerts.rules.trigger.wholeHours": "60〜1440の整数の時間（分単位）。",
   "uiAlerts.rules.trigger.minSample": "最小サンプル数",
   "uiAlerts.rules.trigger.renotify": "再通知の間隔（分）",

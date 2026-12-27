@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Ambang batas kritis",
   "uiAlerts.rules.trigger.warning": "Ambang batas peringatan (opsional)",
   "uiAlerts.rules.trigger.resolve": "Selesaikan pada (opsional)",
+  "uiAlerts.rules.trigger.resolveZero": "Insiden selesai saat tidak ada kesalahan dalam rentang waktu tersebut.",
   "uiAlerts.rules.trigger.wholeHours": "Jam penuh (60 sampai 1440).",
   "uiAlerts.rules.trigger.minSample": "Sampel minimum",
   "uiAlerts.rules.trigger.renotify": "Ingatkan setiap (menit)",
