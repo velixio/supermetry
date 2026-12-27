@@ -280,7 +280,7 @@ func (s *DiskStore) Delete(ctx context.Context, key string) (int64, error) {
 	s.changes.RLock()
 	defer s.changes.RUnlock()
 	info, err := root.Stat(name)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(unstorable(err), errUnstorable) {
+	if Missing(err) {
 		return 0, nil
 	}
 	if err != nil {

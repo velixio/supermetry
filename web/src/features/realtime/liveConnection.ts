@@ -31,6 +31,8 @@ export function setLiveState(next: LiveState) {
 }
 
 /** Matches SnapshotInterval in internal/realtime/hub.go, with room for delivery before a refetch. */
+/** A server clock that was set back by more than this is followed, not taken for a late frame or answer. */
+export const clockChangeMs = 60_000
 export const snapshotEveryMs = 30_000
 export const livePageStaleMs = snapshotEveryMs + 5_000
 

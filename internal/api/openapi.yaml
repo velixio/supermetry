@@ -2334,6 +2334,8 @@ paths:
         '200':
           description: Realtime analytics
           headers:
+            X-Realtime-At:
+              $ref: '#/components/headers/RealtimeAt'
             RateLimit-Limit:
               $ref: '#/components/headers/RateLimitLimit'
             RateLimit-Remaining:
@@ -2364,6 +2366,8 @@ paths:
         '200':
           description: Live visitor summary
           headers:
+            X-Realtime-At:
+              $ref: '#/components/headers/RealtimeAt'
             RateLimit-Limit:
               $ref: '#/components/headers/RateLimitLimit'
             RateLimit-Remaining:
@@ -5808,6 +5812,11 @@ components:
         type: string
         example: eyJ2IjoxLCJrIjpbNDJdfQ
   headers:
+    RealtimeAt:
+      description: Server time of the visitor counts, comparable with at in realtime stream frames.
+      schema:
+        type: string
+        format: date-time
     RateLimitLimit:
       description: Maximum tokens in this process-local API bucket; multi-process deployments enforce one bucket per process.
       schema:

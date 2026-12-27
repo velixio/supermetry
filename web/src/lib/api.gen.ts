@@ -9430,6 +9430,8 @@ export interface components {
     };
     requestBodies: never;
     headers: {
+        /** @description Server time of the visitor counts, comparable with at in realtime stream frames. */
+        RealtimeAt: string;
         /** @description Maximum tokens in this process-local API bucket; multi-process deployments enforce one bucket per process. */
         RateLimitLimit: number;
         /** @description Whole tokens remaining in this process-local API bucket. */
@@ -13165,6 +13167,7 @@ export interface operations {
             /** @description Realtime analytics */
             200: {
                 headers: {
+                    "X-Realtime-At": components["headers"]["RealtimeAt"];
                     "RateLimit-Limit": components["headers"]["RateLimitLimit"];
                     "RateLimit-Remaining": components["headers"]["RateLimitRemaining"];
                     "RateLimit-Reset": components["headers"]["RateLimitReset"];
@@ -13195,6 +13198,7 @@ export interface operations {
             /** @description Live visitor summary */
             200: {
                 headers: {
+                    "X-Realtime-At": components["headers"]["RealtimeAt"];
                     "RateLimit-Limit": components["headers"]["RateLimitLimit"];
                     "RateLimit-Remaining": components["headers"]["RateLimitRemaining"];
                     "RateLimit-Reset": components["headers"]["RateLimitReset"];

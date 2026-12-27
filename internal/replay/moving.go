@@ -86,7 +86,7 @@ func (s *MovingStore) Walk(ctx context.Context, prefix string, visit func(BlobIn
 
 func (s *MovingStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	reader, err := s.BlobStore.Open(ctx, key)
-	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(unstorable(err), errUnstorable) || !isMoved(key) {
+	if !Missing(err) || !isMoved(key) {
 		return reader, err
 	}
 	old, _, oldErr := s.state(ctx)
