@@ -857,6 +857,11 @@ func TestRealtimeSummaryMatchesFullRealtimeWithoutDatabaseAccess(t *testing.T) {
 	if fullBody.ActiveVisitors != 1 || fullBody.VisitorsLast30m != 2 {
 		t.Fatalf("full realtime counters=%+v, want 1 active and 2 in 30m", fullBody)
 	}
+	for _, response := range []*httptest.ResponseRecorder{full, summary} {
+		if got := response.Header().Get("X-Realtime-At"); got != now.Format(time.RFC3339Nano) {
+			t.Errorf("X-Realtime-At = %q, want snapshot time %v", got, now)
+		}
+	}
 	if got := summary.Header().Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("Cache-Control=%q, want no-store", got)
 	}

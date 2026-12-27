@@ -642,6 +642,7 @@ func realtimeHandler(store session.Store, minutes realtime.MinuteSource, now fun
 		if now != nil {
 			current = now()
 		}
+		w.Header().Set("X-Realtime-At", current.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano))
 		writeJSON(w, r, http.StatusOK, realtimeResponse(r.Context(), store, minutes, dictionary, siteID, current))
 	}
 }
@@ -661,6 +662,7 @@ func realtimeSummaryHandler(store session.Store, now func() time.Time) http.Hand
 		if now != nil {
 			current = now()
 		}
+		w.Header().Set("X-Realtime-At", current.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano))
 		snapshot := realtime.RichSnapshot(store, siteID, current)
 		writeJSON(w, r, http.StatusOK, RealtimeSummary{
 			ActiveVisitors:  int64(snapshot.ActiveVisitors),

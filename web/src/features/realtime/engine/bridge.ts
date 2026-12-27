@@ -2,8 +2,8 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import type { components } from '@/lib/api.gen'
 
-import { accessLost, lastPoll, livePageStaleMs, setPageLive, type PollKind } from '../liveConnection'
-import { liveSummaryKey } from '../liveSummaryKey'
+import { accessLost, clockChangeMs, lastPoll, livePageStaleMs, setPageLive, type PollKind } from '../liveConnection'
+import { liveSummaryKey, type TimedSummary } from '../liveSummaryKey'
 import { realtimePageKey } from '../realtimePageKey'
 import { mergeFrame, type Frame, type SiteState } from './frames'
 
@@ -14,8 +14,6 @@ export const detailsEveryMs = 5_000
 
 /** Lets the frames of one update cause one request. */
 const settleMs = 100
-/** A server clock that was set back by more than this is followed, not taken for a late frame. */
-const clockChangeMs = 60_000
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -130,8 +128,14 @@ export function createBridge(client: QueryClient, siteId: number) {
         return false
       }
       setPageLive(whole ? siteId : undefined)
-      if (receivedAt(state.at) >= lastPoll('summary', siteId)) {
-        client.setQueryData(liveSummaryKey(siteId), covered('summary', state))
+      const summaryKey = liveSummaryKey(siteId)
+      const knownAt = client.getQueryData<TimedSummary>(summaryKey)?.at
+      const at = Date.parse(state.at)
+      const newer = knownAt === undefined
+        ? receivedAt(state.at) >= lastPoll('summary', siteId)
+        : at >= knownAt || knownAt - at >= clockChangeMs
+      if (newer) {
+        client.setQueryData(summaryKey, { ...covered('summary', state), at })
       }
       const page = client.getQueryData<Page>(pageKey)
       if (page && receivedAt(state.at) >= lastPoll('page', siteId)) {
@@ -165,6 +169,8 @@ export function createBridge(client: QueryClient, siteId: number) {
         }
         return data
       }
+      // Timestamped polls compare directly with the cached counts in pollSummary.
+      if (kind === 'summary' && 'at' in data) return data
       return receivedAt(state.at) >= requestedAt ? { ...data, ...covered(kind, state) } : data
     },
     /** Forgets the stream's state, which goes stale without a connection. */

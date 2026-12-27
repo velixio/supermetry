@@ -5,7 +5,7 @@ import type { components } from '@/lib/api.gen'
 import { apiProblem, type ApiProblem } from '@/lib/apiProblem'
 
 import { livePageStaleMs, pageIsLive, refusePoll, settlePoll, usePollingNeeded } from './liveConnection'
-import { liveSummaryKey } from './liveSummaryKey'
+import { liveSummaryKey, pollSummary } from './liveSummaryKey'
 import { realtimePageKey } from './realtimePageKey'
 import { dataErrors } from '@/messages/dataErrors'
 
@@ -36,10 +36,10 @@ export function useRealtimePage(siteId: number) {
         throw apiProblem(response, error)
       }
       if (!data) throw new Error(dataErrors.realtime.empty)
-      queryClient.setQueryData(liveSummaryKey(siteId), settlePoll('summary', siteId, {
+      queryClient.setQueryData(liveSummaryKey(siteId), pollSummary(queryClient, siteId, {
         active_visitors: data.active_visitors,
         visitors_last_30m: data.visitors_last_30m,
-      }, requestedAt))
+      }, response, requestedAt))
       return settlePoll('page', siteId, data, requestedAt)
     },
     staleTime: () => pageIsLive(siteId) ? livePageStaleMs : 5_000,
