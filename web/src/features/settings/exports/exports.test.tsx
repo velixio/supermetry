@@ -14,7 +14,10 @@ import { SettingsBundle } from './SettingsBundle'
 import { draftOf, scheduleBody, type ExportSchedule } from './types'
 
 vi.mock('@/lib/localTime', async (original) => ({ ...await original<typeof import('@/lib/localTime')>(), browserZone: () => 'Europe/Berlin' }))
-vi.mock('../privateApi', () => ({ privateRequest: vi.fn() }))
+vi.mock('../privateApi', async original => ({
+  ...await original<typeof import('../privateApi')>(),
+  privateRequest: vi.fn(),
+}))
 const request = vi.mocked(privateRequest)
 
 beforeAll(() => {
@@ -207,6 +210,45 @@ describe('SettingsBundle', () => {
   it('links the download', () => {
     wrap(<SettingsBundle orgId={4} />)
     expect(screen.getByRole('link', { name: 'Download settings bundle' })).toHaveAttribute('href', '/api/private/orgs/4/settings-export')
+  })
+
+  it('resumes the bundle download after identity confirmation', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'reauth_required' }, { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response('{}', { headers: { 'Content-Disposition': 'attachment; filename="supermetry-settings-docs.json"' } }))
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:bundle')
+    try {
+      wrap(<SettingsBundle orgId={4} />)
+      fireEvent.click(screen.getByRole('link', { name: 'Download settings bundle' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Confirm it is you' })
+      fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'pw' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+      await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+      expect(click.mock.contexts[0]).toHaveProperty('download', 'supermetry-settings-docs.json')
+      expect(fetchMock.mock.calls[2]).toEqual(fetchMock.mock.calls[0])
+    } finally {
+      url.mockRestore()
+      click.mockRestore()
+      fetchMock.mockRestore()
+    }
+  })
+
+  it('replaces the preview with actual project outcomes and warnings', async () => {
+    request.mockResolvedValueOnce({ ...report, sites: [...report.sites, { name: 'Shop', action: 'create' }] }).mockResolvedValueOnce({
+      dry_run: false, members: [{ email: 'a@example.test', role: 'viewer', action: 'listed_only' }], warnings: ['Refresh needed'],
+      sites: [{ name: 'Docs', action: 'created' }, { name: 'Shop', action: 'failed', error: 'Project limit' }],
+    })
+    wrap(<SettingsBundle orgId={4} />)
+    fireEvent.change(screen.getByLabelText('Import settings bundle'), { target: { files: [new File(['{}'], 'bundle.json')] } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply import' }))
+    const result = await screen.findByRole('region', { name: 'Import finished.' })
+    expect(result).toHaveTextContent(/Docs: created/i)
+    expect(result).toHaveTextContent(/Shop: failed \(Project limit\)/i)
+    expect(result).toHaveTextContent('a@example.test (viewer): listed only')
+    expect(result).toHaveTextContent('Refresh needed')
+    expect(screen.queryByRole('button', { name: 'Apply import' })).toBeNull()
   })
 
   it('runs a dry run first, then applies only after confirmation', async () => {

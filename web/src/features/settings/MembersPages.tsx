@@ -342,7 +342,6 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
   const linkBox = useRef<HTMLDivElement>(null)
   const [revoking, setRevoking] = useState<Invitation | null>(null)
   const [access, setAccess] = useState<MemberAccess>({ role: 'viewer', site_ids: null, capabilities: [] })
-  const { copied, copy } = useCopyStatus()
   const canManage = actorRole === 'owner' || actorRole === 'admin'
   const key = ['invitations', orgId]
   const invitations = useQuery({
@@ -453,12 +452,7 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
           {created ? <Notice>{[createdNotice(created.answer, created.address), oldLinkDead ? uiFlows.invitations.oldLink : '', olderOpen ? uiFlows.invitations.olderOpen : ''].filter(Boolean).join(' ')}</Notice> : null}
           {created ? (
             <div ref={linkBox} tabIndex={-1} role="group" aria-label={uiFlows.invitations.link} className="flex min-w-0 flex-wrap items-center gap-3">
-              {passOn ? <code dir="ltr" className="min-w-0 basis-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs select-all">{created.answer.link}</code> : null}
-              <Button className="self-start max-sm:min-h-11" variant="outline" onClick={async () => {
-                resetFeedback()
-                if (await copy(created.answer.link) && created.answer.email === 'not_configured') handOver.mutate(created.replaces)
-              }}>{uiFlows.invitations.copyLink}</Button>
-              {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
+              <InvitationLink answer={created.answer} onCopy={resetFeedback} onHandOver={() => handOver.mutate(created.replaces)} />
             </div>
           ) : null}
         </Surface>
@@ -511,5 +505,21 @@ export function InvitationsPage({ orgId, actorRole = 'viewer', sites = [], now =
         onCancel={() => setRevoking(null)}
       />
     </Page>
+  )
+}
+
+function InvitationLink({ answer, onCopy, onHandOver }: { answer: CreatedInvitation; onCopy: () => void; onHandOver: () => void }) {
+  const { copied, copy } = useCopyStatus()
+  return (
+    <>
+      {answer.email !== 'sent' || copied === 'manual' ? (
+        <code dir="ltr" className="min-w-0 basis-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs select-all">{answer.link}</code>
+      ) : null}
+      <Button className="self-start max-sm:min-h-11" variant="outline" onClick={async () => {
+        onCopy()
+        if (await copy(answer.link) && answer.email === 'not_configured') onHandOver()
+      }}>{uiFlows.invitations.copyLink}</Button>
+      {copied ? <span role="status" className="text-sm text-muted-foreground">{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span> : null}
+    </>
   )
 }

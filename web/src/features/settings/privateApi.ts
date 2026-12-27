@@ -223,8 +223,12 @@ export async function downloadSiteExport(
   to: string,
 ): Promise<void> {
   const params = new URLSearchParams({ from, to });
+  return downloadExport(`/api/private/sites/${siteId}/export?${params}`, orgId, `supermetry-export-${from}-${to}.zip`);
+}
+
+export async function downloadExport(path: string, orgId: number, filename?: string): Promise<void> {
   const headers = new Headers({ "X-Supermetry-Org": String(orgId) });
-  const response = await fetch(`/api/private/sites/${siteId}/export?${params}`, {
+  const response = await fetch(path, {
     headers,
     credentials: "same-origin",
   });
@@ -232,7 +236,7 @@ export async function downloadSiteExport(
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = `supermetry-export-${from}-${to}.zip`;
+  link.download = filename ?? response.headers.get("Content-Disposition")?.match(/filename="([A-Za-z0-9._-]+)"/)?.[1] ?? "supermetry-settings.json";
   link.click();
   URL.revokeObjectURL(url);
 }

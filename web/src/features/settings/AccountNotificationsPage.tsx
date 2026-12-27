@@ -31,7 +31,7 @@ export function AccountNotificationsPage() {
   const save = useMutation({
     mutationFn: ({ site, next }: { site: number; next: Prefs }) =>
       privateRequest<Prefs>('PUT', `/api/private/me/app-notifications/${site}`, { body: next }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
   })
   const sites = prefs.data?.sites ?? []
 

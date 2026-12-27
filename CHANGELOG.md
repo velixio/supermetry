@@ -19,6 +19,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Web Vitals now reports FCP and TTFB even when no other measurements are available.
 - New heatmap clicks use the same device type as scroll depth, even in narrow windows.
 - The feedback guide now gives the message limit in bytes (5,000).
+- Project ZIP and settings bundle downloads resume after you confirm your identity.
+- Settings imports show which projects were created or failed, along with any warnings.
+- You can review and undo completed imports even when the source returned no data.
+- Changing one notification switch no longer undoes a previous change on a slow connection.
+- Today’s reports use the new project time zone as soon as you save it.
+- If copying an emailed invitation fails, you can select and copy the link manually.
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.
