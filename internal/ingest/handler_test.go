@@ -497,9 +497,13 @@ func TestHeatmapEnabledAggregatesWithoutRawEvent(t *testing.T) {
 	}
 	f.stop(t)
 	var events, cells, clicks int
+	var device int16
 	if err := f.pool.QueryRow(context.Background(), `
-		select (select count(*) from events), count(*), coalesce(sum(clicks),0) from heatmap_cells`).Scan(&events, &cells, &clicks); err != nil {
+		select (select count(*) from events), count(*), coalesce(sum(clicks),0), min(device) from heatmap_cells`).Scan(&events, &cells, &clicks, &device); err != nil {
 		t.Fatal(err)
+	}
+	if device != writer.DeviceDesktop {
+		t.Fatalf("desktop with narrow viewport: device=%d", device)
 	}
 	if events != 0 || cells != 1 || clicks != 2 {
 		t.Fatalf("events=%d cells=%d clicks=%d", events, cells, clicks)
