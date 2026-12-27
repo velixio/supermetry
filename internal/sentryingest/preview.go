@@ -113,7 +113,10 @@ func (p *Previewer) resolve(ctx context.Context, siteID int32, body json.RawMess
 	if !found {
 		return Preview{Outcome: "missing"}
 	}
-	f, size, err := p.disk.Open(ctx, key, func(ctx context.Context) (io.ReadCloser, error) { return p.blobs.Open(ctx, key) })
+	// Intake can wait for the same cache fill, so a reader who leaves must not stop it.
+	fill, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*symbolicateTimeout)
+	defer stop()
+	f, size, err := p.disk.Open(fill, key, func(ctx context.Context) (io.ReadCloser, error) { return p.blobs.Open(ctx, key) })
 	if err != nil {
 		return Preview{Outcome: "unavailable"}
 	}

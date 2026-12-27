@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"maps"
 	"reflect"
 	"strings"
@@ -191,5 +193,52 @@ func TestPreviewSurvivesAPanic(t *testing.T) {
 		if got := p.Resolve(t.Context(), 1, storedJSON(t, previewBody())); got.Outcome != "unavailable" {
 			t.Fatalf("outcome %q", got.Outcome)
 		}
+	}
+}
+
+// slowBlobs opens only when released, and stops when its context ends, as S3 does.
+type slowBlobs struct {
+	*memBlobs
+	entered, release chan struct{}
+}
+
+func (b slowBlobs) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	b.entered <- struct{}{}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-b.release:
+		return b.memBlobs.Open(ctx, key)
+	}
+}
+
+// Intake can wait for a cache fill that a preview started. A reader who leaves
+// must not fail it.
+func TestCancelledPreviewKeepsTheSharedCacheFill(t *testing.T) {
+	blobs := slowBlobs{newMemBlobs(), make(chan struct{}, 1), make(chan struct{})}
+	blobs.files["mapping"] = []byte("index")
+	p := NewPreviewer(onlyCache{"proguard|" + jvmMappingUUID: "mapping"}, blobs, debugfile.NewDiskCache(t.TempDir(), 1<<20))
+	ctx, cancel := context.WithCancel(t.Context())
+	left := make(chan Preview, 1)
+	go func() { left <- p.Resolve(ctx, 1, storedJSON(t, previewBody())) }()
+	<-blobs.entered
+	cancel()
+	if got := <-left; got.Outcome != "timeout" {
+		t.Fatalf("outcome %q", got.Outcome)
+	}
+	intake := make(chan error, 1)
+	go func() {
+		f, _, err := p.disk.Open(t.Context(), "mapping", func(context.Context) (io.ReadCloser, error) {
+			return nil, errors.New("a second fill was started")
+		})
+		if err == nil {
+			err = f.Close()
+		}
+		intake <- err
+	}()
+	time.Sleep(50 * time.Millisecond) // lets intake join the fill
+	close(blobs.release)
+	if err := <-intake; err != nil {
+		t.Fatal(err)
 	}
 }
