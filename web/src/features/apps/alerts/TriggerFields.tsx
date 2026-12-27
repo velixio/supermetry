@@ -92,6 +92,8 @@ function MetricFields({ metric, onChange, error }: { metric: MetricTrigger; onCh
   const set = (patch: Partial<MetricTrigger>) => onChange({ ...metric, ...patch })
   const p = 'trigger.metric.'
   const closed = usesClosedHours(metric.name)
+  const resolvesAtZero = metric.name === 'error_count' && metric.op === 'above' && metric.comparison !== 'change'
+    && (metric.resolve ?? metric.warning ?? metric.critical) === 0
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -117,7 +119,8 @@ function MetricFields({ metric, onChange, error }: { metric: MetricTrigger; onCh
       <div className="grid gap-3 sm:grid-cols-3">
         <NumberField id="rule-metric-critical" label={t.rules.trigger.critical} step={0.1} required value={metric.critical} error={errorAt(error, p + 'critical')} onChange={(critical) => set({ critical: critical ?? 0 })} />
         <NumberField id="rule-metric-warning" label={t.rules.trigger.warning} step={0.1} value={metric.warning} error={errorAt(error, p + 'warning')} onChange={(warning) => set({ warning })} />
-        <NumberField id="rule-metric-resolve" label={t.rules.trigger.resolve} step={0.1} value={metric.resolve} error={errorAt(error, p + 'resolve')} onChange={(resolve) => set({ resolve })} />
+        <NumberField id="rule-metric-resolve" label={t.rules.trigger.resolve} step={0.1} value={metric.resolve} error={errorAt(error, p + 'resolve')} description={resolvesAtZero ? t.rules.trigger.resolveZero : undefined}
+          onChange={(resolve) => set({ resolve })} />
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <NumberField id="rule-metric-window" label={t.rules.trigger.window} min={closed ? 60 : 5} step={closed ? 60 : 1} value={metric.window_minutes} error={errorAt(error, p + 'window_minutes')}

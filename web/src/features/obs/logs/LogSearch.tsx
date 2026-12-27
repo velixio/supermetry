@@ -19,13 +19,24 @@ export type LogRange = keyof typeof t.ranges
 const spans: Record<LogRange, number> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 7 * 86_400_000 }
 const floorMinute = (ms: number) => Math.floor(ms / 60_000) * 60_000
 
-type Props = { org: string; site: string; siteId: number; timezone: string; initialQuery?: string; onQueryChange?: (q: string) => void }
+type Props = {
+  org: string
+  site: string
+  siteId: number
+  timezone: string
+  initialQuery?: string
+  onQueryChange?: (q: string) => void
+  range?: LogRange
+  onRangeChange?: (range: LogRange) => void
+}
 
 /** Log search: a query box, a range, newest-first rows and a "Load more" button. */
-export function LogSearch({ org, site, siteId, timezone, initialQuery = '', onQueryChange }: Props) {
+export function LogSearch({ org, site, siteId, timezone, initialQuery = '', onQueryChange, range: selectedRange, onRangeChange }: Props) {
   const [draft, setDraft] = useState(initialQuery)
   const [q, setQ] = useState(initialQuery)
-  const [range, setRange] = useState<LogRange>('24h')
+  const [localRange, setLocalRange] = useState<LogRange>('24h')
+  const range = selectedRange ?? localRange
+  const setRange = onRangeChange ?? setLocalRange
   // The end of the range: now, when the page opens and each time the reader searches or changes the range.
   const [end, setEnd] = useState(() => floorMinute(Date.now()))
   const to = new Date(end + 60_000).toISOString()

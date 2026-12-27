@@ -40,7 +40,9 @@ no longer has that option. For Python, see
 
 ## Search logs
 
-Open **Logs** in the sidebar. Terms are separated by spaces and all must match.
+Open **Logs** in the sidebar. Choose the last hour, 24 hours or 7 days.
+The address keeps the selected range when you change or clear the search.
+Terms are separated by spaces and all must match.
 
 | Term | Matches |
 |---|---|

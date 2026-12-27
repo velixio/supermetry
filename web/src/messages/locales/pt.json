@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Limite crítico",
   "uiAlerts.rules.trigger.warning": "Limite de aviso (opcional)",
   "uiAlerts.rules.trigger.resolve": "Resolver em (opcional)",
+  "uiAlerts.rules.trigger.resolveZero": "O incidente é resolvido quando não há mais erros no intervalo.",
   "uiAlerts.rules.trigger.wholeHours": "Horas inteiras (60 a 1440).",
   "uiAlerts.rules.trigger.minSample": "Amostra mínima",
   "uiAlerts.rules.trigger.renotify": "Lembrar a cada (minutos)",

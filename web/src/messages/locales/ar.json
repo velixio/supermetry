@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "الحد الحرج",
   "uiAlerts.rules.trigger.warning": "حد التحذير (اختياري)",
   "uiAlerts.rules.trigger.resolve": "المعالجة عند (اختياري)",
+  "uiAlerts.rules.trigger.resolveZero": "تُحلّ الحادثة عندما تخلو الفترة الزمنية من الأخطاء.",
   "uiAlerts.rules.trigger.wholeHours": "ساعات كاملة (من 60 إلى 1440).",
   "uiAlerts.rules.trigger.minSample": "الحد الأدنى للعيّنة",
   "uiAlerts.rules.trigger.renotify": "التذكير كل (دقيقة)",

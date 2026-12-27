@@ -97,6 +97,27 @@ func TestThresholdHelpers(t *testing.T) {
 	}
 }
 
+func TestErrorCountRecoveryAtZero(t *testing.T) {
+	for _, m := range []MetricTrigger{
+		{Name: MetricErrorCount, Op: "above", Critical: 0},
+		{Name: MetricErrorCount, Op: "above", Critical: 5, Warning: f64(0), Comparison: "static"},
+		{Name: MetricErrorCount, Op: "above", Critical: 5, Resolve: f64(0)},
+	} {
+		if _, fire := evaluateThreshold(m, 0); fire || !shouldResolve(m, 0) || shouldResolve(m, 1) {
+			t.Errorf("expected recovery only at zero for %+v", m)
+		}
+	}
+	for _, m := range []MetricTrigger{
+		{Name: MetricErrorCount, Op: "above", Comparison: "change"},
+		{Name: MetricErrorCount, Op: "below"},
+		{Name: MetricErrorCount, Op: "above", Critical: 5},
+	} {
+		if shouldResolve(m, m.Critical) {
+			t.Errorf("equality must stay strict for %+v", m)
+		}
+	}
+}
+
 func TestErrorCountStaticWithWarning(t *testing.T) {
 	f := newRuleFixture(t)
 	src := &fakeMetrics{}

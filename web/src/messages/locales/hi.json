@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "गंभीर सीमा",
   "uiAlerts.rules.trigger.warning": "चेतावनी सीमा (वैकल्पिक)",
   "uiAlerts.rules.trigger.resolve": "इस पर सुलझा मानें (वैकल्पिक)",
+  "uiAlerts.rules.trigger.resolveZero": "समयावधि में कोई त्रुटि न रहने पर घटना सुलझ जाती है।",
   "uiAlerts.rules.trigger.wholeHours": "पूरे घंटे (60 से 1440)।",
   "uiAlerts.rules.trigger.minSample": "न्यूनतम नमूना",
   "uiAlerts.rules.trigger.renotify": "हर इतने मिनट में याद दिलाएँ",

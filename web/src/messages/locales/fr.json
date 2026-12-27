@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Seuil critique",
   "uiAlerts.rules.trigger.warning": "Seuil d’avertissement (facultatif)",
   "uiAlerts.rules.trigger.resolve": "Résoudre à (facultatif)",
+  "uiAlerts.rules.trigger.resolveZero": "L’incident est résolu quand la période ne contient plus aucune erreur.",
   "uiAlerts.rules.trigger.wholeHours": "Heures entières (60 à 1440).",
   "uiAlerts.rules.trigger.minSample": "Échantillon minimal",
   "uiAlerts.rules.trigger.renotify": "Rappeler toutes les (minutes)",

@@ -5147,6 +5147,7 @@
   "uiAlerts.rules.trigger.critical": "Critical threshold",
   "uiAlerts.rules.trigger.warning": "Warning threshold (optional)",
   "uiAlerts.rules.trigger.resolve": "Resolve at (optional)",
+  "uiAlerts.rules.trigger.resolveZero": "The incident resolves when the window contains no errors.",
   "uiAlerts.rules.trigger.wholeHours": "Whole hours (60 to 1440).",
   "uiAlerts.rules.trigger.minSample": "Minimum sample",
   "uiAlerts.rules.trigger.renotify": "Remind every (minutes)",

@@ -5149,6 +5149,7 @@
   "uiAlerts.rules.trigger.critical": "Kritik eşik",
   "uiAlerts.rules.trigger.warning": "Uyarı eşiği (isteğe bağlı)",
   "uiAlerts.rules.trigger.resolve": "Şurada çöz (isteğe bağlı)",
+  "uiAlerts.rules.trigger.resolveZero": "Zaman aralığında hiç hata kalmadığında olay çözülür.",
   "uiAlerts.rules.trigger.wholeHours": "Tam saatler (60 ile 1440).",
   "uiAlerts.rules.trigger.minSample": "Asgari örnek",
   "uiAlerts.rules.trigger.renotify": "Her şu sürede hatırlat (dakika)",
