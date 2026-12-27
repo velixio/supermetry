@@ -79,14 +79,17 @@ function monthDays(month: Date): Date[] {
 }
 
 export function DatePicker({ search, timezone, dateRange, labels, onChange, showCompare = false, shorten = false }: DatePickerProps) {
-  const today = resolveRange('today', timezone, new Date()).to
-  const initial = dateValue(search.from ?? today)!
-  const [month, setMonth] = useState(() => new Date(Date.UTC(initial.getUTCFullYear(), initial.getUTCMonth(), 1)))
+  const now = new Date()
+  const today = resolveRange('today', timezone, now).to
+  const range = dateRange ?? resolveRange(search.period, timezone, now, search.from, search.to)
+  const initial = search.period === 'custom' ? range.from : range.to
+  const [browsedMonth, setMonth] = useState<Date>()
+  const month = useMemo(() => browsedMonth ?? dateValue(initial)!, [browsedMonth, initial])
   // The first day of a new range. The page changes only when the last day is chosen too.
   const [draftFrom, setDraftFrom] = useState<string>()
   const days = useMemo(() => monthDays(month), [month])
-  const selectedFrom = draftFrom ?? search.from
-  const selectedTo = draftFrom ? undefined : search.to
+  const selectedFrom = draftFrom ?? range.from
+  const selectedTo = draftFrom ? undefined : range.to
   const monthName = new Intl.DateTimeFormat(activeLocale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(month)
   const fullDay = new Intl.DateTimeFormat(activeLocale(), { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
@@ -99,16 +102,20 @@ export function DatePicker({ search, timezone, dateRange, labels, onChange, show
     setDraftFrom(undefined)
     onChange({ ...search, period: 'custom', from: draftFrom, to: value })
   }
-  const selectPeriod = (period: Period) => {
+  const resetCalendar = () => {
     setDraftFrom(undefined)
+    setMonth(undefined)
+  }
+  const selectPeriod = (period: Period) => {
+    resetCalendar()
     // "Custom" starts from the days on the page, so that the button and the numbers stay the same.
-    onChange(period === 'custom' ? { ...search, period, ...resolveRange(search.period, timezone, new Date(), search.from, search.to) } : { ...search, period })
+    onChange(period === 'custom' ? { ...search, period, ...range } : { ...search, period, from: undefined, to: undefined })
   }
 
   return (
     // The margin and the padding give the focus ring room; without the 0.5rem they would take 8px from the date.
     <div className="-m-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-2 overflow-x-auto p-1 [&>*]:shrink-0">
-      <Popover onOpenChange={(open) => { if (!open) setDraftFrom(undefined) }}>
+      <Popover onOpenChange={(open) => { if (!open) resetCalendar() }}>
         <PopoverTrigger asChild>
           <Button aria-label={`${en.polish.chooseRange}: ${rangeLabel(search, labels, dateRange)}`} className={cn('max-sm:min-h-11 justify-start', shorten && '@min-[1px]/filters:min-w-0 @min-[1px]/filters:shrink!')} size="sm" title={shorten ? rangeLabel(search, labels, dateRange) : undefined} type="button" variant="ghost">
             <CalendarDaysIcon data-icon="inline-start" />

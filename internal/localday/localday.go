@@ -8,6 +8,15 @@ package localday
 
 import "time"
 
+// MonthsBack returns the civil date n months before day, clamped to the last
+// day of the target month, as a date at midnight UTC.
+func MonthsBack(day time.Time, n int) time.Time {
+	year, month, date := day.Date()
+	month -= time.Month(n)
+	last := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC)
+	return time.Date(year, month, min(date, last.Day()), 0, 0, 0, 0, time.UTC)
+}
+
 // Start returns the first moment of the year, month and day of day in loc. The time and the
 // zone of day do not matter. A day that the zone left out begins when the next one does.
 func Start(day time.Time, loc *time.Location) time.Time {

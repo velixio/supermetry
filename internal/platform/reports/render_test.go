@@ -84,3 +84,14 @@ func TestRenderNamesEmptyValuesLikeTheDashboard(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderWithoutPreviousData(t *testing.T) {
+	t.Parallel()
+
+	message := Render(sites.Site{PublicID: "example-site"}, Summary{Visitors: 20}, Summary{})
+	for name, body := range map[string]string{"text": message.Text, "HTML": html.UnescapeString(message.HTML)} {
+		if strings.Count(body, "(no previous data to compare)") != 2 || strings.Contains(body, "0.0%") {
+			t.Errorf("%s should explain both missing comparisons", name)
+		}
+	}
+}

@@ -167,10 +167,11 @@ function searchDash(value: unknown): string | undefined {
  */
 export function parseDashboardSearch(value: unknown): DashboardSearch {
   const search = searchRecord(value)
-  const from = optionalSearchString(search.from)
-  const to = optionalSearchString(search.to)
+  const period = searchEnum(search.period, periodValues, '30d')
+  const from = period === 'custom' ? optionalSearchString(search.from) : undefined
+  const to = period === 'custom' ? optionalSearchString(search.to) : undefined
   return {
-    period: searchEnum(search.period, periodValues, '30d'),
+    period,
     from: from && validDate(from) ? from : undefined,
     to: to && validDate(to) ? to : undefined,
     compare: searchEnum(search.compare, compareValues, 'off'),
@@ -368,12 +369,6 @@ function shiftMonths(value: string, months: number): string {
   return dateString(date)
 }
 
-function shiftYears(value: string, years: number): string {
-  const date = civilDate(value)
-  date.setUTCFullYear(date.getUTCFullYear() + years)
-  return dateString(date)
-}
-
 function fallbackRange(today: string): { from: string; to: string } {
   return { from: shiftDays(today, -29), to: today }
 }
@@ -404,7 +399,7 @@ export function resolveRange(
     case '6mo':
       return { from: shiftDays(shiftMonths(today, -6), 1), to: today }
     case '12mo':
-      return { from: shiftDays(shiftYears(today, -1), 1), to: today }
+      return { from: shiftDays(shiftMonths(today, -12), 1), to: today }
     case 'month':
       return { from: monthStart(today), to: today }
     case 'last_month': {

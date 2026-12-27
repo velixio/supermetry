@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/api"
+	"supermetry/internal/localday"
 	platformgoals "supermetry/internal/platform/goals"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/sites"
@@ -364,11 +365,11 @@ func normalizeRange(req api.QueryRequest, location *time.Location, now time.Time
 		return time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC), today, nil
 	case api.LastMonth:
 		startThisMonth := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-		return startThisMonth.AddDate(0, -1, 0), startThisMonth.AddDate(0, 0, -1), nil
+		return localday.MonthsBack(startThisMonth, 1), startThisMonth.AddDate(0, 0, -1), nil
 	case api.Period("6mo"):
-		return today.AddDate(0, -6, 1), today, nil
+		return localday.MonthsBack(today, 6).AddDate(0, 0, 1), today, nil
 	case api.N12mo:
-		return today.AddDate(-1, 0, 1), today, nil
+		return localday.MonthsBack(today, 12).AddDate(0, 0, 1), today, nil
 	case api.Year:
 		return time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC), today, nil
 	case api.Period("all"):

@@ -61,6 +61,8 @@ When SMTP is configured, Supermetry sends these emails. Each one is a multipart 
 | Deletion notices | {name} is scheduled for deletion on {date} | When a site or organization is deleted, and again 3 days before it is purged. |
 | Scheduled reports | {site} - {cadence} report | On each report subscription's schedule. |
 
+Scheduled reports compare visitors and pageviews with the previous week or month. If the previous count was zero, the report shows “no previous data to compare” in place of a percentage for that count.
+
 Alert emails stay plain text on purpose: you can write their message templates, and Supermetry sends exactly your text. Without a template of your own, alert rules send a message that fits what happened.
 
 The logo is loaded from `{SUPERMETRY_BASE_URL}/email-logo.png` (and `/email-logo-light.png` for clients in dark mode), public files served by the dashboard (no sign-in needed). Without a usable `SUPERMETRY_BASE_URL` the emails show a text wordmark instead. Mail clients that block remote images show the "Supermetry" alt text.
