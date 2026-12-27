@@ -24,3 +24,14 @@ func TestPointsOverTheSeriesLimitAreNotKept(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaDoesNotReserveSeriesForSkippedPoints(t *testing.T) {
+	w := NewWriter(nil, NewRegistry(2), WriterConfig{}, nil)
+	a, b, c := gaugePoint("m", 0, 1), gaugePoint("m", 1, 2), gaugePoint("m", 2, 3)
+	if accepted, dropped, ok := w.EnqueueLimited([]Point{a, b}, 1); !ok || accepted != 1 || dropped != 0 {
+		t.Fatalf("accepted %d, series drops %d, ok %v", accepted, dropped, ok)
+	}
+	if dropped, ok := w.Enqueue([]Point{c}); !ok || dropped != 0 {
+		t.Fatalf("skipped point took the last series slot: dropped %d, ok %v", dropped, ok)
+	}
+}

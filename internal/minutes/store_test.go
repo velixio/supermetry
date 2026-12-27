@@ -26,8 +26,12 @@ func TestStore_RecomputeCountsActivityAndIsIdempotent(t *testing.T) {
 		{siteID: 2, at: start.Add(40 * time.Second), visitorID: 10, kind: 0},
 		{siteID: 1, at: start.Add(time.Minute), visitorID: 10, kind: 0},
 		{siteID: 1, at: start.Add(time.Minute + time.Second), visitorID: 10, kind: 0},
+		{siteID: 1, at: start, visitorID: 40, kind: 1},
 	}
 	insertEvents(t, pool, events...)
+	if _, err := pool.Exec(ctx, `update events set session_id=0 where visitor_id=40`); err != nil {
+		t.Fatal(err)
+	}
 
 	store := NewStore(pool)
 	for run := 0; run < 2; run++ {

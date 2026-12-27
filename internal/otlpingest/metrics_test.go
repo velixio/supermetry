@@ -32,14 +32,15 @@ type metricSink struct {
 	drop int
 }
 
-func (s *metricSink) Enqueue(b []obsmetrics.Point) (int, bool) {
+func (s *metricSink) EnqueueLimited(b []obsmetrics.Point, limit int) (int, int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.full {
-		return 0, false
+		return 0, 0, false
 	}
-	s.got = append(s.got, b...)
-	return s.drop, true
+	n := min(limit, len(b)-s.drop)
+	s.got = append(s.got, b[:n]...)
+	return n, s.drop, true
 }
 
 func (s *metricSink) count() int {
@@ -224,3 +225,26 @@ func httptestReq(path string) *http.Request {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestSeriesLimitDoesNotDisplacePointsWithinRequest(t *testing.T) {
+	body := javaAgent(2)
+	req, err := DecodeMetricsProto(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	points, invalid := obsmetrics.Normalise(req.ResourceMetrics, 42, testNow, nil)
+	want := encodeMetricsResponse(true, invalid+1, "some data points were rejected (series limit)")
+	for _, known := range []int{0, 1} {
+		r, _ := metricsRig(t, 1)
+		writer := obsmetrics.NewWriter(nil, nil, obsmetrics.WriterConfig{SeriesCap: 1, QueuePoints: 1}, r.stats)
+		writer.Registry().Admit(42, points[known].Hash)
+		r.h.metrics.sink = writer
+		w := r.post(pathMetrics42, body, nil)
+		if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), want) {
+			t.Errorf("known point %d: %d %q", known, w.Code, w.Body.String())
+		}
+		if used := r.h.metrics.quota.Used(42, obsquota.ClassMetrics); used != 1 || r.stats.m["metric_series_limit"] != 1 || r.stats.m["metric_quota_rejected"] != 0 {
+			t.Errorf("known point %d: used %d, stats %v", known, used, r.stats.m)
+		}
+	}
+}

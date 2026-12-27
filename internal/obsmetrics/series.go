@@ -126,6 +126,10 @@ func makeKey(site int32, h []byte) (regKey, bool) {
 // Admit reports whether a series may be written: it is known, or the site is
 // under its cap, in which case the series is reserved in memory.
 func (r *Registry) Admit(siteID int32, h []byte) bool {
+	return r.admit(siteID, h, true)
+}
+
+func (r *Registry) admit(siteID int32, h []byte, reserve bool) bool {
 	k, ok := makeKey(siteID, h)
 	if !ok {
 		return false
@@ -138,8 +142,10 @@ func (r *Registry) Admit(siteID int32, h []byte) bool {
 	if r.count[siteID] >= r.cap {
 		return false
 	}
-	r.series[k] = regEntry{}
-	r.count[siteID]++
+	if reserve {
+		r.series[k] = regEntry{}
+		r.count[siteID]++
+	}
 	return true
 }
 

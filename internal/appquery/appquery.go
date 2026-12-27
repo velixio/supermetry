@@ -376,13 +376,21 @@ group by day`, w.scope.SiteID, w.fromDay, w.toDay, w.cutoffDay, w.f.Release, w.f
 // from Go, so no database time zone data is needed.
 func (q *Querier) seriesFromEvents(ctx context.Context, w window) ([]SeriesPoint, error) {
 	rows, err := q.db.Query(ctx, `
-select width_bucket(ts, $7::timestamptz[]) as bucket,
-  coalesce(sum(occurrences) filter (where kind <> 'session'), 0),
-  coalesce(sum(occurrences) filter (where `+approllup.CrashPredicate("")+`), 0),
-  count(distinct install_hash),
-  count(distinct install_hash) filter (where `+approllup.CrashPredicate("")+`)
-from app_events where `+eventWhere+`
-group by bucket`, append(w.evArgs(), w.dayStarts)...)
+with ev as (
+  select width_bucket(ts, $7::timestamptz[]) as bucket, kind, level, occurrences, install_hash, session_hash, exit_reason
+  from app_events where `+eventWhere+`
+), pings as (
+  select distinct bucket, session_hash from ev where kind = 'session' and session_hash is not null
+)
+select e.bucket,
+  coalesce(sum(e.occurrences) filter (where e.kind <> 'session'), 0),
+  coalesce(sum(e.occurrences) filter (where `+approllup.CrashPredicate("e.")+`), 0),
+  count(distinct e.install_hash),
+  count(distinct e.install_hash) filter (where `+approllup.CrashPredicate("e.")+`),
+  `+approllup.SessionsExpr("e.")+`,
+  `+approllup.CrashedSessionsExpr("e.")+`
+from ev e left join pings p on p.bucket = e.bucket and p.session_hash = e.session_hash
+group by e.bucket`, append(w.evArgs(), w.dayStarts)...)
 	if err != nil {
 		return nil, fmt.Errorf("read event series: %w", err)
 	}
@@ -394,12 +402,13 @@ group by bucket`, append(w.evArgs(), w.dayStarts)...)
 	for rows.Next() {
 		var bucket int
 		var h health
-		if err := rows.Scan(&bucket, &h.Events, &h.Crashes, &h.Installs, &h.CrashedInstalls); err != nil {
+		if err := rows.Scan(&bucket, &h.Events, &h.Crashes, &h.Installs, &h.CrashedInstalls, &h.Sessions, &h.CrashedSessions); err != nil {
 			return nil, err
 		}
 		if bucket >= 1 && bucket <= len(series) {
 			p := &series[bucket-1]
-			p.Events, p.Crashes, p.CrashFreeUsers = h.Events, h.Crashes, h.crashFreeUsers()
+			p.Events, p.Crashes = h.Events, h.Crashes
+			p.CrashFreeUsers, p.CrashFreeSessions = h.crashFreeUsers(), h.crashFreeSessions()
 		}
 	}
 	return series, rows.Err()

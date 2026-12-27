@@ -275,3 +275,22 @@ func TestRestartRestoresRollingVisitorsAndIgnoresVitalsInVisit(t *testing.T) {
 		t.Fatalf("after restart poll=%+v stream=%+v", poll, stream)
 	}
 }
+
+func TestRestartIgnoresSessionlessRenewals(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	pool := migratedPool(t, now)
+	for visitor := int64(1); visitor <= 3; visitor++ {
+		insertEvents(t, pool, 1, visitor, 0, now.Add(-time.Minute))
+	}
+	if _, err := pool.Exec(t.Context(), `insert into dict(kind,id,value) values(7,46,'Stripe: Renewal');
+		update events set kind=1,name_id=46,revenue_micros=1000000,revenue_currency='USD'`); err != nil {
+		t.Fatal(err)
+	}
+	m := session.NewMemory(2, nil)
+	if n, err := rehydrate.Run(t.Context(), pool, m, now); err != nil || n != 0 {
+		t.Fatalf("restored %d sessions: %v", n, err)
+	}
+	if got := realtime.RichSnapshot(m, 1, now); got.ActiveVisitors != 0 || got.VisitorsLast30m != 0 || len(got.RecentActivity) != 0 {
+		t.Fatalf("renewals created activity: %+v", got)
+	}
+}
