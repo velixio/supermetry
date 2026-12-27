@@ -10499,6 +10499,7 @@ components:
       required: [ingest_rate, drops_503, bots_filtered, queue_depth, close_lag_seconds, duplicates, late_drops, clock_skew_clamps, failed_profile_erasures, failed_app_user_erasures, rollup_backfill, site_drops, instance_scope, writer_problem]
       properties:
         ingest_rate:
+          description: Events accepted by this server in the last minute divided by 60, including during startup.
           type: number
           format: double
         drops_503:
@@ -10508,9 +10509,11 @@ components:
           type: integer
           format: int64
         queue_depth:
+          description: Event queue slots in use on this server, including reservations, writes in progress and retries.
           type: integer
           format: int64
         close_lag_seconds:
+          description: Seconds since the earliest outstanding day close was due on this server, or zero when caught up.
           type: number
           format: double
         duplicates:

@@ -1969,33 +1969,70 @@ func closeDueDays(ctx context.Context, pool *pgxpool.Pool, registry sites.Regist
 		return fmt.Errorf("iterate dirty days: %w", err)
 	}
 	rows.Close()
+	return closePendingDays(ctx, registry, closed, now, due, func(ctx context.Context, siteID int32, day time.Time) (closer.Stats, error) {
+		return closer.CloseDay(ctx, pool, []int32{siteID}, day)
+	}, invalidators...)
+}
+
+func closePendingDays(
+	ctx context.Context, registry sites.Registry, closed *closedDays, now time.Time,
+	due map[time.Time][]int32, closeDay func(context.Context, int32, time.Time) (closer.Stats, error),
+	invalidators ...func(int32),
+) error {
+	started := time.Now()
 	days := make([]time.Time, 0, len(due))
 	for day := range due {
 		days = append(days, day)
 	}
 	sort.Slice(days, func(i, j int) bool { return days[i].Before(days[j]) })
-	var failures []error
+	type job struct {
+		site                    int32
+		day, deadline, earliest time.Time
+	}
+	var jobs []job
 	for _, day := range days {
-		siteIDs := due[day]
-		sort.Slice(siteIDs, func(i, j int) bool { return siteIDs[i] < siteIDs[j] })
-		seen := make(map[int32]bool, len(siteIDs))
-		for _, siteID := range siteIDs {
-			if seen[siteID] {
-				continue
-			}
-			seen[siteID] = true
-			if _, err := closer.CloseDay(ctx, pool, []int32{siteID}, day); err != nil {
-				wrapped := fmt.Errorf("close site %d day %s: %w", siteID, day.Format(time.DateOnly), err)
-				slog.Error("close day failed", "site_id", siteID, "day", day.Format(time.DateOnly), "error", err)
-				failures = append(failures, wrapped)
-				continue
-			}
-			closed.Mark([]int32{siteID}, day)
-			if len(invalidators) > 0 && invalidators[0] != nil {
-				invalidators[0](siteID)
-			}
+		ids := due[day]
+		slices.Sort(ids)
+		for _, id := range slices.Compact(ids) {
+			site, _ := registry.Site(id)
+			deadline := closer.DueAt(day, site.TZ)
+			jobs = append(jobs, job{site: id, day: day, deadline: started.Add(deadline.Sub(now))})
 		}
 	}
+	// Civil day order need not be deadline order across time zones.
+	var earliest time.Time
+	for i := len(jobs) - 1; i >= 0; i-- {
+		if earliest.IsZero() || jobs[i].deadline.Before(earliest) {
+			earliest = jobs[i].deadline
+		}
+		jobs[i].earliest = earliest
+	}
+	var failed time.Time
+	var failures []error
+	for _, job := range jobs {
+		siteID, day := job.site, job.day
+		deadline := job.earliest
+		if !failed.IsZero() && failed.Before(deadline) {
+			deadline = failed
+		}
+		health.CloseLagSeconds.SetDue(deadline)
+		stats, err := closeDay(ctx, siteID, day)
+		if err != nil {
+			if failed.IsZero() || job.deadline.Before(failed) {
+				failed = job.deadline
+			}
+			wrapped := fmt.Errorf("close site %d day %s: %w", siteID, day.Format(time.DateOnly), err)
+			slog.Error("close day failed", "site_id", siteID, "day", day.Format(time.DateOnly), "error", err)
+			failures = append(failures, wrapped)
+			continue
+		}
+		health.CloseDurationSeconds.Observe(stats.Duration.Seconds())
+		closed.Mark([]int32{siteID}, day)
+		if len(invalidators) > 0 && invalidators[0] != nil {
+			invalidators[0](siteID)
+		}
+	}
+	health.CloseLagSeconds.SetDue(failed)
 	return errors.Join(failures...)
 }
 

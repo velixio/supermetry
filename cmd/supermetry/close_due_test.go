@@ -4,9 +4,12 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"supermetry/internal/closer"
 	"supermetry/internal/db"
+	"supermetry/internal/health"
 	"supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
@@ -103,7 +106,11 @@ for each row execute function fail_first_site_close()`); err != nil {
 		{ID: 1, TZ: time.UTC, Retention: db.Ret30},
 		{ID: 2, TZ: time.UTC, Retention: db.Ret30},
 	}}
+	health.CloseDurationSeconds.Store(0)
 	err = closeDueDays(ctx, pool, reg, closed, time.Date(2026, 10, 10, 0, 46, 0, 0, time.UTC))
+	if health.CloseLagSeconds.Load() < 60 || health.CloseDurationSeconds.Load() <= 0 {
+		t.Error("missing failed close lag or successful close duration")
+	}
 	if err == nil {
 		t.Fatal("closeDueDays returned nil after one site failed")
 	}
@@ -119,7 +126,51 @@ for each row execute function fail_first_site_close()`); err != nil {
 	if err := closeDueDays(ctx, pool, reg, closed, time.Date(2026, 10, 10, 0, 47, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("retry failed: %v", err)
 	}
+	if health.CloseLagSeconds.Load() != 0 {
+		t.Error("lag did not clear on retry")
+	}
 	if !closed.IsClosed(1, time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)) {
 		t.Fatal("failed site/day was not retried on the next tick")
+	}
+}
+
+func TestCloseHealthThroughRetry(t *testing.T) {
+	synctest.Test(t, closeHealthThroughRetry)
+}
+
+func closeHealthThroughRetry(t *testing.T) {
+	zone := time.FixedZone("west", -5*3600)
+	reg := closeTestRegistry{values: []sites.Site{{ID: 1, TZ: zone}, {ID: 2, TZ: time.UTC}}}
+	closed := &closedDays{days: make(map[string]struct{})}
+	now := time.Date(2026, 10, 10, 0, 46, 0, 0, zone)
+	day := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	run := func(ids ...int32) error {
+		return closePendingDays(t.Context(), reg, closed, now, map[time.Time][]int32{day: ids}, func(_ context.Context, id int32, _ time.Time) (closer.Stats, error) {
+			want := 120.0
+			if len(ids) > 1 {
+				want = 5*3600 + 60
+			}
+			if lag := health.Snapshot()["close_lag_seconds"]; lag != want {
+				t.Errorf("lag during close = %v, want %v", lag, want)
+			}
+			if id == 1 && len(ids) > 1 {
+				return closer.Stats{}, context.DeadlineExceeded
+			}
+			return closer.Stats{Duration: 250 * time.Millisecond}, nil
+		})
+	}
+	if run(1, 2) == nil {
+		t.Fatal("expected failure")
+	}
+	time.Sleep(time.Minute)
+	if health.CloseLagSeconds.Load() != 120 || health.CloseDurationSeconds.Load() != 0.25 {
+		t.Error("missing lag or successful close duration")
+	}
+	now = now.Add(time.Minute)
+	if err := run(1); err != nil {
+		t.Fatal(err)
+	}
+	if health.CloseLagSeconds.Load() != 0 {
+		t.Fatal("lag after recovery")
 	}
 }

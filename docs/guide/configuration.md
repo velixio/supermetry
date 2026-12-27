@@ -167,6 +167,18 @@ Defaults suit most installs. Durations use Go syntax (`500ms`, `2s`, `1m`) and m
 
 On Linux, Supermetry reads how much memory its container, service or machine has and collects garbage more often as use nears three quarters of it. To choose the soft limit yourself, set `GOMEMLIMIT`, for example `GOMEMLIMIT=700MiB`, or `GOMEMLIMIT=off` for none. It must be in the environment when the process starts: the `.env` of the Docker Compose setup and the env file of the systemd service both work, but an env file that Supermetry loads itself is read too late. If PostgreSQL runs on the same machine, choose a lower limit. When Supermetry chooses the limit, it writes it to the server log at start.
 
+### Reading Data health
+
+Each server reports its own figures, even when several servers share PostgreSQL.
+
+- **Events per second** counts events accepted in the last minute and divides by 60, even in the first minute after startup. On `/metrics`, `supermetry_ingest_accepted_total` keeps counting from startup.
+- **Queue depth** counts event slots in use, including reservations, writes in progress and events waiting for retry. A retry keeps its slot.
+- **Day-close lag** counts seconds since the oldest outstanding close was due. A day is due 45 minutes after the next day begins in the project's time zone. Lag grows while a close waits for retry and returns to zero when the server catches up.
+
+On `/metrics`, `supermetry_copy_seconds` and `supermetry_close_duration_seconds` give the durations of the last successful event batch write and project day close. Both start at zero.
+
+Daily limits on distinct values such as browser versions apply separately to each project and follow its local calendar, even when projects are two dates apart.
+
 ## App Monitoring intake
 
 These limits protect the server from one app that sends too much. See

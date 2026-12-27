@@ -9166,15 +9166,24 @@ export interface components {
             visitors_last_30m: number;
         };
         DataHealthResponse: {
-            /** Format: double */
+            /**
+             * Format: double
+             * @description Events accepted by this server in the last minute divided by 60, including during startup.
+             */
             ingest_rate: number;
             /** Format: int64 */
             drops_503: number;
             /** Format: int64 */
             bots_filtered: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Event queue slots in use on this server, including reservations, writes in progress and retries.
+             */
             queue_depth: number;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description Seconds since the earliest outstanding day close was due on this server, or zero when caught up.
+             */
             close_lag_seconds: number;
             /** Format: int64 */
             duplicates: number;
