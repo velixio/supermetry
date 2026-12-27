@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/rawcoverage"
 )
 
 // A detached table no longer has a catalog bound. Only accept the exact
@@ -155,7 +156,7 @@ func removePartitions(ctx context.Context, pool *pgxpool.Pool, expired []db.Part
 			continue
 		}
 		retry := slices.ContainsFunc(pending[table], func(old db.Partition) bool { return old.Name == p.Name })
-		gone, e := removePartition(ctx, conn, schema, p, column, retry)
+		gone, e := removePartition(ctx, conn, schema, p, table, column, retry)
 		if e != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(e, &pgErr) && pgErr.Code == "42P01" {
@@ -170,12 +171,12 @@ func removePartitions(ctx context.Context, pool *pgxpool.Pool, expired []db.Part
 	return dropped, nil
 }
 
-func removePartition(ctx context.Context, conn *pgxpool.Conn, schema string, p db.Partition, column string, retry bool) (bool, error) {
+func removePartition(ctx context.Context, conn *pgxpool.Conn, schema string, p db.Partition, table, column string, retry bool) (bool, error) {
 	parent := partitionParent(p.Name)
 	childSQL := pgx.Identifier{schema, p.Name}.Sanitize()
 	parentSQL := pgx.Identifier{schema, parent}.Sanitize()
 	if !retry {
-		detached, err := detachExpired(ctx, conn, parentSQL, childSQL, p)
+		detached, err := detachExpired(ctx, conn, table, parentSQL, childSQL, p)
 		if err != nil || !detached {
 			return false, err
 		}
@@ -230,7 +231,7 @@ func removePartition(ctx context.Context, conn *pgxpool.Conn, schema string, p d
 	return dropped, err
 }
 
-func detachExpired(ctx context.Context, conn *pgxpool.Conn, parentSQL, childSQL string, p db.Partition) (bool, error) {
+func detachExpired(ctx context.Context, conn *pgxpool.Conn, table, parentSQL, childSQL string, p db.Partition) (bool, error) {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -270,6 +271,15 @@ func detachExpired(ctx context.Context, conn *pgxpool.Conn, parentSQL, childSQL 
 	mark := r.mark(p)
 	if comment != mark && (comment != "" || pending) {
 		return false, nil
+	}
+	switch table {
+	case "spans", "metric_points", "events", "app_events", "app_sessions":
+		if err := rawcoverage.Expire(ctx, tx, table, p.To); err != nil {
+			// Keep this partition for the next run. Other tables, including
+			// event attachments, can expire without writing instance settings.
+			slog.ErrorContext(ctx, "keeping partition after failed rollup expiry", "partition", p.Name, "error", err)
+			return false, ctx.Err()
+		}
 	}
 	err = markAndDetach(ctx, tx, conn, parentSQL, childSQL, mark, pending)
 	return err == nil, err

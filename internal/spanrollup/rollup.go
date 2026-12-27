@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/querylimit"
+	"supermetry/internal/rawcoverage"
 )
 
 // lockClass namespaces the per-site advisory lock that serialises recomputes
@@ -75,7 +76,10 @@ func RecomputeStatements() []string { return append([]string(nil), recomputeStat
 // use the BRIN index.
 func RecomputeArgs(siteID int32, hour time.Time, loc *time.Location) ([]any, bool) {
 	hour = Wall(hour)
-	b := LocalHourBounds(hour, loc)
+	return recomputeArgs(siteID, hour, LocalHourBounds(hour, loc))
+}
+
+func recomputeArgs(siteID int32, hour time.Time, b [][2]time.Time) ([]any, bool) {
 	if len(b) == 0 {
 		return nil, false
 	}
@@ -87,15 +91,16 @@ func RecomputeArgs(siteID int32, hour time.Time, loc *time.Location) ([]any, boo
 	return []any{siteID, lo, hi, gapLo, gapHi, hour}, true
 }
 
-// RecomputeHour replaces the site's span_hourly rows for one site-local hour
-// in one transaction and records the hour as done.
+// RecomputeHour marks one site-local hour done and replaces its totals
+// only while all its raw partitions are available.
 func RecomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Location, hour time.Time) error {
 	return recomputeHour(ctx, pool, siteID, loc, hour, true)
 }
 
 func recomputeHour(ctx context.Context, pool *pgxpool.Pool, siteID int32, loc *time.Location, hour time.Time, force bool) error {
 	hour = Wall(hour)
-	args, exists := RecomputeArgs(siteID, hour, loc)
+	bounds := LocalHourBounds(hour, loc)
+	args, exists := recomputeArgs(siteID, hour, bounds)
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(lockClass), siteID); err != nil {
 			return fmt.Errorf("lock span rollups: %w", err)
@@ -112,14 +117,21 @@ where $3::boolean or span_hour_state.status = 'dirty'`, siteID, hour, force)
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
+		// Leave the hour done so queries use the saved totals and the job
+		// does not keep retrying a bucket that can never be rebuilt.
+		if !exists {
+			return nil
+		}
+		complete, err := rawcoverage.Complete(ctx, tx, "spans", bounds[0][0], bounds[len(bounds)-1][1])
+		if err != nil || !complete {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `delete from span_hourly where site_id = $1 and local_hour = $2`, siteID, hour); err != nil {
 			return fmt.Errorf("clear span hour: %w", err)
 		}
-		if exists {
-			for _, stmt := range recomputeStatements {
-				if _, err := tx.Exec(ctx, stmt, args...); err != nil {
-					return fmt.Errorf("rebuild span hour: %w", err)
-				}
+		for _, stmt := range recomputeStatements {
+			if _, err := tx.Exec(ctx, stmt, args...); err != nil {
+				return fmt.Errorf("rebuild span hour: %w", err)
 			}
 		}
 		return nil

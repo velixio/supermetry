@@ -344,3 +344,16 @@ from app_active_day where day = '2026-10-06' and visitor_id = $1`, p.Visitor("A"
 		})
 	}
 }
+
+func TestRecomputeDayKeepsInstallsAfterPartitionDrop(t *testing.T) {
+	p := appfixture.NewProduct(t, "UTC")
+	p.AddDataset(t, true)
+	recomputeDays(t, p, "2026-10-06")
+	if _, err := p.Pool.Exec(t.Context(), "drop table events_r90_20261006"); err != nil {
+		t.Fatal(err)
+	}
+	recomputeDays(t, p, "2026-10-06")
+	if n := countByDay(t, p)["2026-10-06"]; n != 3 {
+		t.Fatalf("got %d active installs, want 3", n)
+	}
+}

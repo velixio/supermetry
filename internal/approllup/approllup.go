@@ -17,6 +17,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/localday"
+	"supermetry/internal/rawcoverage"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
 )
@@ -175,8 +176,30 @@ func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 		return err
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(lockClass), siteID); err != nil {
-			return fmt.Errorf("lock app rollups: %w", err)
+		if err := LockSite(ctx, tx, siteID); err != nil {
+			return err
+		}
+		if !keepActive {
+			complete, err := rawcoverage.Complete(ctx, tx, "events", start, end)
+			if err != nil {
+				return err
+			}
+			keepActive = !complete
+		}
+		var err error
+		if health {
+			health, err = rawcoverage.Complete(ctx, tx, "app_events", hourFrom, hourTo)
+			if err != nil {
+				return err
+			}
+		}
+		// Session totals use both session rows and aggregate event pings.
+		sessions := false
+		if health {
+			sessions, err = rawcoverage.Complete(ctx, tx, "app_sessions", start, end)
+			if err != nil {
+				return err
+			}
 		}
 		type statement struct {
 			name string
@@ -222,6 +245,8 @@ from app_events e
 left join pings p on p.session_hash = e.session_hash
 where e.site_id = $1 and e.ts >= $3 and e.ts < $4
 group by e.site_id, e.release, e.platform`, []any{siteID, date, start, end}},
+		}
+		ofSessions := []statement{
 			{"clear session daily", `delete from app_session_daily where site_id = $1 and day = $2`, []any{siteID, date}},
 			{"insert session daily", `
 with s as (
@@ -254,6 +279,8 @@ select $1, $2::date, coalesce(s.release, a.release), coalesce(s.environment, a.e
        coalesce(s.abnormal, 0) + coalesce(a.abnormal, 0),
        coalesce(s.users, 0), coalesce(s.crashed_users, 0), coalesce(s.errored_users, 0)
 from s full join a on a.release = s.release and a.environment = s.environment and a.platform = s.platform`, []any{siteID, date, start, end}},
+		}
+		ofIssues := []statement{
 			{"clear issue hourly", `delete from app_issue_hourly where site_id = $1 and hour >= $2 and hour < $3`, []any{siteID, hourFrom, hourTo}},
 			{"insert issue hourly", `
 insert into app_issue_hourly (site_id, issue_id, hour, events)
@@ -281,6 +308,10 @@ on conflict (issue_id, key, value) do update set events = excluded.events, last_
 		}
 		if health {
 			statements = append(statements, ofHealth...)
+			if sessions {
+				statements = append(statements, ofSessions...)
+			}
+			statements = append(statements, ofIssues...)
 		}
 		for _, s := range statements {
 			if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
