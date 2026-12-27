@@ -190,6 +190,7 @@ type Snapshot struct {
 	Last         time.Time
 	LocalDay     time.Time
 	Entry        int32
+	FlushEntry   bool // recovered from events before the visit row caught up
 	Exit         int32
 	Pageviews    int32
 	Events       int32

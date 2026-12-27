@@ -9,6 +9,7 @@ import (
 	"supermetry/internal/api"
 	"supermetry/internal/dict"
 	platformgoals "supermetry/internal/platform/goals"
+	"supermetry/internal/session"
 )
 
 func (e *Engine) queryHot(ctx context.Context, req Normalized, part Part) ([]resultRow, error) {
@@ -43,7 +44,8 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 	}
 	byPage := pageDimension || len(pageFilters) > 0
 	scroll := containsMetric(req.Metrics, string(ScrollDepth))
-	if byPage || scroll {
+	timeOnPage := containsMetric(req.Metrics, string(TimeOnPage))
+	if byPage || scroll || timeOnPage {
 		conditions, err := filterConditions(builder, pageFilters, func(string) (string, *dict.Kind, error) {
 			return "pe.path_id", dictionaryKind(dict.Path), nil
 		})
@@ -59,38 +61,20 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 		startArg, endArg := hotEventRangeArgs(builder, part)
 		source := "events pe where pe.site_id=" + siteArg + " and " + builder.inClasses("pe") + " and pe.ts>=" + startArg + " and pe.ts<" + endArg
 		pageFilter := " filter (where pe.kind=0)"
-		engagementFilter := " filter (where pe.kind=2)"
-		engagedFilter := "pe.kind=2 and pe.engagement_ms>0"
+		engagement, engagedN := "0::int8", "0::int8"
 		scrollSum, scrollN := "0::int8", "0::int8"
-		if scroll {
-			// Match the closer's page boundaries before filtering paths, including tied timestamps.
-			ctes = append(ctes, `page_reports as (
-  select pe.site_id, pe.session_id, pe.kind, pe.path_id, pe.engagement_ms, pe.scroll_pct,
-         count(*) filter (where pe.kind=0) over (
-           partition by pe.site_id, pe.session_id order by pe.ts, pe.kind, pe.path_id rows unbounded preceding
-         ) as page
-  from `+source+` and pe.kind in (0,2)
-), page_depths as (
-  select site_id, session_id, max(path_id) filter (where kind=0) as path_id,
-         sum(engagement_ms) filter (where kind=2) as engagement_ms,
-         max(scroll_pct) filter (where kind=2) as scroll_pct
-  from page_reports
-  where page>0
-  group by site_id, session_id, page
-)`)
+		if scroll || timeOnPage || containsMetric(req.Metrics, string(EngagementTime)) {
+			ctes = append(ctes, pageDepthsSQL(source))
 			source = "page_depths pe where true"
 			pageFilter = ""
-			engagementFilter = ""
-			engagedFilter = "pe.engagement_ms>0"
+			engagement = "coalesce(sum(pe.engagement_ms),0)::int8"
+		}
+		if scroll {
 			scrollSum = "coalesce(sum(pe.scroll_pct) filter (where pe.scroll_pct>0),0)::int8"
 			scrollN = "count(*) filter (where pe.scroll_pct>0)::int8"
 		}
-		engagement, engagedN := "0::int8", "0::int8"
-		if containsMetric(req.Metrics, string(EngagementTime)) || containsMetric(req.Metrics, string(TimeOnPage)) {
-			engagement = "coalesce(sum(pe.engagement_ms)" + engagementFilter + ",0)::int8"
-		}
-		if containsMetric(req.Metrics, string(TimeOnPage)) {
-			engagedN = "case when count(*) filter (where " + engagedFilter + ")>0 then 1 else 0 end::int8"
+		if timeOnPage {
+			engagedN = "case when count(*) filter (where pe.engagement_ms>0)>0 then 1 else 0 end::int8"
 		}
 		pathIDs := "null::int4[]"
 		if byPage && !pageDimension && containsMetric(req.Metrics, string(ExitRate)) {
@@ -209,19 +193,8 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 		scrollSum = "coalesce(pm.scroll_sum,0)"
 		scrollN = "coalesce(pm.scroll_n,0)"
 	}
-	if byPage || scroll {
+	if timeOnPage {
 		engagedN = "coalesce(sum(pm.engaged_n),0)::int8"
-	} else if containsMetric(req.Metrics, string(TimeOnPage)) {
-		startArg, endArg := hotEventRangeArgs(builder, part)
-		ctes = append(ctes, `event_session_stats as (
-  select es.site_id, es.session_id,
-         case when count(*) filter (where es.engagement_ms>0)>0 then 1 else 0 end::int8 as engaged_n
-  from events es
-  where es.site_id=`+siteArg+` and `+builder.inClasses("es")+` and es.ts>=`+startArg+` and es.ts<`+endArg+` and es.kind=2
-  group by es.site_id, es.session_id
-)`)
-		from += " left join event_session_stats es on es.site_id=s.site_id and es.session_id=s.session_id"
-		engagedN = "coalesce(sum(es.engaged_n),0)::int8"
 	}
 	if byPage {
 		pageviews = "pm.pageviews"
@@ -369,6 +342,15 @@ func hotSpecialSemiJoinConditions(builder *sqlBuilder, filters []api.Filter, def
 			if !ok {
 				return nil, inputError(`invalid filter "goal_id"`)
 			}
+			if goal.Kind == "scroll" {
+				source := "events pe where pe.site_id=" + siteArg + " and " + builder.inClasses("pe") + " and pe.ts>=" + startArg + " and pe.ts<" + endArg
+				match, err := scrollMatchesSQL(builder, goal, source)
+				if err != nil {
+					return nil, err
+				}
+				conditions = append(conditions, "s.session_id in ("+match+")")
+				continue
+			}
 			predicate, err = hotGoalEventPredicate(builder, goal, "fe")
 		case filter.Dimension == "cohort":
 			predicate, err = cohortMembership(builder, filter, "fe.profile_id")
@@ -490,4 +472,18 @@ func hotSpecialConditions(builder *sqlBuilder, filters []api.Filter, goalDefinit
 		}
 	}
 	return conditions, nil
+}
+
+func pageDepthsSQL(source string) string {
+	return `page_events as (
+  select pe.site_id, pe.session_id, pe.ts, pe.kind, pe.path_id, pe.engagement_ms, pe.scroll_pct, 0 as in_session
+  from ` + source + ` and pe.kind in (0,2)
+), ` + session.PageReportsSQL + `, page_depths as (
+  select site_id, session_id, max(path_id) filter (where kind=0) as path_id,
+         sum(engagement_ms) filter (where kind=2) as engagement_ms,
+         max(scroll_pct) filter (where kind=2) as scroll_pct
+  from page_reports
+  where page>0
+  group by site_id, session_id, page
+)`
 }

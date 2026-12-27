@@ -3692,7 +3692,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Datei-Downloads erfassen",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Erfasst Klicks auf gängige herunterladbare Dateitypen.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Formularübermittlungen erfassen",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Erfasst erfolgreich abgesendete Formulare als benutzerdefinierte Ereignisse.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Erfasst Versuche, ein Formular abzusenden, als benutzerdefinierte Ereignisse.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Web Vitals erfassen",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Misst LCP, CLS und INP, wenn ein Besucher die Seite verlässt.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "404-Seiten erfassen",

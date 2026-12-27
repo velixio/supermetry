@@ -99,10 +99,11 @@ SELECT
     e.retention_class,
     e.session_id,
     e.visitor_id,
-    e.start,
+    coalesce(s.start, e.start),
     greatest(e.event_last, s.last),
     e.local_day,
-    e.entry_path,
+    coalesce(nullif(s.entry_path, 0), e.entry_path),
+    coalesce(s.entry_path, 0) = 0 and e.entry_path <> 0,
     e.exit_path,
     greatest(e.pageviews, coalesce(s.pageviews, 0))::integer,
     greatest(e.events, coalesce(s.events, 0))::integer,
@@ -127,7 +128,7 @@ SELECT
     e.device
 FROM event_state AS e
 LEFT JOIN LATERAL (
-    SELECT last, pageviews, events, engagement_ms
+    SELECT start, last, entry_path, pageviews, events, engagement_ms
     FROM sessions
     WHERE site_id = e.site_id
       AND retention_class = e.retention_class
@@ -156,6 +157,7 @@ ORDER BY e.site_id, e.session_id`, cutoff, lower)
 			&snapshot.Last,
 			&snapshot.LocalDay,
 			&snapshot.Entry,
+			&snapshot.FlushEntry,
 			&snapshot.Exit,
 			&snapshot.Pageviews,
 			&snapshot.Events,

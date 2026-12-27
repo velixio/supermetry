@@ -13,8 +13,8 @@ import (
 	"supermetry/internal/testpg"
 )
 
-// joinedScrollSQL joins each pageview with the reports up to the next one. It
-// says what scrollSQL has to return.
+// joinedScrollSQL independently matches reports by the interval between views
+// of a path, or between any two views for a report without a view of its path.
 const joinedScrollSQL = `
 with closed_samples as (
   select sequence.scroll_pct
@@ -24,7 +24,8 @@ with closed_samples as (
     and sequence.code > 0 and sequence.code >> 2 = $7
 ), hot_pageviews as (
   select e.site_id,e.session_id,e.local_day,e.ts,e.path_id,e.device,
-         lead(e.ts) over (partition by e.site_id,e.session_id order by e.ts,e.path_id) as next_ts
+         lead(e.ts) over (partition by e.site_id,e.session_id order by e.ts,e.path_id) as next_ts,
+         lead(e.ts) over (partition by e.site_id,e.session_id,e.path_id order by e.ts) as next_path_ts
   from events e
   where e.site_id=$1 and e.retention_class=any($2)
     and e.ts >= $3 and e.ts < $4 and e.local_day between $5 and $6 and e.kind=0
@@ -39,7 +40,10 @@ with closed_samples as (
     on engagement.site_id=pageview.site_id and engagement.session_id=pageview.session_id
    and engagement.retention_class=any($2) and engagement.kind=2
    and engagement.ts >= pageview.ts
-   and (pageview.next_ts is null or engagement.ts < pageview.next_ts)
+   and ((not exists (select 1 from hot_pageviews v where v.site_id=engagement.site_id and v.session_id=engagement.session_id
+                       and v.path_id=engagement.path_id and v.ts <= engagement.ts)
+         and (pageview.next_ts is null or engagement.ts < pageview.next_ts))
+     or (engagement.path_id=pageview.path_id and (pageview.next_path_ts is null or engagement.ts < pageview.next_path_ts)))
   where pageview.path_id=$7 and pageview.device=$8
   group by pageview.site_id,pageview.session_id,pageview.ts
 ), sampled as (
@@ -124,14 +128,12 @@ analyze events`); err != nil {
 	}
 }
 
-// The scroll depth of a report counts for the page that was open last in the same
-// visit of the same project.
 func TestScrollReportsCountForThePageOfTheirVisit(t *testing.T) {
 	const page, other = 5, 6
 	type row struct {
 		site, visit int
 		at          string
-		path        int // of a pageview, 0 for a report
+		path        int // 0 for a report without a path
 		scroll      int
 	}
 	for name, tc := range map[string]struct {
@@ -152,6 +154,14 @@ func TestScrollReportsCountForThePageOfTheirVisit(t *testing.T) {
 		"another page before and after": {
 			rows: []row{{1, 1, "09:58", other, 0}, {1, 1, "09:59", 0, 100}, {1, 1, "10:00", page, 0}, {1, 1, "10:01", 0, 30}, {1, 1, "10:02", other, 0}, {1, 1, "10:03", 0, 90}},
 			want: []int{30},
+		},
+		"navigation at the time of the previous page's report": {
+			rows: []row{{1, 1, "10:00", page, 0}, {1, 1, "10:01", page, 90}, {1, 1, "10:01", other, 0}, {1, 1, "10:01", other, 20}},
+			want: []int{90},
+		},
+		"a report for an address without a pageview": {
+			rows: []row{{1, 1, "09:59", other, 0}, {1, 1, "10:00", page, 0}, {1, 1, "10:01", 7, 60}},
+			want: []int{60},
 		},
 		"a report at the time of its pageview": {
 			rows: []row{{1, 1, "10:00", page, 0}, {1, 1, "10:00", 0, 40}},
@@ -182,7 +192,7 @@ func TestScrollReportsCountForThePageOfTheirVisit(t *testing.T) {
 			}
 			for _, r := range tc.rows {
 				kind := 0
-				if r.path == 0 {
+				if r.path == 0 || r.scroll > 0 {
 					kind = 2
 				}
 				if _, err := pool.Exec(ctx, `

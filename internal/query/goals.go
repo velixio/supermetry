@@ -122,15 +122,6 @@ func hotGoalEventPredicate(b *sqlBuilder, goal platformgoals.Goal, alias string)
 			return "", err
 		}
 		return prefix + "kind=0 and " + prefix + "path_id in (" + paths + ")", nil
-	case "scroll":
-		if goal.ScrollThreshold < 1 || goal.ScrollThreshold > 100 {
-			return "", fmt.Errorf("invalid scroll threshold %d", goal.ScrollThreshold)
-		}
-		paths, err := goalPathIDs(b, goal.Match, goal.Value)
-		if err != nil {
-			return "", err
-		}
-		return prefix + "kind=2 and " + prefix + "path_id in (" + paths + ") and " + prefix + "scroll_pct >= " + b.arg(goal.ScrollThreshold), nil
 	default:
 		return "", fmt.Errorf("unknown goal kind %q", goal.Kind)
 	}
@@ -194,15 +185,30 @@ func pageGoalCondition(b *sqlBuilder, tier tierKind, goal platformgoals.Goal) (s
 	return "exists (select 1 from unnest(s.seq) u(code) where u.code > 0 and (u.code >> 2) in (" + paths + "))", nil
 }
 
+func scrollMatchesSQL(b *sqlBuilder, goal platformgoals.Goal, source string) (string, error) {
+	if goal.ScrollThreshold < 1 || goal.ScrollThreshold > 100 {
+		return "", fmt.Errorf("invalid scroll threshold %d", goal.ScrollThreshold)
+	}
+	paths, err := goalPathIDs(b, goal.Match, goal.Value)
+	if err != nil {
+		return "", err
+	}
+	return "with " + pageDepthsSQL(source) + " select session_id from page_depths where path_id in (" + paths + ") and scroll_pct >= " + b.arg(goal.ScrollThreshold), nil
+}
+
 func scrollGoalCondition(b *sqlBuilder, tier tierKind, goal platformgoals.Goal) (string, error) {
+	if tier == tierHot {
+		match, err := scrollMatchesSQL(b, goal, "events pe where pe.site_id=s.site_id and "+b.inClasses("pe")+" and pe.session_id=s.session_id")
+		if err != nil {
+			return "", err
+		}
+		return "exists (" + match + ")", nil
+	}
 	paths, err := goalPathIDs(b, goal.Match, goal.Value)
 	if err != nil {
 		return "", err
 	}
 	threshold := b.arg(goal.ScrollThreshold)
-	if tier == tierHot {
-		return "exists (select 1 from events ge where ge.site_id=s.site_id and " + b.inClasses("ge") + " and ge.session_id=s.session_id and ge.kind=2 and ge.path_id in (" + paths + ") and ge.scroll_pct >= " + threshold + ")", nil
-	}
 	return "exists (select 1 from unnest(s.seq, s.seq_scroll) u(code, scroll) where u.code > 0 and (u.code >> 2) in (" + paths + ") and u.scroll >= " + threshold + ")", nil
 }
 

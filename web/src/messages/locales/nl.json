@@ -3692,7 +3692,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Bestandsdownloads bijhouden",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Legt klikken op veelvoorkomende downloadbare bestandstypen vast.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Formulierinzendingen bijhouden",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Legt geslaagde formulierinzendingen vast als aangepaste gebeurtenissen.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Legt pogingen om een formulier te verzenden vast als aangepaste gebeurtenissen.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Web Vitals bijhouden",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Meet LCP, CLS en INP wanneer een bezoeker weggaat.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "404-pagina’s bijhouden",

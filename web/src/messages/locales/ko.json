@@ -3692,7 +3692,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "파일 다운로드 추적",
   "pagesSettingsTracking.tracker.controls.downloads.help": "일반적인 다운로드 파일 형식의 클릭을 기록합니다.",
   "pagesSettingsTracking.tracker.controls.forms.label": "폼 제출 추적",
-  "pagesSettingsTracking.tracker.controls.forms.help": "성공한 폼 제출을 맞춤 이벤트로 기록합니다.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "폼 제출 시도를 맞춤 이벤트로 기록합니다.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Web Vitals 추적",
   "pagesSettingsTracking.tracker.controls.vitals.help": "방문자가 떠날 때 LCP, CLS, INP를 측정합니다.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "404 페이지 추적",

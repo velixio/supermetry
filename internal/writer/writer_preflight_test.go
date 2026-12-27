@@ -367,3 +367,45 @@ func awaitSignal(t *testing.T, signal <-chan struct{}) {
 		t.Fatal("writer callback did not run")
 	}
 }
+
+func TestSessionEntrySurvivesReorderedWrites(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := context.Background()
+	for i, order := range [][]int{{0, 1, 2}, {1, 0, 2}, {0, 2, 1}} {
+		id := int64(i + 1)
+		visit := session.Snapshot{SiteID: 1, SessionID: id, VisitorID: id, Retention: db.Ret30, Start: day, LocalDay: day}
+		for _, step := range order {
+			visit.Last = day.Add(time.Duration(step) * time.Minute)
+			visit.Events = int32(step + 1)
+			visit.Entry = []int32{0, 11, 22}[step]
+			visit.Exit = visit.Entry
+			visit.Pageviews = int32(step)
+			if i == 2 && step == 2 {
+				visit.Entry = 0
+			}
+			if err := w.upsertSessions(ctx, []session.Snapshot{visit}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var entry, exit, events int
+		if err := pool.QueryRow(ctx, `select entry_path,exit_path,events from sessions where session_id=$1`, id).Scan(&entry, &exit, &events); err != nil {
+			t.Fatal(err)
+		}
+		if entry != 11 || exit != 22 || events != 3 {
+			t.Errorf("order %v: entry %d exit %d events %d", order, entry, exit, events)
+		}
+	}
+}
+
+func TestWaitingVisitsKeepTheirEntry(t *testing.T) {
+	w := New(nil, nil, 1, time.Hour, time.Hour)
+	now := time.Now()
+	first := session.Snapshot{Last: now, Entry: 11, Exit: 11, Pageviews: 1}
+	later := session.Snapshot{Last: now.Add(time.Minute), Exit: 22, Pageviews: 2}
+	for _, rows := range [][]session.Snapshot{{first, later}, {later, first}} {
+		got := w.sessionRows.joined(rows)
+		if len(got) != 1 || got[0].Entry != 11 || got[0].Exit != 22 || got[0].Pageviews != 2 {
+			t.Fatalf("joined visits: %+v", got)
+		}
+	}
+}

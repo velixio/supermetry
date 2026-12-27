@@ -3692,7 +3692,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "ফাইল ডাউনলোড ট্র্যাক করুন",
   "pagesSettingsTracking.tracker.controls.downloads.help": "প্রচলিত ডাউনলোডযোগ্য ফাইলের ক্লিক রেকর্ড করে।",
   "pagesSettingsTracking.tracker.controls.forms.label": "ফর্ম জমা ট্র্যাক করুন",
-  "pagesSettingsTracking.tracker.controls.forms.help": "সফল ফর্ম জমা কাস্টম ইভেন্ট হিসেবে রেকর্ড করে।",
+  "pagesSettingsTracking.tracker.controls.forms.help": "ফর্ম জমা দেওয়ার প্রচেষ্টাগুলো কাস্টম ইভেন্ট হিসেবে রেকর্ড করে।",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Web Vitals ট্র্যাক করুন",
   "pagesSettingsTracking.tracker.controls.vitals.help": "দর্শনার্থী চলে যাওয়ার সময় LCP, CLS ও INP মাপে।",
   "pagesSettingsTracking.tracker.controls.not_found.label": "404 পেজ ট্র্যাক করুন",

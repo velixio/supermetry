@@ -3692,7 +3692,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Dosya indirmelerini izle",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Yaygın indirilebilir dosya türlerindeki tıklamaları kaydeder.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Form gönderimlerini izle",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Başarılı form gönderimlerini özel olay olarak kaydeder.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Form gönderme girişimlerini özel olay olarak kaydeder.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Web Vitals'ı izle",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Bir ziyaretçi ayrıldığında LCP, CLS ve INP değerlerini ölçer.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "404 sayfalarını izle",

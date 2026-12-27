@@ -3692,7 +3692,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Suivre les téléchargements de fichiers",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Enregistre les clics sur les types de fichiers téléchargeables courants.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Suivre les envois de formulaires",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Enregistre les envois de formulaires réussis comme événements personnalisés.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Enregistre les tentatives d’envoi de formulaire comme événements personnalisés.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Suivre les Web Vitals",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Mesure LCP, CLS et INP lorsqu’un visiteur quitte la page.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "Suivre les pages 404",

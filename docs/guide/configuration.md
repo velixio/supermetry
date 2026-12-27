@@ -167,7 +167,8 @@ Gotchas:
 
 - Setting only one of account ID and license key is an error.
 - The data directory must be writable by the Supermetry user and kept across restarts, or Supermetry downloads the databases on every start.
-- With City data, Supermetry reports region and city; with ASN data, the network. With Country data only, you get country.
+- City data adds region and city to country reports. Country data alone provides only the country.
+- `GeoLite2-ASN` is optional. When diagnostics are enabled, Supermetry logs the network organization for events dropped as bot traffic. It does not add a network breakdown to visitor reports.
 
 ## Ingest tuning
 

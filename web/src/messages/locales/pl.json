@@ -3692,7 +3692,7 @@
   "pagesSettingsTracking.tracker.controls.downloads.label": "Śledź pobrania plików",
   "pagesSettingsTracking.tracker.controls.downloads.help": "Zapisuje kliknięcia typowych plików do pobrania.",
   "pagesSettingsTracking.tracker.controls.forms.label": "Śledź wysłania formularzy",
-  "pagesSettingsTracking.tracker.controls.forms.help": "Zapisuje udane wysłania formularzy jako zdarzenia niestandardowe.",
+  "pagesSettingsTracking.tracker.controls.forms.help": "Zapisuje próby wysłania formularza jako zdarzenia niestandardowe.",
   "pagesSettingsTracking.tracker.controls.vitals.label": "Śledź Web Vitals",
   "pagesSettingsTracking.tracker.controls.vitals.help": "Mierzy LCP, CLS i INP, gdy odwiedzający opuszcza stronę.",
   "pagesSettingsTracking.tracker.controls.not_found.label": "Śledź strony 404",

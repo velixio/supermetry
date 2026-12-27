@@ -1,7 +1,7 @@
 {
   "sources": [
     {"name":"Gemini","medium":"referral","category":"ai","domains":["gemini.google.com","bard.google.com"],"aliases":["gemini"]},
-    {"name":"Google","medium":"organic","category":"search","domains":["google.*"],"aliases":["google"]},
+    {"name":"Google","medium":"organic","category":"search","domains":["google.com","google.cat"],"country_domain":"google","aliases":["google"]},
     {"name":"Bing","medium":"organic","category":"search","domains":["bing.com"],"aliases":["bing"]},
     {"name":"DuckDuckGo","medium":"organic","category":"search","domains":["duckduckgo.com"],"aliases":["duckduckgo"]},
     {"name":"Yahoo","medium":"organic","category":"search","domains":["yahoo.com"],"aliases":["yahoo"]},
@@ -27,6 +27,7 @@
     {"name":"social","aliases":["social","social-network","social_media","social-media"]},
     {"name":"referral","aliases":["referral"]},
     {"name":"email","aliases":["email","e-mail"]},
-    {"name":"paid","aliases":["paid","cpc","ppc","paid-search","paid_search","paid-social","paid_social"]}
+    {"name":"paid","aliases":["paid","cpc","ppc","paid-social","paid_social"]},
+    {"name":"paid-search","aliases":["paid_search"]}
   ]
 }

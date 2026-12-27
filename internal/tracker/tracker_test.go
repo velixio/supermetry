@@ -142,6 +142,7 @@ func TestTrackerRuntimeContract(t *testing.T) {
 		t.Skip("node is required to execute the browser tracker contract")
 	}
 	command := exec.Command("node", "tracker_runtime_test.js")
+	command.Env = append(os.Environ(), "MODULE_LOADER="+string(moduleLoader("vitals,heatmap")))
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("tracker runtime contract: %v\n%s", err, output)
 	}

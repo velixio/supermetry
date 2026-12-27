@@ -210,7 +210,16 @@ func New(pool *pgxpool.Pool, sess session.Store, size int, flushEvery, sessionFl
 	w.sessionRows.key = func(s *session.Snapshot) any {
 		return sessionID{s.SiteID, s.Start.UnixNano(), s.SessionID, s.Retention}
 	}
-	w.sessionRows.merge = func(old *session.Snapshot, new session.Snapshot) { *old = new }
+	w.sessionRows.merge = func(old *session.Snapshot, next session.Snapshot) {
+		if old.Entry == 0 {
+			old.Entry = next.Entry
+		}
+		if next.Last.Before(old.Last) || next.Last.Equal(old.Last) && next.Pageviews < old.Pageviews {
+			return
+		}
+		next.Entry = old.Entry
+		*old = next
+	}
 	w.sessionRows.overflow = w.dropEndedSessions
 	w.sessionRows.retry = initialBackoff
 	w.heatmapRows = newStream(w, "heatmap cells", heatmapMaxCells, func(c *cellClicks) partition { return heatmapPartition(c.cell.day) })
@@ -1465,13 +1474,15 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 			select `+strings.Join(sessionColumns, ", ")+` from sessions_stage
 			order by site_id, start, session_id, retention_class
 			on conflict (site_id, start, session_id, retention_class) do update set
-				last = excluded.last,
-				exit_path = excluded.exit_path,
-				pageviews = excluded.pageviews,
-				events = excluded.events,
-				engagement_ms = excluded.engagement_ms,
-				bounce = excluded.bounce
-			where excluded.last >= sessions.last`); err != nil {
+				entry_path = coalesce(nullif(sessions.entry_path, 0), excluded.entry_path),
+				last = greatest(sessions.last, excluded.last),
+				exit_path = case when excluded.last >= sessions.last and excluded.pageviews >= sessions.pageviews
+					then excluded.exit_path else sessions.exit_path end,
+				pageviews = greatest(sessions.pageviews, excluded.pageviews),
+				events = greatest(sessions.events, excluded.events),
+				engagement_ms = greatest(sessions.engagement_ms, excluded.engagement_ms),
+				bounce = greatest(sessions.pageviews, excluded.pageviews) = 1 and greatest(sessions.events, excluded.events) = 0
+			where excluded.last >= sessions.last or (sessions.entry_path = 0 and excluded.entry_path <> 0)`); err != nil {
 			return err
 		}
 		if len(markDays) != 0 {
