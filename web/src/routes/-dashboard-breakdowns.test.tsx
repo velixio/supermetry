@@ -276,8 +276,8 @@ describe('dashboard breakdown route', () => {
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual(['Countries', 'Regions', 'Cities', 'Language'])
-    expect(within(locations).getByRole('tab', { selected: true })).toHaveTextContent('Regions')
-    expect(within(locations).getByRole('button', { description: /Filter by region California/ })).toBeVisible()
+    expect(within(locations).getByRole('tab', { selected: true })).toHaveTextContent('Cities')
+    expect(within(locations).getByRole('button', { description: /Filter by city San Francisco/ })).toBeVisible()
     expect(within(locations).queryByRole('button', { name: 'Map' })).not.toBeInTheDocument()
     expect(within(locations).queryByRole('link', { name: 'Open full map' })).not.toBeInTheDocument()
 
