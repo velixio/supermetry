@@ -11,7 +11,7 @@ import { SetupHelp } from '@/features/auth/SetupHelp'
 import { needsSetupHelp } from '@/features/auth/setupStatus'
 import { optionalSearchString } from '@/lib/search'
 import { resetAfterLogin } from '@/lib/session-lifecycle'
-import { applyPreferredTheme, useTheme } from '@/lib/theme'
+import { applyPreferredTheme } from '@/lib/theme'
 import { routePagesAuth } from '@/messages/routePagesAuth'
 
 const notices: readonly LoginNotice[] = ['reset', 'invite', 'impersonation', 'setup']
@@ -94,7 +94,6 @@ function FailedWhileSignedIn({ target, email }: { target: string; email: string 
 }
 
 function LoginPage() {
-  const { theme } = useTheme()
   const search = Route.useSearch()
   const router = useRouter()
   const { answer, inTime } = Route.useLoaderData()
@@ -125,7 +124,6 @@ function LoginPage() {
   return <>
     <span role="status" className="sr-only">{setupHelp && announced ? routePagesAuth.setupHelp.title : null}</span>
     {setupHelp ? <SetupHelp onSetupDone={() => setSetupHelp(false)} /> : <LoginForm
-      theme={theme}
       login={(credentials) => postPrivate('/api/private/auth/login', credentials)}
       next={next}
       onSuccess={async (next) => {

@@ -6,7 +6,6 @@ import { SecondFactorField, secondFactorCode } from '@/components/SecondFactorFi
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import type { Theme } from '@/lib/theme'
 import { en } from '@/messages/en'
 import { uiFlows } from '@/messages/uiFlows'
 import { AuthScreen } from './AuthScreen'
@@ -23,8 +22,7 @@ export type LoginNotice = 'reset' | 'invite' | 'impersonation' | 'setup'
 const noticeText = (notice: LoginNotice) =>
   notice === 'reset' ? uiFlows.auth.resetDone : notice === 'invite' ? uiFlows.auth.inviteDone : notice === 'setup' ? uiFlows.auth.setupDone : uiFlows.auth.impersonationEnded
 
-export function LoginForm({ theme, login, next, onSuccess, signup, notice, sso, passwordSignIn, settingsLate = false, codeAfterProvider = false, providerError, submitCode = finishWithCode, onProvider }: {
-  theme?: Theme
+export function LoginForm({ login, next, onSuccess, signup, notice, sso, passwordSignIn, settingsLate = false, codeAfterProvider = false, providerError, submitCode = finishWithCode, onProvider }: {
   login: (credentials: LoginCredentials) => Promise<LoginResult>
   next: string
   onSuccess: (next: string) => void
@@ -76,13 +74,13 @@ export function LoginForm({ theme, login, next, onSuccess, signup, notice, sso, 
     finally { setPending(false) }
   }
 
-  if (codeStep) return <AuthScreen theme={theme} tagline={en.auth.signInDescription} title={en.auth.signInHeading} description={en.auth.totpDescription}>
+  if (codeStep) return <AuthScreen tagline={en.auth.signInDescription} title={en.auth.signInHeading} description={en.auth.totpDescription}>
     <SSOCodeForm submit={submitCode} onDone={(target) => onSuccess(safeAuthNext(target || next))} onEnded={(ended) => { setCodeStep(false); setReason(ended) }} />
     <p className="text-sm"><a href={`/login?next=${encodeURIComponent(safeAuthNext(next))}`} className="font-medium underline underline-offset-4">{uiFlows.auth.backToSignIn}</a></p>
   </AuthScreen>
 
   const goOn = sso && !needsTOTP ? <Button asChild className={wrapButton} variant={showForm ? 'outline' : 'default'}><a href={startHref(safeAuthNext(next))} onClick={onProvider}>{ssoTexts.continueWith(name)}</a></Button> : null
-  return <AuthScreen theme={theme} tagline={en.auth.signInDescription} keepPlace={settingsLate} title={en.auth.signInHeading} description={needsTOTP ? en.auth.totpDescription : passwordOff && !settingsLate ? ssoTexts.onlyProvider(name) : undefined}>
+  return <AuthScreen tagline={en.auth.signInDescription} keepPlace={settingsLate} title={en.auth.signInHeading} description={needsTOTP ? en.auth.totpDescription : passwordOff && !settingsLate ? ssoTexts.onlyProvider(name) : undefined}>
     {reason ? <OutcomeMessage error>{ssoErrorText(reason, name, passwordOff)}</OutcomeMessage> : null}
     {notice && !error && !reason ? <p role="status" className="rounded-lg bg-muted/40 p-3 text-sm">
       {notice === 'reset' && passwordOff ? ssoTexts.passwordSaved(name) : noticeText(notice)}{notice === 'reset' && sso ? ` ${ssoTexts.mayBeConnected(name)}` : null}

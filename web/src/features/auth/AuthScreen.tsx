@@ -1,13 +1,12 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
-import type { Theme } from '@/lib/theme'
 import { BrandLogo } from '@/components/BrandLogo'
 import { PoweredBySupermetry } from '@/components/PoweredBySupermetry'
 import { SupportLink } from '@/components/SupportLink'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 
-export function AuthScreen({ title, description, tagline, theme = 'dark', children, keepPlace = false }: {
-  title: string; description?: string; tagline?: string; theme?: Theme; children: ReactNode
+export function AuthScreen({ title, description, tagline, children, keepPlace = false }: {
+  title: string; description?: string; tagline?: string; children: ReactNode
   /** The page grows only downwards from where it first appears, although it is centered. */
   keepPlace?: boolean
 }) {
@@ -34,7 +33,7 @@ export function AuthScreen({ title, description, tagline, theme = 'dark', childr
     return () => window.removeEventListener('resize', turned)
   }, [keepPlace])
   return (
-    <main className={`${theme === 'dark' ? 'dark' : ''} relative isolate grid min-h-dvh place-items-center overflow-hidden bg-background px-5 py-12 text-foreground`}>
+    <main className="dark relative isolate grid min-h-dvh place-items-center overflow-hidden bg-background px-5 py-12 text-foreground">
       <section ref={section} className="flex w-full min-w-0 max-w-sm flex-col items-center gap-6">
         {tagline ? <header className="flex flex-col items-center gap-2 text-center">
           <BrandLogo className="h-10 w-auto" />

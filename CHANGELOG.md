@@ -11,7 +11,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The overview has cards with clear edges and no gaps between them, and less empty space on phones. Tabs wrap onto more lines when space is tight. The card **Location** opens on the cities where they are available, because the map shows the countries.
 - Well-known sources such as Google, Reddit and GitHub have their own icon.
 - The projects page uses the width of the window and shows the change next to the visitor count. It refreshes every minute while visible if you have access to 20 projects or fewer. The table shows your role even if you belong to one organization.
-- The sign-in page says what Supermetry is, and follows your light or dark theme.
+- The sign-in page says what Supermetry is.
 - Demo traffic follows a weekly rhythm, has launches that fade over some days, and includes longer visits. New demo visits use different visitor IDs from those generated before this update.
 
 ### Fixed
