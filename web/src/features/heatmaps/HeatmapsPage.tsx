@@ -17,6 +17,10 @@ import { useStats } from '@/lib/stats'
 import { useHeatmapReport, useHeatmapSite } from './api'
 import type { HeatmapCell, HeatmapDevice, ScrollBand } from './types'
 import { previewURL } from './previewURL'
+import { en } from '@/messages/en'
+import { mainLinks } from '@/messages/mainLinks'
+import { ui } from '@/messages/ui'
+import { uiOnboarding } from '@/messages/uiOnboarding'
 import { dataErrors } from '@/messages/dataErrors'
 import { pagesReportHeatmaps } from '@/messages/pagesReportHeatmaps'
 
@@ -85,9 +89,9 @@ function ClickCanvas({ cells, height, width }: { cells: HeatmapCell[]; height: n
   )
 }
 
-function ScrollOverlay({ bands }: { bands: ScrollBand[] }) {
+function ScrollOverlay({ bands, showBars = false }: { bands: ScrollBand[]; showBars?: boolean }) {
   return (
-    <div aria-label={pagesReportHeatmaps.scrollOverlay} className="pointer-events-none absolute inset-0">
+    <div aria-label={pagesReportHeatmaps.scrollOverlay} className="pointer-events-none absolute inset-0 isolate">
       {bands.map((item) => {
         const percentage = Math.round(item.share * 100)
         return (
@@ -96,13 +100,61 @@ function ScrollOverlay({ bands }: { bands: ScrollBand[] }) {
             className="absolute inset-x-0 bg-chart-1/10"
             style={{ top: `${Math.max(0, item.band - 10)}%`, height: '10%' }}
           >
-            <span className="absolute inset-e-2 top-1 rounded-md bg-background/90 px-2 py-1 text-xs font-medium">
+            {showBars ? <div className="h-full border-b border-background bg-chart-1/40" style={{ width: `${percentage}%` }} /> : null}
+            <span className="absolute inset-e-2 top-1 z-10 rounded-md bg-background px-2 py-1 text-xs font-medium">
               {pagesReportHeatmaps.scrollBand(item.band, percentage)}
             </span>
           </div>
         )
       })}
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-accent/10 to-accent/40" />
+    </div>
+  )
+}
+
+function DemoPreview({ cells, device, path, bands }: {
+  cells: HeatmapCell[]
+  device: HeatmapDevice
+  path: string
+  bands: ScrollBand[]
+}) {
+  const width = frameWidths[device]
+  return (
+    <div role="region" aria-label={pagesReportHeatmaps.preview} className="flex flex-wrap justify-center gap-3">
+      <div className="relative min-w-0 flex-1 basis-60 overflow-hidden rounded-lg border bg-background" style={{ maxWidth: width, height: 640 }}>
+        <div className="flex items-center justify-between gap-3 border-b p-4 text-sm">
+          <span className="font-semibold">{ui.sidebar.demo}</span>
+          <bdi className="truncate" dir="ltr">{path}</bdi>
+        </div>
+        <div className="mx-auto grid h-28 max-w-md place-items-center px-4 text-center text-xl font-semibold text-balance">
+          {en.auth.signInDescription}
+        </div>
+        <div aria-hidden="true" className="absolute inset-x-[10%] top-[290px] flex h-28 items-end gap-2 rounded-lg bg-muted p-4">
+          {[25, 42, 35, 52, 64, 50, 76, 93].map((value) => (
+            <div key={value} className="flex-1 rounded-t bg-chart-1/60" style={{ height: `${value}%` }} />
+          ))}
+        </div>
+        <ClickCanvas cells={cells} height={640} width={width} />
+        {[
+          { y: 210, label: en.auth.createAccount },
+          { y: 470, label: uiOnboarding.checklist.sampleData },
+        ].map(({ y, label }) => {
+          const clicks = cells.reduce((sum, cell) => Math.abs(cell.gy * 20 + 10 - y) <= 20 ? sum + cell.clicks : sum, 0)
+          return (
+            <div key={y} className="absolute inset-x-2 text-center text-sm" style={{ top: y - 24 }}>
+              <div className="mx-auto grid h-12 max-w-60 place-items-center rounded-lg border border-foreground/30 px-2 font-semibold">
+                <span className="rounded bg-background/65 px-1">{label}</span>
+              </div>
+              <p className="mt-2 text-xs tabular-nums">{mainLinks.columns.clicks} {fmt.number(clicks)}</p>
+            </div>
+          )
+        })}
+      </div>
+      {bands.length > 0 ? (
+        <div className="relative h-[640px] w-60 max-w-full overflow-hidden rounded-lg bg-background">
+          <ScrollOverlay bands={bands} showBars />
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -189,7 +241,7 @@ function Preview({
 }
 
 export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange, toolbar }: HeatmapsPageProps) {
-  const [showScroll, setShowScroll] = useState(false)
+  const [scrollOverride, setScrollOverride] = useState<boolean>()
   const site = useHeatmapSite(siteId, orgId)
   const pages = useStats({
     siteId,
@@ -203,14 +255,18 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
   const topPages = (pages.data?.rows ?? [])
     .map((row) => String(row.page ?? ''))
     .filter((page) => page !== '')
-  const selectedPath = path || topPages[0] || ''
+  const demo = site.data?.is_demo === true
+  const showScroll = scrollOverride ?? demo
+  const demoPath = demo && (topPages.find((page) => page === '/' || page === '/pricing') ?? '/')
+  const selectedPath = path || demoPath || topPages[0] || ''
   const pageOptions = selectedPath !== '' && !topPages.includes(selectedPath)
     ? [selectedPath, ...topPages]
     : topPages
   const enabled = site.data?.heatmaps_enabled === true
-  const report = useHeatmapReport(siteId, dateRange, selectedPath, device, enabled)
+  const generating = demo && site.data?.demo_ready === false && !site.data.demo_failed
+  const report = useHeatmapReport(siteId, dateRange, selectedPath, device, enabled && !generating)
 
-  if (site.isPending) {
+  if (site.isPending || generating) {
     return <Skeleton aria-label={pagesReportHeatmaps.loading} className="h-80 w-full" />
   }
 
@@ -249,7 +305,7 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
               type="button"
               variant={showScroll ? 'secondary' : 'outline'}
               aria-pressed={showScroll}
-              onClick={() => setShowScroll((current) => !current)}
+              onClick={() => setScrollOverride(!showScroll)}
             >
               {pagesReportHeatmaps.scrollMap}
             </Button>
@@ -261,7 +317,7 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
           <CardTitle>{pagesReportHeatmaps.preview} <InfoTip label={pagesReportHeatmaps.previewTipLabel}>{pagesReportHeatmaps.previewTip}</InfoTip></CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-4">
-          <Field className="min-w-56 flex-1">
+          <Field className="min-w-0 flex-1 basis-56">
             <FieldLabel htmlFor="heatmap-page">{pagesReportHeatmaps.page}</FieldLabel>
             <select
               id="heatmap-page"
@@ -273,8 +329,8 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
               {pageOptions.map((page) => <option key={page} value={page}>{page}</option>)}
             </select>
           </Field>
-          <Tabs value={device}>
-            <TabsList aria-label={pagesReportHeatmaps.device}>
+          <Tabs value={device} className="max-w-full">
+            <TabsList className="max-w-full flex-wrap group-data-[orientation=horizontal]/tabs:h-auto" aria-label={pagesReportHeatmaps.device}>
               <TabsTrigger value="mobile" onClick={() => onChange({ device: 'mobile', path: selectedPath })}>{pagesReportHeatmaps.devices.mobile}</TabsTrigger>
               <TabsTrigger value="tablet" onClick={() => onChange({ device: 'tablet', path: selectedPath })}>{pagesReportHeatmaps.devices.tablet}</TabsTrigger>
               <TabsTrigger value="desktop" onClick={() => onChange({ device: 'desktop', path: selectedPath })}>{pagesReportHeatmaps.devices.desktop}</TabsTrigger>
@@ -299,6 +355,8 @@ export function HeatmapsPage({ siteId, orgId, dateRange, device, path, onChange,
             <EmptyDescription>{pagesReportHeatmaps.emptyDescription}</EmptyDescription>
           </EmptyHeader>
         </Empty>
+      ) : demo ? (
+        <DemoPreview cells={cells} device={device} path={selectedPath} bands={showScroll && !scrollFrom ? scrollBands : []} />
       ) : (
         <Preview
           cells={cells}

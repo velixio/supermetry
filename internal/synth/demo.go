@@ -179,6 +179,16 @@ func BusyTarget(local time.Time) int {
 	return 10 + int(math.Round(10*shape))
 }
 
+func demoClicks(r *rng, screenW int) [][2]int {
+	// The two buttons in the dashboard's sample page are centered at 210 and 470 px.
+	x := screenW/2 + int(r.intn(81)) - 40
+	y := int(r.intn(120))
+	if y < 80 {
+		return [][2]int{{x, 190 + y/2}}
+	}
+	return [][2]int{{x, 450 + y - 80}}
+}
+
 func demoBusyJourney(r *rng, screenW int, channel demoChannel) []DemoHit {
 	duration := time.Duration(8*60+r.intn(17*60+1)) * time.Second
 	hits := make([]DemoHit, 0, int(duration/time.Minute)*2)
@@ -194,7 +204,7 @@ func demoBusyJourney(r *rng, screenW int, channel demoChannel) []DemoHit {
 		lastPath = path
 		page := DemoHit{Offset: offset, Kind: 0, Path: path}
 		if path == "/" || path == "/pricing" || strings.HasPrefix(path, "/features/") {
-			page.Clicks = [][2]int{{max(1, screenW/2+int(r.intn(81))-40), 180 + int(r.intn(360))}}
+			page.Clicks = demoClicks(r, screenW)
 		}
 		hits = append(hits, page)
 		engagementAt := min(duration, offset+time.Duration(8+r.intn(20))*time.Second)
@@ -391,7 +401,7 @@ func demoJourney(r *rng, screenW int, signup *DemoProfile, channel demoChannel) 
 	addPage := func(path string, scroll int16) {
 		page := DemoHit{Offset: offset, Kind: 0, Path: path}
 		if (path == "/" || path == "/pricing" || strings.HasPrefix(path, "/features/")) && r.chance(550_000) {
-			page.Clicks = [][2]int{{max(1, screenW/2+int(r.intn(81))-40), 180 + int(r.intn(360))}}
+			page.Clicks = demoClicks(r, screenW)
 		}
 		hits = append(hits, page)
 		dwell := 18 + r.intn(55)

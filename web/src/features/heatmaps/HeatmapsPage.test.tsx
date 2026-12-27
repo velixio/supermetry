@@ -92,6 +92,34 @@ describe('HeatmapsPage', () => {
     expect(tabsWithoutTheirPanel()).toEqual([])
   })
 
+  it('waits for demo generation before caching a report even if the popular pages list is empty', () => {
+    const site = { is_demo: true, heatmaps_enabled: true, allowed_hosts: ['www.demo.example'] }
+    useHeatmapSite.mockReturnValueOnce({ data: { ...site, demo_ready: false } })
+    useStats.mockReturnValue({ data: { rows: [] } })
+    const { props, rerender } = renderPage({ path: '' })
+    expect(useHeatmapReport).toHaveBeenLastCalledWith(7, props.dateRange, '/', 'mobile', false)
+    expect(screen.getByLabelText('Loading heatmaps')).toBeVisible()
+    useHeatmapSite.mockReturnValue({ data: { ...site, demo_ready: true } })
+    rerender(<HeatmapsPage {...props} />)
+    expect(useHeatmapReport).toHaveBeenLastCalledWith(7, props.dateRange, '/', 'mobile', true)
+  })
+
+  it('opens a populated demo page with both overlays and never frames the host', () => {
+    useHeatmapSite.mockReturnValue({ data: { is_demo: true, heatmaps_enabled: true, allowed_hosts: ['www.demo.example'] } })
+    useStats.mockReturnValue({ data: { rows: [{ page: '/docs' }, { page: '/' }] } })
+    const { container } = renderPage({ path: '' })
+    expect(screen.getByLabelText('Page')).toHaveValue('/')
+    expect(screen.getByLabelText('Click density overlay')).toBeVisible()
+    expect(screen.getByText('50% depth · 64% reached')).toBeVisible()
+    expect(screen.getByText('Create account')).toBeVisible()
+    expect(screen.getByText('Clicks 3')).toBeVisible()
+    expect(container.querySelector('iframe')).toBeNull()
+    act(() => vi.advanceTimersByTime(4_000))
+    expect(screen.queryByText('Page preview blocked')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Scroll map', pressed: true }))
+    expect(screen.queryByLabelText('Scroll reach overlay')).not.toBeInTheDocument()
+  })
+
   it('renders the selected live page in a sandboxed device preview', () => {
     const { props } = renderPage()
 

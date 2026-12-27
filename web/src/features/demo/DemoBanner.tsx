@@ -52,7 +52,6 @@ export function DemoBanner({
   const current = useQuery({
     queryKey: ['site', site.id],
     queryFn: () => getSite(site.id, org.id),
-    initialData: site,
     refetchInterval: demoSiteRefetchInterval,
     retry: (count, error) => !isNotFound(error) && count < 1,
   })
@@ -88,7 +87,7 @@ export function DemoBanner({
       queryClient.removeQueries({ queryKey: ['site', site.id] })
     },
   })
-  const currentSite = current.data as DemoSiteSummary
+  const currentSite: DemoSiteSummary = current.data ?? site
   const failed = currentSite.demo_failed === true
   const ready = currentSite.demo_ready !== false
   const title = failed ? t.failedTitle : ready ? t.readyTitle : t.generatingTitle

@@ -74,6 +74,15 @@ type demoReplay struct {
 	pathID    int32
 }
 
+func heatmapClicks(width int, pixels [][2]int) [][2]int {
+	// Replays use pixels, but the tracker reports horizontal positions in thousandths.
+	clicks := make([][2]int, len(pixels))
+	for i, point := range pixels {
+		clicks[i] = [2]int{point[0] * 1000 / max(1, width), point[1]}
+	}
+	return clicks
+}
+
 func demoVisitorID(visit synth.DemoVisit) int64 {
 	return int64(visit.VisitorKey &^ (uint64(1) << 63))
 }
@@ -152,7 +161,7 @@ func (s *Service) enqueueVisits(
 			if syntheticHit.Kind == 0 && len(syntheticHit.Clicks) > 0 {
 				heatmap := writer.HeatmapEvent{
 					SiteID: site.ID, LocalDay: localDay, PathID: hit.PathID,
-					Device: hit.Device, Clicks: syntheticHit.Clicks,
+					Device: hit.Device, Clicks: heatmapClicks(visit.ScreenW, syntheticHit.Clicks),
 				}
 				for !w.EnqueueHeatmap(heatmap) {
 					retryTimer.Reset(time.Millisecond)
@@ -201,14 +210,34 @@ func (s *Service) writeReplays(ctx context.Context, site sites.Site, recordings 
 			}
 			profileID = &id
 		}
-		s.deps.Index.Add(replay.IndexUpdate{
+		s.indexRecording(recording.visit, replay.IndexUpdate{
 			SiteID: site.ID, SessionID: recording.sessionID, Day: recording.localDay,
-			At: recording.visit.Start, Bytes: written, Page: recording.pathID != 0,
+			Bytes: written, Page: recording.pathID != 0,
 			Trigger: "manual", ProfileID: profileID,
 		})
 		sessionIDs = append(sessionIDs, recording.sessionID)
 	}
 	return s.waitForReplayIndex(ctx, site.ID, sessionIDs)
+}
+
+func (s *Service) indexRecording(visit synth.DemoVisit, update replay.IndexUpdate) {
+	// One blob holds all pages. Only page snapshots and scrolls appear in DemoRecording.
+	pages := 0
+	for _, hit := range visit.Hits {
+		if hit.Kind == 0 {
+			pages++
+		}
+		if hit.Kind == 0 || hit.Kind == 2 {
+			update.Captured = max(update.Captured, hit.Offset)
+		}
+	}
+	update.At = visit.Start.Add(update.Captured)
+	s.deps.Index.Add(update)
+	// The index counts one page per update, but the bytes belong to the whole recording.
+	update.Bytes = 0
+	for i := 1; i < pages; i++ {
+		s.deps.Index.Add(update)
+	}
 }
 
 func (s *Service) waitForReplayIndex(ctx context.Context, siteID int32, sessionIDs []int64) error {

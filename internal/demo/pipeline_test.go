@@ -25,3 +25,16 @@ func TestDemoDirectRevenue(t *testing.T) {
 		t.Errorf("direct visit would add dictionary entries for sources %q and mediums %q", values[dict.Source], values[dict.Medium])
 	}
 }
+
+func TestDemoHeatmapClicks(t *testing.T) {
+	for _, width := range []int{390, 820, 1440} {
+		points := [][2]int{{width / 2, 210}, {width / 4, 470}}
+		clicks := heatmapClicks(width, points)
+		if clicks[0] != [2]int{500, 210} || clicks[1][0] < 248 || clicks[1][0] > 250 || clicks[1][1] != 470 {
+			t.Errorf("width %d: heatmap points %v", width, clicks)
+		}
+		if points[0][0] != width/2 {
+			t.Error("replay coordinates changed")
+		}
+	}
+}

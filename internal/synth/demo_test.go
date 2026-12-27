@@ -668,3 +668,22 @@ func TestDemoWeeklyProfileRetention(t *testing.T) {
 		t.Fatal("expected falling, nonzero weekly profile retention")
 	}
 }
+
+func TestDemoClicksLandOnSampleButtons(t *testing.T) {
+	r := rng{7}
+	var upper, lower int
+	for range 200 {
+		point := demoClicks(&r, 1440)[0]
+		switch {
+		case point[1] >= 186 && point[1] < 234:
+			upper++
+		case point[1] >= 446 && point[1] < 494:
+			lower++
+		default:
+			t.Fatalf("click outside sample buttons: %v", point)
+		}
+	}
+	if lower == 0 || upper <= lower {
+		t.Fatalf("upper button clicks = %d, lower = %d", upper, lower)
+	}
+}

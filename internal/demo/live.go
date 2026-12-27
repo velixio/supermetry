@@ -449,7 +449,7 @@ func (s *Service) enqueueLiveHit(
 	}
 	if syntheticHit.Kind == 0 && len(syntheticHit.Clicks) > 0 {
 		if err := enqueueHeatmap(ctx, s.deps.Writer, writer.HeatmapEvent{
-			SiteID: site.ID, LocalDay: hit.LocalDay, PathID: hit.PathID, Device: hit.Device, Clicks: syntheticHit.Clicks,
+			SiteID: site.ID, LocalDay: hit.LocalDay, PathID: hit.PathID, Device: hit.Device, Clicks: heatmapClicks(visit.ScreenW, syntheticHit.Clicks),
 		}); err != nil {
 			return session.Result{}, err
 		}
@@ -489,8 +489,8 @@ func (s *Service) writeLiveReplay(ctx context.Context, siteID int32, pending *pe
 	if err != nil {
 		return fmt.Errorf("write live demo replay: %w", err)
 	}
-	s.deps.Index.Add(replay.IndexUpdate{
-		SiteID: siteID, SessionID: pending.sessionID, Day: pending.localDay, At: pending.visit.Start,
+	s.indexRecording(pending.visit, replay.IndexUpdate{
+		SiteID: siteID, SessionID: pending.sessionID, Day: pending.localDay,
 		Bytes: written, Page: pending.pathID != 0, Trigger: "manual",
 	})
 	return nil

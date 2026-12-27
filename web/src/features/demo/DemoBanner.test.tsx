@@ -44,6 +44,15 @@ describe('DemoBanner', () => {
     vi.useRealTimers()
   })
 
+  it('does not cache the membership summary as the full project settings', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } })
+    const ready = { ...demo, demo_ready: true }
+    getSite.mockResolvedValue({ ...ready, heatmaps_enabled: true })
+    render(<QueryClientProvider client={client}><DemoBanner org={org} site={ready} /></QueryClientProvider>)
+    expect(client.getQueryData(['site', demo.id])).toBeUndefined()
+    await waitFor(() => expect(client.getQueryData(['site', demo.id])).toMatchObject({ heatmaps_enabled: true }))
+  })
+
   it('shows generation progress and polls until the demo is ready', () => {
     renderBanner()
     expect(screen.getByTestId('demo-chip')).toHaveTextContent('Generating demo…')

@@ -12,6 +12,7 @@ import (
 
 	"supermetry/internal/alerts"
 	"supermetry/internal/api"
+	"supermetry/internal/heatmap"
 	platformgoals "supermetry/internal/platform/goals"
 	"supermetry/internal/privacy"
 	"supermetry/internal/query"
@@ -100,6 +101,15 @@ func TestSeedExamples(t *testing.T) {
 
 	assertResourceCounts(t, f, site.ID)
 	assertHeatmaps(t, f, site.ID)
+	if project, ok := f.registry.Site(site.ID); !ok || !project.HeatmapsEnabled || !project.Demo {
+		t.Fatal("demo heatmaps are not enabled")
+	}
+	report, err := heatmap.New(engine, f.registry).Query(ctx, api.HeatmapRequest{
+		SiteId: site.ID, DateRange: dateRange, Path: "/", Device: api.HeatmapDeviceDesktop,
+	})
+	if err != nil || len(report.ScrollBands) != 10 || report.ScrollBands[0].Share <= report.ScrollBands[9].Share {
+		t.Fatalf("demo scroll reach = %v, err=%v", report.ScrollBands, err)
+	}
 	assertReplays(t, f, blobs, site.ID)
 	if invalidations.count != 1 {
 		t.Fatalf("definition invalidations = %d, want 1", invalidations.count)
@@ -218,7 +228,7 @@ func assertResourceCounts(t *testing.T, f *seedFixture, siteID int32) {
 func assertHeatmaps(t *testing.T, f *seedFixture, siteID int32) {
 	t.Helper()
 	rows, err := f.data.Pool.Query(context.Background(), `
-		select distinct d.value from heatmap_cells h
+		select distinct d.value, h.gx, h.gy from heatmap_cells h
 		join dict d on d.id=h.path_id and d.kind=0
 		where h.site_id=$1 and d.value in ('/','/pricing')`, siteID)
 	if err != nil {
@@ -228,8 +238,12 @@ func assertHeatmaps(t *testing.T, f *seedFixture, siteID int32) {
 	paths := map[string]bool{}
 	for rows.Next() {
 		var path string
-		if err := rows.Scan(&path); err != nil {
+		var gx, gy int
+		if err := rows.Scan(&path, &gx, &gy); err != nil {
 			t.Fatal(err)
+		}
+		if gx < 35 || gx > 65 || (gy < 9 || gy > 11) && (gy < 22 || gy > 24) {
+			t.Errorf("click outside the demo buttons on %s: %d,%d", path, gx, gy)
 		}
 		paths[path] = true
 	}
@@ -244,7 +258,7 @@ func assertHeatmaps(t *testing.T, f *seedFixture, siteID int32) {
 func assertReplays(t *testing.T, f *seedFixture, blobs replay.BlobStore, siteID int32) {
 	t.Helper()
 	ctx := context.Background()
-	rows, err := f.data.Pool.Query(ctx, `select blob_key from replay_sessions where site_id=$1 order by started_at`, siteID)
+	rows, err := f.data.Pool.Query(ctx, `select blob_key, started_at, last_seen_at, pages from replay_sessions where site_id=$1 order by started_at`, siteID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +266,9 @@ func assertReplays(t *testing.T, f *seedFixture, blobs replay.BlobStore, siteID 
 	count := 0
 	for rows.Next() {
 		var key string
-		if err := rows.Scan(&key); err != nil {
+		var start, end time.Time
+		var pages int
+		if err := rows.Scan(&key, &start, &end, &pages); err != nil {
 			t.Fatal(err)
 		}
 		reader, err := blobs.Open(ctx, key)
@@ -265,15 +281,22 @@ func assertReplays(t *testing.T, f *seedFixture, blobs replay.BlobStore, siteID 
 			t.Fatal(err)
 		}
 		fullSnapshot := false
+		var snapshots int
+		var last int64
 		scanner := bufio.NewScanner(gzipReader)
 		for scanner.Scan() {
 			var event struct {
-				Type int `json:"type"`
+				Type      int   `json:"type"`
+				Timestamp int64 `json:"timestamp"`
 			}
 			if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
 				t.Fatal(err)
 			}
 			fullSnapshot = fullSnapshot || event.Type == 2
+			if event.Type == 2 {
+				snapshots++
+			}
+			last = max(last, event.Timestamp)
 		}
 		if err := scanner.Err(); err != nil {
 			t.Fatal(err)
@@ -283,6 +306,9 @@ func assertReplays(t *testing.T, f *seedFixture, blobs replay.BlobStore, siteID 
 		}
 		if err := reader.Close(); err != nil {
 			t.Fatal(err)
+		}
+		if pages != snapshots || end.UnixMilli() != last || !end.After(start) {
+			t.Errorf("replay index %d pages ending %v (start %v), recording %d pages ending %v", pages, end, start, snapshots, time.UnixMilli(last))
 		}
 		if !fullSnapshot {
 			t.Errorf("replay blob %q has no full snapshot", key)
