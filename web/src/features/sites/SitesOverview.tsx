@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useDemoHeartbeat } from '@/features/demo/useDemoHeartbeat'
 import { isReauthRequired } from '@/lib/reauth'
 import { useReauth } from '@/lib/useReauth'
 import { ApiProblem } from '@/lib/apiProblem'
@@ -58,6 +59,11 @@ async function loadOverview(client: QueryClient, period: OverviewPeriod) {
     }
     throw problem
   }
+}
+
+function DemoHeartbeat({ siteId }: { siteId: number }) {
+  useDemoHeartbeat(siteId)
+  return null
 }
 
 function changeLabel(site: OverviewSite): string {
@@ -226,7 +232,13 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase())
   const queryClient = useQueryClient()
   useEffect(() => setEnabled(true), [])
-  const overview = useQuery({ queryKey: sitesOverviewKey(period), queryFn: () => loadOverview(queryClient, period), enabled })
+  const overview = useQuery({
+    queryKey: sitesOverviewKey(period),
+    queryFn: () => loadOverview(queryClient, period),
+    enabled,
+    refetchInterval: (query) => query.state.data?.data.length ? 60_000 : false,
+    refetchIntervalInBackground: false,
+  })
   const { withReauth, reauthDialog } = useReauth()
   const deletion = useMutation({
     mutationFn: (site: OverviewSite) => withReauth(() => deleteSite(site.id, site.org_id)),
@@ -262,6 +274,7 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
 
   return (
     <PageContainer>
+      {enabled && filtered.map((site) => site.is_demo ? <DemoHeartbeat key={site.id} siteId={site.id} /> : null)}
       <PageHeader
         title={en.sitesOverview.title}
         description={en.sitesOverview.description}

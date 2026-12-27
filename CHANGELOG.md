@@ -4,6 +4,21 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Changed
+
+- The overview has clearer cards without gaps, tabs that are never cut off, and less empty space on phones. The card **Location** opens on the cities, because the map shows the countries.
+- Well-known sources such as Google, Reddit and GitHub have their own icon.
+- The projects page uses the width of the window, shows the change next to the number of visitors, and refreshes its live numbers every minute.
+- The sign-in page says what Supermetry is, and follows your light or dark theme.
+- The demo project has livelier traffic: a weekly rhythm, launches that fade over some days, and longer visits. Demo projects that exist already keep their data.
+
+### Fixed
+
+- The world map shows in clear colours where visitors come from. Before, it was almost grey.
+- The projects page shows live visitors of the demo project.
+
 ## v0.3.0 (2026-12-27)
 
 ### Added

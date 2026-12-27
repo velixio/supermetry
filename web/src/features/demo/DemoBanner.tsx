@@ -20,7 +20,7 @@ import { deleteSite, getSite } from '@/features/sites/api'
 import { isReauthRequired } from '@/lib/reauth'
 import { useReauth } from '@/lib/useReauth'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
-import { heartbeatDemo } from './api'
+import { isNotFound, useDemoHeartbeat } from './useDemoHeartbeat'
 
 type DemoSiteSummary = {
   id: number
@@ -161,10 +161,6 @@ export function DemoBanner({
   )
 }
 
-function isNotFound(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'status' in error && error.status === 404
-}
-
 /** The remaining lifetime of the demo, worded as a short duration such as "45m" or "2h 5m". */
 function useDemoExpiry(expiresAt?: string): string | undefined {
   const [now, setNow] = useState(() => Date.now())
@@ -177,36 +173,4 @@ function useDemoExpiry(expiresAt?: string): string | undefined {
   const remainingMinutes = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 60_000))
   if (remainingMinutes < 60) return pagesSiteSites.demo.banner.remainingMinutes(remainingMinutes)
   return pagesSiteSites.demo.banner.remainingHours(Math.floor(remainingMinutes / 60), remainingMinutes % 60)
-}
-
-function useDemoHeartbeat(siteId: number) {
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | undefined
-    let stopped = false
-    const stop = () => {
-      if (timer !== undefined) clearInterval(timer)
-      timer = undefined
-    }
-    const send = () => {
-      void heartbeatDemo(siteId).catch((error: unknown) => {
-        if (isNotFound(error)) {
-          stopped = true
-          stop()
-        }
-      })
-    }
-    const sync = () => {
-      stop()
-      if (stopped || document.visibilityState !== 'visible') return
-      send()
-      timer = setInterval(send, 30_000)
-    }
-
-    sync()
-    document.addEventListener('visibilitychange', sync)
-    return () => {
-      stop()
-      document.removeEventListener('visibilitychange', sync)
-    }
-  }, [siteId])
 }

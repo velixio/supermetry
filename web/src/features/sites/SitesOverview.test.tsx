@@ -1,11 +1,12 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
+const { privateRequest, heartbeatDemo } = vi.hoisted(() => ({ privateRequest: vi.fn(), heartbeatDemo: vi.fn() }))
+vi.mock('@/features/demo/api', () => ({ heartbeatDemo }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
 
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
@@ -65,11 +66,60 @@ function renderOverview(props: Partial<OverviewProps> = {}, Overview: (props: Ov
 describe('sites overview', () => {
   beforeEach(() => {
     privateRequest.mockReset()
+    heartbeatDemo.mockReset().mockResolvedValue(undefined)
     Element.prototype.scrollIntoView = vi.fn()
     Element.prototype.hasPointerCapture = vi.fn(() => false)
     Element.prototype.releasePointerCapture = vi.fn()
   })
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('keeps only displayed demos active while visible', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    privateRequest.mockResolvedValue({ data: [
+      site,
+      { ...site, id: 8, name: 'Docs demo', is_demo: true },
+      { ...site, id: 9, name: 'Shop', domain: 'shop.example', is_demo: true },
+    ] })
+    const { loaded, unmount } = renderOverview({ query: 'docs', view: 'table' })
+    await loaded()
+    expect(heartbeatDemo.mock.calls).toEqual([[8]])
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(heartbeatDemo.mock.calls).toEqual([[8], [8]])
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(heartbeatDemo).toHaveBeenCalledTimes(2)
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(heartbeatDemo.mock.calls).toEqual([[8], [8], [8]])
+    unmount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(heartbeatDemo).toHaveBeenCalledTimes(3)
+  })
+
+  it('refreshes live counts through the same overview request only while visible', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    privateRequest.mockResolvedValueOnce({ data: [site] })
+      .mockResolvedValue({ data: [{ ...site, live_visitors: 12 }] })
+    const { loaded } = renderOverview({ period: '7d' })
+    await loaded()
+    const link = screen.getByRole('link', { name: /Docs.*3 live/i })
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(privateRequest).toHaveBeenCalledTimes(2)
+    expect(privateRequest).toHaveBeenLastCalledWith('GET', '/api/private/sites/overview?period=7d&limit=200')
+    expect(link).toHaveAccessibleName(/Docs.*12 live/i)
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+    expect(privateRequest).toHaveBeenCalledTimes(2)
+    expect(heartbeatDemo).not.toHaveBeenCalled()
+  })
 
   it('loads all readable sites through one bounded request', async () => {
     privateRequest.mockResolvedValue({ data: [site], next_cursor: null })
