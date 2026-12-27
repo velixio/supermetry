@@ -527,7 +527,7 @@ func TestCustomCohortSQLBoundsSessionMembership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, fragment := range append(tt.want, "cs.site_id=", "cs.profile_id in (select p.id", "e.retention_class=any(") {
+			for _, fragment := range append(tt.want, "cs.site_id=", "cs.session_id<>0", "cs.profile_id in (select p.id", "e.retention_class=any(") {
 				if !strings.Contains(sql, fragment) {
 					t.Fatalf("missing %q in %s", fragment, sql)
 				}
@@ -542,6 +542,12 @@ func TestCohortCustomEventsHotAndClosed(t *testing.T) {
 	id := saveCohort(t, pool, 1, "Buyers", definition("all", 7, condEvent("purchase", 1)))
 	// Only Alice purchased. Her signup session identifies on the pageview.
 	if _, err := pool.Exec(ctx, "update events set profile_id=null where site_id=1 and retention_class=30 and session_id=11 and kind=1"); err != nil {
+		t.Fatal(err)
+	}
+	// Like Stripe renewals, these events have profiles but share the zero session ID.
+	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,profile_id,name_id,path_id) values
+		(1,30,'2026-10-06','2026-10-06 11:00+00',201,0,1,1,1,0),
+		(1,30,'2026-10-06','2026-10-06 12:00+00',202,0,1,2,1,0)`); err != nil {
 		t.Fatal(err)
 	}
 	from, to := dateForTest("2026-10-04"), dateForTest("2026-10-09")

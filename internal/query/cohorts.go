@@ -323,6 +323,7 @@ type cohortFilterPayload struct {
 
 // Custom events inherit cohort membership from their session. Only the closed
 // session stores the profile, and a live session can identify on another event.
+// Session zero can span unrelated customers and has no closed visit to match.
 func customReportConditions(b *sqlBuilder, req Normalized, resolver dimensionResolver, tier tierKind, part Part) ([]string, error) {
 	alias := "e"
 	if tier == tierClosed {
@@ -348,13 +349,13 @@ func customReportConditions(b *sqlBuilder, req Normalized, resolver dimensionRes
 			conditions = append(conditions, `(c.day,c.session_id) in (
   select cs.day,cs.session_id from sessions_closed cs
   where cs.site_id=`+site+` and cs.day between `+b.arg(dateParam(part.From))+`::date and `+b.arg(dateParam(part.To))+`::date
-    and cs.profile_id is not null and `+member+")")
+    and cs.session_id<>0 and cs.profile_id is not null and `+member+")")
 		} else {
 			start, end := hotEventRangeArgs(b, part)
 			conditions = append(conditions, `(e.local_day,e.session_id) in (
   select cs.local_day,cs.session_id from events cs
   where cs.site_id=`+site+` and `+b.inClasses("cs")+` and cs.ts>=`+start+` and cs.ts<`+end+`
-    and cs.profile_id is not null and `+member+")")
+    and cs.session_id<>0 and cs.profile_id is not null and `+member+")")
 		}
 	}
 	ordinary, err := customFilterConditions(b, req, resolver, alias)

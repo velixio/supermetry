@@ -37,7 +37,9 @@ func (nullLogs) Enqueue(r []obslogs.Record) int { return len(r) }
 
 type nullMetrics struct{}
 
-func (nullMetrics) Enqueue([]obsmetrics.Point) (int, bool) { return 0, true }
+func (nullMetrics) EnqueueLimited(_ []obsmetrics.Point, limit int) (int, int, bool) {
+	return limit, 0, true
+}
 
 // readTimeout is the default of the production server.
 const readTimeout = 30 * time.Second

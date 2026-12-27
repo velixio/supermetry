@@ -13,7 +13,7 @@ const IdleTimeout = 30 * time.Minute
 
 // VisitEventSQL selects the rows of events e that affect visit totals.
 // JoinOnly is not stored. Dictionary kind 7 is the event name.
-const VisitEventSQL = "(e.kind <> 1 or e.name_id not in (select id from dict where kind=7 and value='Web Vitals'))"
+const VisitEventSQL = "(e.kind <> 1 or (e.session_id <> 0 and e.name_id not in (select id from dict where kind=7 and value='Web Vitals')))"
 
 // Clock supplies the current time.
 type Clock interface {

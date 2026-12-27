@@ -16,7 +16,12 @@ func (s *spanBatches) Enqueue(b []spans.Span) bool { *s = append(*s, b); return 
 
 type pointBatches [][]obsmetrics.Point
 
-func (s *pointBatches) Enqueue(b []obsmetrics.Point) (int, bool) { *s = append(*s, b); return 0, true }
+func (s *pointBatches) EnqueueLimited(b []obsmetrics.Point, limit int) (int, int, bool) {
+	w := obsmetrics.NewWriter(nil, nil, obsmetrics.WriterConfig{}, nil)
+	accepted, dropped, ok := w.EnqueueLimited(b, limit)
+	*s = append(*s, b[:accepted])
+	return accepted, dropped, ok
+}
 
 // checkCut fails unless got holds the first n items of all and nothing behind
 // its end, where the queue would keep it in memory.
