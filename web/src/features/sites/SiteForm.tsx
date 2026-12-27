@@ -85,6 +85,8 @@ export function SiteForm({
   const selectedDays = chosenDays !== undefined && options.includes(chosenDays) ? chosenDays : undefined
   const [error, setError] = useState<{ field: FieldName; message: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [currency, setCurrency] = useState('')
+  const period = selectedDays ?? policy.defaultDays
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [domains, setDomains] = useState('')
   // Twins the person took out. A twin stays out while the domain is edited.
@@ -113,7 +115,6 @@ export function SiteForm({
       setSubmitting(false)
       return
     }
-    const currency = String(data.get('revenue_currency') ?? '').trim().toUpperCase()
     try {
       await onSubmit({
         name: nameFromDomain(hosts[0] ?? ''),
@@ -185,14 +186,19 @@ export function SiteForm({
           open={advancedOpen}
           onToggle={(event) => setAdvancedOpen((event.currentTarget as HTMLDetailsElement).open)}
         >
-          <summary className="cursor-pointer text-sm font-medium select-none">{uiFlows.site.advanced}</summary>
+          <summary className="cursor-pointer text-sm font-medium select-none">
+            {uiFlows.site.advanced}
+            {!advancedOpen ? (
+              <span className="block text-sm font-normal text-muted-foreground">{uiFlows.site.advancedSummary(retentionLabel(period), currency)}</span>
+            ) : null}
+          </summary>
           <FieldGroup className="pt-4 pb-2">
             <Field data-invalid={Boolean(retentionError) || undefined}>
               <FieldLabel htmlFor="site-retention">{uiFlows.site.retention}</FieldLabel>
               <select
                 id="site-retention"
                 name="retention"
-                value={selectedDays ?? policy.defaultDays}
+                value={period}
                 onChange={(event) => setChosenDays(Number(event.currentTarget.value) as RetentionDays)}
                 className={nativeSelectClass}
                 aria-invalid={Boolean(retentionError) || undefined}
@@ -210,6 +216,7 @@ export function SiteForm({
               <Input
                 id="site-revenue-currency"
                 name="revenue_currency"
+                onChange={(event) => setCurrency(event.currentTarget.value.trim().toUpperCase())}
                 autoCapitalize="characters"
                 autoComplete="off"
                 spellCheck={false}

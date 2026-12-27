@@ -443,6 +443,24 @@ func TestDockerFinishShowsLogCommand(t *testing.T) {
 	}
 }
 
+func TestWindowsDockerFinishShowsPowerShellCommand(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Kim's project")
+	sys := System{
+		GOOS: "windows", Runner: &fakeRunner{}, LookPath: allCommands,
+		Ready:         func(context.Context, string, time.Duration) error { return nil },
+		SetupRequired: func(context.Context, string) (bool, error) { return true, nil },
+	}
+	opts := Options{Mode: "docker", BaseURL: "https://new.example.com", Proxy: "none", Image: "download", Dir: dir, Version: "0.1.38", Yes: true}
+	var output bytes.Buffer
+	if err := Run(context.Background(), opts, NewPrompter(strings.NewReader(""), &output), sys); err != nil {
+		t.Fatal(err)
+	}
+	want := "docker compose --project-directory '" + strings.ReplaceAll(dir, "'", "''") + "' logs --no-log-prefix supermetry | Select-String -SimpleMatch 'setup?token=' | Select-Object -Last 1"
+	if !strings.Contains(output.String(), "PowerShell:\n  "+want) || strings.Contains(output.String(), "| grep") {
+		t.Fatalf("expected PowerShell setup command %q", want)
+	}
+}
+
 func TestFailedStartShowsLogsWithoutSecrets(t *testing.T) {
 	host := newFakeHost()
 	host.ready = errors.New("Supermetry was not ready within 1m0s")

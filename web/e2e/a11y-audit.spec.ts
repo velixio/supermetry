@@ -151,6 +151,21 @@ async function expectNoSeriousViolations(page: Page, name: string) {
   return report
 }
 
+test('setup help labels the PowerShell and Unix commands on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.route('**/api/private/auth/config', (route) => route.fulfill({
+    json: { setup_required: true, managed: false, signup: 'invite', homepage_url: '/' },
+  }))
+  await page.goto('/login')
+  const windows = page.getByRole('region', { name: 'Docker Compose on Windows (PowerShell)' })
+  await expect(windows.getByRole('button', { name: 'Copy Docker Compose on Windows (PowerShell)' })).toBeVisible()
+  await expect(windows.locator('code')).toHaveText("docker compose logs --no-log-prefix supermetry | Select-String -SimpleMatch 'setup?token=' | Select-Object -Last 1")
+  await expect(page.getByRole('region', { name: 'Docker Compose on Linux' })).toContainText("grep 'setup?token=' | tail -n 1")
+  await expect(page.getByRole('region', { name: 'systemd' })).toContainText('sudo journalctl')
+  expect(await windows.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  if (axeAvailable) await expectNoSeriousViolations(page, 'setup-help')
+})
+
 test('account recovery, invitation, first-run, account security and admin pages have no serious axe violations', async ({ page, owner, browser, request }) => {
   test.skip(!axeAvailable, axeMissing)
   test.setTimeout(120_000)
@@ -189,9 +204,20 @@ test('account recovery, invitation, first-run, account security and admin pages 
   // Signed in.
   await owner.login(page, `/app/${owner.orgSlug}/sites/new`)
   await expect(page.getByRole('heading', { level: 1, name: 'What do you want to measure?' })).toBeVisible()
-  await page.getByText('Advanced options').click()
+  const advanced = page.locator('summary').filter({ hasText: 'Advanced options' })
+  await expect(advanced).toContainText('No revenue currency set')
+  await advanced.click()
   await expect(page.getByLabel('Raw data retention')).toBeVisible()
   reports.push(await expectNoSeriousViolations(page, 'first-site'))
+  await page.getByLabel('Raw data retention').selectOption('7')
+  await page.getByLabel('Revenue currency (optional)').fill('eur')
+  await advanced.press('Enter')
+  await expect(advanced).toContainText('Raw data · 7 days · Revenue in EUR (permanent)')
+
+  await page.goto(`/app/${owner.orgSlug}/${owner.siteSlug}/install`)
+  await expect(page.getByLabel('HTML snippet')).toBeVisible()
+  await expect(page.getByRole('tabpanel')).toContainText('visits from localhost and automated browsers don’t count')
+  await expect(page.getByRole('tabpanel')).toContainText('data-allow-localhost')
 
   await page.goto(`/app/${owner.orgSlug}/${owner.siteSlug}/settings/installation`)
   await expect(page.getByRole('heading', { level: 1, name: 'Installation' })).toBeVisible()

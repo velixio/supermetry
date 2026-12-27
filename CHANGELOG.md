@@ -8,10 +8,14 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Added
 
+- The setup help shows how to find the first-account link on Windows, macOS and Linux.
+- The install page says that localhost and automated browsers are not counted, and how to test locally.
+- The new-project form shows the data retention and the revenue currency without opening the advanced options.
 - App Monitoring settings show which Sentry items and attachments were left out although the request succeeded, why, and what to do about it.
 
 ### Fixed
 
+- On Windows, the installer shows a PowerShell command for the setup link instead of a Unix command.
 - Visits and custom events no longer go missing after an unexpected server shutdown.
 - Web Vitals no longer change bounce rates and event counts after a restart when the daily limit of event names was reached.
 - Empty visits no longer stay in reports after a profile is erased when only Web Vitals were left.

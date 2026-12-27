@@ -45,15 +45,16 @@ func TestDocumentedSetupLinkCommands(t *testing.T) {
 		return string(text)
 	}
 	commands := regexp.MustCompile(`command: "([^"]+)"`).FindAllStringSubmatch(read("../../web/src/features/auth/SetupHelp.tsx"), -1)
-	if len(commands) != 2 {
-		t.Fatalf("found %d commands on the sign-in page, want systemd and Docker Compose", len(commands))
+	if len(commands) != 4 {
+		t.Fatalf("found %d commands on the sign-in page, want systemd and Docker Compose on Linux, macOS and Windows", len(commands))
 	}
 	readme, deploy := read("../../README.md"), read("../../deploy/README.md")
 	for _, match := range commands {
 		if !strings.Contains(deploy, "\n"+match[1]+"\n") {
 			t.Errorf("deploy/README.md does not show: %s", match[1])
 		}
-		if strings.Contains(match[1], "docker compose") && !strings.Contains(readme, "\n"+match[1]+"\n") {
+		// The README has the Linux form and links to deploy/README.md for the others.
+		if strings.HasPrefix(match[1], "sudo docker compose") && !strings.Contains(readme, "\n"+match[1]+"\n") {
 			t.Errorf("README.md does not show: %s", match[1])
 		}
 	}

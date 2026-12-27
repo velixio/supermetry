@@ -68,7 +68,7 @@ func printLogs(out io.Writer, logs []byte) {
 // printFinish tells the operator what to do next. The setup link is a one-time
 // credential that the server prints at every start until an account exists, so
 // the installer shows how to read it instead of repeating it.
-func printFinish(out io.Writer, baseURL string, adminExists bool, logCommand string) {
+func printFinish(out io.Writer, goos, baseURL string, adminExists bool, logCommand string) {
 	baseURL = strings.TrimRight(baseURL, "/")
 	if adminExists {
 		fmt.Fprintf(out, "Open %s/app and sign in with your existing admin account\n", baseURL)
@@ -77,6 +77,8 @@ func printFinish(out io.Writer, baseURL string, adminExists bool, logCommand str
 	fmt.Fprintln(out, "Create the first account with the one-time setup link from the server log.")
 	if logCommand == "" {
 		fmt.Fprintln(out, "Supermetry prints the link in its output when it starts.")
+	} else if goos == "windows" {
+		fmt.Fprintf(out, "Show the link in PowerShell:\n  %s | Select-String -SimpleMatch 'setup?token=' | Select-Object -Last 1\n", logCommand)
 	} else {
 		fmt.Fprintf(out, "Show the link:\n  %s | grep 'setup?token=' | tail -n 1\n", logCommand)
 	}
