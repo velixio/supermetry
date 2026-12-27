@@ -3,9 +3,11 @@ package sentryingest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"time"
 
 	"supermetry/internal/appingest"
@@ -18,6 +20,8 @@ const (
 	previewsPerMinute = 10
 	maxPreviewFrames  = 512
 	maxPreviewBytes   = 256 << 10
+	maxPreviewIndex   = 512 << 20
+	previewDownload   = 30 * time.Second
 )
 
 var previewSlots = make(chan struct{}, 2)
@@ -52,7 +56,7 @@ func (p *Previewer) Resolve(ctx context.Context, siteID int32, body json.RawMess
 	default:
 		return Preview{Outcome: "busy"}
 	}
-	// A shared disk cache fill can outlive the request. Keep its slot until it stops.
+	// A download can outlive the request. Keep its slot until it stops.
 	done := make(chan Preview, 1)
 	go func() {
 		result := Preview{Outcome: "unavailable"}
@@ -113,8 +117,7 @@ func (p *Previewer) resolve(ctx context.Context, siteID int32, body json.RawMess
 	if !found {
 		return Preview{Outcome: "missing"}
 	}
-	// The fetch goes on when the reader leaves. Wait for it, to keep the slot until it stops.
-	f, size, err := p.disk.Open(context.WithoutCancel(ctx), key, func(ctx context.Context) (io.ReadCloser, error) { return p.blobs.Open(ctx, key) })
+	f, size, err := p.index(ctx, key)
 	if err != nil {
 		return Preview{Outcome: "unavailable"}
 	}
@@ -139,4 +142,36 @@ func (p *Previewer) resolve(ctx context.Context, siteID int32, body json.RawMess
 		return Preview{Outcome: "too_large"}
 	}
 	return result
+}
+
+// index opens the mapping index. Intake shares the disk cache and waits for a fill that
+// somebody else started, so the slow part, the download, happens before the cache sees it.
+// It goes on when the reader leaves, so that the next try finds the file.
+func (p *Previewer) index(ctx context.Context, key string) (*os.File, int64, error) {
+	if f, size, ok := p.disk.Cached(key); ok {
+		return f, size, nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), previewDownload)
+	defer cancel()
+	blob, err := p.blobs.Open(ctx, key)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer blob.Close()
+	tmp, err := os.CreateTemp("", "supermetry-preview-*")
+	if err != nil {
+		return nil, 0, err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	size, err := io.Copy(tmp, io.LimitReader(blob, maxPreviewIndex+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if size > maxPreviewIndex {
+		return nil, 0, errors.New("mapping index is too large for a preview")
+	}
+	return p.disk.Open(ctx, key, func(context.Context) (io.ReadCloser, error) {
+		return io.NopCloser(io.NewSectionReader(tmp, 0, size)), nil
+	})
 }

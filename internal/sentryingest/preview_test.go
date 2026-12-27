@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"reflect"
@@ -212,33 +213,38 @@ func (b slowBlobs) Open(ctx context.Context, key string) (io.ReadCloser, error) 
 	}
 }
 
-// Intake can wait for a cache fill that a preview started. A reader who leaves
-// must not fail it.
-func TestCancelledPreviewKeepsTheSharedCacheFill(t *testing.T) {
+// Intake shares the disk cache. It must not wait for the download of a preview, and
+// the file must be there for the next try when the reader has left.
+func TestPreviewDownloadDoesNotHoldUpIntake(t *testing.T) {
 	blobs := slowBlobs{newMemBlobs(), make(chan struct{}, 1), make(chan struct{})}
 	blobs.files["mapping"] = []byte("index")
 	p := NewPreviewer(onlyCache{"proguard|" + jvmMappingUUID: "mapping"}, blobs, debugfile.NewDiskCache(t.TempDir(), 1<<20))
+	open := func(want string) {
+		t.Helper()
+		f, _, err := p.disk.Open(t.Context(), "mapping", func(context.Context) (io.ReadCloser, error) {
+			return nil, errors.New("intake downloads by itself")
+		})
+		if err == nil {
+			f.Close()
+		}
+		if got := fmt.Sprint(err); got != want {
+			t.Fatalf("intake: %s, want %s", got, want)
+		}
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	left := make(chan Preview, 1)
 	go func() { left <- p.Resolve(ctx, 1, storedJSON(t, previewBody())) }()
 	<-blobs.entered
+	open("intake downloads by itself") // does not join the preview
 	cancel()
 	if got := <-left; got.Outcome != "timeout" {
 		t.Fatalf("outcome %q", got.Outcome)
 	}
-	intake := make(chan error, 1)
-	go func() {
-		f, _, err := p.disk.Open(t.Context(), "mapping", func(context.Context) (io.ReadCloser, error) {
-			return nil, errors.New("a second fill was started")
-		})
-		if err == nil {
-			err = f.Close()
-		}
-		intake <- err
-	}()
-	time.Sleep(50 * time.Millisecond) // lets intake join the fill
 	close(blobs.release)
-	if err := <-intake; err != nil {
-		t.Fatal(err)
+	for deadline := time.Now().Add(5 * time.Second); len(previewSlots) > 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("slot leaked")
+		}
 	}
+	open("<nil>")
 }

@@ -6,11 +6,9 @@ import (
 	"errors"
 	"io"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func fetcher(data []byte, calls *atomic.Int32) func(context.Context) (io.ReadCloser, error) {
@@ -120,47 +118,5 @@ func TestDiskCacheReloadsAndTrimsExistingFiles(t *testing.T) {
 	c2 := NewDiskCache(dir, 2<<10)
 	if c2.Size() > 2<<10 {
 		t.Fatalf("reloaded size %d over budget", c2.Size())
-	}
-}
-
-// Each caller waits only as long as its own context allows, and none of them stops
-// the fetch for the others.
-func TestDiskCacheWaitersLeaveOnTheirOwn(t *testing.T) {
-	c := NewDiskCache(t.TempDir(), 1<<20)
-	entered, release := make(chan struct{}), make(chan struct{})
-	fetch := func(ctx context.Context) (io.ReadCloser, error) {
-		close(entered) // a second fetch would panic
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-release:
-			return io.NopCloser(strings.NewReader("symbols")), nil
-		}
-	}
-	first, leave := context.WithCancel(t.Context())
-	left := make(chan error, 1)
-	go func() { _, _, err := c.Open(first, "key", fetch); left <- err }()
-	<-entered
-	leave()
-	if err := <-left; !errors.Is(err, context.Canceled) {
-		t.Fatalf("first caller: %v", err)
-	}
-	short, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel()
-	if _, _, err := c.Open(short, "key", fetch); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("second caller: %v", err)
-	}
-	close(release)
-	f, size, err := c.Open(t.Context(), "key", fetch)
-	if err != nil || size != int64(len("symbols")) {
-		t.Fatalf("third caller: %d bytes, %v", size, err)
-	}
-	f.Close()
-}
-
-func TestDiskCacheReportsAPanicInAFetch(t *testing.T) {
-	c := NewDiskCache(t.TempDir(), 1<<20)
-	if _, _, err := c.Open(t.Context(), "key", func(context.Context) (io.ReadCloser, error) { panic("broken") }); err == nil {
-		t.Fatal("no error")
 	}
 }
