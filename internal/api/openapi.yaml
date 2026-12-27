@@ -3225,6 +3225,7 @@ paths:
       - name: event
         in: query
         schema: { type: string, maxLength: 2000 }
+      - $ref: '#/components/parameters/Filters'
     get:
       operationId: listProperties
       summary: List property keys and event counts
@@ -3262,6 +3263,7 @@ paths:
       - name: event
         in: query
         schema: { type: string, maxLength: 2000 }
+      - $ref: '#/components/parameters/Filters'
     get:
       operationId: listPropertyValues
       summary: List top property values and event counts

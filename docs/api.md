@@ -14,6 +14,7 @@ Read your analytics, manage sites and send server-side events over HTTP.
 - **Dates** are `YYYY-MM-DD` in the site's time zone. Ranges are inclusive and can span up to 366 days. `period=all` covers the latest 366 days including today. Use custom ranges for older dates.
 - **Periods:** `today`, `yesterday`, `7d`, `30d`, `month`, `last_month`, `6mo`, `12mo`, `year`, `all`, or `custom` with `date_from` and `date_to`.
 - **Filters:** `filter=dimension:operator:value1,value2`. Repeat the parameter for several filters (up to 10). A filter takes at most 50 values, and all `contains` and `starts_with` values in one request together are capped at 100. Requests over these limits get a 400 problem response. Operators are `is`, `is_not`, `contains` and `starts_with`. Use `GET /sites/{site_id}/suggestions` to find valid values.
+- In session reports, a property filter such as `filter=prop:plan:is:pro` selects the sessions with a matching custom event, both live and after the day closes. Older closed events without a session ID match all sessions of that visitor on the same project day.
 - **Dimensions:** `page`, `entry`, `exit`, `source`, `utm_source`, `utm_medium`, `utm_campaign`, `country`, `region`, `city`, `browser`, `os`, `device`, `event`, `goal`, `prop:<key>`, `weekday`, `hour_of_day`, plus `time` and `hour` for time series.
 - **Metrics:** `visitors`, `visits`, `pageviews`, `views_per_visit`, `bounce_rate`, `visit_duration`, `engagement_time`, `scroll_depth`, `events`, `conversions`, `conversion_rate`, `total_revenue`, `average_revenue`. The two revenue metrics work with every dimension above. By `goal`, they add up the events that reach each goal. They can be combined with other metrics when the query has no dimension, only the dimensions `time`, `source`, `channel` and `utm_campaign`, the dimension `event`, or an `event`, `goal` or `goal_id` filter, but never by `goal`. Other combinations get a 400 problem response. In anonymous tracking mode, the revenue metrics can be grouped only by `time` and `channel`.
 - `scroll_depth` averages the deepest scroll percentage reached on each pageview with a positive reading. If one view reports 50% and then 90%, it contributes 90% once. A second pageview of the same URL contributes its own maximum.
@@ -92,6 +93,8 @@ For an event step, set `prop_key` and `prop_value` together to require a propert
 | GET | `/sites/{site_id}/suggestions?dimension&q` | Up to 20 matching values for a filter dimension |
 | GET | `/sites/{site_id}/profiles` | Identified profiles (only for sites with profiles turned on) |
 | GET | `/profiles/{profile_id}` | One profile's traits and event timeline |
+
+Both property endpoints accept the same repeated `filter` parameters as the events list. Use `event=signup` on these endpoints for `name=signup` on the list. Counts cover all matching raw events in the date range, including those on closed days.
 
 Some reports read raw data, which is deleted when the site's raw data retention is over: session timelines, events, properties, suggestions, retention, Web Vitals, revenue, power users, and queries by `hour`, `weekday` or `hour_of_day`. Their first possible date follows from the data that is really left, not from the setting: it is the day after the last day, in the site's time zone, with visits whose raw data is gone.
 
@@ -256,7 +259,7 @@ Rules worth knowing:
 - Counts stop at 100,000 (`size_capped`). Evaluation runs under the statement timeout and the shared query-slot limit; a definition that cannot finish in time answers `503`.
 - The `evaluate` sample (up to 50 profiles with their external ids) is returned only to callers holding `profiles:read`; others get the size and `sample_withheld: true`. Power users always need `profiles:read`.
 - Anonymous mode, or a site with profiles off, answers `403` with the policy explanation.
-- A saved cohort works as a filter: `{"dimension": "cohort", "operator": "is", "values": ["<id>"]}` in `/api/private/query` and the sessions list. It matches sessions of people in the cohort evaluated at query time (sessions without a profile never match), bypasses result caching, and is not available for funnels, journeys or retention.
+- A saved cohort works as a filter: `{"dimension": "cohort", "operator": "is", "values": ["<id>"]}` in `/api/private/query` and the sessions list. It matches sessions of people in the cohort evaluated at query time, including their custom events in breakdowns and CSV exports (sessions without a profile never match), bypasses result caching, and is not available for funnels, journeys or retention.
 - `sessions` count distinct sessions with a pageview or custom event; `events` count pageviews and custom events. Engagement beacons never count.
 
 ## Custom dashboards

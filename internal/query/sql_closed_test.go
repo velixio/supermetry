@@ -28,6 +28,28 @@ func TestBuildClosedSQLBindsPropertyDimensionKey(t *testing.T) {
 	}
 }
 
+func TestClosedPropertyFilterMatchesSessionOrLegacyVisitorDay(t *testing.T) {
+	part := Part{From: testDate("2026-10-06"), To: testDate("2026-10-07")}
+	filters := []api.Filter{{Dimension: "prop:plan", Operator: api.Is, Values: []string{"pro"}}}
+	for name, build := range map[string]func(*sqlBuilder, []api.Filter, bool, Part) ([]string, error){
+		"journey":  buildJourneyTierConditions,
+		"sessions": sessionExploreConditions,
+	} {
+		t.Run(name, func(t *testing.T) {
+			conditions, err := build(&sqlBuilder{}, filters, true, part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sql := strings.Join(conditions, " ")
+			for _, fragment := range []string{"c.site_id=s.site_id", "c.day=s.day", "c.day between", "c.visitor_id=s.visitor_id", "(c.session_id=s.session_id or c.session_id is null)"} {
+				if !strings.Contains(sql, fragment) {
+					t.Fatalf("missing %q in %s", fragment, sql)
+				}
+			}
+		})
+	}
+}
+
 func containsArgument(args []any, want string) bool {
 	for _, arg := range args {
 		if arg == want {

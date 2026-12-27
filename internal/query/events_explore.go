@@ -40,24 +40,11 @@ type normalizedEventExplore struct {
 	limit     int
 }
 
-type normalizedExploreRange struct {
-	siteID    int32
-	retention []int16 // the retention classes to read (see rawClasses)
-	from      time.Time
-	to        time.Time
-	start     time.Time
-	end       time.Time
-}
-
 func (e *Engine) Events(ctx context.Context, req api.EventExploreRequest) (api.EventExploreList, error) {
 	if e.trackingMode != privacy.Identified {
 		return api.EventExploreList{}, api.ErrAnonymousHistory
 	}
-	site, err := e.exploreSite(req.SiteID)
-	if err != nil {
-		return api.EventExploreList{}, err
-	}
-	normalized, err := e.normalizeEvents(ctx, req, site)
+	normalized, err := e.normalizeEvents(ctx, req)
 	if err != nil {
 		return api.EventExploreList{}, err
 	}
@@ -124,14 +111,12 @@ func (e *Engine) Properties(ctx context.Context, req api.PropertyExploreRequest)
 	if e.trackingMode != privacy.Identified {
 		return nil, api.ErrAnonymousHistory
 	}
-	rangeValue, err := e.normalizeExploreRange(ctx, req.SiteID, req.From, req.To)
+	builder, fromSQL, where, err := e.propertyBaseSQL(ctx, req.SiteID, req.From, req.To, req.Event, req.Filters)
 	if err != nil {
 		return nil, err
 	}
-	builder := &sqlBuilder{classes: rangeValue.retention}
-	where, joins := exploreBaseSQL(builder, rangeValue, req.Event)
 	querySQL := `select property.key,count(*)::int8
-from events e ` + joins + ` cross join lateral jsonb_object_keys(e.props) property(key)
+` + fromSQL + ` cross join lateral jsonb_object_keys(e.props) property(key)
 where ` + where + ` and e.props is not null
 group by property.key order by count(*) desc,property.key limit ` + builder.arg(eventExploreAggregateCap)
 	result := make([]api.PropertyKeyCount, 0)
@@ -163,15 +148,13 @@ func (e *Engine) PropertyValues(ctx context.Context, req api.PropertyValueExplor
 	if strings.TrimSpace(req.Key) == "" || len(req.Key) > 2000 {
 		return nil, inputError("property key must be between 1 and 2000 characters")
 	}
-	rangeValue, err := e.normalizeExploreRange(ctx, req.SiteID, req.From, req.To)
+	builder, fromSQL, where, err := e.propertyBaseSQL(ctx, req.SiteID, req.From, req.To, req.Event, req.Filters)
 	if err != nil {
 		return nil, err
 	}
-	builder := &sqlBuilder{classes: rangeValue.retention}
-	where, joins := exploreBaseSQL(builder, rangeValue, req.Event)
 	keyArg := builder.arg(req.Key)
 	querySQL := `select e.props->>` + keyArg + ` as value,count(*)::int8
-from events e ` + joins + `
+` + fromSQL + `
 where ` + where + ` and e.props ? ` + keyArg + `
 group by 1 order by count(*) desc,value limit ` + builder.arg(eventExploreAggregateCap)
 	result := make([]api.PropertyValueCount, 0)
@@ -200,7 +183,7 @@ func (e *Engine) Suggestions(ctx context.Context, req api.SuggestionExploreReque
 	if e.trackingMode != privacy.Identified {
 		return nil, api.ErrAnonymousHistory
 	}
-	rangeValue, err := e.normalizeExploreRange(ctx, req.SiteID, req.From, req.To)
+	rangeValue, err := e.normalizeEvents(ctx, api.EventExploreRequest{SiteID: req.SiteID, From: req.From, To: req.To})
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +191,7 @@ func (e *Engine) Suggestions(ctx context.Context, req api.SuggestionExploreReque
 		return nil, inputError("suggestion query must not exceed 2000 characters")
 	}
 	builder := &sqlBuilder{classes: rangeValue.retention}
-	where, _ := exploreBaseSQL(builder, rangeValue, "")
+	where, _ := exploreBaseSQL(builder, rangeValue)
 	valueSQL, joinSQL, extraWhere, err := suggestionValueSQL(builder, req.Dimension)
 	if err != nil {
 		return nil, err
@@ -261,25 +244,21 @@ func (e *Engine) exploreSite(siteID int32) (sites.Site, error) {
 	return site, nil
 }
 
-func (e *Engine) normalizeExploreRange(ctx context.Context, siteID int32, from, to time.Time) (normalizedExploreRange, error) {
-	site, err := e.exploreSite(siteID)
+func (e *Engine) propertyBaseSQL(ctx context.Context, siteID int32, from, to time.Time, event string, filters []api.Filter) (*sqlBuilder, string, string, error) {
+	req, err := e.normalizeEvents(ctx, api.EventExploreRequest{SiteID: siteID, From: from, To: to, Name: event, Filters: filters})
 	if err != nil {
-		return normalizedExploreRange{}, err
+		return nil, "", "", err
 	}
-	request := api.EventExploreRequest{SiteID: siteID, From: from, To: to, Limit: eventExploreDefaultLimit}
-	normalized, err := e.normalizeEvents(ctx, request, site)
-	if err != nil {
-		return normalizedExploreRange{}, err
-	}
-	return normalizedExploreRange{
-		siteID: normalized.siteID, retention: normalized.retention, from: normalized.from, to: normalized.to,
-		start: normalized.start, end: normalized.end,
-	}, nil
+	return buildEventsExploreBaseSQL(req, false)
 }
 
 // normalizeEvents checks the request against the raw data that is left and
 // reads every retention class that holds rows of the site.
-func (e *Engine) normalizeEvents(ctx context.Context, req api.EventExploreRequest, site sites.Site) (normalizedEventExplore, error) {
+func (e *Engine) normalizeEvents(ctx context.Context, req api.EventExploreRequest) (normalizedEventExplore, error) {
+	site, err := e.exploreSite(req.SiteID)
+	if err != nil {
+		return normalizedEventExplore{}, err
+	}
 	boundary, err := e.rawStart(ctx, site, req.From)
 	if err != nil {
 		return normalizedEventExplore{}, err
@@ -365,8 +344,7 @@ limit ` + builder.arg(req.limit+1)
 
 func buildEventsExploreBaseSQL(req normalizedEventExplore, includeCursor bool) (*sqlBuilder, string, string, error) {
 	builder := &sqlBuilder{classes: req.retention}
-	rangeValue := normalizedExploreRange{siteID: req.siteID, retention: req.retention, from: req.from, to: req.to, start: req.start, end: req.end}
-	where, joins := exploreBaseSQL(builder, rangeValue, req.name)
+	where, joins := exploreBaseSQL(builder, req)
 	conditions, err := eventExploreFilterConditions(builder, req.filters)
 	if err != nil {
 		return nil, "", "", err
@@ -393,16 +371,16 @@ func buildEventsExploreCountSQL(req normalizedEventExplore) (string, []any, erro
 	return querySQL, builder.args, nil
 }
 
-func exploreBaseSQL(builder *sqlBuilder, req normalizedExploreRange, event string) (string, string) {
+func exploreBaseSQL(builder *sqlBuilder, req normalizedEventExplore) (string, string) {
 	where := "e.site_id=" + builder.arg(req.siteID) +
 		" and " + builder.inClasses("e") +
 		" and e.local_day between " + builder.arg(dateParam(req.from)) + "::date and " + builder.arg(dateParam(req.to)) + "::date" +
 		" and e.ts>=" + builder.arg(req.start) + " and e.ts<" + builder.arg(req.end)
 	joins := "left join dict event_name on event_name.kind=" + strconv.Itoa(int(dict.EventName)) + " and event_name.id=e.name_id"
-	if event == "pageview" {
+	if req.name == "pageview" {
 		where += " and e.kind=0"
-	} else if event != "" {
-		where += " and e.kind=1 and event_name.value=" + builder.arg(event)
+	} else if req.name != "" {
+		where += " and e.kind=1 and event_name.value=" + builder.arg(req.name)
 	}
 	return where, joins
 }

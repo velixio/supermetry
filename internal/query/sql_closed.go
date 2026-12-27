@@ -142,7 +142,7 @@ func buildClosedSQL(req Normalized, part Part) (string, []any, error) {
 	if hasCustomDimension(req.Dimensions) || hasRevenueMetric(req.Metrics) || req.EventAttribution {
 		return buildCustomClosedSQL(req, part)
 	}
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.classes}
 	siteArg := builder.arg(req.SiteID)
 	fromArg := builder.arg(dateParam(part.From))
 	toArg := builder.arg(dateParam(part.To))
@@ -315,13 +315,13 @@ func buildClosedSQL(req Normalized, part Part) (string, []any, error) {
 }
 
 func buildCustomClosedSQL(req Normalized, part Part) (string, []any, error) {
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.classes}
 	resolver := closedCustomResolver(builder, "c")
 	dimensions, err := dimensionExpressions(req.Dimensions, resolver)
 	if err != nil {
 		return "", nil, err
 	}
-	conditions, err := customFilterConditions(builder, req, resolver, "c")
+	conditions, err := customReportConditions(builder, req, resolver, tierClosed, part)
 	if err != nil {
 		return "", nil, err
 	}
@@ -382,7 +382,7 @@ func closedCustomResolver(builder *sqlBuilder, alias string) dimensionResolver {
 // attribution cannot be answered for such an event, so they do not count. For a
 // request about revenue alone, events without revenue make no difference.
 func buildUnattributedSQL(req Normalized, part Part) (string, []any, error) {
-	builder := &sqlBuilder{}
+	builder := &sqlBuilder{classes: req.classes}
 	known := req
 	known.Filters = nil
 	for _, filter := range req.Filters {
@@ -390,7 +390,7 @@ func buildUnattributedSQL(req Normalized, part Part) (string, []any, error) {
 			known.Filters = append(known.Filters, filter)
 		}
 	}
-	conditions, err := customFilterConditions(builder, known, closedCustomResolver(builder, "c"), "c")
+	conditions, err := customReportConditions(builder, known, closedCustomResolver(builder, "c"), tierClosed, part)
 	if err != nil {
 		return "", nil, err
 	}
@@ -674,11 +674,17 @@ func closedSpecialConditions(builder *sqlBuilder, filters []api.Filter, part Par
 			if key == "" {
 				return nil, inputError("property filter requires a key")
 			}
-			match, err := textMatch(builder, "c.props ->> "+builder.arg(key), filter)
+			keyArg := builder.arg(key)
+			match, err := textMatch(builder, "c.props ->> "+keyArg, filter)
 			if err != nil {
 				return nil, err
 			}
-			conditions = append(conditions, "exists (select 1 from custom_closed c where c.site_id=s.site_id and c.day=s.day and c.visitor_id=s.visitor_id and c.props ? "+builder.arg(key)+" and "+match+")")
+			conditions = append(conditions, `exists (
+  select 1 from custom_closed c
+  where c.site_id=s.site_id and c.day=s.day and c.visitor_id=s.visitor_id
+    and c.day between `+builder.arg(dateParam(part.From))+`::date and `+builder.arg(dateParam(part.To))+`::date
+    and (c.session_id=s.session_id or c.session_id is null)
+    and c.props ? `+keyArg+" and "+match+")")
 		}
 	}
 	return conditions, nil

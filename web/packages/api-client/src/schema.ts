@@ -2344,6 +2344,8 @@ export interface paths {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
             };
             header?: never;
             path: {
@@ -2370,6 +2372,8 @@ export interface paths {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
             };
             header?: never;
             path: {
@@ -14333,6 +14337,8 @@ export interface operations {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
             };
             header?: never;
             path: {
@@ -14365,6 +14371,8 @@ export interface operations {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
+                filter?: components["parameters"]["Filters"];
             };
             header?: never;
             path: {

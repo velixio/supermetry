@@ -325,7 +325,7 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	conditions, err := customFilterConditions(builder, req, resolver, "e")
+	conditions, err := customReportConditions(builder, req, resolver, tierHot, part)
 	if err != nil {
 		return "", nil, err
 	}
@@ -334,7 +334,8 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 		return "", nil, err
 	}
 	conditions = append(conditions, presentConditions...)
-	where := "e.site_id=" + builder.arg(req.SiteID) + " and " + builder.inClasses("e") + " and e.local_day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date and e.kind=1" + andSQL(conditions)
+	start, end := hotEventRangeArgs(builder, part)
+	where := "e.site_id=" + builder.arg(req.SiteID) + " and " + builder.inClasses("e") + " and e.local_day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date and e.ts>=" + start + " and e.ts<" + end + " and e.kind=1" + andSQL(conditions)
 	visitors := "count(distinct (e.local_day,e.visitor_id))::int8"
 	sums := []string{
 		visitors, "count(distinct e.session_id)::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8",

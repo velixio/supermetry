@@ -30,16 +30,9 @@ func (h exploreHandlers) events(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filters, problem := parseStatsFilters(r.URL.Query()["filter"])
-	if problem != nil {
-		writeProblem(w, *problem)
+	filters, ok := exploreFilters(w, r)
+	if !ok {
 		return
-	}
-	for _, filter := range filters {
-		if !exploreDimensionAllowed(filter.Dimension) {
-			writeProblem(w, badRequest("filter dimension "+strconv.Quote(filter.Dimension)+" is not available for events"))
-			return
-		}
 	}
 	limit := 50
 	if raw := r.URL.Query().Get("limit"); raw != "" {
@@ -85,8 +78,12 @@ func (h exploreHandlers) properties(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	filters, ok := exploreFilters(w, r)
+	if !ok {
+		return
+	}
 	response, err := h.service.Properties(r.Context(), PropertyExploreRequest{
-		SiteID: siteID, From: from, To: to, Event: event,
+		SiteID: siteID, From: from, To: to, Event: event, Filters: filters,
 	})
 	if err != nil {
 		writeQueryError(w, r, err)
@@ -109,8 +106,12 @@ func (h exploreHandlers) propertyValues(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	filters, ok := exploreFilters(w, r)
+	if !ok {
+		return
+	}
 	response, err := h.service.PropertyValues(r.Context(), PropertyValueExploreRequest{
-		SiteID: siteID, Key: key, From: from, To: to, Event: event,
+		SiteID: siteID, Key: key, From: from, To: to, Event: event, Filters: filters,
 	})
 	if err != nil {
 		writeQueryError(w, r, err)
@@ -179,6 +180,21 @@ func exploreRequest(w http.ResponseWriter, r *http.Request) (int32, time.Time, t
 		return 0, time.Time{}, time.Time{}, false
 	}
 	return siteID, from, to, true
+}
+
+func exploreFilters(w http.ResponseWriter, r *http.Request) ([]Filter, bool) {
+	filters, problem := parseStatsFilters(r.URL.Query()["filter"])
+	if problem != nil {
+		writeProblem(w, *problem)
+		return nil, false
+	}
+	for _, filter := range filters {
+		if !exploreDimensionAllowed(filter.Dimension) {
+			writeProblem(w, badRequest("filter dimension "+strconv.Quote(filter.Dimension)+" is not available for events"))
+			return nil, false
+		}
+	}
+	return filters, true
 }
 
 func exploreEvent(w http.ResponseWriter, r *http.Request) (string, bool) {
