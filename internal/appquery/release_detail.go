@@ -135,7 +135,7 @@ func (q *Querier) releaseHealth(ctx context.Context, w window, scope Scope, rele
 		}
 	}
 	row := ReleaseRow{Release: release, HealthSource: HealthEvents}
-	stats, err := q.sessionStatsBy(ctx, w, true)
+	stats, err := q.sessionStatsBy(ctx, w, sessionRelease)
 	if err != nil {
 		return row, err
 	}

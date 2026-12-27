@@ -2621,9 +2621,9 @@ export interface paths {
         };
         /**
          * Crash-free rates, issue counts and a daily series for an app project
-         * @description Dates are in the site's time zone and inclusive. Crash-free rates are computed from raw events over the
-         *     whole range; the per-day `crash_free_users` of `series` sums installs over releases and platforms and is
-         *     approximate when one install crosses releases on the same day. A rate is null when its denominator is zero.
+         * @description Dates are in the site's time zone and inclusive. Crash-free rates use tracked sessions when available.
+         *     The event fallback for daily users can count an install once per release and platform.
+         *     A rate is null when its denominator is zero.
          */
         get: operations["getAppOverview"];
         put?: never;
@@ -3795,7 +3795,7 @@ export interface paths {
         };
         /**
          * Performance overview of the range
-         * @description Transaction totals with p50 and p95, the five slowest transactions by p95, the five with the highest error rate, app start percentiles and, when a web site of the organisation is linked to the project, a pointer to its Web Vitals. Percentiles are estimates from a log-scale histogram, within 4.9 % of the exact value.
+         * @description Transaction totals with p50 and p95, the five slowest transactions by p95, the five with the highest error rate, app start percentiles and, when a web site of the organisation is linked to the project, a pointer to its Web Vitals. Percentiles estimate positive durations within 4.9%. Older writers capped estimates at about 58 minutes.
          */
         get: operations["getAppPerformance"];
         put?: never;
@@ -3966,7 +3966,7 @@ export interface paths {
         };
         /**
          * Health and symbolication per platform, busiest first
-         * @description Events, crashes and crash-free rates per platform from raw events, plus how many error events were symbolicated and how many lack symbols (missing or partial).
+         * @description Events, crashes and crash-free rates per platform, plus counts of symbolicated errors and errors with missing or partial symbols. Rates use tracked sessions when available and fall back to events.
          */
         get: operations["getAppPlatforms"];
         put?: never;

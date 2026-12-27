@@ -54,7 +54,7 @@ func (q *Querier) Releases(ctx context.Context, scope Scope, f Filter) ([]Releas
 	if err != nil {
 		return nil, err
 	}
-	stats, err := q.sessionStatsBy(ctx, w, true)
+	stats, err := q.sessionStatsBy(ctx, w, sessionRelease)
 	if err != nil {
 		return nil, err
 	}
@@ -174,9 +174,9 @@ func nullTime(t time.Time) any {
 // ones. Crash-free users keep the v1 value when no session carried an install.
 func applySessionStats(sessions, users, abnormal, errored *int64, cfs, cfu **float64, source *string, st *sessionStats) {
 	*sessions, *abnormal, *errored = st.Sessions, st.Abnormal, st.Errored
-	*cfs = st.crashFreeSessions()
-	if v := st.crashFreeUsers(); v != nil {
-		*users, *cfu = st.Users, v
+	*cfs, *cfu = st.rates(*cfs, *cfu)
+	if st.Users > 0 {
+		*users = st.Users
 	}
 	*source = HealthSessions
 }

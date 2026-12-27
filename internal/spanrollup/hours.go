@@ -1,9 +1,6 @@
 package spanrollup
 
-import (
-	"sort"
-	"time"
-)
+import "time"
 
 // Wall returns t's wall-clock hour as a UTC time (minutes and below dropped):
 // the representation of a site-local hour in the timestamp columns.
@@ -12,35 +9,38 @@ func Wall(t time.Time) time.Time {
 }
 
 // LocalHourBounds returns the UTC intervals whose wall-clock hour in loc equals
-// hour's wall clock: one normally, two for the repeated hour of a DST
-// fall-back, none for the hour skipped by a spring-forward. Bounds are
-// computed here so Postgres needs no time-zone data. Whole-hour offsets and
-// +05:30 / +05:45 style offsets are all handled because each candidate starts
-// exactly at wall minute 00.
+// hour's wall clock. Intersect the candidate hour for each UTC offset with
+// the time that offset actually applies. A transition can split an hour.
 func LocalHourBounds(hour time.Time, loc *time.Location) [][2]time.Time {
 	if loc == nil {
 		loc = time.UTC
 	}
 	wall := Wall(hour)
-	offsets := map[int]struct{}{}
-	for _, d := range []time.Duration{-24 * time.Hour, -12 * time.Hour, 0, 12 * time.Hour, 24 * time.Hour} {
-		_, off := wall.Add(d).In(loc).Zone()
-		offsets[off] = struct{}{}
-	}
 	var out [][2]time.Time
-	seen := map[time.Time]struct{}{}
-	for off := range offsets {
-		start := wall.Add(-time.Duration(off) * time.Second)
-		if _, dup := seen[start]; dup {
-			continue
+	limit := wall.Add(25 * time.Hour)
+	for start := wall.Add(-24 * time.Hour); start.Before(limit); {
+		local := start.In(loc)
+		_, offset := local.Zone()
+		_, end := local.ZoneBounds()
+		if end.IsZero() || end.After(limit) {
+			end = limit
+		} else if !end.After(start) {
+			// ZoneBounds can end at the start of the last day of a leap year.
+			end = start.Add(24 * time.Hour)
 		}
-		l := start.In(loc)
-		if l.Year() == wall.Year() && l.Month() == wall.Month() && l.Day() == wall.Day() && l.Hour() == wall.Hour() && l.Minute() == 0 {
-			seen[start] = struct{}{}
-			out = append(out, [2]time.Time{start, start.Add(time.Hour)})
+		lo := wall.Add(-time.Duration(offset) * time.Second)
+		hi := lo.Add(time.Hour)
+		if lo.Before(start) {
+			lo = start
 		}
+		if hi.After(end) {
+			hi = end.UTC()
+		}
+		if lo.Before(hi) {
+			out = append(out, [2]time.Time{lo.UTC(), hi})
+		}
+		start = end.UTC()
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i][0].Before(out[j][0]) })
 	return out
 }
 

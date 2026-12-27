@@ -45,6 +45,8 @@ use `Sentry.ErrorBoundary`, or from React 19 on pass `Sentry.reactErrorHandler()
 
 For each session ID in a project, Supermetry keeps the first stored start time and the most severe status it receives. If a device clock runs fast, a later crash report still counts against the same session. Use a new ID for each session.
 
+The Overview totals, daily chart and platform breakdown use tracked sessions for crash-free rates. When session data is missing, they use the available event counts. If sessions lack install IDs, crash-free users still come from events.
+
 The Releases page shows adoption, crash-free sessions and users and session counts per release. Click a release to see its daily crash-free sessions, the session status split (healthy, errored, abnormal, crashed) and handled versus unhandled errors. Abnormal sessions (ANR, app hang) are not counted as crashes. Releases without tracked sessions are marked "from error events".
 
 The DSN public key is meant to ship inside client bundles, so it is shown in
@@ -849,7 +851,7 @@ Sentry.init({
 });
 ```
 
-The **Performance** page lists transactions with throughput, error rate and p50, p75, p90, p95 and p99 durations, plus app start times (cold and warm, from the `app_start_cold` and `app_start_warm` measurements of mobile SDKs). Click a transaction to see its daily series, its slowest child span groups (database queries and outgoing HTTP calls grouped by their parameterised description) and its slowest samples. A sample opens the **trace** as a waterfall with the errors captured inside it, and an error's event page links back to its trace. **Regressions** compares transaction latency between two releases, **Network** lists failing outgoing calls, and a project linked to a web site shows that site's Web Vitals beside the overview. Percentiles are estimates from a fixed log-scale histogram, within 4.9 % of the exact value. Alert rules can use `transaction_p50`, `transaction_p75`, `transaction_p95` and `transaction_p99`. The MCP tools are `get_performance_overview`, `list_slow_transactions`, `get_transaction` and `get_trace`.
+The **Performance** page lists transactions with throughput, error rate and p50, p75, p90, p95 and p99 durations, plus app start times (cold and warm, from the `app_start_cold` and `app_start_warm` measurements of mobile SDKs). Click a transaction to see its daily series, its slowest child span groups (database queries and outgoing HTTP calls grouped by their parameterised description) and its slowest samples. A sample opens the **trace** as a waterfall with the errors captured inside it, and an error's event page links back to its trace. **Regressions** compares transaction latency between two releases, **Network** lists failing outgoing calls, and a project linked to a web site shows that site's Web Vitals beside the overview. For positive durations, the log-scale histogram estimates percentiles within 4.9% of the exact value. Older versions grouped all durations above about 55 minutes into one bucket. Those samples still contribute an estimate of about 58 minutes, even after an upgrade. Open a retained trace to see its recorded duration. Alert rules can use `transaction_p50`, `transaction_p75`, `transaction_p95` and `transaction_p99`. The MCP tools are `get_performance_overview`, `list_slow_transactions`, `get_transaction` and `get_trace`.
 
 ### OpenTelemetry traces
 

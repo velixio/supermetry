@@ -215,3 +215,44 @@ func TestBuildsWithOneCutName(t *testing.T) {
 		t.Errorf("next release = %+v, %v", next, err)
 	}
 }
+
+func TestOverviewLifecycleRates(t *testing.T) {
+	e, f := v2Env(t)
+	ctx := context.Background()
+	day := d("2026-11-15")
+	if _, err := f.Pool.Exec(ctx, `insert into app_sessions(site_id,started,session_hash,install_hash,release,environment,platform,status,updated_at)
+values(8,$1,$2,$3,'3.0','production','ios','crashed',$1)`, day.Add(time.Hour), appfixture.Hash("session"), appfixture.Hash("install")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,session_hash,install_hash,release,environment,platform)
+values(8,$1,$1,'init','session',$2,$3,'3.0','production','ios')`, day.Add(time.Hour), appfixture.Hash("session"), appfixture.Hash("install")); err != nil {
+		t.Fatal(err)
+	}
+	if err := approllup.RecomputeDay(ctx, f.Pool, 8, day); err != nil {
+		t.Fatal(err)
+	}
+	for _, env := range []string{"", "production"} {
+		for _, tc := range []struct {
+			release         string
+			sessions, users float64
+		}{
+			{"3.0", 0, 0}, {"1.0.0", 0.875, 0.75}, {"2.0.0", 1, 1},
+		} {
+			filter := appquery.Filter{From: day, To: day, Environment: env, Release: tc.release}
+			ov, err := e.q.Overview(ctx, e.scope, filter)
+			if err != nil || len(ov.Series) != 1 {
+				t.Fatalf("overview %+v: %v", ov, err)
+			}
+			rows, err := e.q.PlatformBreakdown(ctx, e.scope, filter)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("platforms %+v: %v", rows, err)
+			}
+			for _, v := range []*float64{ov.CrashFreeUsers, ov.Series[0].CrashFreeUsers, rows[0].CrashFreeUsers} {
+				near(t, "users", v, tc.users)
+			}
+			for _, v := range []*float64{ov.CrashFreeSessions, ov.Series[0].CrashFreeSessions, rows[0].CrashFreeSessions} {
+				near(t, "sessions", v, tc.sessions)
+			}
+		}
+	}
+}

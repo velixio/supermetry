@@ -67,7 +67,7 @@ func perfSpan(site int32, start time.Time, durUS int64, name, op, desc, status s
 func (e *perfEnv) write(t *testing.T, batch ...spans.Span) {
 	t.Helper()
 	w := spans.NewWriter(e.pool, spans.WriterConfig{Batch: 1 << 30, Flush: time.Hour, QueueSpans: 1 << 20,
-		Now: func() time.Time { return perfNow }, Location: func(int32) *time.Location { return time.UTC }}, nil, nil)
+		Now: func() time.Time { return perfNow }, Location: func(int32) *time.Location { return e.scope.TZ }}, nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
@@ -424,5 +424,58 @@ func TestTransactionDetail(t *testing.T) {
 	}
 	if _, err := e.q.Transaction(ctx, e.scope, today(), "nope"); !errors.Is(err, appquery.ErrNotFound) {
 		t.Errorf("missing transaction err = %v", err)
+	}
+}
+
+func TestLongTransactionRawAndRolled(t *testing.T) {
+	e := perfSetup(t)
+	e.write(t, perfSpan(7, at(9, 0, 0), 7_200_000_000, "items", "http.server", "", "ok", true))
+	for _, rolled := range []bool{false, true} {
+		if rolled {
+			e.roll(t, "2026-11-18T09:00")
+		}
+		rows, err := e.q.Transactions(t.Context(), e.scope, today(), "p95", 10)
+		if err != nil || len(rows) != 1 || !within(rows[0].P50, 7_200_000) || !within(rows[0].P95, 7_200_000) {
+			t.Fatalf("rolled=%v: %+v %v", rolled, rows, err)
+		}
+	}
+}
+
+func TestLordHoweRawAndRolled(t *testing.T) {
+	e := perfSetup(t)
+	loc, err := time.LoadLocation("Australia/Lord_Howe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.scope.TZ = loc
+	for _, tc := range []struct {
+		day   string
+		hour  int
+		start string
+	}{
+		{"2026-10-04", 2, "2026-10-03T15:45:00Z"},
+		{"2026-04-05", 1, "2026-04-04T15:15:00Z"},
+	} {
+		day := d(tc.day)
+		start, err := time.Parse(time.RFC3339, tc.start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.EnsureDailyPartitions(t.Context(), e.pool, "spans", day.AddDate(0, 0, -1), day.AddDate(0, 0, 1)); err != nil {
+			t.Fatal(err)
+		}
+		e.q = appquery.New(e.pool, func() time.Time { return day.Add(24 * time.Hour) })
+		e.write(t, perfSpan(7, start, 1000, "items", "http.server", "", "ok", true))
+		for _, rolled := range []bool{false, true} {
+			if rolled {
+				if err := spanrollup.RecomputeHour(t.Context(), e.pool, 7, loc, day.Add(time.Duration(tc.hour)*time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows, err := e.q.Transactions(t.Context(), e.scope, appquery.Filter{From: day, To: day}, "p95", 10)
+			if err != nil || len(rows) != 1 || rows[0].Count != 1 {
+				t.Fatalf("%s rolled=%v: %+v %v", tc.day, rolled, rows, err)
+			}
+		}
 	}
 }
