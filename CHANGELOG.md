@@ -47,7 +47,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Web Vitals measurements no longer change the bounce rate, duration or number of events of new visits. Days that are already closed keep their figures.
 - The live view counts visitors for the full 30 minutes, also after a restart.
 - Heatmaps with very many spots keep the busiest ones and say that quieter ones are left out.
-- The Stripe guide lists `checkout.session.async_payment_succeeded`. Without this event in your Stripe webhook, payments that succeed later (for example by bank transfer) are not recorded: please add it. The subscription example now also links the first payment to the customer's profile.
+- The Stripe guide lists `checkout.session.async_payment_succeeded`. Without this event in your Stripe webhook, payments that succeed later (for example by bank transfer) are not recorded: please add it, unless you record `payment_intent.succeeded`, which would count such payments twice. The subscription example now also links the first payment to the customer's profile.
 - Renewals keep the first known source of a Stripe customer. A later purchase from another source no longer takes them over.
 - Revenue shows amounts with the decimals of the currency, also in CSV for currencies with three decimals.
 - Refunds that arrive in the wrong order stay in the 30-day total for the right time.
@@ -75,6 +75,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - The daily chart of crash-free sessions works with an environment chosen for older kits too.
 - A debug file that failed to upload can be sent again after a minute.
 - Uploading a deleted debug file again brings it back, also when another project has the same file.
+- The same ProGuard mapping in several projects gives each project only the UUIDs that it uploaded.
 - After a restart, all waiting uploads go on, not only the first ones.
 - The same ProGuard mapping works with several UUIDs, and the same source maps work for several releases.
 - The message about full upload storage names steps that free space.

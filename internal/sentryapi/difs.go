@@ -271,7 +271,7 @@ func (h *Handler) difState(w http.ResponseWriter, r *http.Request, c *call, site
 const difColumns = `code_id, kind, arch, object_name, features, cache_state, cache_version, cache_key, cache_size, detail`
 
 func ensureDIFRows(ctx context.Context, tx pgx.Tx, id int64, siteID int32, orgWide bool, mappingID string) error {
-	var changed bool
+	var changed, copied bool
 	if !orgWide {
 		// Older deletions left the project in site_ids. Check its rows, and
 		// prefer a living source because an erase can have removed some slices.
@@ -286,7 +286,8 @@ func ensureDIFRows(ctx context.Context, tx pgx.Tx, id int64, siteID int32, orgWi
 		if err != nil {
 			return err
 		}
-		changed = tag.RowsAffected() > 0
+		copied = tag.RowsAffected() > 0
+		changed = copied
 	}
 	if mappingID != "" {
 		// ProGuard indexes depend only on the mapping bytes. Keep the UUIDs
@@ -302,6 +303,14 @@ func ensureDIFRows(ctx context.Context, tx pgx.Tx, id int64, siteID int32, orgWi
 			return err
 		}
 		changed = changed || tag.RowsAffected() > 0
+	}
+	if copied && mappingID != "" {
+		// The other UUIDs belong to the project that asked for them. Here they
+		// could take the place of another mapping.
+		if _, err := tx.Exec(ctx, `
+			delete from app_debug_files where upload_id=$1 and site_id=$2 and kind='proguard' and debug_id<>$3`, id, siteID, mappingID); err != nil {
+			return err
+		}
 	}
 	if !changed {
 		return nil

@@ -31,6 +31,9 @@ const (
 	maxHoursPerSite = 72
 	// discoverEvery limits the raw scan for sites that have no rollup state.
 	discoverEvery = 10 * time.Minute
+	// recheckFor is how far back the check after a start looks. Older versions
+	// went over an hour a second time for as long.
+	recheckFor = 6 * time.Hour
 )
 
 // Job returns the scheduler job that rolls closed local hours of every app
@@ -128,9 +131,10 @@ func (r *runner) site(ctx context.Context, siteID int32, loc *time.Location) err
 	return nil
 }
 
-// Older writers left the previous hour done until a final pass. Check the
-// last few hours once, under the rebuild lock so another server sees any
-// repair already made. Each app start contributes a second histogram row.
+// Older writers left the previous hour done until a final pass, and rolled a
+// dirty hour before it had ended. Check the last few hours once, under the
+// rebuild lock so another server sees any repair already made. Each app start
+// contributes a second histogram row.
 func (r *runner) checkRecent(ctx context.Context, siteID int32, loc *time.Location, now time.Time) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1, $2)`, int32(lockClass), siteID); err != nil {
@@ -139,7 +143,7 @@ func (r *runner) checkRecent(ctx context.Context, siteID int32, loc *time.Locati
 		rows, err := tx.Query(ctx, `
 select local_hour from span_hour_state
 where site_id = $1 and status = 'done' and local_hour between $2 and $3`,
-			siteID, Wall(now.Add(-3*time.Hour).In(loc)), Wall(now.In(loc)))
+			siteID, Wall(now.Add(-recheckFor).In(loc)), Wall(now.In(loc)))
 		if err != nil {
 			return err
 		}
@@ -148,7 +152,17 @@ where site_id = $1 and status = 'done' and local_hour between $2 and $3`,
 			return err
 		}
 		for _, h := range hours {
-			if end, ok := hourEnd(h, loc); !ok || now.Before(end.Add(closeSlack)) {
+			end, ok := hourEnd(h, loc)
+			if !ok {
+				continue
+			}
+			if now.Before(end.Add(closeSlack)) {
+				// Done before its end: the rest of the hour would never be added.
+				if _, err := tx.Exec(ctx, `
+update span_hour_state set status = 'dirty', updated_at = now()
+where site_id = $1 and local_hour = $2 and status = 'done'`, siteID, h); err != nil {
+					return fmt.Errorf("reopen span hour: %w", err)
+				}
 				continue
 			}
 			args, _ := RecomputeArgs(siteID, h, loc)

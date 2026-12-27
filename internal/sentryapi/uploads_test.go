@@ -194,6 +194,20 @@ func TestReuseProguardMapping(t *testing.T) {
 			t.Fatalf("cache for %s: %s %v", uuid, got, err)
 		}
 	}
+	// Another project gets the UUID that it asks for, and no other.
+	const third = "22222222-2222-2222-2222-222222222222"
+	req["name"], req["debug_id"] = "mapping.txt", third
+	if got := e.waitDIF(t, token, "20", sum, req); got["state"] != "ok" || got["dif"].(map[string]any)["uuid"] != third {
+		t.Fatal(got)
+	}
+	for _, uuid := range []string{proguardID, other, third} {
+		if _, found, err := artifacts.CacheFor(t.Context(), 20, "proguard", uuid); err != nil || found != (uuid == third) {
+			t.Fatalf("other project, %s: %v %v", uuid, found, err)
+		}
+	}
+	if _, err := e.deps.Pool.Exec(t.Context(), `delete from app_debug_files where site_id=20`); err != nil {
+		t.Fatal(err)
+	}
 	store := appdebug.NewStore(e.deps.Pool, e.blobs)
 	if err := store.Delete(t.Context(), e.owner.OrgID, 10, first, false); err != nil {
 		t.Fatal(err)

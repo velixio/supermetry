@@ -582,6 +582,38 @@ create trigger rebuilt after delete on span_hourly for each row execute function
 	}
 }
 
+func TestUpgradeRepairsHoursOfOlderVersions(t *testing.T) {
+	for name, at := range map[string]time.Duration{
+		"done before its end":        40 * time.Minute,
+		"stopped before second pass": 5 * time.Hour,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setup(t, "UTC")
+			ctx := t.Context()
+			h := e.hour("2026-11-18T09:00")
+			e.now = h.Add(10 * time.Minute)
+			e.write(t, nil, mk(h, 1000, "items", "http.server", "", "ok", true))
+			if err := spanrollup.RecomputeHour(ctx, e.pool, 7, time.UTC, h); err != nil {
+				t.Fatal(err)
+			}
+			e.write(t, nil, mk(h.Add(30*time.Minute), 2000, "items", "http.server", "", "ok", true))
+			if _, err := e.pool.Exec(ctx, `update span_hour_state set status='done' where site_id=7`); err != nil {
+				t.Fatal(err)
+			}
+			run := e.job()
+			for _, after := range []time.Duration{at, at + 2*time.Hour} {
+				e.now = h.Add(after)
+				if err := run(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, ok := e.row(t, "2026-11-18T09:00", true, "items", "http.server"); !ok || got.count != 2 {
+				t.Fatalf("after the update: %+v, want 2", got)
+			}
+		})
+	}
+}
+
 func TestStragglersAfterAnEarlierDoneHour(t *testing.T) {
 	e := setup(t, "UTC")
 	ctx, run := t.Context(), e.job()

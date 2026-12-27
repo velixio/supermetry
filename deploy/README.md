@@ -397,7 +397,8 @@ change. They also:
 
 **From 0.2.4 to 0.2.3 you need no backup** and there is nothing to do first. 0.2.4 does not change
 the structure of the database, and everything recorded since the update stays. What 0.2.4 has
-corrected is again as it was. Use the commands below with `0.2.3` in place of `0.2.0`.
+corrected is again as it was, also for data that 0.2.3 works on in the meantime: for example, late
+transactions and hours with a clock change can be missing in the totals of App Monitoring. Use the commands below with `0.2.3` in place of `0.2.0`.
 
 **From 0.2.3 to 0.2.2 you need no backup.** 0.2.3 does not change the structure of the database, and
 everything recorded since the update stays. If `SUPERMETRY_TRUSTED_PROXIES` in your settings is
