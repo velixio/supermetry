@@ -77,7 +77,7 @@ supported and listed under **Legacy kits** on the Installation page.
 
 ## Electron apps and native crashes
 
-An Electron app using `@sentry/electron` needs only the DSN changed. JavaScript errors in the main and renderer processes arrive as events; a **native crash** (a crash of Electron itself, such as `process.crash()` or a segfault in a native module) is saved by Crashpad as a minidump and sent by the SDK on the next start. All of them land in the same app project, each in its own issue, and every event carries a `process` tag (`main`, `renderer`, `gpu`, `utility` or `other`). The issue list has a **Process** filter (the search term `process:renderer` does the same), and an issue's detail page has a **Process** breakdown. Issues are never merged across processes.
+An Electron app using `@sentry/electron` needs only the DSN changed. JavaScript errors in the main and renderer processes arrive as events; a **native crash** (a crash of Electron itself, such as `process.crash()` or a segfault in a native module) is saved by Crashpad as a minidump and sent by the SDK on the next start. All of them land in the same app project, and events that name the process carry a `process` tag (`main`, `renderer`, `gpu`, `utility` or `other`). The issue list has a **Process** filter (the search term `process:renderer` does the same), and an issue's detail page has a **Process** breakdown. Errors from different processes can group together.
 
 ```js
 const Sentry = require("@sentry/electron/main");
@@ -88,11 +88,11 @@ If your app drops events in `beforeSend` (for example until the user consents), 
 
 The SDK's optional `electronMinidumpIntegration` lets Electron upload the dump itself. Supermetry puts the event together that comes with it in parts. A crash of a renderer or GPU process then has only the release, environment, user and tags that the SDK knew when the app started, and no breadcrumbs, and `beforeSend` is not asked, so keep the default integration if you need consent. This is tested with uploads made after the source of `@sentry/electron` 8.6.0, not yet with a running app.
 
-Other Crashpad clients can post a dump straight to `POST /api/<project id>/minidump/` as `multipart/form-data` (field `upload_file_minidump`, plus an optional event as JSON in `sentry`, or cut into `sentry__1`, `sentry__2` and so on, up to 1 MiB in total, and optional `sentry[release]`, `sentry[environment]`, `sentry[dist]`, `sentry[user][id]`, `sentry[tags][<key>]` and Crashpad's `prod`, `ver`, `ptype` and `platform`; every other field is dropped, and a form with more than 100 fields is refused). If the event cannot be read, for example because a part is missing, the crash is stored without it and counts as **Crash dump without its event** on the **Data health** page. A part of exactly 20,320 bytes counts as cut off, because Electron cuts longer values there; if you cut the event yourself, use another size. The DSN public key goes in the `sentry_key` query parameter or an `X-Sentry-Auth` header. A dump may be gzip-compressed and is limited to 16 MiB after decompression (larger is a 413).
+Other Crashpad clients can post a dump straight to `POST /api/<project id>/minidump/` as `multipart/form-data` (up to 100 parts). Use `upload_file_minidump` for the dump and `sentry` for optional event JSON (up to 1 MiB, also in parts `sentry__1`, `sentry__2` and so on). Other accepted fields are `sentry[release]`, `sentry[environment]`, `sentry[dist]`, `sentry[user][id]`, `sentry[tags][<key>]`, `sentry___initialScope` as a fallback, and Crashpad's `prod`, `ver`, `ptype` and `platform`. If the event cannot be read, for example because a part is missing, the crash is stored without it and counts as **Crash dump without its event** on the **Data health** page. A part of exactly 20,320 bytes counts as cut off, because Electron cuts longer values there; if you cut the event yourself, use another size. The DSN public key goes in the `sentry_key` query parameter or an `X-Sentry-Auth` header. You can gzip the whole request. The dump itself is limited to 16 MiB (larger is a 413).
 
-**What is stored from a minidump.** A minidump holds raw process memory, so it is read in memory and thrown away; it is never written to the database, the attachment store or a log. Supermetry keeps only what it derives from it: the crash reason and address, the crashing thread's frames (function, source file and line, module file name and offset), and the modules' file names (paths are scrubbed) with their debug ids. Other threads, registers, stack contents and environment variables are not kept. Because the dump is not kept, a crash that arrives before its symbols are available stays unsymbolicated (frames show as `module+0xoffset`) and the issue is regrouped only for new events once the symbols are uploaded. The same module and offset always group into the same issue.
+**What is stored from a minidump.** A minidump holds raw process memory, so it is read in memory and thrown away; it is never written to the database, the attachment store or a log. Supermetry keeps the crash reason and address, OS, architecture and frames of the crashing thread (or the first thread if unknown), including instruction addresses. It keeps names and debug ids for missing symbols, not the module list, registers or raw stack. Because the dump is not kept, a crash that arrives before its symbols are available stays unsymbolicated (frames show as `module+0xoffset`) and the issue is regrouped only for new events once the symbols are uploaded. Grouping also depends on the rest of the stack.
 
-**Symbols.** Frames are resolved with Breakpad `.sym` files for amd64 and arm64 dumps (Linux, macOS and Windows x64):
+**Symbols.** For amd64 and arm64 dumps, Supermetry tries Breakpad `.sym` files first, then matching native debug files.
 
 - **Electron's own binaries** are looked up on Electron's public symbol server (`https://symbols.electronjs.org`, by module file name and debug id) the first time a crash needs them, converted, and cached for every project on the server. Only the module file name and the debug id of Electron's own binaries leave the server; nothing else, and never the dump. A symbol file for the Electron binary is large (about 0.75 GB for Linux x64, about 0.45 GB once converted), and fetching it takes longer than a crash is allowed to wait: the first crash of a new Electron version is stored without symbols (frames as `electron+0xoffset`) while the server fetches in the background, and later crashes of that version are symbolicated. Turn it off for the whole server with `SUPERMETRY_ELECTRON_SYMBOLS=false`, or per project with **Fetch Electron's public symbols** under **Native crashes** in the project's app settings (on by default). `SUPERMETRY_REMOTE_SYMBOLS_MB` (default 4096) caps the on-disk cache of fetched symbols, evicting the least recently used; a module the server does not have is not asked for again for 24 hours.
 - **Your own native modules**: generate a `.sym` file with Breakpad's `dump_syms` and upload it with `sentry-cli debug-files upload`. Your own uploads are always used before the public server and are counted in the organization's storage like other debug files.
@@ -287,8 +287,8 @@ switch to its default.
 
 ### Erasing a user's data
 
-To honour an erasure request for one end user or one install, use **Settings, Erase a user's
-data** of the app project (owner or admin). The dashboard calls the private API
+Owners and admins can erase a user or install under **Settings**, **App**, **Erase a
+user's data**. The dashboard calls the private API
 with your signed-in session:
 
 ```text
@@ -307,10 +307,9 @@ the request. What the user sends after the request is not covered and still
 shows the user until you send another request. If you repeat the request before it
 is done, the two minutes start again.
 
-The user is matched by a keyed hash of `user_id`, so the id itself is never
-stored, and it is not written to the audit log either; only the counts are.
-Of a longer id, the first 128 bytes count, in stored data as well as here, so
-two ids that begin with the same 128 bytes are treated as one user.
+The API takes up to 512 bytes per ID. Only the first 128 bytes, up to a whole
+character, count for the keyed hash. IDs with the same prefix can match. The
+audit log keeps counts, never the ID.
 
 Erased:
 
@@ -456,7 +455,7 @@ Android, iOS, macOS and Linux crashes show readable function names, files and
 lines once the matching debug files are uploaded. Upload them with the standard
 Sentry tools; only the server address and token change.
 
-1. In the project's **Settings, Installation**, create an **upload token** (see
+1. In the project's **Settings, Installation**, choose **Create upload token** (see
    [Upload source maps](source-maps.md)). It is the only secret you set.
 2. Upload with the tool you already use:
    - **Android Gradle plugin**: in `build.gradle`, set `sentry { url = "https://<your host>/" }` and
@@ -486,12 +485,11 @@ What is supported:
 | ELF with DWARF or a symbol table | Android NDK and Linux frames. The GNU build ID is the match key. |
 
 Stored but not used for symbolication: bitcode symbol maps, PE/PDB, WASM and
-source bundles (`--include-sources`). Uploads of these succeed so the tool never
-fails a build. Split DWARF (`.dwo`, `.dwp`) gives function names only, without
+source bundles (`--include-sources`). Split DWARF (`.dwo`, `.dwp`) gives function names only, without
 lines. Swift and C++ names are shown as the debug info spells them: there is no
 demangler yet.
 
-Limits: each file is capped by `SUPERMETRY_DIF_MAX_MB` (default 512, the whole
+Limits: each file is capped by `SUPERMETRY_DIF_MAX_MB` (default 512 MiB, the whole
 file is parsed in memory while its cache is built, one file at a time), and
 uploaded files count toward the organization's storage cap. The converted caches
 live on disk under the data directory, bounded by `SUPERMETRY_SYMCACHE_DISK_MB`.
@@ -528,7 +526,7 @@ For cron monitors, a release filter checks the check-in that starts the outage. 
 ### Actions
 
 - **Send to channels** and **Call a webhook** deliver the notice to the chosen channels.
-- **Assign the issue** gives a new issue to a member (issue and event triggers only).
+- **Assign the issue to a member** leaves assigned issues alone (issue and event triggers only).
 - **Notify the issue owner** emails the issue's owner, with fallback channels for unowned issues (issue and event triggers only).
 
 A site can have up to 100 rules, each with up to 10 actions and 20 tag filters. Owners, admins and editors create and change rules; viewers cannot see them.
@@ -583,7 +581,7 @@ def nightly_export():
 
 In a crontab, either day of the month or day of the week can match when neither field starts with `*`. If either starts with `*`, both must match, including any steps. For example, `0 9 */2 * *` runs at 09:00 on odd days of the month. With `0 9 */2 * mon`, it runs only on Mondays that fall on odd dates.
 
-A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status, last check-in from the job and next expected check-in. A missed run or timeout does not change the last check-in time. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. When the database could not be used for a while, received check-ins are stored first, for up to two minutes, and only then missed ones are reported. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
+A check-in for an unknown monitor without a schedule is dropped. The schedule is a crontab or an interval, in UTC unless you set a time zone. Use a name such as `Europe/Vienna`: `Local` is refused, because it depends on the server. Monitors that already have it keep working. When a check-in has a time zone or a schedule that cannot be used, an existing monitor stores the check-in and keeps the old value of that setting. Settings, Cron monitors shows this at the monitor until a check-in sends a usable time zone or schedule or you change the monitor there; if both are wrong, it names the time zone. A margin, a maximum runtime or a threshold of the wrong type, such as `"5"` instead of `5`, is ignored and only named in the server log. If the server does not know the time zone that a monitor already has, for example after a move, the page shows that too, and missed runs cannot be reported until a check-in sends a usable time zone. A new monitor is not created, and Data health counts the check-in as invalid. The server log names the monitor and the reason. The number of an interval must be a whole number from 1 to 10,000. The margin (default 1 minute) and the maximum runtime (default 30 minutes) are at most 1,440 minutes. The name may hold ASCII letters, digits, `-` and `_`, at most 64 characters; other names are dropped, and capital letters become small. A project can have 200 monitors, one per name and environment. Settings, Cron monitors lists each monitor's status, last check-in from the job and next expected check-in. A missed run or timeout does not change the last check-in time. In a rule, pick the monitors (or all of them) and whether a missed, failed or timed-out check-in notifies. A check-in that arrives late for a slot already marked missed closes it without a second alert. When the database could not be used for a while, received check-ins are stored first, for up to two minutes, and only then missed ones are reported. If you disable or delete a monitor while it fails, its incident closes with the text "monitoring was turned off". Enable it again, and the next failure sends a new alert.
 
 ## Checking delivery
 
@@ -609,8 +607,8 @@ the project or the key, or dropped by an inbound filter. It also counts:
   in this minute. Lower the sample rate of your traces or raise `SUPERMETRY_SPANS_PER_MIN`.
 - **App data not stored:** cron check-ins, the details of events, user feedback, sessions, log
   records, spans and metric points that the server accepted but could not store. While the
-  database cannot be used, they wait and are tried again, also for up to 20 seconds when the
-  server stops. The room for what waits is limited. Counted here is what is left when the
+  database cannot be used, they wait and are tried again, also during shutdown.
+  Space is limited. Counted here is what is left when the
   server stops, what the database refuses, a check-in that it does not take for 15 minutes
   while it stores others, log records, spans and metric points with a time outside the days
   that the server keeps, and what found no room in a request of which something else was
@@ -645,7 +643,7 @@ OpenTelemetry SDKs repeat a request after a 503, so not every one of these means
 The official Sentry SDKs do not: what they sent in it is lost.
 New counts appear within about 30 seconds. Only the number per project, day and reason
 is stored, never the key or the IP address. Requests for a project ID that does not
-exist are not counted. Requests refused for their format or an old protocol version are
+exist are not counted. Requests refused for their format or a protocol version above 7 are
 not counted either; for those, see
 [When something is missing](migrate-from-sentry.md#when-something-is-missing). A 503 or 413
 is also not counted when the server refused the request before it had read the key, which
@@ -723,14 +721,14 @@ Send feedback with the Sentry JavaScript SDK:
 - **Widget** (browser): add `Sentry.feedbackIntegration({ showName: false, showEmail: false })` to `integrations` in `Sentry.init`. It puts a feedback button and a form on your pages.
 - **Your own form** (browser and Node): call `Sentry.captureFeedback({ message: "..." })`. Add `associatedEventId` with the ID that `Sentry.captureException` returned to link the report to that error's issue, and `url` to record the page; only the widget sends the page by itself.
 
-The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetry reads the `feedback` and `user_report` envelope items. Reports count toward the project's per-minute spike limit.
+The Python (3.1.0) and Go (0.50.1) SDKs have no function for feedback. Supermetry reads the `feedback` and `user_report` envelope items. Reports count toward spike protection. Items over 64 KiB are dropped.
 
 **The older report dialog is not supported.** `Sentry.showReportDialog()` loads its form from the server (`/api/embed/error-page/`), and Supermetry answers 404, so no dialog opens. Use the widget or your own form instead.
 
 - The message is scrubbed like event text (emails, tokens, card numbers and the like are replaced) and limited to 5,000 bytes of UTF-8 text. Messages with multibyte characters fit fewer than 5,000 characters. The page URL is reduced to its path.
-- The reporter's **email address is never stored**: only a keyed hash, so the list can show that a contact address was given. Their **name is not stored** either. Names are kept only after an opt-in that does not exist yet.
+- The reporter's **email address is never stored**: only a keyed hash, so the list can show that a contact address was given. Their **name is not stored** either.
 - If your app sets a user ID with `Sentry.setUser`, a **keyed hash of the ID** is stored with the feedback, as on error events; without one, the hash of the event that the feedback is about. It only serves to delete the feedback with [the user's data](#erasing-a-users-data), also when the event is gone. The page, the API and the export do not show it. It is kept as long as the feedback. Feedback that an older version stores after the update gets no hash: once its event has expired, it is not found when the user's data is erased.
-- A report that names the event it is about is linked to that event's issue and appears under **User feedback** on the issue. A report for an unknown event is kept without a link and appears only on the project's **User feedback** page. Feedback itself has no release or environment: they are read from the linked event, while its details are stored (30 days).
+- Supermetry first looks for the event's stored details up to 48 hours back. It can retry without that age limit for about an hour. Unlinked reports appear only on the project's **User feedback** page. Feedback itself has no release or environment: they are read from the linked event, while its details are stored (30 days).
 - API: `GET /api/private/sites/{site}/app/feedback`, with `linked=true` or `linked=false` for reports with or without an issue. Per issue: `GET .../issues/{issue}/feedback`. For the next page, send `at` and `id` of the last report as `before` and `before_id`.
 - Feedback text is user content: it is part of the project export (`app_feedback.csv`, without any email) and is removed with the project.
 
@@ -795,11 +793,11 @@ An unknown key is an error that names the key and where it is; it is never ignor
 
 **Bulk actions:** tick issues in the list (or "Select all N matching issues") and resolve, ignore, archive, assign or set a priority in one step. Each change appears on every issue's activity timeline. At most 1,000 issues change at once, and a bulk change only ever touches issues of the project you are in. The private API is `POST /api/private/sites/{site}/app/issues/bulk` with `{"ids": [...], "change": {...}}` or `{"query": "...", "change": {...}}`; the reply lists `updated` ids and `skipped` ids that are not issues of this project. Saved views live under `.../app/views`. The search itself is the `query` parameter of `GET .../app/issues`; a syntax error is a 400 whose `position` is the character offset of the problem.
 
-**What a tag search can find.** Tags are searched as they are stored, after scrubbing. A tag whose value looked like an ID, a token or an email was replaced on arrival, so `tag:order_id:20261222001` finds nothing and `tag:order_id:[num]` finds every event with a masked number. The same holds for a tag with a secret-looking name, see [what is scrubbed](#what-is-scrubbed).
+**What a tag search can find.** Search uses the first 20 tags alphabetically, subject to the allowlist and daily limits (100 keys per project, 1,000 values per key, then `(other)`). A tag whose value looked like an ID, a token or an email was replaced on arrival, so `tag:order_id:20261222001` finds nothing and `tag:order_id:[num]` finds issues with that masked tag. The same holds for a tag with a secret-looking name, see [what is scrubbed](#what-is-scrubbed).
 
 **Who can search by user.** `user:` needs the same permission as reading profiles: owners and admins have it, editors and viewers need the **Read profiles** grant, and an API key needs the `profiles:read` scope for the MCP tools. Without it the search is refused with a 403. A server in anonymous tracking mode refuses `user:` for everyone. See [authorization](../authorization.md).
 
-**What a user search can find.** Supermetry stores a user ID only as a hash made with the project's own key. A search hashes the ID you type the same way and compares; the ID is not stored and no page or API returns the hash, so you can only look up an ID you already know. Emails, usernames and IP addresses are not stored in any form: `user.email:` and similar terms are an error, unless your app uses the email as `user.id`, in which case `user:ann@example.com` works. Events sent through the native API (`app-events`) carry an install ID and no user ID, so `user:` does not find them. After you [erase a user](#erasing-a-users-data) their events are no longer found. A saved view cannot contain `user:`, because it would store the ID. The ID is part of the page address, so it can appear in your browser history and in the access log of a reverse proxy: as the query string of the page and API requests, and as the `Referer` of other requests the page makes to the same server. Supermetry itself does not log it, does not keep it in the list of recent pages, and leaves it out of the return address when you have to sign in again. If your proxy logs query strings or the `Referer`, turn that off for Supermetry or treat the log as personal data.
+**What a user search can find.** Supermetry stores a user ID only as a hash made with the project's own key. A search hashes the ID you type the same way and compares; the ID is not stored and no page or API returns the hash, so you can only look up an ID you already know. `user.email:` is always an error. If your app uses email as `user.id`, search for `user:ann@example.com`. Events sent through the native API (`app-events`) carry an install ID and no user ID, so `user:` does not find them. After you [erase a user](#erasing-a-users-data) their events are no longer found. A saved view cannot contain `user:`, because it would store the ID. The ID is part of the page address, so it can appear in your browser history and in the access log of a reverse proxy: as the query string of the page and API requests, and as the `Referer` of other requests the page makes to the same server. Supermetry itself does not log it, does not keep it in the list of recent pages, and leaves it out of the return address when you have to sign in again. If your proxy logs query strings or the `Referer`, turn that off for Supermetry or treat the log as personal data.
 
 For `release:`, `environment:`, `platform:`, `process:` and `level:` the search uses per-issue counts that are rebuilt every ten minutes, plus the events of the last hour, so a new event is found at once. An event that arrives with an older time (sent late by an offline device) can take up to about ten minutes.
 
@@ -816,7 +814,7 @@ sentry-cli releases finalize 1.4.0
 sentry-cli deploys new -r 1.4.0 -e production
 ```
 
-`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its commits and deploys only; events keep their release name, so the release still appears in the dashboard. A release that several projects share is one release: deleting it removes the commits and deploys for all of them. A token that is limited to some projects cannot delete a release that also belongs to others: the answer is that the release was not found.
+`releases list`, `releases info`, `releases archive` and `releases delete` work too (in CI, `sentry-cli` 4.x asks for `--yes` to delete). Deleting a release removes its record, commit links and deploys. Events keep the release name. A release that several projects share is one release: deleting it removes the commits and deploys for all of them. A token that is limited to some projects cannot delete a release that also belongs to others: the answer is that the release was not found.
 
 **Several projects can release the same version.** What a command changes depends on the token:
 
@@ -827,11 +825,11 @@ sentry-cli deploys new -r 1.4.0 -e production
 
 A project's pages, its export and the suspect commits always use one release for each version: the one with the fewest projects that names the project, else the release for the whole organization.
 
-**Commits come from your local git checkout.** `set-commits --auto` and `--local` read the commits (and the files each one changed) from the repository you run them in and send them, which is all Supermetry needs. Running the command again replaces the release's commit list. Of one commit, Supermetry keeps the first 1,000 files, and of one command 100,000 files in all, starting with the newest commit. If the oldest commit of a list has more than 1,000 files, none of them are kept: the first release of a repository often lists every file there, although that commit did not change them. It leaves out paths of more than 1,024 characters or 2,600 bytes. Suspect commits look only at the files that are kept. A list of more than 32 MB is refused with status 413. For a first release, send fewer commits then, for example with `--initial-depth 1` (sentry-cli sends 20). The checkout needs at least two commits for this (GitHub Actions: `fetch-depth: 2`); with only one, sentry-cli lists every file of the repository. A reverse proxy has to allow that much too (nginx: `client_max_body_size 33m`). The server reads two lists of more than 1 MB at a time; further ones get status 503 after a few seconds, and can be sent again. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
+**Commits come from your local git checkout.** `set-commits --auto` and `--local` send commits, including author names and emails, and the files each changed. A new list replaces the old one. Supermetry reads up to 20,000 paths per commit and keeps up to 1,000 distinct paths per commit and 100,000 in all, newest commit first. It skips paths over 1,024 characters or 2,600 bytes. If the oldest commit has over 1,000 eligible paths, it keeps none of them. A first commit often lists the whole repository. Suspect commits use only the paths kept. The server refuses commit lists over 32 MiB (413) or 5,000 commits (400). For a first release, try `--initial-depth 1` (default 20). Fetch at least two commits (GitHub Actions: `fetch-depth: 2`) or sentry-cli lists every file. Allow enough room at your proxy (nginx: `client_max_body_size 33m`). Two requests over 1 MiB can run at once, one per organization and IP pair. Others wait three seconds, then get 503 and can be retried. Updates that only name a repository and commit (`--commit "repo@sha"` without a checkout) are stored as the release's head commit, but Supermetry does not fetch commits from GitHub or other hosts yet.
 
 In the dashboard:
 
-- **Releases** lists every release with adoption and crash-free rates. Click a release for its page: adoption and crash-free sessions per day, its deploys, the issues first seen in it and the issues that regressed in it, and its commit count. Tick two releases and choose **Compare selected** to see them side by side with the change in crash-free sessions and users (in percentage points) and the issues that appear only in the second.
+- **Releases** lists releases with events in the period, with adoption and crash-free rates. Click a release for its page: adoption and crash-free sessions per day, its deploys, the issues first seen in it and the issues that regressed in it, and its commit count. Tick two releases and choose **Compare selected** to see them side by side with the change in crash-free sessions and users (in percentage points) and the issues that appear only in the second.
 - **Only in** compares both releases over the same period, environment and platform. When you select an environment or platform, the comparison also limits new and regressed issues to those with a matching event in that release during the period. The totals include every matching issue even when a list shows only the top 50. Without either filter, new and regressed issues cover the release history, as on the individual release page.
 - On a release page, choose another release to open it or **All releases** to return to the list. Both choices keep the period and other filters.
 - **Regressed issues** counts an issue once per release where the activity history records that it reopened. Later events from another release and resolving the issue again leave that history in place.
@@ -853,7 +851,7 @@ Sentry.init({
 });
 ```
 
-The **Performance** page lists transactions with throughput, error rate and p50, p75, p90, p95 and p99 durations, plus app start times (cold and warm, from the `app_start_cold` and `app_start_warm` measurements of mobile SDKs). Click a transaction to see its daily series, its slowest child span groups (database queries and outgoing HTTP calls grouped by their parameterised description) and its slowest samples. A sample opens the **trace** as a waterfall with the errors captured inside it, and an error's event page links back to its trace. **Regressions** compares transaction latency between two releases, **Network** lists failing outgoing calls, and a project linked to a web site shows that site's Web Vitals beside the overview. For positive durations, the log-scale histogram estimates percentiles within 4.9% of the exact value. Older versions grouped all durations above about 55 minutes into one bucket. Those samples still contribute an estimate of about 58 minutes, even after an upgrade. Open a retained trace to see its recorded duration. Alert rules can use `transaction_p50`, `transaction_p75`, `transaction_p95` and `transaction_p99`. The MCP tools are `get_performance_overview`, `list_slow_transactions`, `get_transaction` and `get_trace`.
+The **Performance** page lists transactions with throughput, error rate and p50, p75, p90, p95 and p99 durations, plus app start times (cold and warm, from the `app_start_cold` and `app_start_warm` measurements of mobile SDKs). Click a transaction to see its daily series, its slowest child span groups (database queries and outgoing HTTP calls grouped by their parameterised description) and its slowest samples. A sample opens the **trace** as a waterfall with the errors captured inside it, and an error's event page links back to its trace. **Regressions** compares transaction latency between two releases, **Network failures** lists failing outgoing calls, and a project linked to a web site shows that site's Web Vitals beside the overview. For positive durations, the log-scale histogram estimates percentiles within 4.9% of the exact value. Older versions grouped all durations above about 55 minutes into one bucket. Those samples still contribute an estimate of about 58 minutes, even after an upgrade. Open a retained trace to see its recorded duration. Alert rules can use `transaction_p50`, `transaction_p75`, `transaction_p95` and `transaction_p99`. The MCP tools are `get_performance_overview`, `list_slow_transactions`, `get_transaction` and `get_trace`.
 
 ### OpenTelemetry traces
 
@@ -868,10 +866,10 @@ X-Supermetry-Key: <public key>
 
 ### Limits
 
-- 60,000 spans per project per minute (`SUPERMETRY_SPANS_PER_MIN`). Spans over the limit are dropped, **Data health** counts the request as **Spans over the project limit**, and the reply is `429` with `X-Sentry-Rate-Limits` when nothing in the request was accepted. If the server's span queue is full the reply is `503`.
-- At most 1,000 spans per transaction or span container, and 1,000 distinct transaction names per project per day. Further names are grouped as `<other>`.
-- Raw spans are kept 14 days (setting `span_retention_days`, 1 to 14); hourly rollups for the transaction views follow the project's retention class. Late spans are accepted up to the project's maximum report age (at most 13 days) and update the hours they belong to.
-- Setting `performance_enabled` (default on) turns span ingest off per project; the SDK is then told that transactions are not supported.
+- 60,000 spans per project per minute (`SUPERMETRY_SPANS_PER_MIN`). Spans over the limit are dropped, **Data health** counts the request as **Spans over the project limit**, and the reply is `429` if nothing was accepted (`X-Sentry-Rate-Limits` for Sentry, `Retry-After` for OTLP). A full span queue gives `503` if nothing was accepted.
+- A Sentry transaction or span container may hold 1 MiB. At most 1,000 child spans per transaction, 1,000 spans per container and 1,000 transaction names per project per local day. Further names become `<other>`.
+- Raw spans are kept up to 14 days (setting `span_retention_days`, 1 to 14); hourly rollups for the transaction views follow the project's retention class. Late spans are accepted up to the project's maximum report age (at most 13 days) and update the hours they belong to.
+- Set `performance_enabled` to false to stop span intake for a project. Sentry SDKs are then told to skip transactions and spans.
 
 ### What spans keep and drop
 
