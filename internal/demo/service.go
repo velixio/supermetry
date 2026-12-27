@@ -4,6 +4,7 @@ package demo
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -125,11 +126,23 @@ func (s *Service) Wait() {
 	}
 }
 
-// Close cancels background seeds and waits for them to stop.
+// Close stops background seeds and saves unfinished live recordings.
 func (s *Service) Close() {
 	if s == nil {
 		return
 	}
 	s.cancel()
 	s.Wait()
+	s.tickMu.Lock()
+	defer s.tickMu.Unlock()
+	now := s.deps.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, visits := range []map[int32][]pendingVisit{s.pending, s.busyPending} {
+		for siteID := range visits {
+			if err := s.finishVisits(ctx, siteID, visits, now, nil); err != nil {
+				slog.Error("finish demo replays", "site_id", siteID, "error", err)
+			}
+		}
+	}
 }

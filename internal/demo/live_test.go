@@ -1,8 +1,10 @@
 package demo
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"sync"
 	"testing"
@@ -794,5 +796,49 @@ func TestHistoryReplayStopsAtCutoff(t *testing.T) {
 	recording.trimAfter(start.Add(30 * time.Second))
 	if got := len(recording.visit.Hits); got != 2 {
 		t.Fatalf("recording has %d hits, want both hits up to and including cutoff", got)
+	}
+}
+
+func TestInterruptedLiveReplay(t *testing.T) {
+	for _, reason := range []string{"heartbeat", "shutdown", "busy shutdown"} {
+		t.Run(reason, func(t *testing.T) {
+			blobs, err := replay.NewDiskStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Date(2026, 10, 12, 23, 59, 0, 0, time.UTC)
+			now := start.Add(time.Minute)
+			s := New(Deps{Blobs: blobs, Index: replay.NewIndexWriter(nil, time.Second, nil), Now: func() time.Time { return now }})
+			p := pendingVisit{visit: synth.DemoVisit{Start: start, Replay: true, Hits: []synth.DemoHit{
+				{Path: "/"}, {Kind: 2, Offset: 30 * time.Second}, {Path: "/future", Offset: 2 * time.Minute}, {Path: "/later", Offset: 3 * time.Minute},
+			}}, next: 2, sessionID: 42, localDay: start}
+			if reason == "shutdown" {
+				p.next++
+				s.pending[1] = []pendingVisit{p}
+			} else {
+				s.busyPending[1] = []pendingVisit{p}
+			}
+			if reason == "heartbeat" {
+				if err := s.writeBusy(t.Context(), sites.Site{ID: 1}, nil, now); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				s.Close()
+			}
+			key := replay.SessionKey(1, start, 42)
+			p.visit.Hits = p.visit.Hits[:2]
+			file, err := blobs.Open(t.Context(), key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			got, err := io.ReadAll(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, synth.DemoRecording(p.visit)) {
+				t.Fatal("recording does not match the first two hits")
+			}
+		})
 	}
 }

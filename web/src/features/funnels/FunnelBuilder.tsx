@@ -22,6 +22,7 @@ type FunnelBuilderProps = {
   initialSteps?: FunnelStep[]
   onSubmit: (steps: FunnelStep[]) => void | Promise<void>
   pending?: boolean
+  disabled?: boolean
   /** The label of the button that saves; for a new funnel "Save funnel". */
   saveLabel?: string
   /** When set, page paths and event names already seen are offered for each step. */
@@ -32,6 +33,7 @@ export function FunnelBuilder({
   initialSteps = defaultSteps,
   onSubmit,
   pending = false,
+  disabled = false,
   saveLabel,
   suggest,
 }: FunnelBuilderProps) {
@@ -63,6 +65,7 @@ export function FunnelBuilder({
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (disabled || pending) return
     if (steps.length < 2) {
       setError(pagesReportFunnels.builder.errors.twoSteps)
       return
@@ -167,7 +170,7 @@ export function FunnelBuilder({
           <Plus data-icon="inline-start" />
           {pagesReportFunnels.builder.addStep}
         </Button>
-        <Button disabled={pending} type="submit">
+        <Button disabled={disabled} aria-disabled={pending || undefined} className="aria-disabled:opacity-50" type="submit">
           {saveLabel ?? pagesReportFunnels.builder.save}
         </Button>
       </div>

@@ -33,11 +33,13 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
   const goals = useGoals(siteId)
   const save = useSaveGoal(siteId)
   const remove = useDeleteGoal(siteId)
-  const [editor, setEditor] = useState<{ goal?: Goal; trigger?: HTMLButtonElement }>()
+  const [editor, setEditor] = useState<{ goal?: Goal; trigger?: HTMLButtonElement } | null>()
   const createButton = useRef<HTMLButtonElement>(null)
   const empty = goals.data?.length === 0
 
-  if (empty && canEdit && !editor) setEditor({})
+  if (empty && canEdit && editor === undefined) setEditor({})
+  const goalId = editor?.goal?.id
+  const deleted = goalId !== undefined && goals.data !== undefined && !goals.data.some((goal) => goal.id === goalId)
 
   const currentEditor = useRef(editor)
   useLayoutEffect(() => {
@@ -46,7 +48,7 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
   }, [editor])
 
   function closeEditor() {
-    setEditor(undefined)
+    setEditor(null)
     const trigger = editor?.trigger
     if (trigger?.isConnected) trigger.focus()
     else createButton.current?.focus()
@@ -70,7 +72,7 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
     <PageContainer>
       <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} actions={toolbar} />
       <div className="grid min-w-0 grid-cols-1 gap-4">
-        {canEdit && goals.data?.length ? (
+        {canEdit && goals.data ? (
           <Button
             ref={createButton}
             className="h-auto min-h-9 max-w-full justify-self-end whitespace-normal wrap-anywhere max-sm:min-h-11"
@@ -91,9 +93,10 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
           goal={editor.goal}
           suggest={orgId === undefined ? undefined : { siteId, orgId, dateRange }}
           pending={save.isPending}
-          onCancel={empty ? undefined : closeEditor}
+          creating={!editor.goal || deleted}
+          onCancel={closeEditor}
           onSave={async (input) => {
-            await save.mutateAsync({ id: editor.goal?.id, input })
+            await save.mutateAsync({ id: deleted ? undefined : goalId, input })
             if (currentEditor.current === editor) closeEditor()
           }}
         /> : null}

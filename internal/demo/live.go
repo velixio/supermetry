@@ -125,7 +125,9 @@ func (s *Service) Tick(ctx context.Context) error {
 		return err
 	}
 	var tickErrs []error
+	activeSites := make(map[int32]bool, len(states))
 	for _, state := range states {
+		activeSites[state.SiteID] = true
 		if state.SeededAt == nil || state.LiveThrough == nil || (!now.After(*state.LiveThrough) && !s.watching(state.SiteID, now)) {
 			continue
 		}
@@ -150,6 +152,10 @@ func (s *Service) Tick(ctx context.Context) error {
 		}
 		if !active {
 			s.dropPending(siteID)
+		} else if !activeSites[siteID] {
+			if err := s.finishPending(ctx, siteID, now); err != nil {
+				tickErrs = append(tickErrs, err)
+			}
 		}
 	}
 	return errors.Join(tickErrs...)
@@ -194,19 +200,21 @@ func (s *Service) tickSite(ctx context.Context, state store.DemoState, now time.
 
 func (s *Service) writeBusy(ctx context.Context, site sites.Site, model *synth.Demo, now time.Time) error {
 	if !s.watching(site.ID, now) {
-		delete(s.busyPending, site.ID)
 		delete(s.busyWatching, site.ID)
-		return nil
+		return s.finishVisits(ctx, site.ID, s.busyPending, now, nil)
 	}
 	warm := !s.busyWatching[site.ID]
 	// Do not resume an expired session as a new visit with the same identity.
-	s.busyPending[site.ID] = slices.DeleteFunc(s.busyPending[site.ID], func(p pendingVisit) bool {
+	expired := func(p pendingVisit) bool {
 		if p.sessionID == 0 {
 			return false
 		}
 		hit := session.Hit{SiteID: site.ID, VisitorID: demoVisitorID(p.visit), TS: now}
 		return s.deps.Sessions.Join(hit).SessionID != p.sessionID
-	})
+	}
+	if err := s.finishVisits(ctx, site.ID, s.busyPending, now, expired); err != nil {
+		return err
+	}
 	if err := s.writePending(ctx, site, nil, now, true); err != nil {
 		return err
 	}
@@ -477,6 +485,47 @@ func enqueueHeatmap(ctx context.Context, output *writer.Writer, event writer.Hea
 		}
 	}
 	return nil
+}
+
+// Pending visits are demo data only, so a crash can lose their recordings.
+func (s *Service) finishPending(ctx context.Context, siteID int32, now time.Time) error {
+	delete(s.busyWatching, siteID)
+	return errors.Join(s.finishVisits(ctx, siteID, s.pending, now, nil), s.finishVisits(ctx, siteID, s.busyPending, now, nil))
+}
+
+func (s *Service) finishVisits(ctx context.Context, siteID int32, visits map[int32][]pendingVisit, now time.Time, finish func(pendingVisit) bool) error {
+	var errs []error
+	remaining := slices.DeleteFunc(visits[siteID], func(p pendingVisit) bool {
+		if finish != nil && !finish(p) {
+			return false
+		}
+		if err := s.finishReplay(ctx, siteID, p, now); err != nil {
+			errs = append(errs, err)
+			return false
+		}
+		return true
+	})
+	if len(remaining) == 0 {
+		delete(visits, siteID)
+	} else {
+		visits[siteID] = remaining
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Service) finishReplay(ctx context.Context, siteID int32, p pendingVisit, now time.Time) error {
+	if !p.visit.Replay || p.sessionID == 0 || p.next == 0 || p.next == len(p.visit.Hits) {
+		return nil
+	}
+	recording := demoReplay{visit: p.visit}
+	recording.visit.Hits = recording.visit.Hits[:p.next]
+	recording.trimAfter(now)
+	if len(recording.visit.Hits) == 0 {
+		return nil
+	}
+	p.visit = recording.visit
+	p.next = len(p.visit.Hits)
+	return s.writeLiveReplay(ctx, siteID, &p)
 }
 
 func (s *Service) writeLiveReplay(ctx context.Context, siteID int32, pending *pendingVisit) error {

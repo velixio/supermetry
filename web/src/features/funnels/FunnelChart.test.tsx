@@ -25,3 +25,11 @@ describe('FunnelChart', () => {
     expect(screen.getByText(/Funnel step sessions and conversion/i)).toBeInTheDocument()
   })
 })
+
+it('shares the track and wrapping count columns across all steps', () => {
+  const { container } = render(<FunnelChart countLabel="Sessions" steps={[{ label: '/', count: 10 }, { label: '/paid', count: 1 }]} />)
+  const grid = container.querySelector('[aria-hidden="true"]')!
+  expect(grid).toHaveClass('grid', 'grid-cols-[minmax(0,1fr)_fit-content(55%)]')
+  expect(grid.children).toHaveLength(4)
+  expect(grid.children[3]).toHaveClass('wrap-anywhere')
+})

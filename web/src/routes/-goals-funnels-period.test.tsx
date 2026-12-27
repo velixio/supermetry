@@ -50,13 +50,21 @@ describe('period of goals and funnels', () => {
   beforeEach(() => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
     vi.useFakeTimers({ now, toFake: ['Date'] })
+    const funnels = [{ id: 4, site_id: 7, name: 'Checkout', steps }, { id: 8, site_id: 7, name: 'Join', steps }]
     get.mockImplementation((path: string) => Promise.resolve({
       data: path === '/api/private/me' ? me
-        : path.endsWith('/funnels') ? [{ id: 4, site_id: 7, name: 'Checkout', steps }, { id: 8, site_id: 7, name: 'Join', steps }]
+        : path.endsWith('/funnels') ? [...funnels]
           : path.endsWith('/goals') ? [{ id: 11, site_id: 7, kind: 'page', match: 'exact', value: '/thanks', name: 'Signup' }] : [],
       response: new Response(null, { status: 200 }),
     }))
-    post.mockResolvedValue({ data: { rows: [], totals: {}, steps: [] }, response: new Response(null, { status: 200 }) })
+    post.mockImplementation(async (path: string, { body }) => {
+      if (path.endsWith('/funnels')) {
+        const saved = { ...body, id: 9, site_id: 7 }
+        funnels.push(saved)
+        return { data: saved, response: new Response() }
+      }
+      return { data: { rows: [], totals: {}, steps: [] }, response: new Response() }
+    })
   })
   afterEach(() => {
     cleanup()
@@ -93,6 +101,36 @@ describe('period of goals and funnels', () => {
     selected(next)
     act(() => router.history.back())
     await waitFor(() => selected(initial))
+  })
+
+  it.each(['funnels', 'funnels/4'])('keeps the draft and focus when saving from %s and restores the report on Back', async (path) => {
+    const router = await renderPath(`/app/acme/example/${path}?period=7d`)
+    const button = (name: string) => screen.getByRole('button', { name })
+    fireEvent.click(button('New funnel'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/app/acme/example/funnels/new'))
+    act(() => router.history.back())
+    await waitFor(() => expect(button('Checkout')).toHaveAttribute('aria-pressed', 'true'))
+    expect(screen.queryByLabelText('Funnel name')).toBeNull()
+
+    fireEvent.click(button('New funnel'))
+    const name = await screen.findByLabelText('Funnel name')
+    fireEvent.change(name, { target: { value: 'Trial' } })
+    fireEvent.change(document.getElementById('funnel-step-0')!, { target: { value: '/' } })
+    fireEvent.click(button('Add step'))
+    const last = document.getElementById('funnel-step-1')!
+    fireEvent.change(last, { target: { value: '/trial' } })
+    last.focus()
+    fireEvent.click(button('Save funnel'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/app/acme/example/funnels/9'))
+    expect(router.state.location.search.period).toBe('7d')
+    await waitFor(() => expect(button('Trial')).toHaveAttribute('aria-pressed', 'true'))
+    expect(name).toHaveValue('Trial')
+    expect(last).toHaveFocus()
+    expect(last).toHaveValue('/trial')
+    expect(button('Save changes')).toBeEnabled()
+    act(() => router.history.back())
+    await waitFor(() => expect(button('Checkout')).toHaveAttribute('aria-pressed', 'true'))
+    expect(screen.queryByLabelText('Funnel name')).toBeNull()
   })
 
   it('starts with 30 days and says so', async () => {

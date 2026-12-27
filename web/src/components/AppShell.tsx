@@ -101,6 +101,8 @@ export function AppShell({
     }) }
   const commands = lastCommands.current.scope === paletteScope ? lastCommands.current.list : []
   const scopedSite = resolveSite(membership?.sites, requestedSite)
+  // A funnel gets its address on save while the same editor stays focused.
+  const pageKey = pathname.replace(/^(\/app\/[^/]+\/[^/]+\/funnels)(?:\/[^/]+)?\/?$/, '$1')
   // Page controls render in the header; a page title that only repeats the last breadcrumb leaves the page.
   const pageLabel = buildCrumbs(pathname, membership).at(-1)?.label
   const toolbarSlot = useMemo(() => ({ node: toolbarNode, pageLabel }), [toolbarNode, pageLabel])
@@ -194,7 +196,7 @@ export function AppShell({
             {membership && !scopedSite?.is_demo ? <RemoveDemoBanner currentSite={scopedSite} membership={membership} /> : null}
             <AuthorizationCacheBoundary scope={authorizationScope(me.user.id, membership)}>
               <div
-                key={pathname}
+                key={pageKey}
                 className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-150"
               >
                 {membership && requestedSite && !scopedSite ? (

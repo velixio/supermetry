@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 
 import { ConfirmDangerDialog } from '@/components/ConfirmDangerDialog'
@@ -25,8 +25,8 @@ type FunnelsPageProps = {
   /** Needed for the picker of already-seen pages and events. */
   orgId?: number
   dateRange: { from: string; to: string }
-  funnelId?: number
-  onSelect?: (id: number) => void
+  funnelId?: number | 'new'
+  onSelect?: (id: number | 'new') => void
   /** App project: installs instead of visitors. */
   app?: boolean
   /** Date control, placed in the page header row. */
@@ -48,7 +48,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
   const selected = requested === undefined ? funnels.data?.[0] : funnels.data?.find((funnel) => funnel.id === requested)
   const selectedId = typeof requested === 'number' ? requested : selected?.id
   const missing = selectedId !== undefined && funnels.data !== undefined && !selected
-  const showBuilder = editing || choice === 'new'
+  const showBuilder = editing || requested === 'new'
   if (requested === undefined && funnels.data?.length === 0) setChoice('new')
   // Changes when the person opens another funnel, not when a new one gets its id: the builder and the focus stay.
   const [draft, setDraft] = useState(0)
@@ -63,14 +63,31 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
     if (editing && draft > 0) document.getElementById(canEdit ? 'funnel-name' : 'funnel-step-0')?.focus()
   }, [editing, draft, canEdit])
 
+  // A save can finish after leaving this project.
+  useLayoutEffect(() => {
+    openDraft.current = draft
+    return () => { openDraft.current = -1 }
+  }, [draft])
+
+  const previousId = useRef(funnelId)
+  useLayoutEffect(() => {
+    if (previousId.current === funnelId) return
+    previousId.current = funnelId
+    if (choice !== funnelId) open(funnelId, funnelId === 'new')
+  }, [funnelId, choice])
+
   function open(id?: number | 'new', edit = false) {
     setChoice(id)
     setEditing(edit)
     setInitialSteps(edit && id !== 'new' ? selected?.steps : undefined)
     setPreviewSteps([])
-    openDraft.current += 1
-    setDraft(openDraft.current)
+    setDraft((current) => current + 1)
     setName(edit && id !== 'new' ? selected?.name ?? '' : '')
+  }
+
+  function newFunnel() {
+    open('new', true)
+    onSelect?.('new')
   }
 
   return (
@@ -81,7 +98,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-medium">{pagesReportFunnels.page.saved}</h2>
             {canEdit && funnels.data?.length ? (
-              <Button size="sm" type="button" variant="outline" className="max-sm:min-h-11" onClick={() => open('new', true)}>
+              <Button size="sm" type="button" variant="outline" className="max-sm:min-h-11" onClick={newFunnel}>
                 <PlusIcon data-icon="inline-start" />
                 {pagesReportFunnels.page.create}
               </Button>
@@ -121,7 +138,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
           ) : funnels.isPending ? (
             <p className="text-sm text-muted-foreground" role="status">{pagesReportFunnels.page.loading}</p>
           ) : <FeatureEmptyState kind="funnels" noAction={!canEdit} onAction={() => {
-            if (missing) open('new', true)
+            if (missing) newFunnel()
             else document.getElementById('funnel-name')?.focus()
           }} />}
         </section>
@@ -187,7 +204,8 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
               key={draft}
               initialSteps={initialSteps}
               suggest={orgId === undefined ? undefined : { siteId, orgId, dateRange }}
-              pending={missing || create.isPending || update.isPending}
+              disabled={missing}
+              pending={create.isPending || update.isPending}
               saveLabel={!canEdit ? pagesReportFunnels.page.showResult : selectedId === undefined ? undefined : pagesReportFunnels.builder.saveChanges}
               onSubmit={async (nextSteps) => {
                 if (missing) return
@@ -202,6 +220,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, onSelect, app 
                   if (openDraft.current === draft) {
                     setChoice(saved.id)
                     setEditing(true)
+                    onSelect?.(saved.id)
                   }
                 }
               }}
