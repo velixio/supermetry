@@ -486,3 +486,126 @@ select 7, $2::timestamptz + g * interval '1 second', $2::timestamptz, 'many' || 
 		t.Errorf("no count found:\n%s", strings.Join(plan, "\n"))
 	}
 }
+
+func TestUnmergeFeedbackDuringChain(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := t.Context()
+	if err := f.svc.Merge(ctx, 7, f.b, []int64{f.a}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	at := day1.Add(3 * time.Hour)
+	f.addEvent(t, f.b, "fp-a", at, 1, "new")
+	f.exec(t, `update app_events set event_id=$1, release='2.1', environment='beta' where ts=$2`, taggedEvent, at)
+	f.eventBody(t, 7, taggedEvent, at)
+	if err := appissues.NewFeedbackWriter(f.pool, 0).Write(ctx, []appissues.FeedbackItem{{SiteID: 7, At: at, EventID: taggedEvent, Message: "broken"}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(owner, other int64) {
+		t.Helper()
+		rows, err := f.svc.Feedback(ctx, 7, appissues.FeedbackQuery{IssueID: owner})
+		if err != nil || len(rows) != 1 || rows[0].IssueID == nil || *rows[0].IssueID != owner || deref(rows[0].Release) != "2.1" || deref(rows[0].Environment) != "beta" {
+			t.Fatalf("owner %d: %+v, %v", owner, rows, err)
+		}
+		if rows, err := f.svc.Feedback(ctx, 7, appissues.FeedbackQuery{IssueID: other}); err != nil || len(rows) != 0 {
+			t.Fatalf("other %d: %+v, %v", other, rows, err)
+		}
+	}
+	check(f.b, f.c)
+	if err := f.svc.Merge(ctx, 7, f.c, []int64{f.b}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Unmerge(ctx, 7, f.c, [][]byte{hashOf("fp-a")}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	check(f.a, f.c)
+}
+
+func TestMergeReleaseBoundaries(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := t.Context()
+	hour := func(h int) time.Time { return day1.Add(time.Duration(h) * time.Hour) }
+	set := func(id int64, first, last int, release string) {
+		f.exec(t, `update app_events set release=$2 where issue_id=$1`, id, release)
+		f.exec(t, `update app_issues set first_seen=$2,last_seen=$3,first_release=$4,last_release=$4 where id=$1`, id, hour(first), hour(last), release)
+	}
+	set(f.a, 0, 26, "1")
+	set(f.b, 1, 48, "2")
+	set(f.c, 2, 2, "3")
+	check := func(id int64, first, last int, firstRel, lastRel string) {
+		t.Helper()
+		var start, end time.Time
+		var a, b string
+		if err := f.pool.QueryRow(ctx, `select first_seen,last_seen,first_release,last_release from app_issues where id=$1`, id).Scan(&start, &end, &a, &b); err != nil {
+			t.Fatal(err)
+		}
+		if !start.Equal(hour(first)) || !end.Equal(hour(last)) || a != firstRel || b != lastRel {
+			t.Fatalf("issue %d got %v/%q to %v/%q", id, start, a, end, b)
+		}
+	}
+	if err := f.svc.Merge(ctx, 7, f.c, []int64{f.a, f.b}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	check(f.c, 0, 48, "1", "2")
+	for _, ev := range []struct {
+		fp      string
+		h       int
+		release string
+	}{
+		{"fp-a", 52, "4"}, {"fp-b", -1, ""}, {"fp-c", 49, "5"},
+	} {
+		f.addEvent(t, f.c, ev.fp, hour(ev.h), 1, "more")
+		f.exec(t, `update app_events set release=$2 where ts=$1`, hour(ev.h), ev.release)
+	}
+	f.exec(t, `update app_issues set first_seen=$2,first_release='',last_seen=$3,last_release='4' where id=$1`, f.c, hour(-1), hour(52))
+	if _, err := f.svc.Unmerge(ctx, 7, f.c, [][]byte{hashOf("fp-a"), hashOf("fp-b")}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	check(f.a, 0, 52, "1", "4")
+	check(f.b, -1, 48, "", "2")
+	check(f.c, 2, 49, "3", "5")
+}
+
+func TestUnmergeKeepsExpiredFirstRelease(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := t.Context()
+	old := day1.AddDate(0, -2, 0)
+	f.exec(t, `update app_issues set first_seen=$2,first_release='old',event_count=event_count+1 where id=$1`, f.b, old)
+	if err := f.svc.Merge(ctx, 7, f.b, []int64{f.a}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	f.addEvent(t, f.b, "fp-b", day1.Add(51*time.Hour), 1, "latest")
+	f.exec(t, `update app_events set release='latest' where ts=$1`, day1.Add(51*time.Hour))
+	if _, err := f.svc.Unmerge(ctx, 7, f.b, [][]byte{hashOf("fp-a")}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	var first time.Time
+	var a, b string
+	if err := f.pool.QueryRow(ctx, `select first_seen,first_release,last_release from app_issues where id=$1`, f.b).Scan(&first, &a, &b); err != nil || !first.Equal(old) || a != "old" || b != "latest" {
+		t.Fatalf("got %v/%q to %q, %v", first, a, b, err)
+	}
+}
+
+func TestUnmergeExpiredSourceAndFeedbackWithoutBody(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := t.Context()
+	old := day1.AddDate(0, -2, 0)
+	f.exec(t, `update app_issues set first_seen=$2,first_release='old',event_count=event_count+1 where id=$1`, f.a, old)
+	f.exec(t, `update app_events set release='kept' where issue_id=$1`, f.b)
+	if err := f.svc.Merge(ctx, 7, f.b, []int64{f.a}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `update app_events set event_id=$1 where ts=$2`, taggedEvent, day1)
+	f.exec(t, `insert into app_feedback(site_id,at,issue_id,event_id,message) values(7,$1,$2,$3,'broken')`, day1, f.b, taggedEvent)
+	if _, err := f.svc.Unmerge(ctx, 7, f.b, [][]byte{hashOf("fp-a")}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	if id, ok := f.feedbackIssue(t, taggedEvent); !ok || id != f.a {
+		t.Errorf("feedback issue %d", id)
+	}
+	for id, want := range map[int64]string{f.a: "old", f.b: "kept"} {
+		var got string
+		if err := f.pool.QueryRow(ctx, `select first_release from app_issues where id=$1`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("issue %d first release %q, want %q, %v", id, got, want, err)
+		}
+	}
+}

@@ -116,6 +116,20 @@ describe('ReleaseCompare', () => {
     expect(detailPath()).toContain('a=1.0.0')
   })
 
+  it('shows full new issue totals when both lists stop at 50', async () => {
+    const issues = Array.from({ length: 50 }, (_, id) => ({ id, title: 'Issue', events: 1 }))
+    respond({
+      a: detail({ release: '1.0.0', health: health({ new_issues: 51 }), new_issues: issues }),
+      b: detail({ health: health({ new_issues: 80 }), new_issues: issues }),
+      delta: { crash_free_sessions: null, crash_free_users: null, new_issues: 29 },
+      only_in_b: [],
+    })
+    renderWithQuery(<ReleaseCompare {...props} a="1.0.0" b="1.1.0" />)
+    expect(await screen.findByLabelText('Release 1.0.0')).toHaveTextContent('51')
+    expect(screen.getByLabelText('Release 1.1.0')).toHaveTextContent('80')
+    expect(screen.getByLabelText('Delta')).toHaveTextContent('+29')
+  })
+
   it('asks for two releases when none are picked', () => {
     renderWithQuery(<ReleaseCompare {...props} a="" b="" />)
     expect(screen.getByText(/Pick two releases/)).toBeInTheDocument()

@@ -51,30 +51,79 @@ func (q *Querier) CompareReleases(ctx context.Context, scope Scope, f Filter, a,
 	out.DataAvailableFrom = out.A.DataAvailableFrom
 	out.Delta.CrashFreeSessions = rateDelta(out.A.Health.CrashFreeSessions, out.B.Health.CrashFreeSessions)
 	out.Delta.CrashFreeUsers = rateDelta(out.A.Health.CrashFreeUsers, out.B.Health.CrashFreeUsers)
+	if err := q.comparisonIssues(ctx, w, &out); err != nil {
+		return ReleaseComparison{}, err
+	}
 	out.Delta.NewIssues = out.B.Health.NewIssues - out.A.Health.NewIssues
+	return out, nil
+}
+
+// Without dimensions the release lists cover issue history. With dimensions
+// only retained events can tell which issues belong in each list. Rank after
+// filtering and count before limiting, using the same events for both sides.
+func (q *Querier) comparisonIssues(ctx context.Context, w window, out *ReleaseComparison) error {
+	filtered := w.f.Environment != "" || w.f.Platform != ""
+	out.OnlyInB = []TopIssue{}
+	if filtered {
+		for _, side := range []*ReleaseDetail{&out.A, &out.B} {
+			side.NewIssues, side.RegressedIssues = []TopIssue{}, []TopIssue{}
+			side.Health.NewIssues, side.Health.RegressedIssues = 0, 0
+		}
+	}
 	rows, err := q.db.Query(ctx, `
-select i.id, i.title, b.events from (
-  select issue_id, sum(occurrences)::bigint as events from app_events
-  where site_id = $1 and ts >= $2 and ts < $3 and release = $4 and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)
+with seen as materialized (
+  select release, issue_id, sum(occurrences)::bigint as events
+  from app_events
+  where site_id = $1 and ts >= $2 and ts < $3 and release in ($4, $7)
+    and ($5 = '' or environment = $5) and ($6 = '' or platform = $6)
     and issue_id is not null and kind <> 'session'
-  group by issue_id
-) b join app_issues i on i.id = b.issue_id
-where i.merged_into is null
-  and not exists (select 1 from app_events e where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.release = $7 and e.issue_id = b.issue_id)
-order by b.events desc, i.id limit $8`, scope.SiteID, w.start, w.end, b, f.Environment, f.Platform, a, maxReleaseIssues)
+  group by release, issue_id
+), lists as (
+  select 'only' as list, b.* from seen b
+  where b.release = $7 and not exists (select from seen a where a.release = $4 and a.issue_id = b.issue_id)
+  union all
+  select 'new', s.* from seen s join app_issues i on i.id = s.issue_id
+  where $8 and i.first_release = s.release
+  union all
+  select 'regressed', s.* from seen s
+  where $8 and exists (select from app_issue_activity a where a.site_id = $1 and a.issue_id = s.issue_id
+    and a.kind = 'regressed' and a.data->>'release' = s.release)
+), ranked as (
+  select l.*, i.title, count(*) over (partition by list, release) as total,
+    row_number() over (partition by list, release order by events desc, issue_id) as pos
+  from lists l join app_issues i on i.id = l.issue_id and i.site_id = $1 and i.merged_into is null
+)
+select list, release, issue_id, title, events, total from ranked where pos <= $9 order by pos`,
+		w.scope.SiteID, w.start, w.end, out.A.Release, w.f.Environment, w.f.Platform, out.B.Release, filtered, maxReleaseIssues)
 	if err != nil {
-		return ReleaseComparison{}, fmt.Errorf("read issues only in release: %w", err)
+		return fmt.Errorf("read comparison issues: %w", err)
 	}
 	defer rows.Close()
-	out.OnlyInB = []TopIssue{}
 	for rows.Next() {
-		var t TopIssue
-		if err := rows.Scan(&t.ID, &t.Title, &t.Events); err != nil {
-			return ReleaseComparison{}, err
+		var list, release string
+		var issue TopIssue
+		var total int64
+		if err := rows.Scan(&list, &release, &issue.ID, &issue.Title, &issue.Events, &total); err != nil {
+			return err
 		}
-		out.OnlyInB = append(out.OnlyInB, t)
+		if list == "only" {
+			out.OnlyInB = append(out.OnlyInB, issue)
+			continue
+		}
+		for _, side := range []*ReleaseDetail{&out.A, &out.B} {
+			if side.Release != release {
+				continue
+			}
+			if list == "new" {
+				side.NewIssues = append(side.NewIssues, issue)
+				side.Health.NewIssues = total
+			} else {
+				side.RegressedIssues = append(side.RegressedIssues, issue)
+				side.Health.RegressedIssues = total
+			}
+		}
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // Regression search parameters.

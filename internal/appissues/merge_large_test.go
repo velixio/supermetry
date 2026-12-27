@@ -176,3 +176,28 @@ func TestMergeAgainAndSplitPreservesEventDetails(t *testing.T) {
 	}
 	check(f.a, f.b, 4005, 10, [3]int64{4002, 2001, 4002})
 }
+
+func TestUnmergeMovesMultipleSourcesOnce(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := t.Context()
+	if err := f.svc.Merge(ctx, 7, f.b, []int64{f.a, f.c}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	trace := &mergeTrace{t: t}
+	cfg := f.pool.Config()
+	cfg.MaxConns = 1
+	cfg.ConnConfig.Tracer = trace
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	svc := appissues.New(pool, func() time.Time { return testNow })
+	if _, err := svc.Unmerge(ctx, 7, f.b, [][]byte{hashOf("fp-a"), hashOf("fp-c")}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	// Feedback, counts, two boundary lookups, daily, hourly and tags.
+	if trace.moves != 1 || trace.reads > 7 {
+		t.Fatalf("issue event reads = %d, moves = %d", trace.reads, trace.moves)
+	}
+}

@@ -29,7 +29,7 @@ function Column({ org, site, search, data }: { org: string; site: string; search
           {row(t.common.crashFreeUsers, formatRate(data.health.crash_free_users))}
           {row(t.common.sessions, fmt.number(data.health.sessions))}
           {row(t.common.adoption, formatRate(data.health.adoption))}
-          {row(t.common.newIssues, fmt.number(data.new_issues.length))}
+          {row(t.common.newIssues, fmt.number(data.health.new_issues))}
           {row(t.compare.commits, fmt.number(data.commit_count))}
         </dl>
       </CardContent>
