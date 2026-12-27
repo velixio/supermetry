@@ -172,13 +172,9 @@ func sessionEventCount(raw []byte) int {
 	return 0
 }
 
-// sessionKeyTime is the start time used in the app_sessions key, so every
-// update of one session must produce the same value. The raw `started` is used
-// when it is plausible (within 31 days back and futureSkew ahead). A device
-// with a wildly wrong clock gets the skew-corrected time instead, truncated to
-// the minute so updates from the same clock agree despite sent_at jitter of a
-// few seconds (a correction landing across a minute boundary can still split a
-// session; that needs a broken clock and is accepted).
+// sessionKeyTime proposes the start for a new session. Plausibility and
+// clock correction can change between envelopes, so the writer reuses the
+// stored start for later updates of the same session.
 func sessionKeyTime(raw, corrected, now time.Time) time.Time {
 	if !raw.Before(now.Add(-31*24*time.Hour)) && !raw.After(now.Add(futureSkew)) {
 		return raw

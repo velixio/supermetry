@@ -571,24 +571,34 @@ func inAppSource(src string) bool {
 // release, dist and URL. nil means there is none.
 func (s *Symbolicator) mapFor(ctx context.Context, siteID int32, ev appingest.Event, body appingest.Body, f appingest.Frame) *sourcemap.Map {
 	ss, _ := s.store.(ScopeSource)
-	for _, im := range body.DebugImages {
-		if !strings.EqualFold(im.Type, "sourcemap") || im.CodeFile == "" || !sameScript(im.CodeFile, f.AbsURL) {
-			continue
-		}
-		id := sourcemap.NormalizeDebugID(im.DebugID)
-		if id == "" {
-			continue
-		}
-		key, found := s.lookup(ctx, "d|"+itoa32(siteID)+"|"+id, func() (string, bool, error) {
-			return s.store.MapByDebugID(ctx, siteID, id)
-		})
-		if found {
-			var mf minifiedFn
-			if ss != nil {
-				mf = func(ctx context.Context) (string, bool, error) { return ss.MinifiedByDebugID(ctx, siteID, id) }
+	path := urlPathOf(f.AbsURL)
+	for _, exact := range []bool{true, false} {
+		for _, im := range body.DebugImages {
+			if !strings.EqualFold(im.Type, "sourcemap") || im.CodeFile == "" {
+				continue
 			}
-			if m := s.load(ctx, key, mf); m != nil {
-				return m
+			if exact {
+				if im.CodeFile != f.AbsURL {
+					continue
+				}
+			} else if im.CodeFile == f.AbsURL || urlPathOf(im.CodeFile) != path {
+				continue
+			}
+			id := sourcemap.NormalizeDebugID(im.DebugID)
+			if id == "" {
+				continue
+			}
+			key, found := s.lookup(ctx, "d|"+itoa32(siteID)+"|"+id, func() (string, bool, error) {
+				return s.store.MapByDebugID(ctx, siteID, id)
+			})
+			if found {
+				var mf minifiedFn
+				if ss != nil {
+					mf = func(ctx context.Context) (string, bool, error) { return ss.MinifiedByDebugID(ctx, siteID, id) }
+				}
+				if m := s.load(ctx, key, mf); m != nil {
+					return m
+				}
 			}
 		}
 	}
@@ -612,10 +622,6 @@ func (s *Symbolicator) mapFor(ctx context.Context, siteID int32, ev appingest.Ev
 }
 
 func itoa32(n int32) string { return strconv.Itoa(int(n)) }
-
-func sameScript(a, b string) bool {
-	return a == b || urlPathOf(a) == urlPathOf(b)
-}
 
 // failedLookup is the key of what symbolicate notes in the context of an event.
 type failedLookup struct{}

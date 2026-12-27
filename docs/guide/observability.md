@@ -61,9 +61,12 @@ retention).
 
 **Metrics** in the sidebar charts any metric your app sends: pick a metric, an
 aggregation, up to two group-by attributes and filters. Gauges, sums and
-histograms are supported. Cumulative counters and histograms are turned into
-deltas on arrival, so a restart of your app or of Supermetry never shows as a
-spike. Summaries and exponential histograms are counted and dropped.
+histograms are supported. For cumulative counters and histograms, Supermetry uses
+the first reading of each series as a baseline, including after a server restart.
+It records the change between readings and ignores readings older than the
+latest one it has seen for that series. A newer reading with a different start
+time or a lower counter or histogram count starts a new total.
+Summaries and exponential histograms are counted and dropped.
 
 ## Limits
 
