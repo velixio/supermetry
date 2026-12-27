@@ -1,7 +1,9 @@
 package retention_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -403,5 +405,121 @@ func TestRunPixelRetentionSurvivesAnUnknownZoneName(t *testing.T) {
 	_ = pool.QueryRow(ctx, `select coalesce(sum(impressions),0) from pixel_impressions_hourly`).Scan(&hours)
 	if views != 10 || hours != 10 {
 		t.Fatalf("views=%d hours=%d, want only the recent rows (10 and 10)", views, hours)
+	}
+}
+
+func interruptedDrop(t *testing.T) (*pgxpool.Pool, time.Time) {
+	t.Helper()
+	pool, _ := testpg.New(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		create table logs_20260101 partition of logs for values from ('2026-01-01 00:00+00') to ('2026-01-02 00:00+00');
+		create view hold_drop as select * from logs_20260101`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
+	if _, err := retention.Run(ctx, pool, now); err == nil {
+		t.Fatal("expected view to block drop")
+	}
+	var detached bool
+	if err := pool.QueryRow(ctx, "select not relispartition from pg_class where oid='logs_20260101'::regclass").Scan(&detached); err != nil || !detached {
+		t.Fatalf("detached %v: %v", detached, err)
+	}
+	if _, err := pool.Exec(ctx, "drop view hold_drop"); err != nil {
+		t.Fatal(err)
+	}
+	return pool, now
+}
+
+func TestRunRetriesDetachedPartition(t *testing.T) {
+	pool, now := interruptedDrop(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `
+		create table logs_20260102 (like logs);
+		insert into orgs(name,slug) values ('Org','org');
+		insert into sites(org_id,public_id,name,timezone,retention_class,kind,settings)
+		values (1,'appretry0001','App','UTC',30,'app','{"app":{"log_retention_days":30}}')`); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	if dropped, err := retention.Run(ctx, pool, now); err != nil || containsPrefix(dropped, "logs_") {
+		t.Fatalf("longer retention dropped %v: %v", dropped, err)
+	}
+	dropped, err := retention.Run(ctx, pool, now.AddDate(0, 1, 0))
+	if err != nil || !containsPrefix(dropped, "logs_20260101") {
+		t.Fatalf("retry dropped %v: %v", dropped, err)
+	}
+	var ok bool
+	if err := pool.QueryRow(ctx, "select to_regclass('logs_20260101') is null and to_regclass('logs_20260102') is not null").Scan(&ok); err != nil || !ok {
+		t.Fatalf("wrong tables after retry: %v", err)
+	}
+	if strings.Count(logs.String(), "logs_20260102") != 1 {
+		t.Errorf("expected one warning for the unmarked table, got %q", logs.String())
+	}
+}
+
+func TestRunKeepsUnsafeDetachedPartitions(t *testing.T) {
+	for name, change := range map[string]string{
+		"another parent": `create table other_logs (like logs) partition by range(ts);
+			alter table other_logs attach partition logs_20260101 for values from ('2026-01-01 00:00+00') to ('2026-01-02 00:00+00')`,
+		"copied comment": `alter table logs_20260101 rename to original;
+			create table logs_20260101 (like logs);
+			do $$ begin execute format('comment on table logs_20260101 is %L',obj_description('original'::regclass,'pg_class')); end $$`,
+		"newer rows": `do $$ declare c record; begin
+			for c in select conname from pg_constraint where conrelid='logs_20260101'::regclass and contype='c' loop
+				execute format('alter table logs_20260101 drop constraint %I', c.conname);
+			end loop;
+			end $$;
+			insert into orgs(name,slug) values ('Org','org');
+			insert into sites(org_id,public_id,name,timezone,retention_class,kind) values(1,'appretry0002','App','UTC',30,'app');
+			insert into logs_20260101(site_id,ts,rid,observed_at,severity,body,source)
+			values(1,'2026-01-20',1,'2026-01-20',9,'new','otlp')`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, now := interruptedDrop(t)
+			if _, err := pool.Exec(t.Context(), change); err != nil {
+				t.Fatal(err)
+			}
+			if dropped, err := retention.Run(t.Context(), pool, now); err != nil || containsPrefix(dropped, "logs_") {
+				t.Fatalf("dropped %v: %v", dropped, err)
+			}
+			if _, err := pool.Exec(t.Context(), "select from logs_20260101 limit 1"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestRunConcurrentDetachedPartitionRetry(t *testing.T) {
+	pool, now := interruptedDrop(t)
+	type result struct {
+		dropped []string
+		err     error
+	}
+	done := make(chan result, 2)
+	for range 2 {
+		go func() {
+			dropped, err := retention.Run(t.Context(), pool, now)
+			done <- result{dropped, err}
+		}()
+	}
+	count := 0
+	for range 2 {
+		r := <-done
+		if r.err != nil {
+			t.Error(r.err)
+		}
+		if containsPrefix(r.dropped, "logs_20260101") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("reported %d drops, want one", count)
 	}
 }
