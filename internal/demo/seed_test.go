@@ -101,6 +101,7 @@ func (f *seedFixture) create(tz string) store.Site {
 
 func TestSeedFillsEveryFeature(t *testing.T) {
 	f := newSeedFixture(t)
+	f.service.deps.Seed = 125 // so few visitors do not buy something on each day with every seed
 	site := f.create("UTC")
 	ctx := context.Background()
 	var seededAt *time.Time
