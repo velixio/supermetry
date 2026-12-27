@@ -310,12 +310,12 @@ func hotCustomResolver(builder *sqlBuilder, req Normalized) dimensionResolver {
 	}
 }
 
-func hotCustomFrom(builder *sqlBuilder, req Normalized) string {
-	from := "events e"
+// hotCustomSessionJoin adds the visits to a query on "events e" that needs them.
+func hotCustomSessionJoin(builder *sqlBuilder, req Normalized) string {
 	if customQueryNeedsSession(req) {
-		from += " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id and " + builder.inClasses("s")
+		return " join sessions s on s.site_id=e.site_id and s.session_id=e.session_id and " + builder.inClasses("s")
 	}
-	return from
+	return ""
 }
 
 func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
@@ -342,7 +342,7 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 		"least(coalesce(sum(e.revenue_micros),0),9223372036854775807)::int8",
 		"count(*) filter (where e.revenue_micros>0)::int8",
 	}
-	from := hotCustomFrom(builder, req)
+	from := "events e" + hotCustomSessionJoin(builder, req)
 	if containsDimension(req.Dimensions, "goal") {
 		join, err := goalRowsJoin(builder, req, "e")
 		if err != nil {

@@ -211,7 +211,7 @@ func (e *Engine) revenueSelection(ctx context.Context, site sites.Site, from, to
 }
 
 func revenueOrderSQL(builder *sqlBuilder, req Normalized, start, end time.Time, customers bool) (string, error) {
-	from := hotCustomFrom(builder, req)
+	from := "events e" + hotCustomSessionJoin(builder, req)
 	if customers {
 		from += " join profiles p on p.id=e.profile_id and p.site_id=e.site_id"
 	}
