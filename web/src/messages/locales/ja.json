@@ -2438,7 +2438,7 @@
   "mainLinks.fields.expires": "有効期限",
   "mainLinks.fields.expiresHint": "任意です。この時点でリダイレクトが停止します。",
   "mainLinks.fields.clickLimit": "クリック数の上限",
-  "mainLinks.fields.clickLimitHint": "任意です。この回数に達するとリダイレクトが停止します。",
+  "mainLinks.fields.clickLimitHint": "任意。各サーバーが個別にクリック数を集計し、5秒ごとに保存します。サーバーが複数ある場合、合計が上限を超えることがあります。",
   "mainLinks.copy": "コピー",
   "mainLinks.copyShortUrl": "{name}の短縮URLをコピー",
   "mainLinks.qr": "QRコード",

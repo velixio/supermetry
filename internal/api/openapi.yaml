@@ -2143,7 +2143,9 @@ paths:
     get:
       operationId: statsTimeseries
       summary: Get a metrics time series
+      description: Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket.
       parameters:
+        - $ref: '#/components/parameters/StatsLimit'
         - $ref: '#/components/parameters/SiteID'
         - $ref: '#/components/parameters/StatsPeriod'
         - $ref: '#/components/parameters/DateFrom'
@@ -4676,7 +4678,9 @@ paths:
         from the request, so the endpoint cannot be used as an open redirect. Bots and requests that send
         a Do Not Track or Global Privacy Control signal on a site that respects them are redirected but not
         counted. Disabled and unknown links answer 404; expired links and links past their click limit
-        answer 410.
+        answer 410. Each server counts clicks locally and writes them to the database every five seconds.
+        Servers enforce limits using cached counts, so the total can substantially exceed the limit
+        when several servers redirect visitors.
       parameters:
         - name: slug
           in: path

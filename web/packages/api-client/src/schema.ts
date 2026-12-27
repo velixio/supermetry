@@ -1699,7 +1699,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a metrics time series */
+        /**
+         * Get a metrics time series
+         * @description Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket.
+         */
         get: operations["statsTimeseries"];
         put?: never;
         post?: never;
@@ -4115,7 +4118,7 @@ export interface paths {
         };
         /**
          * Redirect a managed short link
-         * @description Public endpoint. Answers 302 with the destination stored on the link, with the link's default UTM parameters appended when the destination does not already set them. The destination is never taken from the request, so the endpoint cannot be used as an open redirect. Bots and requests that send a Do Not Track or Global Privacy Control signal on a site that respects them are redirected but not counted. Disabled and unknown links answer 404; expired links and links past their click limit answer 410.
+         * @description Public endpoint. Answers 302 with the destination stored on the link, with the link's default UTM parameters appended when the destination does not already set them. The destination is never taken from the request, so the endpoint cannot be used as an open redirect. Bots and requests that send a Do Not Track or Global Privacy Control signal on a site that respects them are redirected but not counted. Disabled and unknown links answer 404; expired links and links past their click limit answer 410. Each server counts clicks locally and writes them to the database every five seconds. Servers enforce limits using cached counts, so the total can substantially exceed the limit when several servers redirect visitors.
          */
         get: operations["followShortLink"];
         put?: never;
@@ -13053,6 +13056,8 @@ export interface operations {
     statsTimeseries: {
         parameters: {
             query: {
+                /** @description 1-1000, or all for a CSV export capped at 100,000 rows. The header X-Supermetry-Row-Limit of such an export names that number; a file with as many rows can lack the rest. CSV requires stats:read and data:export. */
+                limit?: components["parameters"]["StatsLimit"];
                 site_id: components["parameters"]["SiteID"];
                 /** @description custom requires both date_from and date_to; all is capped to the latest 366 days. */
                 period: components["parameters"]["StatsPeriod"];

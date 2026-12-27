@@ -2438,7 +2438,7 @@
   "mainLinks.fields.expires": "মেয়াদ শেষ",
   "mainLinks.fields.expiresHint": "ঐচ্ছিক। তখন লিংক রিডাইরেক্ট বন্ধ করে।",
   "mainLinks.fields.clickLimit": "ক্লিকের সীমা",
-  "mainLinks.fields.clickLimitHint": "ঐচ্ছিক। এত ক্লিকের পর রিডাইরেক্ট বন্ধ।",
+  "mainLinks.fields.clickLimitHint": "ঐচ্ছিক। প্রতিটি সার্ভার নিজে ক্লিক গুনে প্রতি পাঁচ সেকেন্ডে তা সংরক্ষণ করে। একাধিক সার্ভার থাকলে মোট ক্লিকের সংখ্যা সীমা ছাড়িয়ে যেতে পারে।",
   "mainLinks.copy": "কপি করুন",
   "mainLinks.copyShortUrl": "{name}-এর সংক্ষিপ্ত URL কপি করুন",
   "mainLinks.qr": "QR কোড",

@@ -1211,3 +1211,66 @@ func TestDataHealthMinuteRate(t *testing.T) {
 		}
 	})
 }
+
+func statsSeriesCSV(t *testing.T, router http.Handler, params string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, "/api/public/v1/stats/timeseries?site_id=1&format=csv&"+params, nil)
+	request.Header.Set("Authorization", "Bearer test-key")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	return response
+}
+
+func TestStatsTimeseriesAverageRevenue(t *testing.T) {
+	router := statsTestRouter(queryFunc{query: func(request api.QueryRequest) (api.QueryResponse, error) {
+		return api.QueryResponse{
+			Columns: []string{"time", "average_revenue"},
+			Rows: []map[string]any{
+				{"time": "2026-10-05", "average_revenue": 10.0},
+				{"time": "2026-10-06", "average_revenue": 30.0},
+			},
+			Totals: map[string]float64{"average_revenue": 20},
+		}, nil
+	}}, nil)
+	for interval, start := range map[string]string{"week": "2026-10-05", "month": "2026-10-01"} {
+		response := statsSeriesCSV(t, router, "period=custom&date_from=2026-10-05&date_to=2026-10-06&metrics=average_revenue&interval="+interval)
+		if got := response.Body.String(); got != "time,average_revenue\r\n"+start+",20\r\n" {
+			t.Errorf("%s CSV = %q", interval, got)
+		}
+	}
+}
+
+func TestStatsTimeseriesAllRange(t *testing.T) {
+	router := statsTestRouter(queryFunc{query: func(api.QueryRequest) (api.QueryResponse, error) {
+		return api.QueryResponse{Columns: []string{"time", "visitors"}}, nil
+	}}, nil)
+	response := statsSeriesCSV(t, router, "period=all&metrics=visitors&timezone=Pacific%2FAuckland")
+	lines := strings.Split(strings.TrimSpace(response.Body.String()), "\r\n")
+	if len(lines) != 367 || lines[1] != "2025-10-09,0" || lines[366] != "2026-10-09,0" {
+		t.Errorf("got %d lines, want header and 366 local days", len(lines))
+	}
+	if name := response.Header().Get("Content-Disposition"); !strings.Contains(name, "2025-10-09-2026-10-09.csv") {
+		t.Errorf("filename = %q", name)
+	}
+}
+
+func TestStatsTimeseriesCSVLimitAll(t *testing.T) {
+	for _, interval := range []string{"hour", "day", "week", "month"} {
+		router := statsTestRouter(queryFunc{query: func(api.QueryRequest) (api.QueryResponse, error) {
+			key, date := "time", "2026-10-06"
+			if interval == "hour" {
+				key, date = "hour", "2026-10-06T01:00:00"
+			}
+			return api.QueryResponse{Columns: []string{key, "visitors"}, Rows: []map[string]any{{key: date, "visitors": 3.0}}}, nil
+		}}, nil)
+		params := "period=7d&metrics=visitors&interval=" + interval
+		want := statsSeriesCSV(t, router, params)
+		got := statsSeriesCSV(t, router, params+"&limit=all")
+		if got.Body.String() != want.Body.String() || got.Header().Get("X-Supermetry-Row-Limit") != "100000" {
+			t.Errorf("%s limit=all CSV differs from regular export", interval)
+		}
+	}
+}

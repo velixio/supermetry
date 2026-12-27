@@ -2438,7 +2438,7 @@
   "mainLinks.fields.expires": "Kedaluwarsa",
   "mainLinks.fields.expiresHint": "Opsional. Setelah itu tautan berhenti mengalihkan.",
   "mainLinks.fields.clickLimit": "Batas klik",
-  "mainLinks.fields.clickLimitHint": "Opsional. Berhenti mengalihkan setelah jumlah klik ini.",
+  "mainLinks.fields.clickLimitHint": "Opsional. Setiap server menghitung klik secara lokal dan menyimpannya setiap lima detik. Jika ada beberapa server, jumlah klik bisa melebihi batas.",
   "mainLinks.copy": "Salin",
   "mainLinks.copyShortUrl": "Salin URL pendek untuk {name}",
   "mainLinks.qr": "Kode QR",

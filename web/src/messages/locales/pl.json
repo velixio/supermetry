@@ -2438,7 +2438,7 @@
   "mainLinks.fields.expires": "Wygasa",
   "mainLinks.fields.expiresHint": "Opcjonalne. Po tym czasie link przestaje przekierowywać.",
   "mainLinks.fields.clickLimit": "Limit kliknięć",
-  "mainLinks.fields.clickLimitHint": "Opcjonalne. Po tylu kliknięciach link przestaje przekierowywać.",
+  "mainLinks.fields.clickLimitHint": "Opcjonalnie. Każdy serwer zlicza kliknięcia lokalnie i zapisuje je co pięć sekund. Przy kilku serwerach łączna liczba kliknięć może przekroczyć limit.",
   "mainLinks.copy": "Kopiuj",
   "mainLinks.copyShortUrl": "Kopiuj krótki adres: {name}",
   "mainLinks.qr": "Kod QR",

@@ -2438,7 +2438,7 @@
   "mainLinks.fields.expires": "Verloopt",
   "mainLinks.fields.expiresHint": "Optioneel. De link stuurt daarna niet meer door.",
   "mainLinks.fields.clickLimit": "Kliklimiet",
-  "mainLinks.fields.clickLimitHint": "Optioneel. Stuurt na dit aantal klikken niet meer door.",
+  "mainLinks.fields.clickLimitHint": "Optioneel. Elke server telt klikken lokaal en slaat ze om de vijf seconden op. Bij meerdere servers kan het totaal de limiet overschrijden.",
   "mainLinks.copy": "Kopiëren",
   "mainLinks.copyShortUrl": "Korte URL voor {name} kopiëren",
   "mainLinks.qr": "QR-code",

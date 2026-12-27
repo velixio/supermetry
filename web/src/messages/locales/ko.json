@@ -2438,7 +2438,7 @@
   "mainLinks.fields.expires": "만료",
   "mainLinks.fields.expiresHint": "선택 사항입니다. 이후에는 링크가 리디렉션을 중단합니다.",
   "mainLinks.fields.clickLimit": "클릭 한도",
-  "mainLinks.fields.clickLimitHint": "선택 사항입니다. 이 횟수만큼 클릭되면 리디렉션을 중단합니다.",
+  "mainLinks.fields.clickLimitHint": "선택 사항입니다. 각 서버는 클릭 수를 따로 집계하고 5초마다 저장합니다. 서버가 여러 대이면 총 클릭 수가 한도를 넘을 수 있습니다.",
   "mainLinks.copy": "복사",
   "mainLinks.copyShortUrl": "{name}의 짧은 URL 복사",
   "mainLinks.qr": "QR 코드",

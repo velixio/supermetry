@@ -2438,7 +2438,7 @@
   "mainLinks.fields.expires": "ينتهي في",
   "mainLinks.fields.expiresHint": "اختياري. يتوقف الرابط عن إعادة التوجيه حينها.",
   "mainLinks.fields.clickLimit": "حد النقرات",
-  "mainLinks.fields.clickLimitHint": "اختياري. يتوقف عن إعادة التوجيه بعد هذا العدد من النقرات.",
+  "mainLinks.fields.clickLimitHint": "اختياري. يحسب كل خادم النقرات محليًا ويحفظها كل خمس ثوانٍ. عند استخدام عدة خوادم، قد يتجاوز المجموع الحد.",
   "mainLinks.copy": "نسخ",
   "mainLinks.copyShortUrl": "نسخ الرابط القصير لـ {name}",
   "mainLinks.qr": "رمز QR",

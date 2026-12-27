@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/dropstats"
 	"supermetry/internal/health"
 	"supermetry/internal/httpjson"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
@@ -29,6 +30,9 @@ type statsRange struct {
 }
 
 const maxHourlyTimeseriesDays = 30
+
+// MaxStatsRangeDays is the inclusive query window used by period=all.
+const MaxStatsRangeDays = 366
 
 func (h *handlers) statsSummary(w http.ResponseWriter, r *http.Request) {
 	h.runStats(w, r, "summary", []Metric{Visitors, Visits, Pageviews, BounceRate, VisitDuration}, nil, "")
@@ -103,8 +107,12 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 	}
 	filename := csvFilename(csvSite(r, request.SiteId), endpoint, dateRange.fromText, dateRange.toText)
 	if all {
-		streamQueryCSV(w, r, h.query, request, filename)
-		return
+		if interval == "" {
+			streamQueryCSV(w, r, h.query, request, filename)
+			return
+		}
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+		r = r.WithContext(querylimit.Patient(r.Context()))
 	}
 	var response QueryResponse
 	var err error
@@ -142,13 +150,16 @@ func (h *handlers) runStats(w http.ResponseWriter, r *http.Request, endpoint str
 		}
 		blankFutureBuckets(response.Rows, request.Metrics, interval, now(), location)
 	}
+	if all {
+		w.Header().Set("X-Supermetry-Row-Limit", strconv.Itoa(csvMaxRows))
+	}
 	writeQueryResponse(w, r, response, filename)
 }
 
 func needsExactBuckets(metrics []Metric) bool {
 	for _, metric := range metrics {
 		switch metric {
-		case ViewsPerVisit, BounceRate, VisitDuration, EngagementTime, ScrollDepth, ConversionRate:
+		case ViewsPerVisit, BounceRate, VisitDuration, EngagementTime, ScrollDepth, ConversionRate, AverageRevenue:
 			return true
 		}
 	}
@@ -383,10 +394,7 @@ func (h *handlers) parseStatsRange(r *http.Request, siteID int32, request *Query
 	case "year":
 		from = time.Date(today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	case "all":
-		enginePeriod = Period("all")
-		request.Period = &enginePeriod
-		from = time.Date(1970, time.January, 1, 0, 0, 0, 0, time.UTC)
-		return statsRange{from: from, to: today, fromText: from.Format("2006-01-02"), toText: today.Format("2006-01-02")}, nil
+		from = today.AddDate(0, 0, -(MaxStatsRangeDays - 1))
 	default:
 		problem := badRequest(fmt.Sprintf("unknown period %q", period))
 		return statsRange{}, &problem

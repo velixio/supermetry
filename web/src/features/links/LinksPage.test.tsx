@@ -97,6 +97,7 @@ describe('LinksPage', () => {
     fireEvent.change(within(dialog).getByLabelText('Destination URL'), { target: { value: ' https://supermetry.com/launch ' } })
     fireEvent.change(within(dialog).getByLabelText('Short URL ending'), { target: { value: 'launch' } })
     fireEvent.change(within(dialog).getByLabelText('Campaign'), { target: { value: 'oct' } })
+    expect(within(dialog).getByText(/each server counts clicks locally.*five seconds.*exceed the limit/i)).toBeVisible()
     fireEvent.change(within(dialog).getByLabelText('Click limit'), { target: { value: '50' } })
     fireEvent.change(within(dialog).getByLabelText('Expires'), { target: { value: '2030-01-02T03:04' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save link' }))

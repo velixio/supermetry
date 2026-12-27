@@ -2438,7 +2438,7 @@
   "mainLinks.fields.expires": "समाप्ति",
   "mainLinks.fields.expiresHint": "वैकल्पिक। इसके बाद लिंक रीडायरेक्ट करना बंद कर देता है।",
   "mainLinks.fields.clickLimit": "क्लिक सीमा",
-  "mainLinks.fields.clickLimitHint": "वैकल्पिक। इतने क्लिक के बाद रीडायरेक्ट करना बंद हो जाता है।",
+  "mainLinks.fields.clickLimitHint": "वैकल्पिक। हर सर्वर क्लिक की गिनती अपने पास रखता है और हर पाँच सेकंड में उसे सहेजता है। कई सर्वर होने पर कुल क्लिक सीमा से ज़्यादा हो सकते हैं।",
   "mainLinks.copy": "कॉपी करें",
   "mainLinks.copyShortUrl": "{name} का छोटा URL कॉपी करें",
   "mainLinks.qr": "QR कोड",

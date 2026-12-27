@@ -86,7 +86,7 @@ Errors use RFC 9457 `application/problem+json`. Many have a stable `code`: see [
 
 ## Rate limits
 
-Each key gets a steady 2 requests per second with bursts of up to 30. Responses carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers. Use the `cursor` on paginated endpoints rather than many small requests.
+Each server allows a burst of 30 requests per key and restores two requests per second. `RateLimit-Limit` gives the burst size and `RateLimit-Remaining` gives the number of requests available immediately. `RateLimit-Reset` gives the RFC 3339 time when the full burst will be available if no more requests arrive. Use the `cursor` on paginated endpoints rather than many small requests.
 
 ## Why there's no username and password login for the API
 

@@ -1028,16 +1028,9 @@ func authenticateRateLimited(auth Authenticator, registry sites.Registry, keyedL
 		if key == "" {
 			key = canonicalPrincipalRateLimitKey(principal)
 		}
-		allowed := keyedLimiter == nil || keyedLimiter.Allow(key)
-		w.Header().Set("RateLimit-Limit", "120")
-		w.Header().Set("RateLimit-Reset", now().Add(time.Minute).UTC().Format(time.RFC3339Nano))
-		if !allowed {
-			w.Header().Set("RateLimit-Remaining", "0")
-			w.Header().Set("Retry-After", "1")
-			writeProblem(w, rateLimited())
+		if !allowKeyedAPIRequest(w, keyedLimiter, key, now) {
 			return
 		}
-		w.Header().Set("RateLimit-Remaining", "1")
 		ctx := context.WithValue(r.Context(), principalContextKey{}, principal)
 		ctx = context.WithValue(ctx, registryContextKey{}, registry)
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -1050,11 +1043,48 @@ func canonicalPrincipalRateLimitKey(principal Principal) string {
 	return "principal:" + hex.EncodeToString(digest[:])
 }
 
+type budgetLimiter interface {
+	TakeAt(string, time.Time) ingest.TokenBudget
+}
+
+func allowKeyedAPIRequest(w http.ResponseWriter, limiter ingest.RateLimiter, key string, now func() time.Time) bool {
+	buckets, ok := limiter.(budgetLimiter)
+	if !ok {
+		if limiter == nil || limiter.Allow(key) {
+			return true
+		}
+		w.Header().Set("Retry-After", "1")
+		writeProblem(w, rateLimited())
+		return false
+	}
+
+	at := now()
+	budget := buckets.TakeAt(key, at)
+	result := apiRateLimitResult{
+		allowed:   budget.Allowed,
+		limit:     budget.Limit,
+		remaining: max(0, int(budget.Tokens)),
+	}
+	if budget.Rate > 0 {
+		untilFull := (float64(budget.Limit) - budget.Tokens) / budget.Rate
+		result.reset = at.Add(time.Duration(untilFull * float64(time.Second)))
+		if !budget.Allowed {
+			result.retryAfter = time.Duration((1 - budget.Tokens) / budget.Rate * float64(time.Second))
+		}
+	}
+	return writeRateLimit(w, result)
+}
+
 func allowAnonymousAPIRequest(w http.ResponseWriter, r *http.Request, limiter *apiTokenBuckets, trustedProxies []netip.Prefix) bool {
-	result := limiter.take(anonymousAPIKey(r, trustedProxies))
+	return writeRateLimit(w, limiter.take(anonymousAPIKey(r, trustedProxies)))
+}
+
+func writeRateLimit(w http.ResponseWriter, result apiRateLimitResult) bool {
 	w.Header().Set("RateLimit-Limit", strconv.Itoa(result.limit))
 	w.Header().Set("RateLimit-Remaining", strconv.Itoa(result.remaining))
-	w.Header().Set("RateLimit-Reset", result.reset.UTC().Format(time.RFC3339Nano))
+	if !result.reset.IsZero() {
+		w.Header().Set("RateLimit-Reset", result.reset.UTC().Format(time.RFC3339Nano))
+	}
 	if result.allowed {
 		return true
 	}
