@@ -65,8 +65,8 @@ type SilenceInput struct {
 
 // ActiveAt reports whether the silence mutes at t. A maintenance window starts
 // at its local wall-clock time and lasts its duration in absolute time, so a
-// DST switch inside the window neither shortens nor stretches it. Windows that
-// began the previous local day (overnight) are covered.
+// DST switch inside the window neither shortens nor stretches it. A full day
+// can span three local dates when the clocks advance.
 func (s Silence) ActiveAt(t time.Time) bool {
 	if t.Before(s.StartsAt) || (s.EndsAt != nil && !t.Before(*s.EndsAt)) {
 		return false
@@ -83,7 +83,7 @@ func (s Silence) ActiveAt(t time.Time) bool {
 		return false
 	}
 	local := t.In(loc)
-	for back := 0; back <= 1; back++ {
+	for back := 0; back <= 2; back++ {
 		day := local.AddDate(0, 0, -back)
 		if !slices.Contains(s.Weekdays, int16(day.Weekday())) {
 			continue

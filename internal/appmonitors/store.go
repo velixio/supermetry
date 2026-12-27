@@ -816,6 +816,16 @@ func (s *Store) missOne(ctx context.Context, id int64, now time.Time) (bool, err
 		return false, err
 	}
 	slot := *m.NextExpectedAt
+	if sched.Type == ScheduleCrontab {
+		// Earlier versions stored slots on days excluded by a wildcard step.
+		slot = sched.After(slot.Add(-time.Minute))
+		if !slot.Add(m.margin()).Before(now) {
+			if _, err := tx.Exec(ctx, `update app_monitors set next_expected_at=$2 where id=$1`, m.ID, slot); err != nil {
+				return false, err
+			}
+			return false, tx.Commit(ctx)
+		}
+	}
 	restored, err := restoredAfter(ctx, tx, m.SiteID, slot)
 	if err != nil {
 		return false, err
@@ -905,6 +915,7 @@ type AlertQuery struct {
 	Since        time.Time
 	Slugs        []string // all when empty
 	Environments []string // all when empty
+	Releases     []string // applies to the start of an outage only
 	Failures     []string // the statuses that the alert reports
 	Limit        int
 }
@@ -921,19 +932,25 @@ type AlertQuery struct {
 // since and no longer covers the monitor or the kind. So is an end whose outage began
 // before Since: the alert has to know itself whether it reported it. Events copied from
 // an earlier release can have two ends in a row; then the second one is listed too.
+// Only the evaluator recognizes the older dedup keys, so it also checks ends
+// after a copied failure whose release no longer matches.
 func (s *Store) AlertEvents(ctx context.Context, q AlertQuery) ([]AlertEvent, error) {
 	rows, err := s.pool.Query(ctx, `select id, monitor_id, slug, environment, status, at, expected_at, coalesce(release,''), old_at from (
-  select *, lag(status) over w as before, lag(reported, 1, false) over w as before_reported, max(id) filter (where reported) over (partition by monitor_id) as done
+  select *, lag(status) over w as before, lag(reported, 1, false) over w as before_reported,
+    lag(matches_release or old_at is not null) over w as before_release, max(id) filter (where reported) over (partition by monitor_id) as done
   from (
     select v.*, old_at is null and exists (select 1 from app_alert_fired f where f.alert_id=$3
       and f.dedup_key = 'monitor:' || monitor_id || ':event' || id || ':' || case when status in ('ok', 'disabled') then 'resolved' else status end) as reported,
-      (cardinality($4::text[]) = 0 or slug = any($4)) and (cardinality($5::text[]) = 0 or environment = any($5)) as covered
+      (cardinality($4::text[]) = 0 or slug = any($4)) and (cardinality($5::text[]) = 0 or environment = any($5)) as covered,
+      (cardinality($7::text[]) = 0 or release = any($7)) as matches_release
     from app_monitor_events v where site_id=$1 and at >= $2
   ) all_events window w as (partition by monitor_id order by id)
 ) e where (done is null or id > done) and case
-  when status in ('ok', 'disabled') then before_reported or before is null or covered and (before in ('ok', 'disabled') or before = any($6))
-  else covered and status = any($6) end
-order by id limit $7`, q.SiteID, q.Since, q.AlertID, append([]string{}, q.Slugs...), append([]string{}, q.Environments...), q.Failures, q.Limit+MaxMonitorsPerSite)
+  when status in ('ok', 'disabled') then before_reported or before is null
+    or covered and (before in ('ok', 'disabled') or before = any($6) and before_release)
+  else covered and status = any($6) and matches_release end
+order by id limit $8`, q.SiteID, q.Since, q.AlertID, append([]string{}, q.Slugs...), append([]string{}, q.Environments...),
+		q.Failures, append([]string{}, q.Releases...), q.Limit+MaxMonitorsPerSite)
 	if err != nil {
 		return nil, err
 	}

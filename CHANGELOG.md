@@ -12,6 +12,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Cron monitors honor steps such as `*/2` in day fields and skip incorrect due dates saved before the update.
+- Cron monitor rules respect release filters and still send recovery notices when the release changes.
+- The first metric alert after maintenance shows the current severity and threshold.
+- Full-day maintenance windows now last the full 24 hours when clocks move forward.
+
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)
