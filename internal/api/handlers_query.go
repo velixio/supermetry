@@ -68,6 +68,16 @@ func (h *handlers) queryRequest(w http.ResponseWriter, r *http.Request) {
 	writeQueryResponse(w, r, response, csvFilename(csvSite(r, request.SiteId), "query", from, to))
 }
 
+func (step FunnelStep) ValidateProperties() error {
+	if (step.PropKey == nil) != (step.PropValue == nil) {
+		return &QueryInputError{Detail: "prop_key and prop_value must be provided together"}
+	}
+	if step.PropKey != nil && step.Type != Event {
+		return &QueryInputError{Detail: "property conditions require an event step"}
+	}
+	return nil
+}
+
 func (h *handlers) funnelRequest(w http.ResponseWriter, r *http.Request) {
 	if h.query == nil {
 		writeInternal(w, r, errNotConfigured("query"))

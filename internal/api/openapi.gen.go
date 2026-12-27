@@ -5573,7 +5573,7 @@ type FunnelStep struct {
 	// Match Anchored value matching. Exact and prefix treat every character literally. Wildcard treats only `*` as matching any characters; `%` and `_` remain literal. The wildcard grammar has no escape for matching a literal `*`.
 	Match FunnelStepMatch `json:"match"`
 
-	// PropKey Custom-event property key that must match for this step.
+	// PropKey Only event steps can have a property condition. Supply prop_key and prop_value together, including when saving or updating a funnel.
 	PropKey *string `json:"prop_key,omitempty"`
 
 	// PropValue Exact custom-event property value required by prop_key.

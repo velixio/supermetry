@@ -1,6 +1,10 @@
 package platformhttp
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestValidGoalRevenueCurrency(t *testing.T) {
 	t.Parallel()
@@ -78,3 +82,25 @@ func TestValidGoalScrollThreshold(t *testing.T) {
 }
 
 func int16Pointer(value int16) *int16 { return &value }
+
+func TestSavedFunnelProperties(t *testing.T) {
+	for _, tc := range []struct{ step, problem string }{
+		{`"type":"page","prop_key":"plan","prop_value":"pro"`, "property conditions require an event step"},
+		{`"type":"event","prop_key":"plan"`, "must be provided together"},
+		{`"type":"event","prop_value":"pro"`, "must be provided together"},
+		{`"type":"event","prop_key":"plan","prop_value":""`, ""},
+	} {
+		var input funnelInput
+		if err := json.Unmarshal([]byte(`{"name":"Signup","steps":[{"type":"page","match":"exact","value":"/"},{`+tc.step+`,"match":"exact","value":"signup"}]}`), &input); err != nil {
+			t.Fatal(err)
+		}
+		steps, problem := validFunnel(input)
+		if tc.problem != "" {
+			if steps != nil || !strings.HasPrefix(problem, "funnel step 2: ") || !strings.Contains(problem, tc.problem) {
+				t.Errorf("%s: got %s, %q", tc.step, steps, problem)
+			}
+		} else if problem != "" || !strings.Contains(string(steps), `"prop_value":""`) {
+			t.Errorf("lost empty property value: %s, %q", steps, problem)
+		}
+	}
+}

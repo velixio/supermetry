@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "Halaman ini tidak dapat memfilter menurut sasaran. Hapus filter untuk melihat angkanya.",
   "dataErrors.goalFilter.needsEvent": "Pendapatan hanya dapat difilter menurut sasaran yang dicapai oleh suatu peristiwa, bukan sasaran halaman. Hapus filter untuk melihat angkanya.",
   "dataErrors.goalFilter.segment": "Memfilter menurut sasaran, yang tidak bisa dilakukan halaman ini",
+  "dataErrors.cohortFilter.unsupported": "Laporan ini tidak mendukung filter kohort. Hapus filter kohort untuk melihat laporan.",
+  "dataErrors.cohortFilter.segment": "Laporan ini tidak mendukung filter kohort dalam segmen ini.",
   "dataErrors.replay.empty": "Respons replay kosong.",
   "dataErrors.replay.invalidEvent": "Peristiwa replay tidak valid pada baris {line}",
   "dataErrors.segments.load": "Tidak dapat memuat segmen.",

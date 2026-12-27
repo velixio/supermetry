@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "Esta página no puede filtrar por un objetivo. Quita el filtro para ver sus cifras.",
   "dataErrors.goalFilter.needsEvent": "Los ingresos solo se pueden filtrar por un objetivo que se alcanza con un evento, no por uno de una página. Quita el filtro para ver las cifras.",
   "dataErrors.goalFilter.segment": "Filtra por un objetivo, algo que esta página no puede hacer",
+  "dataErrors.cohortFilter.unsupported": "Este informe no admite filtros por cohorte. Quita el filtro de cohorte para ver el informe.",
+  "dataErrors.cohortFilter.segment": "Este informe no admite el filtro de cohorte de este segmento.",
   "dataErrors.replay.empty": "La respuesta de la repetición estaba vacía.",
   "dataErrors.replay.invalidEvent": "Evento de repetición no válido en la línea {line}",
   "dataErrors.segments.load": "No se pudieron cargar los segmentos.",

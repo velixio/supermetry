@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "Questa pagina non può filtrare per obiettivo. Rimuovi il filtro per vederne i numeri.",
   "dataErrors.goalFilter.needsEvent": "I ricavi si possono filtrare solo per un obiettivo raggiunto da un evento, non per uno di una pagina. Rimuovi il filtro per vedere i numeri.",
   "dataErrors.goalFilter.segment": "Filtra per obiettivo, cosa che questa pagina non può fare",
+  "dataErrors.cohortFilter.unsupported": "Questo rapporto non consente di filtrare per coorte. Rimuovi il filtro per coorte per vedere il rapporto.",
+  "dataErrors.cohortFilter.segment": "Questo rapporto non supporta il filtro per coorte di questo segmento.",
   "dataErrors.replay.empty": "La risposta del replay era vuota.",
   "dataErrors.replay.invalidEvent": "Evento del replay non valido alla riga {line}",
   "dataErrors.segments.load": "Impossibile caricare i segmenti.",

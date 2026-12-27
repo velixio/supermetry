@@ -80,7 +80,7 @@ Journeys follow page views in time order within one site-local session; consecut
 
 By default, funnel steps must occur in order within one session. Set `window` to `1h`, `24h` or `7d` to limit the time from the first step. With a timed window and `count_by=visitors`, steps can span sessions. Page and custom-event values support `exact`, `prefix`, and anchored `wildcard` matching. In wildcard mode only `*` expands to any characters; `%` and `_` are literal. Exact and prefix modes also treat `*` literally. The wildcard grammar does not currently provide an escape for a literal `*`. Each step’s `count` and `visitors` fields both report the number of sessions (default) or visitors selected by `count_by`.
 
-For an event step, set `prop_key` and `prop_value` together to require a property match in any window. Live queries check the individual event. After a day closes, the property match applies to the session. If a visitor signs up for Pro, visits `/pricing` and then signs up for Free, the closed funnel can count the second signup as a Pro conversion.
+For an event step, set `prop_key` and `prop_value` together to require a property match in any window. These fields must also be paired when creating or updating a saved funnel. Omit both for page steps. To repair an older funnel with an invalid condition, open it in the editor and save the steps again. Live queries check the individual event. After a day closes, the property match applies to the session. If a visitor signs up for Pro, visits `/pricing` and then signs up for Free, the closed funnel can count the second signup as a Pro conversion.
 
 ## Explore raw data
 
@@ -155,6 +155,10 @@ How the numbers are computed:
 | API keys | `GET/POST /api-keys`, `DELETE /api-keys/{key}` | `keys:manage` |
 
 Reads need `stats:read`. Every write is recorded in the organization's audit log.
+
+When editing a goal, send only the goal settings in the request body. Use the goal ID in the URL and omit `id` and `site_id` from the body. The dashboard refreshes conversions for the selected period, including visits before the goal was created.
+
+Weekly and monthly charts group annotations under one flag per week or month. Click the flag or focus it with the keyboard to see each note and its date. Press Escape to close the list.
 
 ## Short links and tracking pixels
 
@@ -264,7 +268,7 @@ Rules worth knowing:
 - Counts stop at 100,000 (`size_capped`). Evaluation runs under the statement timeout and the shared query-slot limit; a definition that cannot finish in time answers `503`.
 - The `evaluate` sample (up to 50 profiles with their external ids) is returned only to callers holding `profiles:read`; others get the size and `sample_withheld: true`. Power users always need `profiles:read`.
 - Anonymous mode, or a site with profiles off, answers `403` with the policy explanation.
-- A saved cohort works as a filter: `{"dimension": "cohort", "operator": "is", "values": ["<id>"]}` in `/api/private/query` and the sessions list. It matches sessions of people in the cohort evaluated at query time, including their custom events in breakdowns and CSV exports (sessions without a profile never match), bypasses result caching, and is not available for funnels, journeys or retention.
+- A saved cohort works as a filter: `{"dimension": "cohort", "operator": "is", "values": ["<id>"]}` in `/api/private/query` and the sessions list. It matches sessions of people in the cohort evaluated at query time, including their custom events in breakdowns and CSV exports (sessions without a profile never match), bypasses result caching, and is not available for funnels, journeys or retention. Journeys and Retention also exclude segments that use a cohort. Remove the cohort filter from a saved link to see the report.
 - `sessions` count distinct sessions with a pageview or custom event; `events` count pageviews and custom events. Engagement beacons never count.
 
 ## Custom dashboards

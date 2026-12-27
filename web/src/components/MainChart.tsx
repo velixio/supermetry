@@ -22,12 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Tooltip as AnnotationTooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import type { Annotation } from '@/features/annotations/types'
 import { intervalAllowed, resolveInterval, trimFutureBuckets, xTickGap, type ChartInterval } from '@/lib/chart'
 import { axisBucketLabel, timeBucketLabel } from '@/lib/bucketLabel'
@@ -40,6 +34,7 @@ import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion'
 import { dashboardView } from '@/messages/dashboardView'
 import { ScreenReaderTable } from '@/components/ScreenReaderTable'
 import { interpolate } from '@/lib/i18n'
+import { activeLocale } from '@/lib/i18n/intl'
 import { shellDashboard } from '@/messages/shellDashboard'
 
 export { autoInterval, type ChartInterval } from '@/lib/chart'
@@ -200,60 +195,87 @@ function ChartContainer({ children }: { children: ReactNode }) {
 
 function AnnotationMarkers({
   annotations,
-  range,
+  points,
   timezone,
   canEdit,
   onEdit,
   onDelete,
 }: {
   annotations: Annotation[]
-  range: StatsQuery['dateRange']
+  points: ChartPoint[]
   timezone: string
   canEdit: boolean
   onEdit?: (annotation: Annotation) => void
   onDelete?: (annotation: Annotation) => void
 }) {
-  const byDay = annotations.reduce<Map<string, Annotation[]>>((groups, annotation) => {
-    const group = groups.get(annotation.day) ?? []
-    group.push(annotation)
-    groups.set(annotation.day, group)
-    return groups
-  }, new Map())
-  const from = dateAtUTC(range.from).getTime()
-  const duration = dateAtUTC(range.to).getTime() - from
-  const marked = [...byDay].map(([day, items]) => ({
-    day,
-    items,
-    left: duration === 0
-      ? 50
-      : Math.max(0, Math.min(100, ((dateAtUTC(day).getTime() - from) / duration) * 100)),
-  }))
+  const [open, setOpen] = useState<string>()
+  const panelId = useId()
+  if (!annotations.length) return null
 
-  if (marked.length === 0) return null
+  const buckets = new Map<string, number>()
+  for (const [index, point] of points.entries()) {
+    const day = point.time.slice(0, 10)
+    if (!buckets.has(day)) buckets.set(day, index)
+  }
+  // A note belongs to the last bucket that starts on or before its day.
+  const starts = [...buckets.keys()]
+  const groups = new Map<string, Annotation[]>()
+  for (const annotation of annotations) {
+    const start = starts.filter((day) => day <= annotation.day).at(-1) ?? starts[0]
+    if (start) groups.set(start, [...(groups.get(start) ?? []), annotation])
+  }
 
+  const dateList = new Intl.ListFormat(activeLocale())
   return (
-    <TooltipProvider>
-      <div className="pointer-events-none absolute inset-x-10 top-1 z-10 h-8" aria-label={shellDashboard.chart.annotations}>
-        {marked.map(({ day, left, items }) => {
-          const label = fmt.date(day, timezone)
-          return (
-            <AnnotationTooltip key={day}>
-              <TooltipTrigger asChild>
-                <Button
-                  className="pointer-events-auto absolute -translate-x-1/2 text-muted-foreground hover:bg-transparent hover:text-foreground"
-                  style={{ left: `${left}%` }}
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={interpolate(shellDashboard.chart.annotationsOn, { count: items.length, date: label })}
-                >
-                  <FlagIcon />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent className="flex max-w-sm flex-col items-stretch gap-2 p-2" side="bottom">
-                <p className="font-medium">{label}</p>
+    <div role="group" className="pointer-events-none absolute inset-x-10 top-1 z-10 h-8" aria-label={shellDashboard.chart.annotations}>
+      {[...buckets].map(([day, index]) => {
+        const items = groups.get(day)
+        if (!items) return null
+        const left = buckets.size === 1 ? 50 : index / (points.length - 1) * 100
+        const dates = [...new Set(items.map((item) => item.day))].sort()
+        const label = dateList.format(dates.map((date) => fmt.date(date, timezone)))
+        return (
+          <div
+            key={day}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setOpen(undefined)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.currentTarget.querySelector('button')?.focus()
+                setOpen(undefined)
+              }
+            }}
+          >
+            <Button
+              className="pointer-events-auto absolute -translate-x-1/2 text-muted-foreground hover:bg-transparent hover:text-foreground"
+              style={{ left: `${left}%` }}
+              size="icon-xs"
+              variant="ghost"
+              aria-label={interpolate(shellDashboard.chart.annotationsOn, { count: items.length, date: label })}
+              aria-expanded={open === day}
+              aria-controls={open === day ? panelId : undefined}
+              onFocus={() => setOpen(day)}
+              onClick={(event) => {
+                event.currentTarget.focus()
+                setOpen(day)
+              }}
+            >
+              <FlagIcon />
+            </Button>
+            {open === day ? (
+              <div
+                id={panelId}
+                className="pointer-events-auto absolute top-7 flex max-h-52 w-80 max-w-full flex-col gap-2 overflow-y-auto rounded-md border bg-popover p-2 text-sm text-popover-foreground shadow-md"
+                style={{ left: `clamp(0px, calc(${left}% - 10rem), max(0px, 100% - 20rem))` }}
+                tabIndex={0}
+              >
                 {items.map((annotation) => (
                   <div className="flex items-center gap-2" key={annotation.id}>
-                    <span className="min-w-0 flex-1">{annotation.text}</span>
+                    <div className="min-w-0 flex-1 wrap-anywhere">
+                      <time className="block text-xs text-muted-foreground" dateTime={annotation.day}>{fmt.date(annotation.day, timezone)}</time>
+                      <span>{annotation.text}</span>
+                    </div>
                     {canEdit ? (
                       <span className="flex gap-1">
                         <Button
@@ -276,12 +298,12 @@ function AnnotationMarkers({
                     ) : null}
                   </div>
                 ))}
-              </TooltipContent>
-            </AnnotationTooltip>
-          )
-        })}
-      </div>
-    </TooltipProvider>
+              </div>
+            ) : null}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -361,10 +383,6 @@ export function MainChart({
   const loneDot = hasLonePoint(drawn) ? { r: 4, fill: 'var(--chart-1)', strokeWidth: 0 } : false
   const noDataCount = drawn.filter((point) => point.noData).length
   const trackingStarted = noDataCount > 0 ? drawn[noDataCount]?.time : undefined
-  // Annotations are placed across the drawn days only.
-  const drawnRange = lastBucket && lastBucket.slice(0, 10) < query.dateRange.to
-    ? { from: query.dateRange.from, to: lastBucket.slice(0, 10) }
-    : query.dateRange
   const label = interpolate(shellDashboard.chart.overTime, { metric: metricLabel(chartMetric) })
   const measured = points.filter((point): point is ChartPoint & { value: number } => point.value !== null)
   const peak = measured.reduce<(ChartPoint & { value: number }) | undefined>((best, point) => !best || point.value > best.value ? point : best, undefined)
@@ -439,7 +457,7 @@ export function MainChart({
       <ChartContainer>
         <AnnotationMarkers
           annotations={annotations}
-          range={drawnRange}
+          points={points}
           timezone={query.timezone ?? 'UTC'}
           canEdit={canEditAnnotations}
           onEdit={onEditAnnotation}
