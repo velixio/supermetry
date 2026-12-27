@@ -19,9 +19,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
-- The MCP tools `get_event_breakdown` and `get_product_overview` now return `names_grouped: true` when rare names are counted under **Other** on days whose details were removed.
-- The Realtime chart fills its card, and the demo shows a full 30 minutes of traffic when live visits start.
 - Visits to real projects could be split in two while someone watched a demo project on the same server.
+- The MCP tools `get_event_breakdown` and `get_product_overview` now return `names_grouped: true` when rare names are counted under **Other** on days whose details were removed.
 - The Realtime chart fills its card. Opening a demo fills gaps in the last 30 minutes of traffic, starting at midnight if the day just began. New live visitors get fresh IDs after a restart.
 - Realtime now includes Direct visits in the Sources list.
 - The world map shows in clear colours where visitors come from. Before, it was almost grey.
