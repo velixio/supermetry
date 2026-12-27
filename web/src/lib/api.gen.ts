@@ -1701,7 +1701,7 @@ export interface paths {
         };
         /**
          * Get a metrics time series
-         * @description Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket.
+         * @description Time series include all buckets in the requested range. CSV exports with limit=all preserve the interval and gap filling. Weekly and monthly average_revenue use all revenue events in each bucket. With compare=previous_year, comparison rows use the current bucket labels and include only matching calendar dates from last year. February 29 has null comparison values. CSV adds previous_year_<metric> columns with empty cells for missing comparisons.
          */
         get: operations["statsTimeseries"];
         put?: never;
@@ -13079,7 +13079,7 @@ export interface operations {
                 metrics?: components["parameters"]["Metrics"];
                 /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
                 filter?: components["parameters"]["Filters"];
-                compare?: components["parameters"]["Compare"];
+                compare?: string;
                 format?: components["parameters"]["Format"];
                 /** @description Include imported analytics rows when available. */
                 include_imported?: boolean;

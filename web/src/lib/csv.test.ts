@@ -1,8 +1,8 @@
 import createClient from 'openapi-fetch'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const { post } = vi.hoisted(() => ({ post: vi.fn() }))
-vi.mock('./api', () => ({ api: { POST: post } }))
+const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }))
+vi.mock('./api', () => ({ api: { POST: post, GET: get } }))
 import { csvRows, downloadStatsCSV } from './csv'
 
 const query = { siteId: 1, dateRange: { from: '2026-10-01', to: '2026-10-02' }, dimensions: ['page'], metrics: ['visitors' as const], filters: [] }
@@ -65,4 +65,21 @@ describe('CSV coverage labels', () => {
   ])('counts the rows of %j', (text, want) => {
     expect(csvRows(text)).toBe(want)
   })
+})
+
+it('falls back to days like the chart when the selected hours expired', async () => {
+  get.mockResolvedValueOnce({ error: { available_from: '2026-11-01' }, response: new Response(null, { status: 400 }) })
+    .mockResolvedValueOnce({ data: 'time,visitors,previous_year_visitors', response: new Response() })
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  await downloadStatsCSV({ ...query, dimensions: ['time'], interval: 'hour', compare: 'previous_year' })
+  expect(get.mock.calls.slice(-2).map(([, options]) => options.params.query.interval)).toEqual(['hour', 'day'])
+})
+
+it('downloads calendar comparisons from the time series with the selected interval', async () => {
+  get.mockResolvedValue({ data: 'time,visitors,previous_year_visitors', response: new Response() })
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  await downloadStatsCSV({ ...query, dimensions: ['time'], interval: 'week', compare: 'previous_year', includeImported: false })
+  expect(get).toHaveBeenCalledWith('/api/private/stats/timeseries', expect.objectContaining({
+    params: { query: expect.objectContaining({ interval: 'week', compare: 'previous_year', include_imported: false, format: 'csv', limit: 'all' }) },
+  }))
 })

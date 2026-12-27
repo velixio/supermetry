@@ -1,3 +1,10 @@
+import type { StatsQuery } from './stats'
+
+// The query API requires a page breakdown for these two metrics.
+export function isNonPageMetric(metric: StatsQuery['metrics'][number]) {
+  return metric !== 'exit_rate' && metric !== 'time_on_page'
+}
+
 export type ChartInterval = 'hour' | 'day' | 'week' | 'month'
 
 export const chartIntervals: readonly ChartInterval[] = ['hour', 'day', 'week', 'month']

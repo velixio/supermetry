@@ -83,13 +83,17 @@ func planParts(req Normalized, from time.Time, isClosed func(time.Time) bool) []
 	}
 	// Sub-day and weekday/hour grid buckets read retained raw sessions because
 	// the closed tier stores civil days only.
-	if containsAny(req.Dimensions, rawOnlyDimensions...) {
+	raw := containsAny(req.Dimensions, rawOnlyDimensions...)
+	if req.skipDay.IsZero() && raw {
 		return []Part{{Route: RouteHot, From: from, To: req.To}}
 	}
 	parts := make([]Part, 0, 3)
 	for day := from; !day.After(req.To); day = day.AddDate(0, 0, 1) {
+		if day.Equal(req.skipDay) {
+			continue
+		}
 		route := RouteHot
-		if isClosed(day) {
+		if !raw && isClosed(day) {
 			route = closedRoute(req)
 		}
 		if len(parts) > 0 && parts[len(parts)-1].Route == route && parts[len(parts)-1].To.AddDate(0, 0, 1).Equal(day) {
@@ -269,6 +273,7 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 	if problem != nil {
 		return api.QueryResponse{}, inputError(problemDetail(problem))
 	}
+	normalized.calendarSeries = api.CalendarSeries(ctx)
 	if err := guardAppVisitors(normalized, site); err != nil {
 		return api.QueryResponse{}, err
 	}
@@ -564,6 +569,25 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 // whether that answer is provisional (see queryNormalized).
 func (e *Engine) addComparison(ctx context.Context, req api.QueryRequest, site sites.Site, normalized Normalized, now time.Time, metadata closeMetadata, response *api.QueryResponse) (bool, error) {
 	comparisonFrom, comparisonTo := comparisonRange(normalized.From, normalized.To, *normalized.Compare)
+	var skipDay time.Time
+	if normalized.calendarSeries {
+		if normalized.From.Month() == time.February && normalized.From.Day() == 29 {
+			if normalized.From.Equal(normalized.To) {
+				response.Comparison = &api.ComparisonResult{
+					DateRange: api.DateRange{From: openapi_types.Date{Time: comparisonFrom}, To: openapi_types.Date{Time: comparisonTo}},
+					Totals:    map[string]float64{},
+				}
+				return false, nil
+			}
+			comparisonFrom = comparisonFrom.AddDate(0, 0, 1)
+		}
+		for year := comparisonFrom.Year(); year <= comparisonTo.Year(); year++ {
+			leap := time.Date(year, time.February, 29, 0, 0, 0, 0, time.UTC)
+			if leap.Day() == 29 && !leap.Before(comparisonFrom) && !leap.After(comparisonTo) {
+				skipDay = leap
+			}
+		}
+	}
 	comparisonRequest := req
 	comparisonRequest.Period = nil
 	comparisonRequest.Compare = nil
@@ -572,7 +596,7 @@ func (e *Engine) addComparison(ctx context.Context, req api.QueryRequest, site s
 		From: openapi_types.Date{Time: comparisonFrom},
 		To:   openapi_types.Date{Time: comparisonTo},
 	}
-	comparisonNormalized, problem := Normalize(comparisonRequest, site, now)
+	comparisonNormalized, problem := normalizeQuery(comparisonRequest, site, now, skipDay)
 	if problem != nil {
 		return false, inputError(problemDetail(problem))
 	}
@@ -757,6 +781,8 @@ func (m closeMetadata) settled(parts []Part) bool {
 
 func normalizedCacheQuery(req Normalized) string {
 	encoded, _ := json.Marshal(struct {
+		CalendarSeries     bool
+		SkipDay            time.Time
 		From, To, Timezone string
 		Cut                time.Time
 		Metrics            []api.Metric
@@ -770,6 +796,7 @@ func normalizedCacheQuery(req Normalized) string {
 		GoalDefinitions    any
 		RevenueCurrency    string
 	}{
+		CalendarSeries: req.calendarSeries, SkipDay: req.skipDay,
 		From: req.From.Format(time.DateOnly), To: req.To.Format(time.DateOnly), Timezone: req.Location.String(),
 		Cut:     req.cut,
 		Metrics: req.Metrics, Dimensions: req.Dimensions, Filters: req.Filters, OrderBy: req.OrderBy,

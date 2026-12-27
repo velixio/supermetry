@@ -34,6 +34,8 @@ export type BreakdownTab = {
 type BreakdownCardProps = {
   title: string
   tabs: BreakdownTab[]
+  limit?: number
+  visibleMetrics?: StatsQuery['metrics']
   query: StatsQuery
   onFilter: (filter: Filter) => void
   allowSearch?: boolean
@@ -51,7 +53,7 @@ function filterAccessibleLabel(dimension: string, label: string, display: string
   return label
 }
 
-export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true, allowFilter = true, verifiedPaths = false, description, inspect, allowedHosts }: BreakdownCardProps) {
+export function BreakdownCard({ title, tabs, limit = 10, visibleMetrics, query, onFilter, allowSearch = true, allowFilter = true, verifiedPaths = false, description, inspect, allowedHosts }: BreakdownCardProps) {
   const filterDescriptionId = useId()
   const sourcesAreKept = useSourcesKept()
   const panelId = useId()
@@ -71,7 +73,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
     orderBy: activeTab
       ? [{ column: activeTab.metric, direction: 'desc' }]
       : query.orderBy,
-    limit: 10,
+    limit,
   }
   const result = useStats(cardQuery)
   const goalName = useGoalName(query.siteId, activeTab?.dimension === 'goal')
@@ -79,8 +81,7 @@ export function BreakdownCard({ title, tabs, query, onFilter, allowSearch = true
   const privacy = result.data?.meta?.privacy
   const verified = !verifiedPaths || (privacy?.view === 'verified_paths' && privacy.coverage === 'verified_only' && privacy.unverified_excluded && privacy.imports_excluded)
   const rows = verified ? result.data?.rows ?? [] : []
-  const displayedMetrics = (activeTab?.metrics ?? (activeTab ? [activeTab.metric] : []))
-    .filter((metric) => metric !== 'pageviews')
+  const displayedMetrics = visibleMetrics ?? cardQuery.metrics.filter((metric) => metric !== 'pageviews')
   const maximum = rows.reduce((largest, row) => {
     const value = activeTab ? Number(row[activeTab.metric] ?? 0) : 0
     return Math.max(largest, Number.isFinite(value) ? value : 0)

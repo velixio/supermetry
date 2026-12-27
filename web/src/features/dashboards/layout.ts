@@ -35,11 +35,6 @@ export type ViewerContext = {
   now?: Date
 }
 
-// The query API requires a page breakdown for these two metrics.
-export function isKpiMetric(metric: StatsQuery['metrics'][number]) {
-  return metric !== 'exit_rate' && metric !== 'time_on_page'
-}
-
 export function dashboardFilters(layout: DashboardLayout, urlFilters: Filter[]): Filter[] {
   return [...(layout.filters ?? []), ...urlFilters]
 }

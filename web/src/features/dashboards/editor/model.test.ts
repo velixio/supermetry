@@ -18,6 +18,11 @@ const text: IssueText = {
 const label = (widget: DashboardWidget) => widget.id
 const draft = (widgets: DashboardWidget[]): Draft => ({ name: 'Mine', layout: { schema_version: 1, widgets: packWidgets(widgets) } })
 
+it('uses session entries for Marketing landing pages', () => {
+  const landing = templateLayout('marketing').widgets.find((widget) => widget.title === 'Landing pages')
+  expect(landing?.config?.dimension).toBe('entry')
+})
+
 describe('packWidgets', () => {
   it('places widgets left to right and wraps when a row is full', () => {
     // 8 + 4 fill a row of 12 (height 5); 6 wraps to y=5; 6 sits beside it; 12 wraps to y=5+4.

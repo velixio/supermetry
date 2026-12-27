@@ -26,6 +26,7 @@ export const pagesReportMap = {
     quietest: fmt('Quietest weekday: {weekday}', (weekday: string) => ({ weekday })),
     gridLabel: 'Weekly traffic by weekday and hour',
     weekday: 'Weekday',
+    visitorTotals: 'Totals add up hourly visitor counts. The same person can count more than once.',
     dayTotal: 'Day total',
     total: fmt('{name} total: {count}', (name: string, count: string) => ({ name, count })),
     hourlyTotals: 'Hourly totals',

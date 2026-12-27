@@ -34,6 +34,12 @@ Read your analytics, manage sites and send server-side events over HTTP.
 | POST | `/query` | The general query: up to 3 dimensions × any metrics × filters, ordered and paginated |
 | GET | `/realtime?site_id` | Visitors live now (last 5 minutes), plus the last 30 minutes per minute and by page, source, country, city, device and event, and a recent-activity feed |
 
+### Compare the same dates last year
+
+Use `compare=previous_year` on `GET /stats/timeseries`. The chart, accessible table and time series CSV match each calendar date to the same month and day last year. Weeks and months use the current bucket boundaries, including partial weeks and months. Rates and averages use all matching observations. February 29 has no earlier value. If last year was a leap year, its extra day is left out.
+
+Comparison rows carry the current bucket labels. A missing date gives `null` in JSON and an empty cell in the CSV column `previous_year_<metric>`. A matching day with no traffic still gives zero.
+
 ### Compare a day that is still running
 
 With `compare` and a range that ends today, `"compare_until": "now"` in `POST /query` counts the last day of the comparison only until the current time of day in the site's time zone, rounded down to 5 minutes. At 07:03, today is compared with yesterday until 07:00. A visit that began before that moment counts with what had happened by then. The answer has the moment in `comparison.until`.
@@ -64,7 +70,9 @@ curl "https://supermetry.com/api/public/v1/stats/breakdown?site_id=1&period=30d&
 }
 ```
 
-Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0` through `23`. Buckets are computed in the site's time zone. Like `hour`, these dimensions need raw data (see [Explore raw data](#explore-raw-data)). The seven-day limit for `interval=hour` time series does not apply. If only the comparison period starts too early, the answer has no comparison and `meta.comparison_available_from` gives the first possible date.
+Weekly rhythm totals add up hourly counts. A visitor who starts visits in two different hours counts twice in the sum. The API's `totals` are calculated separately.
+
+Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0` through `23`. Buckets are computed in the site's time zone. Like `hour`, these dimensions need raw data (see [Explore raw data](#explore-raw-data)). The 30-day limit for `interval=hour` time series does not apply. If only the comparison period starts too early, the answer has no comparison and `meta.comparison_available_from` gives the first possible date.
 
 ## Reports
 
@@ -312,12 +320,14 @@ Widget kinds and their `config` (fields a kind does not list are rejected; unkno
 | kind | config |
 |---|---|
 | `kpi_strip` | `metrics` (1 to 6 known metrics) |
-| `time_series` | `metric` (required) |
+| `time_series` | `metric` (required). The chart cannot display `exit_rate` or `time_on_page`. Edit older widgets to choose another metric. |
 | `breakdown` | `dimension` (required; a known dimension or `prop:<key>`), `metrics` (1 to 4), `limit` (1 to 50) |
 | `map`, `weekly_rhythm` | `metric` (`visitors` or `pageviews`) |
 | `goals` | `limit` (1 to 50) |
 | `funnel` | `funnel_id` (required) |
 | `retention`, `web_vitals` | none |
+
+New Marketing dashboards use `entry` for Landing pages. To update a saved dashboard, edit the breakdown and choose Entry. Each saved breakdown shows the selected metrics and up to its configured row limit (10 by default).
 
 Widgets only name existing capabilities; a layout never carries SQL. Overlapping widgets are accepted and the client reflows them. Metrics, dimensions and filters are checked with the same rules as `/api/private/query`.
 ## Integrations and Search Console

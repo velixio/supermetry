@@ -8,6 +8,7 @@ import { WidgetBody, type WidgetContext } from './widgets'
 
 const { useStats } = vi.hoisted(() => ({ useStats: vi.fn() }))
 vi.mock('@/lib/stats', () => ({ useStats }))
+vi.mock('@/features/goals/api', () => ({ useGoals: () => ({}) }))
 vi.mock('@/features/funnels/api', () => ({
   useFunnels: () => ({ data: [{ id: 1, steps: [{ value: '/' }, { value: '/buy' }] }] }),
   useFunnelResult: () => ({ data: { count_by: 'sessions', steps: [{ step: 1, count: 12 }, { step: 2, count: 6 }] } }),
@@ -68,4 +69,19 @@ it('keeps traffic figures when revenue cannot be shown', () => {
   useStats.mockClear()
   view.rerender(<WidgetBody {...props} revenueCurrency="USD" query={{ ...props.query, dateRange: { from: '2026-01-01', to: today } }} widget={{ ...props.widget, kind: 'kpi_strip', config: { metrics: ['visitors', 'total_revenue'] } }} />)
   for (const [request] of useStats.mock.calls) if (request.compareUntilNow) expect(request.metrics).toEqual(['visitors'])
+})
+
+it.each(['exit_rate', 'time_on_page'] as const)('explains a saved %s instead of showing visitors', (metric) => {
+  render(<WidgetBody {...props} widget={{ ...props.widget, kind: 'time_series', config: { metric } }} />)
+  expect(screen.getByText(/Time series cannot show exit rate or time on page/)).toBeVisible()
+  expect(screen.queryByRole('img')).toBeNull()
+})
+
+it('uses the saved limit and shows both metrics in a country breakdown', () => {
+  useStats.mockReturnValue({ data: { rows: [{ country: 'DE', visitors: 7, pageviews: 19 }] } })
+  render(<WidgetBody {...props} widget={{ ...props.widget, kind: 'breakdown', config: { dimension: 'country', metrics: ['visitors', 'pageviews'], limit: 3 } }} />)
+  expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ limit: 3, metrics: ['visitors', 'pageviews'] }))
+  expect(screen.getByRole('columnheader', { name: 'Pageviews' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: '7' })).toBeVisible()
+  expect(screen.getByRole('cell', { name: '19' })).toBeVisible()
 })

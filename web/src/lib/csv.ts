@@ -1,6 +1,7 @@
 import { api } from '@/lib/api'
-import { apiProblem } from '@/lib/apiProblem'
-import type { StatsQuery } from '@/lib/stats'
+import { apiProblem, rawRangeDetail } from '@/lib/apiProblem'
+import { timeseriesParams, type StatsQuery, type TimeseriesInterval } from '@/lib/stats'
+import { resolveInterval } from '@/lib/chart'
 
 export function queryBody(query: StatsQuery) {
   return {
@@ -38,13 +39,21 @@ export function csvRows(text: string): number {
 }
 
 /** Saves the file. Returns the server's row limit if the file reaches it, because rows can be missing then. */
-export async function downloadStatsCSV(query: StatsQuery): Promise<number | undefined> {
-  const { data, error, response } = await api.POST('/api/private/query', {
-    body: queryBody(query),
-    headers: { Accept: 'text/csv' },
-    params: { query: { format: 'csv', limit: 'all' } },
-    parseAs: 'text',
+export async function downloadStatsCSV(query: StatsQuery & { interval?: TimeseriesInterval }): Promise<number | undefined> {
+  const options = { headers: { Accept: 'text/csv' }, parseAs: 'text' } as const
+  const params = { format: 'csv', limit: 'all' } as const
+  const series = (interval: TimeseriesInterval) => api.GET('/api/private/stats/timeseries', {
+    ...options,
+    params: { query: { ...timeseriesParams(query, interval), ...params } },
   })
+  const calendar = query.compare === 'previous_year' && query.dimensions?.length === 1 && query.dimensions[0] === 'time'
+  const interval = resolveInterval(query.dateRange.from, query.dateRange.to, query.interval)
+  const result = calendar
+    ? await series(interval)
+    : await api.POST('/api/private/query', { ...options, body: queryBody(query), params: { query: params } })
+  const { data, error, response } = calendar && interval === 'hour' && rawRangeDetail(result.error)
+    ? await series('day')
+    : result
   if (error) throw apiProblem(response, error)
   if (typeof data !== 'string' || typeof URL.createObjectURL !== 'function') return undefined
 

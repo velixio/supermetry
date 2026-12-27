@@ -23,7 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { Annotation } from '@/features/annotations/types'
-import { intervalAllowed, resolveInterval, trimFutureBuckets, xTickGap, type ChartInterval } from '@/lib/chart'
+import { intervalAllowed, isNonPageMetric, resolveInterval, trimFutureBuckets, xTickGap, type ChartInterval } from '@/lib/chart'
 import { axisBucketLabel, timeBucketLabel } from '@/lib/bucketLabel'
 import { fmt } from '../lib/format'
 import type { Compare } from '../lib/search'
@@ -76,47 +76,6 @@ type ChartPoint = {
   /** Null for a bucket that has not started yet: the line stops at the current bucket. */
   value: number | null
   comparison?: number
-}
-
-function dateAtUTC(value: string): Date {
-  return new Date(`${value}T00:00:00Z`)
-}
-
-function dateString(value: Date): string {
-  return value.toISOString().slice(0, 10)
-}
-
-function shiftDays(value: string, days: number): string {
-  const date = dateAtUTC(value)
-  date.setUTCDate(date.getUTCDate() + days)
-  return dateString(date)
-}
-
-function previousYear(value: string): string {
-  const date = dateAtUTC(value)
-  const month = date.getUTCMonth()
-  date.setUTCFullYear(date.getUTCFullYear() - 1)
-  if (date.getUTCMonth() !== month) date.setUTCDate(0)
-  return dateString(date)
-}
-
-function comparisonRange(
-  range: StatsQuery['dateRange'],
-  compare: Compare,
-): StatsQuery['dateRange'] {
-  if (compare === 'off') return range
-  if (compare === 'previous_year') {
-    return { from: previousYear(range.from), to: previousYear(range.to) }
-  }
-  const days =
-    Math.round(
-      (dateAtUTC(range.to).getTime() - dateAtUTC(range.from).getTime()) /
-        86_400_000,
-    ) + 1
-  return {
-    from: shiftDays(range.from, -days),
-    to: shiftDays(range.to, -days),
-  }
 }
 
 function metricLabel(metric: ChartMetric): string {
@@ -332,9 +291,7 @@ export function MainChart({
   useEffect(() => {
     setLocalInterval(interval)
   }, [interval, query.dateRange.from, query.dateRange.to])
-  const chartMetric: ChartMetric = metric === 'exit_rate' || metric === 'time_on_page'
-    ? 'visitors'
-    : metric
+  const chartMetric = isNonPageMetric(metric) ? metric : 'visitors'
   const wantedInterval = resolveInterval(query.dateRange.from, query.dateRange.to, onIntervalChange ? interval : localInterval)
   const chooseInterval = (next: ChartInterval) => {
     if (onIntervalChange) onIntervalChange(next)
@@ -344,11 +301,7 @@ export function MainChart({
     ...query,
     metrics: [chartMetric],
     dimensions: undefined,
-    compare: compare === 'previous_period' ? compare : undefined,
-  }
-  const comparisonQuery: StatsQuery = {
-    ...currentQuery,
-    dateRange: comparisonRange(query.dateRange, compare),
+    compare: compare === 'off' ? undefined : compare,
   }
   const wanted = useTimeseries(currentQuery, wantedInterval, true)
   // Hours need raw data. A range older than that is drawn by day, with a note saying from when hours exist.
@@ -356,23 +309,21 @@ export function MainChart({
   const resolvedInterval: ChartInterval = hoursFrom ? 'day' : wantedInterval
   const daily = useTimeseries(currentQuery, 'day', hoursFrom !== undefined)
   const current = hoursFrom ? daily : wanted
-  const previousYearResult = useTimeseries(comparisonQuery, resolvedInterval, compare === 'previous_year')
-  const comparisonFrom = current.data?.meta?.comparison_available_from ?? previousYearResult.error?.available_from
+  const comparisonFrom = current.data?.meta?.comparison_available_from
   const comparing = compare !== 'off' && !comparisonFrom
-  const comparisonRows = chronological(compare === 'previous_period'
-    ? current.data?.comparison?.rows ?? []
-    : previousYearResult.data?.rows ?? [])
+  // An earlier period can touch one more week or month. The rows after the last bucket keep their own dates.
+  const comparisons = new Map(current.data?.comparison?.rows.slice(0, current.data.rows.length).map((row) => [timeValue(row), row[chartMetric]]))
   const timezone = query.timezone ?? 'UTC'
-  // The chart ends at the current, still-filling bucket: future buckets are not drawn at all.
-  // The comparison is matched by position, so it is trimmed to the same length.
   const points: ChartPoint[] = trimFutureBuckets(
-    chronological(current.data?.rows ?? []).map((row, index) => ({
-      time: timeValue(row),
-      value: nullableNumeric(row, chartMetric),
-      ...(!comparing
-        ? {}
-        : { comparison: numeric(comparisonRows[index] ?? {}, chartMetric) }),
-    })),
+    chronological(current.data?.rows ?? []).map((row) => {
+      const time = timeValue(row)
+      const comparison = comparisons.get(time)
+      return {
+        time,
+        value: nullableNumeric(row, chartMetric),
+        ...(comparing && typeof comparison === 'number' ? { comparison } : {}),
+      }
+    }),
     resolvedInterval,
     now ?? new Date(),
     timezone,
@@ -398,14 +349,13 @@ export function MainChart({
     .replace('{total}', metricValue(chartMetric, total))
     .replace('{peak}', pointSummary(peak))
     .replace('{low}', pointSummary(low))
-  if (current.isError || (compare === 'previous_year' && previousYearResult.isError && !comparisonFrom)) {
-    const failed = current.isError ? current : previousYearResult
-    return <ErrorState detail={failed.error?.detail} onRetry={() => void failed.refetch()} />
+  if (current.isError) {
+    return <ErrorState detail={current.error?.detail} onRetry={() => void current.refetch()} />
   }
 
   return (
     <section
-      aria-busy={current.isLoading || previousYearResult.isLoading}
+      aria-busy={current.isLoading}
       aria-label={label}
       data-interval={resolvedInterval}
       data-last-bucket={lastBucket}
@@ -515,7 +465,9 @@ export function MainChart({
                 <Line
                   type="linear"
                   dataKey="comparison"
-                  dot={false}
+                  dot={compare === 'previous_year' && points.some((point, index) =>
+                    point.comparison !== undefined && points[index - 1]?.comparison === undefined && points[index + 1]?.comparison === undefined,
+                  ) ? { r: 3, fill: 'var(--chart-2)', strokeWidth: 0 } : false}
                   isAnimationActive={!reducedMotion}
                   stroke="var(--chart-2)"
                   strokeDasharray="2 4"
@@ -542,7 +494,7 @@ export function MainChart({
               <th scope="row">{timeBucketLabel(point.time, resolvedInterval, timezone)}</th>
               <td>{point.value === null ? '–' : metricValue(chartMetric, point.value)}</td>
               {!comparing ? null : (
-                <td>{metricValue(chartMetric, point.comparison ?? 0)}</td>
+                <td>{point.comparison === undefined ? '–' : metricValue(chartMetric, point.comparison)}</td>
               )}
             </tr>
           ))}

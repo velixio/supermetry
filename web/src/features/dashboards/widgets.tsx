@@ -19,10 +19,10 @@ import { fmt } from '@/lib/format'
 import type { Compare, Filter } from '@/lib/search'
 import { useStats, type StatsQuery } from '@/lib/stats'
 import { isAnonymousDimensionAllowed } from '@/lib/tracking-policy'
+import { isNonPageMetric } from '@/lib/chart'
 import { en } from '@/messages/en'
 
 import type { DashboardWidget } from './api'
-import { isKpiMetric } from './layout'
 import { mainIntegrations } from '@/messages/mainIntegrations'
 import { pagesReportMisc } from '@/messages/pagesReportMisc'
 import { pagesReportVitals } from '@/messages/pagesReportVitals'
@@ -108,7 +108,7 @@ export function WidgetBody(props: WidgetContext) {
   switch (widget.kind) {
     case 'kpi_strip': {
       const metrics = config.metrics ?? []
-      const shown = metrics.filter(isKpiMetric)
+      const shown = metrics.filter(isNonPageMetric)
       // Revenue has a query of its own: it fails without a currency, and the other figures must not fail with it.
       const revenue = shown.filter(isRevenueMetric)
       const traffic = shown.filter((metric) => !isRevenueMetric(metric))
@@ -127,7 +127,9 @@ export function WidgetBody(props: WidgetContext) {
       return (
         <div className="flex flex-col gap-2">
           <h2 className="sr-only">{title}</h2>
-          <MainChart query={query} metric={config.metric ?? 'visitors'} compare={compare} />
+          {config.metric && !isNonPageMetric(config.metric)
+            ? <Message>{t.seriesPageMetrics}</Message>
+            : <MainChart query={query} metric={config.metric ?? 'visitors'} compare={compare} />}
         </div>
       )
     case 'breakdown': {
@@ -137,6 +139,8 @@ export function WidgetBody(props: WidgetContext) {
       return (
         <BreakdownCard
           title={title}
+          limit={config.limit}
+          visibleMetrics={metrics}
           query={query}
           tabs={[{ key: dimension, label: title, dimension, metric: metrics[0], metrics }]}
           onFilter={props.onFilter}
