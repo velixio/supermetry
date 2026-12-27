@@ -68,6 +68,36 @@ describe('GoalsPage', () => {
     expect(screen.queryByRole('button', { name: /again|retry/i })).not.toBeInTheDocument()
   })
 
+  it('keeps a draft when a refresh adds the first goal', async () => {
+    const client = new QueryClient()
+    render(<QueryClientProvider client={client}><GoalsPage siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-07' }} /></QueryClientProvider>)
+    fireEvent.change(await screen.findByLabelText('Goal name'), { target: { value: 'Draft' } })
+    await client.refetchQueries({ queryKey: ['goals', 7] })
+    expect(await screen.findByText('Signup complete')).toBeVisible()
+    expect(screen.getByLabelText('Goal name')).toHaveValue('Draft')
+  })
+
+  it('leaves a newer draft focused when an earlier save finishes', async () => {
+    get.mockReset().mockResolvedValue({ data: [{ id: 11, kind: 'page', name: 'Signup', value: '/thanks' }] })
+    let finish!: () => void
+    post.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ data: { id: 12 } }) }))
+    render(<QueryClientProvider client={new QueryClient()}><GoalsPage siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-07' }} /></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Create a goal' }))
+    fireEvent.change(screen.getByLabelText('Goal name'), { target: { value: 'Paid' } })
+    fireEvent.change(screen.getByLabelText('Goal value'), { target: { value: '/paid' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Signup' }))
+    const name = screen.getByLabelText('Goal name')
+    fireEvent.change(name, { target: { value: 'New draft' } })
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    finish()
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(name).toHaveValue('New draft')
+    expect(name).toHaveFocus()
+  })
+
   it('shows a created goal after invalidating and refetching the goals list', async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -83,6 +113,7 @@ describe('GoalsPage', () => {
 
     await waitFor(() => expect(get).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('main')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Create a goal' })).toBeVisible()
     fireEvent.change(screen.getByLabelText('Goal name'), {
       target: { value: 'Signup complete' },
     })
@@ -93,6 +124,33 @@ describe('GoalsPage', () => {
 
     expect(await screen.findByText('Signup complete')).toBeVisible()
     expect(get).toHaveBeenCalledTimes(2)
+    expect(screen.queryByLabelText('Goal name')).toBeNull()
+  })
+
+  it('opens the goal form on request and returns focus to the opener', async () => {
+    get.mockReset().mockResolvedValue({ data: [{ id: 11, kind: 'page', name: 'Signup', value: '/thanks' }] })
+    render(<QueryClientProvider client={new QueryClient()}>
+      <GoalsPage siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-07' }} />
+    </QueryClientProvider>)
+
+    expect(await screen.findByText('Signup')).toBeVisible()
+    expect(screen.queryByLabelText('Goal name')).toBeNull()
+    for (const name of ['Create a goal', 'Edit Signup']) {
+      const trigger = screen.getByRole('button', { name })
+      fireEvent.click(trigger)
+      expect(screen.getByLabelText('Goal name')).toHaveFocus()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(screen.queryByLabelText('Goal name')).toBeNull()
+      expect(trigger).toHaveFocus()
+    }
+
+    const create = screen.getByRole('button', { name: 'Create a goal' })
+    fireEvent.click(create)
+    fireEvent.change(screen.getByLabelText('Goal name'), { target: { value: 'Paid' } })
+    fireEvent.change(screen.getByLabelText('Goal value'), { target: { value: '/paid' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
+    await waitFor(() => expect(create).toHaveFocus())
+    expect(screen.queryByLabelText('Goal name')).toBeNull()
   })
 
   it('loads all goal conversions in one site-timezone breakdown query', async () => {
@@ -264,6 +322,7 @@ describe('GoalsPage', () => {
     )
     expect(await screen.findByText('Signup complete')).toBeVisible()
     expect(screen.queryByRole('button', { name: /edit|delete/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Create a goal' })).toBeNull()
     expect(screen.queryByLabelText('Goal name')).toBeNull()
   })
 })

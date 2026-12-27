@@ -1,5 +1,6 @@
 # <seconds> <package path relative to the module root>
 # Seeded from a CI run; unknown packages weigh 5. Used by scripts/ci-go-shard.sh.
+1345 internal/detailremoval
 156 test/golden
 148 internal/platform/http
 142 test/privacy

@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "See where sessions or visitors continue and where they leave.",
   "pagesReportFunnels.page.descriptionApp": "See where sessions or installs continue and where they leave.",
   "pagesReportFunnels.page.saved": "Saved funnels",
+  "pagesReportFunnels.page.missing": "This funnel no longer exists.",
   "pagesReportFunnels.page.loading": "Loading funnels…",
   "pagesReportFunnels.page.countBy": "Count by",
   "pagesReportFunnels.page.showResult": "Show result",

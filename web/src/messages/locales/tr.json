@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Oturumların veya ziyaretçilerin nerede devam ettiğini ve nerede ayrıldığını görün.",
   "pagesReportFunnels.page.descriptionApp": "Oturumların veya kurulumların nerede devam ettiğini ve nerede ayrıldığını görün.",
   "pagesReportFunnels.page.saved": "Kayıtlı huniler",
+  "pagesReportFunnels.page.missing": "Bu dönüşüm hunisi artık mevcut değil.",
   "pagesReportFunnels.page.loading": "Huniler yükleniyor…",
   "pagesReportFunnels.page.countBy": "Sayım ölçütü",
   "pagesReportFunnels.page.showResult": "Sonucu göster",

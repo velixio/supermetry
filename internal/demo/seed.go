@@ -184,7 +184,7 @@ func (s *Service) seed(ctx context.Context, siteID int32) error {
 	visits := synth.NewDemo(synth.DemoConfig{
 		Seed: s.demoSeed(site.ID), TZ: site.TZ, Visitors: s.deps.Visitors, Anchor: now,
 	}).Visits(start, now)
-	if err := s.writeHistory(ctx, site, visits); err != nil {
+	if err := s.writeHistory(ctx, site, visits, now); err != nil {
 		return fmt.Errorf("seed demo history: %w", err)
 	}
 	if err := s.closePastDays(ctx, site, start, now); err != nil {

@@ -59,7 +59,8 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 		return api.RetentionResponse{}, err
 	}
 	isApp := site.Kind == sites.KindApp
-	querySQL, args, err := buildRetentionSQLFor(req, classes, postgresLocation(ctx, e.pool, site.TZ), isApp)
+	location := postgresLocation(ctx, e.pool, site.TZ)
+	querySQL, args, err := buildRetentionSQLFor(req, classes, location, isApp)
 	if err != nil {
 		return api.RetentionResponse{}, err
 	}
@@ -78,7 +79,7 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 		response.IdentityWindow = api.ProfileIdentityWindow
 		response.RetentionMode = api.ClassicProfileReturn
 	}
-	err = e.read(ctx, func(tx pgx.Tx) error {
+	read := func(tx pgx.Tx, querySQL string, args []any) error {
 		rows, queryErr := tx.Query(ctx, querySQL, args...)
 		if queryErr != nil {
 			return queryErr
@@ -103,6 +104,23 @@ func (e *Engine) Retention(ctx context.Context, req api.RetentionRequest) (api.R
 			cohort.Retained = append(cohort.Retained, retained)
 		}
 		return rows.Err()
+	}
+	err = e.read(ctx, func(tx pgx.Tx) error {
+		if err := read(tx, querySQL, args); err != nil {
+			return err
+		}
+		fallback := req.FallbackToAnonymous != nil && *req.FallbackToAnonymous
+		if !fallback || response.IdentityWindow != api.ProfileIdentityWindow || len(response.Cohorts) != 0 {
+			return nil
+		}
+		req.Identity = nil
+		querySQL, args, err := buildRetentionSQLFor(req, classes, location, false)
+		if err != nil {
+			return err
+		}
+		response.IdentityWindow = api.DailyIdentityWindow
+		response.RetentionMode = api.WithinDaySessionReturn
+		return read(tx, querySQL, args)
 	})
 	if err != nil {
 		return api.RetentionResponse{}, fmt.Errorf("query retention: %w", err)
@@ -163,6 +181,10 @@ func buildRetentionSQLFor(req api.RetentionRequest, classes []int16, location *t
 		return appRetentionSQL(where, bucket, req.Interval), builder.args, nil
 	}
 	if req.Identity != nil && *req.Identity == api.ProfileRetentionIdentity {
+		activityRequired := ""
+		if req.FallbackToAnonymous != nil && *req.FallbackToAnonymous {
+			activityRequired = " having exists (select 1 from observed)"
+		}
 		timezoneArg := builder.arg(location.String())
 		profileBucket := "((p.first_seen_at at time zone " + timezoneArg + ")::date)"
 		activityBucket := "e.local_day"
@@ -196,7 +218,7 @@ func buildRetentionSQLFor(req api.RetentionRequest, classes []int16, location *t
   from profile_cohorts c join classic_activity a using(profile_id)
   where a.activity_bucket>=c.first_bucket
 ), cohort_sizes as (
-  select first_bucket,count(distinct profile_id)::int8 as size from profile_cohorts group by first_bucket
+  select first_bucket,count(distinct profile_id)::int8 as size from profile_cohorts group by first_bucket` + activityRequired + `
 ), max_offset as (
   select least(coalesce(max(` + offset + `),0),` + fmt.Sprint(maxRetentionOffsets-1) + `)::int as value from observed o
 ), offsets as (

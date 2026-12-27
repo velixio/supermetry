@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"supermetry/internal/db"
@@ -35,7 +36,10 @@ type visitDimensions struct {
 	language, hostname                                                 map[string]int32
 }
 
-func (s *Service) writeHistory(ctx context.Context, site sites.Site, visits []synth.DemoVisit) error {
+// errRecordings says that all visits were saved, but not all recordings.
+var errRecordings = errors.New("save demo recordings")
+
+func (s *Service) writeHistory(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time) error {
 	if len(visits) == 0 {
 		return nil
 	}
@@ -64,14 +68,35 @@ func (s *Service) writeHistory(ctx context.Context, site sites.Site, visits []sy
 	if writeErr != nil || flushErr != nil {
 		return errors.Join(writeErr, flushErr)
 	}
-	return s.writeReplays(ctx, site, replays)
+	// History selects visits by start time, so a recording may extend past the cutoff.
+	for i := range replays {
+		replays[i].trimAfter(through)
+	}
+	if err := s.writeReplays(ctx, site, replays); err != nil {
+		return fmt.Errorf("%w: %w", errRecordings, err)
+	}
+	return nil
 }
 
 type demoReplay struct {
 	visit     synth.DemoVisit
 	sessionID int64
 	localDay  time.Time
-	pathID    int32
+}
+
+func (r *demoReplay) trimAfter(through time.Time) {
+	end := through.Sub(r.visit.Start)
+	n := sort.Search(len(r.visit.Hits), func(i int) bool { return r.visit.Hits[i].Offset > end })
+	r.visit.Hits = r.visit.Hits[:n]
+}
+
+func heatmapClicks(width int, pixels [][2]int) [][2]int {
+	// Replays use pixels, but the tracker reports horizontal positions in thousandths.
+	clicks := make([][2]int, len(pixels))
+	for i, point := range pixels {
+		clicks[i] = [2]int{point[0] * 1000 / max(1, width), point[1]}
+	}
+	return clicks
 }
 
 func demoVisitorID(visit synth.DemoVisit) int64 {
@@ -97,7 +122,6 @@ func (s *Service) enqueueVisits(
 		visitorID := demoVisitorID(visit)
 		var replaySessionID int64
 		var replayDay time.Time
-		var replayPathID int32
 		for _, syntheticHit := range visit.Hits {
 			timestamp := visit.Start.Add(syntheticHit.Offset)
 			localDay := salts.LocalDay(timestamp, site.TZ)
@@ -125,7 +149,7 @@ func (s *Service) enqueueVisits(
 				continue
 			}
 			if replaySessionID == 0 {
-				replaySessionID, replayDay, replayPathID = result.SessionID, localDay, hit.PathID
+				replaySessionID, replayDay = result.SessionID, localDay
 			}
 			event := writer.Event{
 				Hit: hit, SessionID: result.SessionID, Screen: int16(visit.ScreenW),
@@ -152,7 +176,7 @@ func (s *Service) enqueueVisits(
 			if syntheticHit.Kind == 0 && len(syntheticHit.Clicks) > 0 {
 				heatmap := writer.HeatmapEvent{
 					SiteID: site.ID, LocalDay: localDay, PathID: hit.PathID,
-					Device: hit.Device, Clicks: syntheticHit.Clicks,
+					Device: hit.Device, Clicks: heatmapClicks(visit.ScreenW, syntheticHit.Clicks),
 				}
 				for !w.EnqueueHeatmap(heatmap) {
 					retryTimer.Reset(time.Millisecond)
@@ -165,7 +189,7 @@ func (s *Service) enqueueVisits(
 			}
 		}
 		if visit.Replay && replaySessionID != 0 {
-			replays = append(replays, demoReplay{visit: visit, sessionID: replaySessionID, localDay: replayDay, pathID: replayPathID})
+			replays = append(replays, demoReplay{visit: visit, sessionID: replaySessionID, localDay: replayDay})
 		}
 		// DemoVisit is the session boundary even when the deterministic model
 		// selects the same returning visitor twice within the idle timeout.
@@ -188,11 +212,6 @@ func (s *Service) writeReplays(ctx context.Context, site sites.Site, recordings 
 	}
 	sessionIDs := make([]int64, 0, len(recordings))
 	for _, recording := range recordings {
-		key := replay.SessionKey(site.ID, recording.localDay, recording.sessionID)
-		written, err := s.deps.Blobs.Append(ctx, key, bytes.NewReader(synth.DemoRecording(recording.visit)))
-		if err != nil {
-			return fmt.Errorf("write demo replay: %w", err)
-		}
 		var profileID *int64
 		if recording.visit.Profile != nil {
 			var id int64
@@ -201,14 +220,37 @@ func (s *Service) writeReplays(ctx context.Context, site sites.Site, recordings 
 			}
 			profileID = &id
 		}
-		s.deps.Index.Add(replay.IndexUpdate{
+		if !s.deps.Index.Reserve() {
+			return errors.New("demo replay index full")
+		}
+		key := replay.SessionKey(site.ID, recording.localDay, recording.sessionID)
+		written, err := s.deps.Blobs.Append(ctx, key, bytes.NewReader(synth.DemoRecording(recording.visit)))
+		if err != nil {
+			s.deps.Index.Release()
+			return fmt.Errorf("write demo replay: %w", err)
+		}
+		s.indexRecording(recording.visit, replay.IndexUpdate{
 			SiteID: site.ID, SessionID: recording.sessionID, Day: recording.localDay,
-			At: recording.visit.Start, Bytes: written, Page: recording.pathID != 0,
-			Trigger: "manual", ProfileID: profileID,
+			Bytes: written, Trigger: "manual", ProfileID: profileID,
 		})
+		s.deps.Index.Release()
 		sessionIDs = append(sessionIDs, recording.sessionID)
 	}
 	return s.waitForReplayIndex(ctx, site.ID, sessionIDs)
+}
+
+func (s *Service) indexRecording(visit synth.DemoVisit, update replay.IndexUpdate) {
+	// One blob holds all pages. Only page snapshots and scrolls appear in DemoRecording.
+	for _, hit := range visit.Hits {
+		if hit.Kind == 0 {
+			update.Pages++
+		}
+		if hit.Kind == 0 || hit.Kind == 2 {
+			update.Captured = max(update.Captured, hit.Offset)
+		}
+	}
+	update.At = visit.Start.Add(update.Captured)
+	s.deps.Index.Add(update)
 }
 
 func (s *Service) waitForReplayIndex(ctx context.Context, siteID int32, sessionIDs []int64) error {

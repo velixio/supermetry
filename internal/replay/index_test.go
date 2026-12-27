@@ -68,6 +68,37 @@ from replay_sessions where site_id = 1 and session_id = 7`).Scan(
 	}
 }
 
+func TestIndexWriterAddsPagesWithinAndAcrossBatches(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	writer := NewIndexWriter(pool, time.Hour, func() { t.Error("unexpected drop") })
+	pending, started := map[indexKey]indexRow{}, map[indexKey]sessionStart{}
+	for batch, want := range []int64{6, 12} {
+		for i, update := range []IndexUpdate{{Pages: 2}, {Page: true}, {}, {Pages: 3}} {
+			update.SiteID, update.SessionID, update.Day = 1, 7, day
+			update.At = day.Add(time.Duration(batch*4+i) * time.Second)
+			coalesceIndexUpdate(pending, started, update)
+		}
+		if err := writer.flush(ctx, pending); err != nil {
+			t.Fatal(err)
+		}
+		var rows, pages int64
+		if err := pool.QueryRow(ctx, "select count(*), sum(pages) from replay_sessions where site_id=1 and session_id=7").Scan(&rows, &pages); err != nil {
+			t.Fatal(err)
+		}
+		if rows != 1 || pages != want {
+			t.Fatalf("after batch %d got %d rows and %d pages, want one row and %d pages", batch+1, rows, pages, want)
+		}
+	}
+}
+
 func TestIndexWriterFlushesOnShutdown(t *testing.T) {
 	pool, _ := testpg.New(t)
 	ctx := context.Background()

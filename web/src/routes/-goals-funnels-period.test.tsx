@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
@@ -50,13 +50,21 @@ describe('period of goals and funnels', () => {
   beforeEach(() => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
     vi.useFakeTimers({ now, toFake: ['Date'] })
+    const funnels = [{ id: 4, site_id: 7, name: 'Checkout', steps }, { id: 8, site_id: 7, name: 'Join', steps }]
     get.mockImplementation((path: string) => Promise.resolve({
       data: path === '/api/private/me' ? me
-        : path.endsWith('/funnels') ? [{ id: 4, site_id: 7, name: 'Checkout', steps }]
+        : path.endsWith('/funnels') ? [...funnels]
           : path.endsWith('/goals') ? [{ id: 11, site_id: 7, kind: 'page', match: 'exact', value: '/thanks', name: 'Signup' }] : [],
       response: new Response(null, { status: 200 }),
     }))
-    post.mockResolvedValue({ data: { rows: [], totals: {}, steps: [] }, response: new Response(null, { status: 200 }) })
+    post.mockImplementation(async (path: string, { body }) => {
+      if (path.endsWith('/funnels')) {
+        const saved = { ...body, id: 9, site_id: 7 }
+        funnels.push(saved)
+        return { data: saved, response: new Response() }
+      }
+      return { data: { rows: [], totals: {}, steps: [] }, response: new Response() }
+    })
   })
   afterEach(() => {
     cleanup()
@@ -79,6 +87,71 @@ describe('period of goals and funnels', () => {
     expect(router.state.location.search).toMatchObject({ period: '7d' })
     expect(router.state.location.href).toContain('period=7d')
     expect(router.state.location.href).not.toContain('country')
+  })
+
+  it.each([
+    ['funnels', 'Checkout', 'Join', 8],
+    ['funnels/8', 'Join', 'Checkout', 4],
+  ] as const)('keeps the period and restores the selection on Back from %s', async (path, initial, next, id) => {
+    const router = await renderPath(`/app/acme/example/${path}?period=7d`)
+    const selected = (name: string) => expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true')
+    selected(initial)
+    fireEvent.click(screen.getByRole('button', { name: next }))
+    await waitFor(() => expect(router.state.location.href).toBe(`/app/acme/example/funnels/${id}?period=7d&compare=off&metric=visitors&include_imported=true`))
+    selected(next)
+    act(() => router.history.back())
+    await waitFor(() => selected(initial))
+  })
+
+  it.each(['funnels', 'funnels/4'])('keeps the draft and focus when saving from %s and restores the report on Back', async (path) => {
+    const router = await renderPath(`/app/acme/example/${path}?period=7d`)
+    const button = (name: string) => screen.getByRole('button', { name })
+    fireEvent.click(button('New funnel'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/app/acme/example/funnels/new'))
+    act(() => router.history.back())
+    await waitFor(() => expect(button('Checkout')).toHaveAttribute('aria-pressed', 'true'))
+    expect(screen.queryByLabelText('Funnel name')).toBeNull()
+
+    fireEvent.click(button('New funnel'))
+    const name = await screen.findByLabelText('Funnel name')
+    fireEvent.change(name, { target: { value: 'Trial' } })
+    fireEvent.change(document.getElementById('funnel-step-0')!, { target: { value: '/' } })
+    fireEvent.click(button('Add step'))
+    const last = document.getElementById('funnel-step-1')!
+    fireEvent.change(last, { target: { value: '/trial' } })
+    last.focus()
+    fireEvent.click(button('Save funnel'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/app/acme/example/funnels/9'))
+    expect(router.state.location.search.period).toBe('7d')
+    await waitFor(() => expect(button('Trial')).toHaveAttribute('aria-pressed', 'true'))
+    expect(name).toHaveValue('Trial')
+    expect(last).toHaveFocus()
+    expect(last).toHaveValue('/trial')
+    expect(button('Save changes')).toBeEnabled()
+    act(() => router.history.back())
+    await waitFor(() => expect(button('Checkout')).toHaveAttribute('aria-pressed', 'true'))
+    expect(screen.queryByLabelText('Funnel name')).toBeNull()
+  })
+
+  it.each(['new', '8'])('keeps the path, draft and focus when changing the period on funnels/%s', async (id) => {
+    const path = `/app/acme/example/funnels/${id}`
+    const router = await renderPath(`${path}?period=7d`)
+    if (id === '8') fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const name = screen.getByLabelText('Funnel name')
+    fireEvent.change(name, { target: { value: 'Trial' } })
+    fireEvent.click(screen.getByRole('button', { name: /Last 7 days/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /October 1, 2026/ }))
+    name.focus()
+    fireEvent.click(screen.getByRole('button', { name: /October 8, 2026/ }))
+    await waitFor(() => expect(router.state.location.search.period).toBe('custom'))
+    expect(router.state.location.pathname).toBe(path)
+    expect(name).toHaveValue('Trial')
+    expect(name).toHaveFocus()
+  })
+
+  it.each(['abc', '0'])('shows the missing funnel message on funnels/%s', async (id) => {
+    await renderPath(`/app/acme/example/funnels/${id}`)
+    expect(screen.getByText('This funnel no longer exists.')).toBeVisible()
   })
 
   it('starts with 30 days and says so', async () => {

@@ -1,7 +1,6 @@
 package demo
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"supermetry/internal/localday"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/realtime"
-	"supermetry/internal/replay"
 	"supermetry/internal/salts"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/session"
@@ -35,12 +33,9 @@ const (
 )
 
 type pendingVisit struct {
-	visit         synth.DemoVisit
-	next          int
-	sessionID     int64
-	localDay      time.Time
-	pathID        int32
-	replayWritten bool
+	visit     synth.DemoVisit
+	next      int
+	sessionID int64
 }
 
 type liveHit struct {
@@ -171,7 +166,10 @@ func (s *Service) tickSite(ctx context.Context, state store.DemoState, now time.
 	})
 	if now.Sub(from) > demoGapThreshold {
 		gapEnd := now.Add(-demoLiveTail)
-		if err := s.writeHistory(ctx, site, model.Visits(from, gapEnd)); err != nil {
+		if err := s.writeHistory(ctx, site, model.Visits(from, gapEnd), gapEnd); errors.Is(err, errRecordings) {
+			// The visits are saved: filling the gap again would count them twice.
+			slog.Warn("demo gap filled without all recordings", "site_id", site.ID, "error", err)
+		} else if err != nil {
 			return fmt.Errorf("backfill gap: %w", err)
 		}
 		s.cursors[site.ID] = gapEnd
@@ -245,7 +243,6 @@ func (s *Service) busyVisits(siteID int32, model *synth.Demo, now time.Time, war
 			end := min(cutoff.Sub(start), time.Duration(4+key%7)*time.Minute)
 			n := sort.Search(len(visit.Hits), func(i int) bool { return visit.Hits[i].Offset >= end })
 			visit.Hits = visit.Hits[:n]
-			visit.Replay = false
 			visits = append(visits, visit)
 		}
 	}
@@ -269,7 +266,6 @@ func (s *Service) busyVisits(siteID int32, model *synth.Demo, now time.Time, war
 			}
 		}
 		visit.Hits = nil
-		visit.Replay = false
 		for i, minute := range recent {
 			page := pages[i%len(pages)]
 			page.Offset = minute.Sub(visit.Start)
@@ -366,17 +362,9 @@ func (s *Service) writePending(ctx context.Context, site sites.Site, visits []sy
 		pending.next = item.hit + 1
 		if result.SessionID != 0 && pending.sessionID == 0 {
 			pending.sessionID = result.SessionID
-			pending.localDay = salts.LocalDay(item.at, site.TZ)
-			pending.pathID = dims.path[syntheticHit.Path]
 		}
 		if !busy && pending.next == len(pending.visit.Hits) {
 			s.deps.Sessions.FinishVisit(site.ID, demoVisitorID(pending.visit), pending.sessionID)
-		}
-		if pending.visit.Replay && pending.sessionID != 0 && !pending.replayWritten {
-			if err := s.writeLiveReplay(ctx, site.ID, pending); err != nil {
-				return err
-			}
-			pending.replayWritten = true
 		}
 	}
 
@@ -449,7 +437,7 @@ func (s *Service) enqueueLiveHit(
 	}
 	if syntheticHit.Kind == 0 && len(syntheticHit.Clicks) > 0 {
 		if err := enqueueHeatmap(ctx, s.deps.Writer, writer.HeatmapEvent{
-			SiteID: site.ID, LocalDay: hit.LocalDay, PathID: hit.PathID, Device: hit.Device, Clicks: syntheticHit.Clicks,
+			SiteID: site.ID, LocalDay: hit.LocalDay, PathID: hit.PathID, Device: hit.Device, Clicks: heatmapClicks(visit.ScreenW, syntheticHit.Clicks),
 		}); err != nil {
 			return session.Result{}, err
 		}
@@ -480,19 +468,6 @@ func enqueueHeatmap(ctx context.Context, output *writer.Writer, event writer.Hea
 		case <-retry.C:
 		}
 	}
-	return nil
-}
-
-func (s *Service) writeLiveReplay(ctx context.Context, siteID int32, pending *pendingVisit) error {
-	key := replay.SessionKey(siteID, pending.localDay, pending.sessionID)
-	written, err := s.deps.Blobs.Append(ctx, key, bytes.NewReader(synth.DemoRecording(pending.visit)))
-	if err != nil {
-		return fmt.Errorf("write live demo replay: %w", err)
-	}
-	s.deps.Index.Add(replay.IndexUpdate{
-		SiteID: siteID, SessionID: pending.sessionID, Day: pending.localDay, At: pending.visit.Start,
-		Bytes: written, Page: pending.pathID != 0, Trigger: "manual",
-	})
 	return nil
 }
 

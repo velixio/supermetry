@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Смотрите, где сессии или посетители идут дальше и где уходят.",
   "pagesReportFunnels.page.descriptionApp": "Смотрите, где сессии или установки идут дальше и где отваливаются.",
   "pagesReportFunnels.page.saved": "Сохранённые воронки",
+  "pagesReportFunnels.page.missing": "Этой воронки больше нет.",
   "pagesReportFunnels.page.loading": "Загрузка воронок…",
   "pagesReportFunnels.page.countBy": "Считать по",
   "pagesReportFunnels.page.showResult": "Показать результат",

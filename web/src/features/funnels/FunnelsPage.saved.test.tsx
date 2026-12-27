@@ -36,12 +36,27 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-function renderPage() {
+function renderPage(funnelId?: number) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  render(<QueryClientProvider client={client}><FunnelsPage siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-07' }} /></QueryClientProvider>)
+  render(<QueryClientProvider client={client}><FunnelsPage funnelId={funnelId} siteId={7} dateRange={{ from: '2026-10-01', to: '2026-10-07' }} /></QueryClientProvider>)
+  return client
 }
 const button = (name: string) => screen.getByRole('button', { name })
 const value = (index: number, text: string) => fireEvent.change(document.getElementById(`funnel-step-${index}`)!, { target: { value: text } })
+
+it('shows the first report before opening the saved steps for editing', async () => {
+  saved = [{ id: 7, name: 'Checkout', steps: [step('/cart'), step('/paid')] }]
+  renderPage()
+  expect(await screen.findByRole('region', { name: 'Funnel results' })).toBeVisible()
+  expect(button('Checkout')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByLabelText('Funnel name')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull()
+  fireEvent.click(button('Edit'))
+  expect(screen.getByLabelText('Funnel name')).toHaveFocus()
+  expect(screen.getByLabelText('Funnel name')).toHaveValue('Checkout')
+  expect(document.getElementById('funnel-step-1')).toHaveValue('/paid')
+  expect(button('Save changes')).toBeVisible()
+})
 
 it('changes the funnel it has just saved, and starts another one on request', async () => {
   renderPage()
@@ -94,4 +109,51 @@ it('says when the funnels or a result cannot be loaded, instead of showing none'
   expect(await screen.findByText('The result is not available')).toBeVisible()
   fireEvent.click(button('Retry'))
   await waitFor(() => expect(screen.queryByText('The result is not available')).not.toBeInTheDocument())
+})
+
+it('shows a missing bookmark without opening another report', async () => {
+  saved = [{ id: 1, name: 'Checkout', steps: [step('/cart'), step('/paid')] }]
+  renderPage(2)
+  expect(await screen.findByText('This funnel no longer exists.')).toBeVisible()
+  expect(button('Checkout')).toHaveAttribute('aria-pressed', 'false')
+  expect(post).not.toHaveBeenCalled()
+  fireEvent.click(button('Checkout'))
+  expect(button('Edit')).toBeVisible()
+})
+
+it('keeps the steps and save target when the open funnel disappears', async () => {
+  saved = [
+    { id: 1, name: 'Checkout', steps: [step('/cart'), step('/paid')] },
+    { id: 2, name: 'Signup', steps: [step('/join'), step('/done')] },
+  ]
+  const client = renderPage(2)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  value(1, '/thanks')
+  saved.pop()
+  await client.refetchQueries({ queryKey: ['funnels', 7] })
+  expect(await screen.findByText('This funnel no longer exists.')).toBeVisible()
+  expect(document.getElementById('funnel-step-1')).toHaveValue('/thanks')
+  expect(button('Save changes')).toBeDisabled()
+  fireEvent.click(button('New funnel'))
+  expect(screen.getByLabelText('Funnel name')).toHaveValue('')
+})
+
+it('keeps the first draft separate from a funnel added during a refresh', async () => {
+  const client = renderPage()
+  fireEvent.change(await screen.findByLabelText('Funnel name'), { target: { value: 'Draft' } })
+  value(0, '/start')
+  saved.push({ id: 1, name: 'Checkout', steps: [step('/cart'), step('/paid')] })
+  await client.refetchQueries({ queryKey: ['funnels', 7] })
+  expect(await screen.findByRole('button', { name: 'Checkout' })).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByLabelText('Funnel name')).toHaveValue('Draft')
+  expect(document.getElementById('funnel-step-0')).toHaveValue('/start')
+  expect(button('Save funnel')).toBeEnabled()
+})
+
+it('allows creating a replacement when the missing funnel was the last one', async () => {
+  renderPage(2)
+  expect(await screen.findByText('This funnel no longer exists.')).toBeVisible()
+  fireEvent.click(button('Create funnel'))
+  expect(screen.getByLabelText('Funnel name')).toHaveFocus()
+  expect(button('Save funnel')).toBeVisible()
 })

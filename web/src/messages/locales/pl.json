@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Zobacz, gdzie sesje lub odwiedzający idą dalej, a gdzie odpadają.",
   "pagesReportFunnels.page.descriptionApp": "Zobacz, gdzie sesje lub instalacje idą dalej, a gdzie odpadają.",
   "pagesReportFunnels.page.saved": "Zapisane lejki",
+  "pagesReportFunnels.page.missing": "Ten lejek już nie istnieje.",
   "pagesReportFunnels.page.loading": "Ładowanie lejków…",
   "pagesReportFunnels.page.countBy": "Licz według",
   "pagesReportFunnels.page.showResult": "Pokaż wynik",

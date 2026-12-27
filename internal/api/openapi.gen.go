@@ -7675,11 +7675,14 @@ type RetentionCohort struct {
 
 // RetentionRequest defines model for RetentionRequest.
 type RetentionRequest struct {
-	DateRange DateRange                 `json:"date_range"`
-	Filters   *[]Filter                 `json:"filters,omitempty"`
-	Identity  *RetentionRequestIdentity `json:"identity,omitempty"`
-	Interval  RetentionRequestInterval  `json:"interval"`
-	SiteId    int32                     `json:"site_id"`
+	DateRange DateRange `json:"date_range"`
+
+	// FallbackToAnonymous For profile requests, return within-day retention if no profile cohort has matching visits in the range. The identity_window field indicates the view returned.
+	FallbackToAnonymous *bool                     `json:"fallback_to_anonymous,omitempty"`
+	Filters             *[]Filter                 `json:"filters,omitempty"`
+	Identity            *RetentionRequestIdentity `json:"identity,omitempty"`
+	Interval            RetentionRequestInterval  `json:"interval"`
+	SiteId              int32                     `json:"site_id"`
 }
 
 // RetentionRequestIdentity defines model for RetentionRequest.Identity.

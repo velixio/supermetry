@@ -4,7 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { DatePicker } from '@/components/DatePicker'
 import { FilterBar } from '@/components/FilterBar'
 import { RetentionPage } from '@/features/retention/RetentionPage'
-import { parseDashboardSearch, parseFilters, removeFilter, replaceFilters, resolveRange, searchEnum } from '@/lib/search'
+import { parseDashboardSearch, parseFilters, removeFilter, replaceFilters, resolveRange } from '@/lib/search'
 import { en } from '@/messages/en'
 
 import { useMe } from './app.$org'
@@ -15,11 +15,12 @@ import { pagesReportRetention } from '@/messages/pagesReportRetention'
 
 function parseRetentionSearch(value: unknown) {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const identity = raw.identity === 'anonymous' || raw.identity === 'profile' ? raw.identity : undefined
   return {
     ...parseDashboardSearch(raw),
-    interval: searchEnum(raw.interval, ['day', 'week', 'month'] as const, 'day'),
-    identity: searchEnum(raw.identity, ['anonymous', 'profile'] as const, 'anonymous'),
-  }
+    interval: raw.interval === 'day' || raw.interval === 'week' || raw.interval === 'month' ? raw.interval : undefined,
+    identity,
+  } as const
 }
 
 export const Route = createFileRoute('/app/$org/$site/retention')({
@@ -61,6 +62,10 @@ function RetentionRoute() {
     </>
   )
 
+  const dateRange = resolveRange(search.period, timezone, new Date(), search.from, search.to)
+  // Days of a long range make a wide table of nearly empty cells.
+  const long = Date.parse(dateRange.to) - Date.parse(dateRange.from) >= 27 * 24 * 60 * 60 * 1000
+
   if (filters.some(isCohortFilter)) return <UnsupportedCohortPage title={pagesReportRetention.page.title} toolbar={toolbar} />
   if (filters.some(isGoalFilter)) return <GoalFilterPage title={pagesReportRetention.page.title} toolbar={toolbar} problem="unsupported" />
 
@@ -68,10 +73,10 @@ function RetentionRoute() {
     <div className="flex min-w-0 flex-col gap-3">
       <RetentionPage
         toolbar={toolbar}
-        dateRange={resolveRange(search.period, timezone, new Date(), search.from, search.to)}
+        dateRange={dateRange}
         filters={filters}
-        identity={site.profiles_enabled ? search.identity : 'anonymous'}
-        interval={search.interval}
+        identity={search.identity}
+        interval={search.interval ?? (long ? 'week' : 'day')}
         app={site.kind === 'app'}
         profilesEnabled={Boolean(site.profiles_enabled)}
         siteId={site.id}

@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "দেখুন সেশন বা দর্শনার্থীরা কোথায় এগিয়ে যান আর কোথায় ছেড়ে যান।",
   "pagesReportFunnels.page.descriptionApp": "দেখুন সেশন বা ইনস্টল কোথায় এগিয়ে যায় আর কোথায় ছেড়ে যায়।",
   "pagesReportFunnels.page.saved": "সংরক্ষিত ফানেল",
+  "pagesReportFunnels.page.missing": "এই ফানেলটি আর নেই।",
   "pagesReportFunnels.page.loading": "ফানেল লোড হচ্ছে…",
   "pagesReportFunnels.page.countBy": "গণনার ভিত্তি",
   "pagesReportFunnels.page.showResult": "ফলাফল দেখান",

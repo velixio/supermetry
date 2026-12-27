@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Voyez où les sessions ou les visiteurs continuent et où ils partent.",
   "pagesReportFunnels.page.descriptionApp": "Voyez où les sessions ou les installations continuent et où elles s’arrêtent.",
   "pagesReportFunnels.page.saved": "Entonnoirs enregistrés",
+  "pagesReportFunnels.page.missing": "Cet entonnoir n’existe plus.",
   "pagesReportFunnels.page.loading": "Chargement des entonnoirs…",
   "pagesReportFunnels.page.countBy": "Compter par",
   "pagesReportFunnels.page.showResult": "Afficher le résultat",

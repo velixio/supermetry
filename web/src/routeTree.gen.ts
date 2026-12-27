@@ -48,6 +48,7 @@ import { Route as AppOrgSiteCohortsRouteImport } from './routes/app.$org.$site.c
 import { Route as AppOrgSiteCompatibilityRouteImport } from './routes/app.$org.$site.compatibility'
 import { Route as AppOrgSiteEventsRouteImport } from './routes/app.$org.$site.events'
 import { Route as AppOrgSiteFeedbackRouteImport } from './routes/app.$org.$site.feedback'
+import { Route as AppOrgSiteFunnelsRouteImport } from './routes/app.$org.$site.funnels'
 import { Route as AppOrgSiteGoalsRouteImport } from './routes/app.$org.$site.goals'
 import { Route as AppOrgSiteHeatmapsRouteImport } from './routes/app.$org.$site.heatmaps'
 import { Route as AppOrgSiteInstallRouteImport } from './routes/app.$org.$site.install'
@@ -75,7 +76,6 @@ import { Route as AppOrgSitesIndexRouteImport } from './routes/app.$org.sites.in
 import { Route as AppOrgSitesNewRouteImport } from './routes/app.$org.sites.new'
 import { Route as AppAccountOrganizationsNewRouteImport } from './routes/app.account.organizations.new'
 import { Route as AppAdminUsersUserIdRouteImport } from './routes/app.admin.users_.$userId'
-import { Route as AppOrgSiteFunnelsIndexRouteImport } from './routes/app.$org.$site.funnels.index'
 import { Route as AppOrgSiteFunnelsIdRouteImport } from './routes/app.$org.$site.funnels.$id'
 import { Route as AppOrgSiteIssuesIndexRouteImport } from './routes/app.$org.$site.issues.index'
 import { Route as AppOrgSiteIssuesIssueRouteImport } from './routes/app.$org.$site.issues.$issue'
@@ -309,6 +309,11 @@ const AppOrgSiteFeedbackRoute = AppOrgSiteFeedbackRouteImport.update({
   path: '/$site/feedback',
   getParentRoute: () => AppOrgRoute,
 } as any)
+const AppOrgSiteFunnelsRoute = AppOrgSiteFunnelsRouteImport.update({
+  id: '/$site/funnels',
+  path: '/$site/funnels',
+  getParentRoute: () => AppOrgRoute,
+} as any)
 const AppOrgSiteGoalsRoute = AppOrgSiteGoalsRouteImport.update({
   id: '/$site/goals',
   path: '/$site/goals',
@@ -447,15 +452,10 @@ const AppAdminUsersUserIdRoute = AppAdminUsersUserIdRouteImport.update({
   path: '/users/$userId',
   getParentRoute: () => AppAdminRoute,
 } as any)
-const AppOrgSiteFunnelsIndexRoute = AppOrgSiteFunnelsIndexRouteImport.update({
-  id: '/$site/funnels/',
-  path: '/$site/funnels/',
-  getParentRoute: () => AppOrgRoute,
-} as any)
 const AppOrgSiteFunnelsIdRoute = AppOrgSiteFunnelsIdRouteImport.update({
-  id: '/$site/funnels/$id',
-  path: '/$site/funnels/$id',
-  getParentRoute: () => AppOrgRoute,
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => AppOrgSiteFunnelsRoute,
 } as any)
 const AppOrgSiteIssuesIndexRoute = AppOrgSiteIssuesIndexRouteImport.update({
   id: '/$site/issues/',
@@ -697,6 +697,7 @@ export interface FileRoutesByFullPath {
   '/app/$org/$site/compatibility': typeof AppOrgSiteCompatibilityRoute
   '/app/$org/$site/events': typeof AppOrgSiteEventsRoute
   '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
+  '/app/$org/$site/funnels': typeof AppOrgSiteFunnelsRouteWithChildren
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
   '/app/$org/$site/install': typeof AppOrgSiteInstallRoute
@@ -754,7 +755,6 @@ export interface FileRoutesByFullPath {
   '/app/$org/$site/settings/tracking': typeof AppOrgSiteSettingsTrackingRoute
   '/app/$org/$site/traces/$trace': typeof AppOrgSiteTracesTraceRoute
   '/app/$org/github-stars/$owner/$name': typeof AppOrgGithubStarsOwnerNameRoute
-  '/app/$org/$site/funnels/': typeof AppOrgSiteFunnelsIndexRoute
   '/app/$org/$site/issues/': typeof AppOrgSiteIssuesIndexRoute
   '/app/$org/$site/links/': typeof AppOrgSiteLinksIndexRoute
   '/app/$org/$site/performance/': typeof AppOrgSitePerformanceIndexRoute
@@ -799,6 +799,7 @@ export interface FileRoutesByTo {
   '/app/$org/$site/compatibility': typeof AppOrgSiteCompatibilityRoute
   '/app/$org/$site/events': typeof AppOrgSiteEventsRoute
   '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
+  '/app/$org/$site/funnels': typeof AppOrgSiteFunnelsRouteWithChildren
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
   '/app/$org/$site/install': typeof AppOrgSiteInstallRoute
@@ -855,7 +856,6 @@ export interface FileRoutesByTo {
   '/app/$org/$site/settings/tracking': typeof AppOrgSiteSettingsTrackingRoute
   '/app/$org/$site/traces/$trace': typeof AppOrgSiteTracesTraceRoute
   '/app/$org/github-stars/$owner/$name': typeof AppOrgGithubStarsOwnerNameRoute
-  '/app/$org/$site/funnels': typeof AppOrgSiteFunnelsIndexRoute
   '/app/$org/$site/issues': typeof AppOrgSiteIssuesIndexRoute
   '/app/$org/$site/links': typeof AppOrgSiteLinksIndexRoute
   '/app/$org/$site/performance': typeof AppOrgSitePerformanceIndexRoute
@@ -905,6 +905,7 @@ export interface FileRoutesById {
   '/app/$org/$site/compatibility': typeof AppOrgSiteCompatibilityRoute
   '/app/$org/$site/events': typeof AppOrgSiteEventsRoute
   '/app/$org/$site/feedback': typeof AppOrgSiteFeedbackRoute
+  '/app/$org/$site/funnels': typeof AppOrgSiteFunnelsRouteWithChildren
   '/app/$org/$site/goals': typeof AppOrgSiteGoalsRoute
   '/app/$org/$site/heatmaps': typeof AppOrgSiteHeatmapsRoute
   '/app/$org/$site/install': typeof AppOrgSiteInstallRoute
@@ -962,7 +963,6 @@ export interface FileRoutesById {
   '/app/$org/$site/settings/tracking': typeof AppOrgSiteSettingsTrackingRoute
   '/app/$org/$site/traces/$trace': typeof AppOrgSiteTracesTraceRoute
   '/app/$org/github-stars/$owner/$name': typeof AppOrgGithubStarsOwnerNameRoute
-  '/app/$org/$site/funnels/': typeof AppOrgSiteFunnelsIndexRoute
   '/app/$org/$site/issues/': typeof AppOrgSiteIssuesIndexRoute
   '/app/$org/$site/links/': typeof AppOrgSiteLinksIndexRoute
   '/app/$org/$site/performance/': typeof AppOrgSitePerformanceIndexRoute
@@ -1013,6 +1013,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/compatibility'
     | '/app/$org/$site/events'
     | '/app/$org/$site/feedback'
+    | '/app/$org/$site/funnels'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
     | '/app/$org/$site/install'
@@ -1070,7 +1071,6 @@ export interface FileRouteTypes {
     | '/app/$org/$site/settings/tracking'
     | '/app/$org/$site/traces/$trace'
     | '/app/$org/github-stars/$owner/$name'
-    | '/app/$org/$site/funnels/'
     | '/app/$org/$site/issues/'
     | '/app/$org/$site/links/'
     | '/app/$org/$site/performance/'
@@ -1115,6 +1115,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/compatibility'
     | '/app/$org/$site/events'
     | '/app/$org/$site/feedback'
+    | '/app/$org/$site/funnels'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
     | '/app/$org/$site/install'
@@ -1171,7 +1172,6 @@ export interface FileRouteTypes {
     | '/app/$org/$site/settings/tracking'
     | '/app/$org/$site/traces/$trace'
     | '/app/$org/github-stars/$owner/$name'
-    | '/app/$org/$site/funnels'
     | '/app/$org/$site/issues'
     | '/app/$org/$site/links'
     | '/app/$org/$site/performance'
@@ -1220,6 +1220,7 @@ export interface FileRouteTypes {
     | '/app/$org/$site/compatibility'
     | '/app/$org/$site/events'
     | '/app/$org/$site/feedback'
+    | '/app/$org/$site/funnels'
     | '/app/$org/$site/goals'
     | '/app/$org/$site/heatmaps'
     | '/app/$org/$site/install'
@@ -1277,7 +1278,6 @@ export interface FileRouteTypes {
     | '/app/$org/$site/settings/tracking'
     | '/app/$org/$site/traces/$trace'
     | '/app/$org/github-stars/$owner/$name'
-    | '/app/$org/$site/funnels/'
     | '/app/$org/$site/issues/'
     | '/app/$org/$site/links/'
     | '/app/$org/$site/performance/'
@@ -1577,6 +1577,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOrgSiteFeedbackRouteImport
       parentRoute: typeof AppOrgRoute
     }
+    '/app/$org/$site/funnels': {
+      id: '/app/$org/$site/funnels'
+      path: '/$site/funnels'
+      fullPath: '/app/$org/$site/funnels'
+      preLoaderRoute: typeof AppOrgSiteFunnelsRouteImport
+      parentRoute: typeof AppOrgRoute
+    }
     '/app/$org/$site/goals': {
       id: '/app/$org/$site/goals'
       path: '/$site/goals'
@@ -1766,19 +1773,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminUsersUserIdRouteImport
       parentRoute: typeof AppAdminRoute
     }
-    '/app/$org/$site/funnels/': {
-      id: '/app/$org/$site/funnels/'
-      path: '/$site/funnels'
-      fullPath: '/app/$org/$site/funnels/'
-      preLoaderRoute: typeof AppOrgSiteFunnelsIndexRouteImport
-      parentRoute: typeof AppOrgRoute
-    }
     '/app/$org/$site/funnels/$id': {
       id: '/app/$org/$site/funnels/$id'
-      path: '/$site/funnels/$id'
+      path: '/$id'
       fullPath: '/app/$org/$site/funnels/$id'
       preLoaderRoute: typeof AppOrgSiteFunnelsIdRouteImport
-      parentRoute: typeof AppOrgRoute
+      parentRoute: typeof AppOrgSiteFunnelsRoute
     }
     '/app/$org/$site/issues/': {
       id: '/app/$org/$site/issues/'
@@ -2078,6 +2078,17 @@ const AppOrgSettingsRouteWithChildren = AppOrgSettingsRoute._addFileChildren(
   AppOrgSettingsRouteChildren,
 )
 
+interface AppOrgSiteFunnelsRouteChildren {
+  AppOrgSiteFunnelsIdRoute: typeof AppOrgSiteFunnelsIdRoute
+}
+
+const AppOrgSiteFunnelsRouteChildren: AppOrgSiteFunnelsRouteChildren = {
+  AppOrgSiteFunnelsIdRoute: AppOrgSiteFunnelsIdRoute,
+}
+
+const AppOrgSiteFunnelsRouteWithChildren =
+  AppOrgSiteFunnelsRoute._addFileChildren(AppOrgSiteFunnelsRouteChildren)
+
 interface AppOrgSiteSettingsRouteChildren {
   AppOrgSiteSettingsAlertSilencesRoute: typeof AppOrgSiteSettingsAlertSilencesRoute
   AppOrgSiteSettingsAlertsRoute: typeof AppOrgSiteSettingsAlertsRoute
@@ -2131,6 +2142,7 @@ interface AppOrgRouteChildren {
   AppOrgSiteCompatibilityRoute: typeof AppOrgSiteCompatibilityRoute
   AppOrgSiteEventsRoute: typeof AppOrgSiteEventsRoute
   AppOrgSiteFeedbackRoute: typeof AppOrgSiteFeedbackRoute
+  AppOrgSiteFunnelsRoute: typeof AppOrgSiteFunnelsRouteWithChildren
   AppOrgSiteGoalsRoute: typeof AppOrgSiteGoalsRoute
   AppOrgSiteHeatmapsRoute: typeof AppOrgSiteHeatmapsRoute
   AppOrgSiteInstallRoute: typeof AppOrgSiteInstallRoute
@@ -2146,7 +2158,6 @@ interface AppOrgRouteChildren {
   AppOrgSitesNewRoute: typeof AppOrgSitesNewRoute
   AppOrgSiteIndexRoute: typeof AppOrgSiteIndexRoute
   AppOrgSitesIndexRoute: typeof AppOrgSitesIndexRoute
-  AppOrgSiteFunnelsIdRoute: typeof AppOrgSiteFunnelsIdRoute
   AppOrgSiteIssuesIssueRoute: typeof AppOrgSiteIssuesIssueRoute
   AppOrgSiteLinksIdRoute: typeof AppOrgSiteLinksIdRoute
   AppOrgSiteLinksPixelRoute: typeof AppOrgSiteLinksPixelRoute
@@ -2158,7 +2169,6 @@ interface AppOrgRouteChildren {
   AppOrgSiteReleasesCompareRoute: typeof AppOrgSiteReleasesCompareRoute
   AppOrgSiteReplaysIdRoute: typeof AppOrgSiteReplaysIdRoute
   AppOrgSiteTracesTraceRoute: typeof AppOrgSiteTracesTraceRoute
-  AppOrgSiteFunnelsIndexRoute: typeof AppOrgSiteFunnelsIndexRoute
   AppOrgSiteIssuesIndexRoute: typeof AppOrgSiteIssuesIndexRoute
   AppOrgSiteLinksIndexRoute: typeof AppOrgSiteLinksIndexRoute
   AppOrgSitePerformanceIndexRoute: typeof AppOrgSitePerformanceIndexRoute
@@ -2177,6 +2187,7 @@ const AppOrgRouteChildren: AppOrgRouteChildren = {
   AppOrgSiteCompatibilityRoute: AppOrgSiteCompatibilityRoute,
   AppOrgSiteEventsRoute: AppOrgSiteEventsRoute,
   AppOrgSiteFeedbackRoute: AppOrgSiteFeedbackRoute,
+  AppOrgSiteFunnelsRoute: AppOrgSiteFunnelsRouteWithChildren,
   AppOrgSiteGoalsRoute: AppOrgSiteGoalsRoute,
   AppOrgSiteHeatmapsRoute: AppOrgSiteHeatmapsRoute,
   AppOrgSiteInstallRoute: AppOrgSiteInstallRoute,
@@ -2192,7 +2203,6 @@ const AppOrgRouteChildren: AppOrgRouteChildren = {
   AppOrgSitesNewRoute: AppOrgSitesNewRoute,
   AppOrgSiteIndexRoute: AppOrgSiteIndexRoute,
   AppOrgSitesIndexRoute: AppOrgSitesIndexRoute,
-  AppOrgSiteFunnelsIdRoute: AppOrgSiteFunnelsIdRoute,
   AppOrgSiteIssuesIssueRoute: AppOrgSiteIssuesIssueRoute,
   AppOrgSiteLinksIdRoute: AppOrgSiteLinksIdRoute,
   AppOrgSiteLinksPixelRoute: AppOrgSiteLinksPixelRoute,
@@ -2204,7 +2214,6 @@ const AppOrgRouteChildren: AppOrgRouteChildren = {
   AppOrgSiteReleasesCompareRoute: AppOrgSiteReleasesCompareRoute,
   AppOrgSiteReplaysIdRoute: AppOrgSiteReplaysIdRoute,
   AppOrgSiteTracesTraceRoute: AppOrgSiteTracesTraceRoute,
-  AppOrgSiteFunnelsIndexRoute: AppOrgSiteFunnelsIndexRoute,
   AppOrgSiteIssuesIndexRoute: AppOrgSiteIssuesIndexRoute,
   AppOrgSiteLinksIndexRoute: AppOrgSiteLinksIndexRoute,
   AppOrgSitePerformanceIndexRoute: AppOrgSitePerformanceIndexRoute,

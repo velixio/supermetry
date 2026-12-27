@@ -504,6 +504,8 @@ func TestWrongClock(t *testing.T) {
 // little; on another machine the space is not known.
 func TestFreeSpace(t *testing.T) {
 	f := newFixture(t)
+	// Otherwise the server can do this by itself between two checks, and the tables grow a little.
+	f.exec(`vacuum events, sessions, sessions_closed, custom_closed, verified_page_sessions`)
 	size := f.text(`select sum(pg_total_relation_size(relid))::bigint from unnest(array['sessions_closed','custom_closed','verified_page_sessions','events','sessions']) name, pg_partition_tree(name::regclass) where isleaf`)
 	var needed uint64
 	if _, err := fmt.Sscan(size, &needed); err != nil || needed == 0 {

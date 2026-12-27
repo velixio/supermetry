@@ -106,6 +106,24 @@ func TestRetentionReportMatchesProfileFixtureAcrossDays(t *testing.T) {
 	if !reflect.DeepEqual(response.Cohorts, want) {
 		t.Fatalf("profile cohorts = %#v, want %#v", response.Cohorts, want)
 	}
+	fallback := true
+	req := api.RetentionRequest{
+		SiteId: 1, DateRange: dateRange("2026-10-06", "2026-10-08"), Interval: api.RetentionDay,
+		Identity: &identity, FallbackToAnonymous: &fallback,
+	}
+	if got, err := engine.Retention(ctx, req); err != nil || !reflect.DeepEqual(got, response) {
+		t.Fatalf("automatic retention = %#v, %v", got, err)
+	}
+	if _, err := pool.Exec(ctx, "update events set profile_id=null"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := engine.Retention(ctx, req); err != nil || got.IdentityWindow != api.DailyIdentityWindow || len(got.Cohorts) == 0 {
+		t.Fatalf("fallback without profile visits = %#v, %v", got, err)
+	}
+	req.FallbackToAnonymous = nil
+	if got, err := engine.Retention(ctx, req); err != nil || got.IdentityWindow != api.ProfileIdentityWindow || len(got.Cohorts) != 2 {
+		t.Fatalf("explicit profile retention = %#v, %v", got, err)
+	}
 }
 
 func nodeKey(step int, path string) string {

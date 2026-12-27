@@ -317,6 +317,9 @@ func TestBusyVisitShape(t *testing.T) {
 	}
 	for key := uint64(0); key < 128; key++ {
 		candidate := model.BusyVisit(start, key)
+		if candidate.Replay {
+			t.Fatalf("busy visit %d marked for replay", key)
+		}
 		candidateDuration := candidate.Hits[len(candidate.Hits)-1].Offset
 		if candidateDuration < 8*time.Minute || candidateDuration > 25*time.Minute {
 			t.Fatalf("key %d duration = %s, want 8m..25m", key, candidateDuration)
@@ -626,5 +629,64 @@ func TestDemoVisitsStayOnDayWithoutMidnight(t *testing.T) {
 	}
 	if got, want := len(model.Visits(first, next)), model.visitCount(civilDay(first)); got != want {
 		t.Fatalf("generated %d visits on the short day, want %d", got, want)
+	}
+}
+
+func TestDemoWeeklyProfileRetention(t *testing.T) {
+	anchor := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	model := NewDemo(DemoConfig{Seed: 1, Anchor: anchor})
+	start := anchor.AddDate(0, 0, -28)
+	first := map[string]int{}
+	var retained [4]map[string]bool
+	for i := range retained {
+		retained[i] = map[string]bool{}
+	}
+	for _, visit := range model.Visits(start, anchor) {
+		if visit.Profile == nil {
+			continue
+		}
+		id := visit.Profile.ExternalID
+		week := int(visit.Start.Sub(start) / (7 * 24 * time.Hour))
+		for _, hit := range visit.Hits {
+			if hit.Name == "Signup" {
+				first[id] = week
+			}
+		}
+		if cohort, ok := first[id]; ok {
+			retained[week-cohort][id] = true
+		}
+	}
+	var rates [4]float64
+	for offset, profiles := range retained {
+		eligible := 0
+		for _, week := range first {
+			if week+offset < len(retained) {
+				eligible++
+			}
+		}
+		rates[offset] = float64(len(profiles)) / float64(eligible)
+	}
+	t.Logf("weekly profile retention %.3f", rates)
+	if !(rates[0] == 1 && rates[1] < 1 && rates[1] > rates[2] && rates[2] > rates[3] && rates[3] > 0) {
+		t.Fatal("expected falling, nonzero weekly profile retention")
+	}
+}
+
+func TestDemoClicksLandOnSampleButtons(t *testing.T) {
+	r := rng{7}
+	var upper, lower int
+	for range 200 {
+		point := demoClicks(&r, 1440)[0]
+		switch {
+		case point[1] >= 186 && point[1] < 234:
+			upper++
+		case point[1] >= 446 && point[1] < 494:
+			lower++
+		default:
+			t.Fatalf("click outside sample buttons: %v", point)
+		}
+	}
+	if lower == 0 || upper <= lower {
+		t.Fatalf("upper button clicks = %d, lower = %d", upper, lower)
 	}
 }

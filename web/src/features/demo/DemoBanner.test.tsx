@@ -44,6 +44,15 @@ describe('DemoBanner', () => {
     vi.useRealTimers()
   })
 
+  it('does not cache the membership summary as the full project settings', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } })
+    const ready = { ...demo, demo_ready: true }
+    getSite.mockResolvedValue({ ...ready, heatmaps_enabled: true })
+    render(<QueryClientProvider client={client}><DemoBanner org={org} site={ready} /></QueryClientProvider>)
+    expect(client.getQueryData(['site', demo.id])).toBeUndefined()
+    await waitFor(() => expect(client.getQueryData(['site', demo.id])).toMatchObject({ heatmaps_enabled: true }))
+  })
+
   it('shows generation progress and polls until the demo is ready', () => {
     renderBanner()
     expect(screen.getByTestId('demo-chip')).toHaveTextContent('Generating demo…')
@@ -51,6 +60,17 @@ describe('DemoBanner', () => {
     expect(screen.getByText('Generating demo data…')).toBeVisible()
     expect(demoSiteRefetchInterval({ state: { data: demo } })).toBe(2_000)
     expect(demoSiteRefetchInterval({ state: { data: { ...demo, demo_ready: true } } })).toBe(false)
+  })
+
+  it('polls slowly after the initial request and retry fail, then stops when ready', async () => {
+    vi.useFakeTimers()
+    getSite.mockRejectedValueOnce(new Error()).mockRejectedValueOnce(new Error()).mockResolvedValue({ ...demo, demo_ready: true })
+    renderBanner()
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(getSite).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(getSite).toHaveBeenCalledTimes(3)
+    expect(screen.getByTestId('demo-chip')).toHaveAccessibleName("You're viewing demo data")
   })
 
   it('shows a terminal failure state and stops polling', () => {

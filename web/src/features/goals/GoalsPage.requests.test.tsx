@@ -80,3 +80,22 @@ it('refreshes the goal breakdown after deletion', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Delete goal' }))
   await waitFor(() => expect(client.getQueriesData({ queryKey: ['stats', 7] })[0]?.[1]).toMatchObject({ rows: [] }))
 })
+
+it.each(['cancel', 'save'])('keeps the draft after the last goal disappears until we %s', async (action) => {
+  const { client, writes } = openGoals(true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Signup' }))
+  fireEvent.change(screen.getByLabelText('Goal name'), { target: { value: 'Draft' } })
+  client.setQueryData(['goals', 7], [])
+  const create = await screen.findByRole('button', { name: 'Create goal' })
+  expect(screen.getByLabelText('Goal name')).toHaveValue('Draft')
+  if (action === 'cancel') {
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Goal name')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Create a goal' }))
+    expect(screen.getByLabelText('Goal name')).toHaveValue('')
+    expect(writes).toEqual([])
+  } else {
+    fireEvent.click(create)
+    await waitFor(() => expect(writes).toEqual([{ path: '/api/private/sites/7/goals', method: 'POST', body: { ...input, name: 'Draft' } }]))
+  }
+})

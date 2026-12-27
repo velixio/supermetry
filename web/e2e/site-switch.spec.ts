@@ -52,6 +52,11 @@ test('switching site from the sidebar or the palette keeps the page, its portabl
 
     // A funnel that only exists on the old site falls back to the funnels list.
     await page.goto(`${base}/${owner.siteSlug}/funnels/${funnelId}`)
+    await expect(page.getByRole('button', { name: 'Switch check', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('region', { name: 'Funnel results' })).toBeVisible()
+    await expect(page.getByLabel('Funnel name')).toHaveCount(0)
+    await page.getByRole('button', { name: 'New funnel' }).click()
+    await expect(page.getByLabel('Funnel name')).toBeFocused()
     await (await openSwitcher(page, current.name)).getByRole('menuitem', { name: new RegExp(`^${other.name}`) }).click()
     await expect(page).toHaveURL((url) => url.pathname === `${base}/${otherSlug}/funnels`)
   } finally {

@@ -55,6 +55,7 @@ type IndexUpdate struct {
 	Captured  time.Duration
 	Bytes     int64
 	Page      bool
+	Pages     int64
 	Trigger   string
 	ProfileID *int64
 }
@@ -247,6 +248,8 @@ func coalesceIndexUpdate(pending map[indexKey]indexRow, started map[indexKey]ses
 	row.bytes += update.Bytes
 	if update.Page {
 		row.pages++
+	} else {
+		row.pages += update.Pages
 	}
 	if update.Trigger != "" {
 		row.trigger = update.Trigger

@@ -67,6 +67,35 @@ describe('report routes', () => {
     ))
   })
 
+  it.each([
+    ['', 'profile', true, 'profile'],
+    ['', 'profile', true, 'day'],
+    ['?identity=anonymous', 'anonymous', false, 'day'],
+    ['?identity=profile', 'profile', false, 'profile'],
+  ] as const)('requests retention once for "%s" with identity %s and fallback %s, then shows %s', async (search, identity, fallback, identityWindow) => {
+    const membership = me.memberships[0]
+    const site = { ...membership.sites[0], profiles_enabled: true }
+    get.mockResolvedValue({
+      data: { ...me, memberships: [{ ...membership, effective_capabilities: ['profiles.read'], sites: [site] }] },
+      response: new Response(),
+    })
+    post.mockResolvedValue({
+      data: { identity_window: identityWindow, cohorts: [{ start: '2026-10-06', size: 5, retained: [5, 1] }] },
+      response: new Response(),
+    })
+    renderPath('/app/acme/example/retention' + search)
+    expect(await screen.findByRole('table')).toBeVisible()
+    expect(screen.getByLabelText('Identify visitors by')).toHaveValue(identityWindow === 'profile' ? 'profile' : 'anonymous')
+    const requests = post.mock.calls.filter(([path]) => path === '/api/private/retention/query')
+    expect(requests).toHaveLength(1)
+    expect(requests[0][1].body).toMatchObject({ identity, fallback_to_anonymous: fallback })
+  })
+
+  it.each([['2026-10-28', 'week'], ['2026-10-27', 'day']])('groups retention up to %s by %s without a choice', async (to, interval) => {
+    renderPath(`/app/acme/example/retention?period=custom&from=2026-10-01&to=${to}`)
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/private/retention/query', expect.objectContaining({ body: expect.objectContaining({ interval }) })))
+  })
+
   it('passes the dashboard state and interval to retention', async () => {
     renderPath('/app/acme/example/retention?period=custom&from=2026-10-01&to=2026-10-08&f=device%3Ais%3Adesktop&interval=week')
     expect(await screen.findByRole('heading', { name: 'Retention' })).toBeVisible()

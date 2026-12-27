@@ -10158,6 +10158,9 @@ components:
           default: anonymous
           enum: [anonymous, profile]
           x-enum-varnames: [AnonymousRetentionIdentity, ProfileRetentionIdentity]
+        fallback_to_anonymous:
+          type: boolean
+          description: For profile requests, return within-day retention if no profile cohort has matching visits in the range. The identity_window field indicates the view returned.
     RetentionCohort:
       type: object
       additionalProperties: false

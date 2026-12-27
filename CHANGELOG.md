@@ -8,6 +8,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Changed
 
+- Funnels open on the first saved report, and Goals uses the full width for your list. Choose Create a goal to open the form.
+- Retention opens on profiles when they have visits in the selected range, groups ranges of four weeks or more by week, and uses colour to show how often visitors return.
+- New demo projects show clicks and scroll depth on a sample page, and replays show their duration and page count.
 - Realtime rankings keep recent demo visits and show no sources for projects that do not collect them.
 - Journeys show busier paths with thicker lines. Hover over a page or focus it with the keyboard to highlight its connections. Open Journey links below the diagram to see the steps, paths and visitor counts in a table.
 - New demo visits without a source or medium now appear under Direct instead of Other, including in revenue reports.
@@ -19,6 +22,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Retention now shows a dash instead of 0% for periods that start after the selected date range.
 - Visits to real projects could be split in two while someone watched a demo project on the same server.
 - The MCP tools `get_event_breakdown` and `get_product_overview` now return `names_grouped: true` when rare names are counted under **Other** on days whose details were removed.
 - The Realtime chart fills its card. Opening a demo fills gaps in the last 30 minutes of traffic, starting at midnight if the day just began. New live visitors get fresh IDs after a restart.

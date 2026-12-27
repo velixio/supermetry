@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { PlusIcon } from 'lucide-react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
 
 import { PageContainer } from '@/components/PageContainer'
@@ -32,7 +33,27 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
   const goals = useGoals(siteId)
   const save = useSaveGoal(siteId)
   const remove = useDeleteGoal(siteId)
-  const [editing, setEditing] = useState<Goal>()
+  const [editor, setEditor] = useState<{ goal?: Goal; trigger?: HTMLButtonElement } | null>()
+  const createButton = useRef<HTMLButtonElement>(null)
+  const empty = goals.data?.length === 0
+
+  if (empty && canEdit && editor === undefined) setEditor({})
+  const goalId = editor?.goal?.id
+  const deleted = goalId !== undefined && goals.data !== undefined && !goals.data.some((goal) => goal.id === goalId)
+
+  const currentEditor = useRef(editor)
+  useLayoutEffect(() => {
+    currentEditor.current = editor
+    if (editor?.trigger?.isConnected) document.getElementById('goal-name')?.focus()
+  }, [editor])
+
+  function closeEditor() {
+    setEditor(null)
+    const trigger = editor?.trigger
+    if (trigger?.isConnected) trigger.focus()
+    else createButton.current?.focus()
+  }
+
   const conversions = useStats({
     siteId,
     dateRange,
@@ -50,7 +71,35 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
   return (
     <PageContainer>
       <PageHeader title={pagesReportGoals.page.title} description={pagesReportGoals.page.description} actions={toolbar} />
-      <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,0.8fr)]">
+      <div className="grid min-w-0 grid-cols-1 gap-4">
+        {canEdit && goals.data ? (
+          <Button
+            ref={createButton}
+            className="h-auto min-h-9 max-w-full justify-self-end whitespace-normal wrap-anywhere max-sm:min-h-11"
+            type="button"
+            aria-expanded={!!editor && !editor.goal}
+            onClick={(event) => {
+              if (editor && !editor.goal) closeEditor()
+              else setEditor({ trigger: event.currentTarget })
+            }}
+          >
+            <PlusIcon data-icon="inline-start" />
+            {pagesReportGoals.editor.createTitle}
+          </Button>
+        ) : null}
+        {canEdit && editor ? <GoalEditor
+          projectCurrency={revenueCurrency}
+          currencyState={revenueCurrencyState}
+          goal={editor.goal}
+          suggest={orgId === undefined ? undefined : { siteId, orgId, dateRange }}
+          pending={save.isPending}
+          creating={!editor.goal || deleted}
+          onCancel={closeEditor}
+          onSave={async (input) => {
+            await save.mutateAsync({ id: deleted ? undefined : goalId, input })
+            if (currentEditor.current === editor) closeEditor()
+          }}
+        /> : null}
         <section aria-label={pagesReportGoals.page.title} className="relative overflow-x-auto rounded-lg bg-card focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0}>
           {refused && goals.data?.length ? <p className="px-4 pt-3 text-sm text-muted-foreground" role="status">{refused}</p> : null}
           <table className="w-full text-sm">
@@ -66,30 +115,18 @@ export function GoalsPage({ siteId, orgId, dateRange, timezone = 'UTC', revenueC
                 siteId={siteId}
                 timezone={timezone}
                 visits={visits}
-                onEdit={() => setEditing(goal)}
+                onEdit={(trigger) => setEditor({ goal, trigger })}
                 onDelete={async () => {
                   await remove.mutateAsync(goal.id)
-                  setEditing((current) => current?.id === goal.id ? undefined : current)
+                  setEditor((current) => current?.goal?.id === goal.id ? { trigger: current.trigger } : current)
                 }}
               />)}
             </tbody>
           </table>
           {goals.isPending ? <p className="p-5 text-sm text-muted-foreground" role="status">{pagesReportGoals.page.loading}</p> : null}
           {goals.isError ? <div className="p-5" role="alert">{pagesReportGoals.page.loadFailed} <Button variant="outline" size="sm" onClick={() => void goals.refetch()}>{pagesReportGoals.page.retryGoals}</Button></div> : null}
-          {!goals.isPending && !goals.isError && goals.data?.length === 0 ? <FeatureEmptyState kind="goals" noAction={!canEdit} onAction={() => document.getElementById('goal-name')?.focus()} /> : null}
+          {!goals.isPending && !goals.isError && empty ? <FeatureEmptyState kind="goals" noAction /> : null}
         </section>
-        {canEdit ? <GoalEditor
-          projectCurrency={revenueCurrency}
-          currencyState={revenueCurrencyState}
-          goal={editing}
-          suggest={orgId === undefined ? undefined : { siteId, orgId, dateRange }}
-          pending={save.isPending}
-          onCancel={() => setEditing(undefined)}
-          onSave={async (input) => {
-            await save.mutateAsync({ id: editing?.id, input })
-            setEditing(undefined)
-          }}
-        /> : null}
       </div>
     </PageContainer>
   )
@@ -104,7 +141,7 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
   conversionsQuery: ReturnType<typeof useStats>
   conversions: number | undefined
   visits: number | undefined
-  onEdit: () => void
+  onEdit: (trigger: HTMLButtonElement) => void
   onDelete: () => Promise<void>
 }) {
   const rate = conversions === undefined || visits === undefined || !Number.isFinite(conversions) || !Number.isFinite(visits)
@@ -112,7 +149,7 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
   const description = goal.kind === 'scroll' ? pagesReportGoals.page.scrollDescription(String(goal.scroll_threshold), goal.value) : null
   return (
     <tr >
-      <th className="max-w-56 px-4 py-3 text-start font-medium" title={goal.name}>
+      <th scope="row" className="max-w-56 px-4 py-3 text-start font-medium" title={goal.name}>
         <span className="block truncate">{goal.name}</span>
         {description ? <span className="block truncate text-xs font-normal text-muted-foreground">{description}</span> : null}
       </th>
@@ -123,7 +160,7 @@ function GoalRow({ goal, siteId, dateRange, timezone, conversionsQuery, conversi
         : <td colSpan={2} className="px-4 py-3 text-end text-muted-foreground">{pagesReportGoals.page.revenueUnavailable}</td>
         : <><td className="px-4 py-3 text-end text-muted-foreground">—</td><td className="px-4 py-3 text-end text-muted-foreground">—</td></>}
       {canEdit ? <td className="px-4 py-2 text-end whitespace-nowrap">
-        <Button size="sm" type="button" variant="ghost" aria-label={pagesReportGoals.page.editNamed(goal.name)} onClick={onEdit}>{pagesReportGoals.page.edit}</Button>
+        <Button size="sm" type="button" variant="ghost" aria-label={pagesReportGoals.page.editNamed(goal.name)} onClick={(event) => onEdit(event.currentTarget)}>{pagesReportGoals.page.edit}</Button>
         <ConfirmDangerDialog
           trigger={<Button size="sm" type="button" variant="ghost" aria-label={pagesReportGoals.page.deleteNamed(goal.name)}>{pagesReportGoals.page.delete}</Button>}
           title={pagesReportGoals.page.deleteTitle(goal.name)}

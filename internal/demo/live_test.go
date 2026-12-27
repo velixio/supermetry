@@ -3,6 +3,8 @@ package demo
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"supermetry/internal/platform/store"
 	"supermetry/internal/privacy"
 	"supermetry/internal/realtime"
+	"supermetry/internal/replay"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
 	"supermetry/internal/synth"
@@ -141,6 +144,41 @@ func TestTickGapBackfillOnce(t *testing.T) {
 	}
 }
 
+type fullReplayStore struct {
+	replay.BlobStore
+	calls int
+}
+
+func (b *fullReplayStore) Append(context.Context, string, io.Reader) (int64, error) {
+	b.calls++
+	return 0, io.ErrShortWrite
+}
+
+func TestTickFillsGapOnceWithoutRecordings(t *testing.T) {
+	start := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	f := newLiveFixture(t, start)
+	site := f.create("UTC")
+	ctx := t.Context()
+	before := eventCount(t, f, site.ID)
+	store := &fullReplayStore{BlobStore: f.service.deps.Blobs}
+	f.service.deps.Blobs = store
+
+	f.clock.Set(start.Add(50 * time.Hour))
+	now := f.clock.Now()
+	if _, err := f.data.Pool.Exec(ctx, `update sites set demo_viewed_at=$2 where id=$1`, site.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.service.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.calls != 1 {
+		t.Fatalf("recordings tried %d times, want once", store.calls)
+	}
+	waitForEventCount(t, f, site.ID, before+generatedHitCount(f.service, site.ID, start, now))
+}
+
 func TestTickDoesNotDuplicateAfterLiveThroughUpdateFailure(t *testing.T) {
 	start := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
 	f := newLiveFixture(t, start)
@@ -265,9 +303,25 @@ func TestLiveVisitsUseVisitBoundariesForSessions(t *testing.T) {
 		{Start: start, VisitorKey: 77, Replay: true, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/"}}},
 		{Start: start.Add(5 * time.Minute), VisitorKey: 77, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/pricing"}}},
 	}
+	dir := t.TempDir()
+	blobs, err := replay.NewDiskStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.service.deps.Blobs = blobs
+	index := replay.NewIndexWriter(f.data.Pool, time.Hour, func() { t.Error("unexpected index drop") })
+	f.service.deps.Index = index
 	before := eventCount(t, f, site.ID)
 	if err := f.service.writeLive(ctx, mustDemoSite(t, f, site.ID), visits, start.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := index.Run(stopped); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("live recording directory = %v, %v, want empty", entries, err)
 	}
 	waitForEventCount(t, f, site.ID, before+len(visits))
 	deadline := time.Now().Add(5 * time.Second)
@@ -284,11 +338,11 @@ func TestLiveVisitsUseVisitBoundariesForSessions(t *testing.T) {
 			where e.site_id=$1 and e.ts >= $2`, site.ID, start).Scan(&rows, &replays); err != nil {
 			t.Fatal(err)
 		}
-		if sessions == len(visits) && rows == len(visits) && replays == 1 {
+		if sessions == len(visits) && rows == len(visits) && replays == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("live sessions = %d, rows = %d, want %d of each and one replay, got %d replays", sessions, rows, len(visits), replays)
+			t.Fatalf("live sessions = %d, rows = %d, want %d of each and no replays, got %d replays", sessions, rows, len(visits), replays)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -754,5 +808,16 @@ func TestFallingBusyTargetLetsVisitorsAgeOut(t *testing.T) {
 	}
 	if got := realtime.RichSnapshot(sessions, site.ID, now.Add(realtime.LiveWindow)).ActiveVisitors; got != 0 {
 		t.Fatalf("still live after window = %d", got)
+	}
+}
+
+func TestHistoryReplayStopsAtCutoff(t *testing.T) {
+	start := time.Date(2026, 10, 12, 23, 59, 0, 0, time.UTC)
+	recording := demoReplay{visit: synth.DemoVisit{Start: start, Hits: []synth.DemoHit{
+		{Path: "/"}, {Kind: 2, Offset: 30 * time.Second}, {Path: "/next", Offset: time.Minute},
+	}}}
+	recording.trimAfter(start.Add(30 * time.Second))
+	if got := len(recording.visit.Hits); got != 2 {
+		t.Fatalf("recording has %d hits, want both hits up to and including cutoff", got)
 	}
 }

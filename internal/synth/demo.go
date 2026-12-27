@@ -130,8 +130,12 @@ func (d *Demo) dayVisits(day time.Time) []DemoVisit {
 		poolIndex := poolBefore + int64(i-returnCount)
 		if i < returnCount {
 			poolIndex = r.intn(poolBefore)
+			// Only seeded history favours recent signups. Live demos keep their original stream.
+			if delta < 0 && i%20 == 0 {
+				poolIndex = d.recentSignup(dayNumber, i, poolBefore, poolIndex)
+			}
 		}
-		visitorKey := key(uint64(d.cfg.Seed), demoTagVisitorKey, uint64(poolIndex), 0, demoIdentityVersion)
+		visitorKey := d.visitorKey(poolIndex)
 		channel := launch
 		if i < n-extra {
 			channel = demoChannels[pickDemoWeighted(&r, len(demoChannels), func(i int) int64 { return demoChannels[i].weight })]
@@ -160,7 +164,7 @@ func (d *Demo) BusyVisit(start time.Time, busyKey uint64) DemoVisit {
 		UTMCampaign: channel.campaign, UTMContent: channel.content, UTMTerm: channel.term,
 		Country: geo.country, Region: place[0], City: place[1], Language: geo.language,
 		Browser: device.browser, BrowserVer: device.browserVer, OS: device.os, OSVer: device.osVer,
-		Device: device.kind, ScreenW: device.screenW, Hits: hits, Replay: r.chance(20_000),
+		Device: device.kind, ScreenW: device.screenW, Hits: hits,
 	}
 }
 
@@ -173,6 +177,16 @@ func BusyTarget(local time.Time) int {
 	}
 	shape := float64(demoHourly[local.Hour()]-minWeight) / float64(maxWeight-minWeight)
 	return 10 + int(math.Round(10*shape))
+}
+
+func demoClicks(r *rng, screenW int) [][2]int {
+	// The two buttons in the dashboard's sample page are centered at 210 and 470 px.
+	x := screenW/2 + int(r.intn(81)) - 40
+	y := int(r.intn(120))
+	if y < 80 {
+		return [][2]int{{x, 190 + y/2}}
+	}
+	return [][2]int{{x, 450 + y - 80}}
 }
 
 func demoBusyJourney(r *rng, screenW int, channel demoChannel) []DemoHit {
@@ -190,7 +204,7 @@ func demoBusyJourney(r *rng, screenW int, channel demoChannel) []DemoHit {
 		lastPath = path
 		page := DemoHit{Offset: offset, Kind: 0, Path: path}
 		if path == "/" || path == "/pricing" || strings.HasPrefix(path, "/features/") {
-			page.Clicks = [][2]int{{max(1, screenW/2+int(r.intn(81))-40), 180 + int(r.intn(360))}}
+			page.Clicks = demoClicks(r, screenW)
 		}
 		hits = append(hits, page)
 		engagementAt := min(duration, offset+time.Duration(8+r.intn(20))*time.Second)
@@ -339,9 +353,31 @@ func (d *Demo) makeVisit(day time.Time, dayNumber, delta, ordinal int, visitorKe
 	return visit
 }
 
-func (d *Demo) profileFor(visitorKey uint64, poolIndex int64, dayNumber int, country string) (*DemoProfile, bool) {
+func (d *Demo) recentSignup(dayNumber, ordinal int, poolSize, fallback int64) int64 {
+	r := rng{key(uint64(d.cfg.Seed), demoTagDay, uint64(dayNumber), 3, uint64(ordinal))}
+	// Pool positions increase with signup date. Bound retries for small pools with no signups.
+	for range 60 {
+		candidate := max(r.intn(poolSize), r.intn(poolSize), r.intn(poolSize), r.intn(poolSize))
+		if _, signedUp := d.signup(d.visitorKey(candidate)); signedUp {
+			return candidate
+		}
+	}
+	return fallback
+}
+
+func (d *Demo) visitorKey(poolIndex int64) uint64 {
+	return key(uint64(d.cfg.Seed), demoTagVisitorKey, uint64(poolIndex), 0, demoIdentityVersion)
+}
+
+func (d *Demo) signup(visitorKey uint64) (rng, bool) {
 	r := rng{key(uint64(d.cfg.Seed), demoTagPerson, visitorKey, 1, 0)}
-	if !r.chance(50_000) {
+	signedUp := r.chance(50_000)
+	return r, signedUp
+}
+
+func (d *Demo) profileFor(visitorKey uint64, poolIndex int64, dayNumber int, country string) (*DemoProfile, bool) {
+	r, signedUp := d.signup(visitorKey)
+	if !signedUp {
 		return nil, false
 	}
 	signupDay := d.poolOriginDay(poolIndex)
@@ -365,7 +401,7 @@ func demoJourney(r *rng, screenW int, signup *DemoProfile, channel demoChannel) 
 	addPage := func(path string, scroll int16) {
 		page := DemoHit{Offset: offset, Kind: 0, Path: path}
 		if (path == "/" || path == "/pricing" || strings.HasPrefix(path, "/features/")) && r.chance(550_000) {
-			page.Clicks = [][2]int{{max(1, screenW/2+int(r.intn(81))-40), 180 + int(r.intn(360))}}
+			page.Clicks = demoClicks(r, screenW)
 		}
 		hits = append(hits, page)
 		dwell := 18 + r.intn(55)

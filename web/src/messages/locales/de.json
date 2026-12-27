@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Sehen Sie, wo Sitzungen oder Besucher weitergehen und wo sie abbrechen.",
   "pagesReportFunnels.page.descriptionApp": "Sehen Sie, wo Sitzungen oder Installationen weitergehen und wo sie abbrechen.",
   "pagesReportFunnels.page.saved": "Gespeicherte Trichter",
+  "pagesReportFunnels.page.missing": "Dieser Trichter existiert nicht mehr.",
   "pagesReportFunnels.page.loading": "Trichter werden geladen…",
   "pagesReportFunnels.page.countBy": "Zählen nach",
   "pagesReportFunnels.page.showResult": "Ergebnis anzeigen",

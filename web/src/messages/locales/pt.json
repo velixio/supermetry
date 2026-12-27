@@ -2996,6 +2996,7 @@
   "pagesReportFunnels.page.description": "Veja onde as sessões ou os visitantes continuam e onde saem.",
   "pagesReportFunnels.page.descriptionApp": "Veja onde as sessões ou as instalações continuam e onde param.",
   "pagesReportFunnels.page.saved": "Funis salvos",
+  "pagesReportFunnels.page.missing": "Este funil já não existe.",
   "pagesReportFunnels.page.loading": "Carregando funis…",
   "pagesReportFunnels.page.countBy": "Contar por",
   "pagesReportFunnels.page.showResult": "Mostrar resultado",

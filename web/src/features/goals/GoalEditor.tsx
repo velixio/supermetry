@@ -10,6 +10,7 @@ import { pagesReportGoals } from '@/messages/pagesReportGoals'
 
 type GoalEditorProps = {
   goal?: Goal
+  creating?: boolean
   pending: boolean
   onSave: (input: GoalInput) => void | Promise<void>
   onCancel?: () => void
@@ -20,7 +21,7 @@ type GoalEditorProps = {
 }
 
 const emptyGoal: GoalInput = { kind: 'page', match: 'exact', value: '', name: '' }
-export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, currencyState, suggest }: GoalEditorProps) {
+export function GoalEditor({ goal, creating = !goal, pending, onSave, onCancel, projectCurrency, currencyState, suggest }: GoalEditorProps) {
   const [input, setInput] = useState<GoalInput>(goal ?? emptyGoal)
   const [error, setError] = useState('')
 
@@ -53,8 +54,8 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
   }
 
   return (
-    <form className="flex flex-col gap-4 rounded-lg bg-card p-4" onSubmit={submit}>
-      <h2 className="font-medium">{goal ? pagesReportGoals.editor.editTitle : pagesReportGoals.editor.createTitle}</h2>
+    <form className="flex max-w-2xl flex-col gap-4 rounded-lg bg-card p-4" onSubmit={submit}>
+      <h2 className="font-medium">{creating ? pagesReportGoals.editor.createTitle : pagesReportGoals.editor.editTitle}</h2>
       <FieldGroup>
         <Field data-invalid={error !== '' && !input.name.trim()}>
           <FieldLabel htmlFor="goal-name">{pagesReportGoals.editor.name}</FieldLabel>
@@ -140,9 +141,9 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
         ) : null}
       </FieldGroup>
       {error ? <FieldError>{error}</FieldError> : null}
-      <div className="flex items-center gap-2">
-        <Button disabled={pending} type="submit">{goal ? pagesReportGoals.editor.save : pagesReportGoals.editor.create}</Button>
-        {goal ? <Button type="button" variant="ghost" onClick={onCancel}>{pagesReportGoals.editor.cancel}</Button> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={pending} type="submit">{creating ? pagesReportGoals.editor.create : pagesReportGoals.editor.save}</Button>
+        {onCancel ? <Button type="button" variant="ghost" onClick={onCancel}>{pagesReportGoals.editor.cancel}</Button> : null}
       </div>
     </form>
   )
