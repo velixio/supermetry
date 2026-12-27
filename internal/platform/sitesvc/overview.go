@@ -193,13 +193,15 @@ func (s *Overview) setLiveVisitors(items []OverviewSite, now time.Time) {
 		return
 	}
 	queries := make([]session.LiveQuery, len(items))
-	byID := make(map[int32]*OverviewSite, len(items))
 	for i := range items {
 		queries[i].SiteID = items[i].ID
-		byID[items[i].ID] = &items[i]
 	}
+	live := make(map[int32]int, len(items))
 	for _, snapshot := range source.LiveSnapshots(queries, realtime.LiveWindow, now) {
-		byID[snapshot.SiteID].LiveVisitors = snapshot.ActiveVisitors
+		live[snapshot.SiteID] = snapshot.ActiveVisitors
+	}
+	for i := range items {
+		items[i].LiveVisitors = live[items[i].ID]
 	}
 }
 
