@@ -92,7 +92,15 @@ func (jvmResolver) Resolve(ctx context.Context, ev appingest.Event, b *appingest
 		return missingJVMFrames(b), 0
 	}
 
+	resolved, _ = applyJVM(ctx, b, ix, 0)
+	// A mapping only knows the app's own classes. Platform and library
+	// frames do not count against the result.
+	return resolved, resolved
+}
+
+func applyJVM(ctx context.Context, b *appingest.Body, ix *proguard.Index, outputLimit int) (resolved int, complete bool) {
 	budget := maxJVMFrames
+	total := 0
 	for i := range b.Exceptions {
 		ex := &b.Exceptions[i]
 		if full := joinClass(ex.Module, ex.Type); full != "" {
@@ -102,6 +110,10 @@ func (jvmResolver) Resolve(ctx context.Context, ev appingest.Event, b *appingest
 		}
 		frames := make([]appingest.Frame, 0, len(ex.Frames))
 		for _, f := range ex.Frames {
+			if outputLimit > 0 && (ctx.Err() != nil || total >= outputLimit) {
+				return resolved, false
+			}
+			total++
 			if f.Module == "" || budget == 0 {
 				frames = append(frames, f)
 				continue
@@ -111,6 +123,10 @@ func (jvmResolver) Resolve(ctx context.Context, ev appingest.Event, b *appingest
 			if out == nil {
 				frames = append(frames, f)
 				continue
+			}
+			total += len(out) - 1
+			if outputLimit > 0 && total > outputLimit {
+				return resolved, false
 			}
 			resolved++
 			// Remap is innermost first, frames are stored oldest call first.
@@ -123,9 +139,7 @@ func (jvmResolver) Resolve(ctx context.Context, ev appingest.Event, b *appingest
 		}
 		ex.Frames = frames
 	}
-	// A mapping only knows the app's own classes; frames of the platform and
-	// libraries are not obfuscated, so they never count against the result.
-	return resolved, resolved
+	return resolved, true
 }
 
 // missingJVMFrames counts the frames a mapping would have been needed for:

@@ -298,6 +298,18 @@ export const appsCore = {
       upload: 'Upload source maps',
     },
     lookupUnfinished: 'The server could not look for all source maps or debug files when this error arrived. This event stays as it is.',
+    preview: {
+      resolve: 'Resolve stack trace',
+      showStored: 'Show stored trace',
+      showPreview: 'Show preview',
+      pending: 'Resolving stack trace…',
+      resolved: 'Showing preview frames.',
+      stored: 'Showing stored frames.',
+      unchanged: 'Issue groups and counts stay the same.',
+      missing: 'The mapping is not available yet.',
+      timeout: 'The mapping lookup timed out.',
+      failed: 'Could not resolve this stack trace.',
+    },
     missingSymbols: {
       label: 'Missing symbols',
       partial: 'Some frames could not be resolved: symbols are missing',

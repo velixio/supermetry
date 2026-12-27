@@ -13,6 +13,7 @@ import (
 	"supermetry/internal/apprelease"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/sentryingest"
 	coresites "supermetry/internal/sites"
 )
 
@@ -270,6 +271,18 @@ func (h *handler) getAppEvent(w http.ResponseWriter, r *http.Request) {
 	out, err := h.appQuerier().Event(r.Context(), appScope(site), id)
 	if err != nil {
 		appQueryError(w, r, err)
+		return
+	}
+	if values, requested := r.URL.Query()["resolve"]; requested {
+		if len(values) != 1 || values[0] != "proguard" {
+			writeProblem(w, http.StatusBadRequest, "Bad request", "resolve must be proguard")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, struct {
+			appquery.EventBody
+			Preview sentryingest.Preview `json:"preview"`
+		}{out, h.deps.AppPreview.Resolve(r.Context(), site.ID, out.Body)})
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

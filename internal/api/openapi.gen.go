@@ -718,6 +718,39 @@ func (e AppEventPlatform) Valid() bool {
 	}
 }
 
+// Defines values for AppEventBodyPreviewOutcome.
+const (
+	AppEventBodyPreviewOutcomeBusy        AppEventBodyPreviewOutcome = "busy"
+	AppEventBodyPreviewOutcomeIneligible  AppEventBodyPreviewOutcome = "ineligible"
+	AppEventBodyPreviewOutcomeMissing     AppEventBodyPreviewOutcome = "missing"
+	AppEventBodyPreviewOutcomeResolved    AppEventBodyPreviewOutcome = "resolved"
+	AppEventBodyPreviewOutcomeTimeout     AppEventBodyPreviewOutcome = "timeout"
+	AppEventBodyPreviewOutcomeTooLarge    AppEventBodyPreviewOutcome = "too_large"
+	AppEventBodyPreviewOutcomeUnavailable AppEventBodyPreviewOutcome = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the AppEventBodyPreviewOutcome enum.
+func (e AppEventBodyPreviewOutcome) Valid() bool {
+	switch e {
+	case AppEventBodyPreviewOutcomeBusy:
+		return true
+	case AppEventBodyPreviewOutcomeIneligible:
+		return true
+	case AppEventBodyPreviewOutcomeMissing:
+		return true
+	case AppEventBodyPreviewOutcomeResolved:
+		return true
+	case AppEventBodyPreviewOutcomeTimeout:
+		return true
+	case AppEventBodyPreviewOutcomeTooLarge:
+		return true
+	case AppEventBodyPreviewOutcomeUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppEventsResponseDroppedReason.
 const (
 	AppEventsResponseDroppedReasonDuplicate     AppEventsResponseDroppedReason = "duplicate"
@@ -3034,6 +3067,21 @@ func (e AdminSetSiteRetention200JSONResponseBodyRetentionDays) Valid() bool {
 	}
 }
 
+// Defines values for GetAppEventParamsResolve.
+const (
+	GetAppEventParamsResolveProguard GetAppEventParamsResolve = "proguard"
+)
+
+// Valid indicates whether the value is a known member of the GetAppEventParamsResolve enum.
+func (e GetAppEventParamsResolve) Valid() bool {
+	switch e {
+	case GetAppEventParamsResolveProguard:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListAppIssueEventsParamsOrder.
 const (
 	Newest ListAppIssueEventsParamsOrder = "newest"
@@ -4053,10 +4101,20 @@ type AppEventBody struct {
 	Body    map[string]interface{} `json:"body"`
 	EventId string                 `json:"event_id"`
 
+	// Preview Only present for resolve=proguard. The stored trace remains available in body. Limited to 256 input and 512 output frames, 256 KiB of preview JSON and three seconds. Busy includes project rate limits.
+	Preview *struct {
+		// Exceptions Present only on success, in the same order and format as body.exceptions.
+		Exceptions *[]map[string]interface{}  `json:"exceptions,omitempty"`
+		Outcome    AppEventBodyPreviewOutcome `json:"outcome"`
+	} `json:"preview,omitempty"`
+
 	// TraceId Trace of the event, 32 hex characters; present only when the event is linked to a trace.
 	TraceId *string   `json:"trace_id,omitempty"`
 	Ts      time.Time `json:"ts"`
 }
+
+// AppEventBodyPreviewOutcome defines model for AppEventBody.Preview.Outcome.
+type AppEventBodyPreviewOutcome string
 
 // AppEventSample defines model for AppEventSample.
 type AppEventSample struct {
@@ -8080,6 +8138,15 @@ type GetAppDeploysParams struct {
 	Environment *AppEnvironment `form:"environment,omitempty" json:"environment,omitempty"`
 }
 
+// GetAppEventParams defines parameters for GetAppEvent.
+type GetAppEventParams struct {
+	// Resolve Request a display-only preview for a missing Android mapping. Leaves the stored body, grouping and statistics unchanged.
+	Resolve *GetAppEventParamsResolve `form:"resolve,omitempty" json:"resolve,omitempty"`
+}
+
+// GetAppEventParamsResolve defines parameters for GetAppEvent.
+type GetAppEventParamsResolve string
+
 // ListAppFeedbackParams defines parameters for ListAppFeedback.
 type ListAppFeedbackParams struct {
 	Limit  *int       `form:"limit,omitempty" json:"limit,omitempty"`
@@ -9919,7 +9986,7 @@ type ServerInterface interface {
 	UpdateAppDSNKey(w http.ResponseWriter, r *http.Request, site int32, prefix string)
 	// GetAppEvent The scrubbed body of one stored event
 	// (GET /api/private/sites/{site}/app/events/{event_id})
-	GetAppEvent(w http.ResponseWriter, r *http.Request, site int32, eventId string)
+	GetAppEvent(w http.ResponseWriter, r *http.Request, site int32, eventId string, params GetAppEventParams)
 	// GetAppEventAttachment The scrubbed content of one stored event attachment
 	// (GET /api/private/sites/{site}/app/events/{event_id}/attachments/{idx})
 	GetAppEventAttachment(w http.ResponseWriter, r *http.Request, site int32, eventId string, idx int)
@@ -14946,8 +15013,24 @@ func (siw *ServerInterfaceWrapper) GetAppEvent(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAppEventParams
+
+	// ------------- Optional query parameter "resolve" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "resolve", r.URL.Query(), &params.Resolve, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "resolve"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resolve", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetAppEvent(w, r, site, eventId)
+		siw.Handler.GetAppEvent(w, r, site, eventId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

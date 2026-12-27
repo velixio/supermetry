@@ -484,6 +484,16 @@ What is supported:
 | Mach-O (thin or fat) with DWARF, dSYM bundles | iOS and macOS frames. A fat file serves every architecture; the event's own slice is used. |
 | ELF with DWARF or a symbol table | Android NDK and Linux frames. The GNU build ID is the match key. |
 
+After uploading a missing ProGuard/R8 mapping, open an older Android event and
+choose **Resolve stack trace**. Anyone who can read the event can preview it
+while its detail is retained (normally 30 days). The event must identify one
+missing mapping and have a stack with a class name. Partial or unfinished
+lookups are excluded. If indexing is still in progress, try again later.
+
+Use **Show stored trace** to switch back. The preview changes only what you see.
+The stored event, issue group, title, counts and symbolication statistics stay
+the same. Uploading a mapping does not restore expired details.
+
 Stored but not used for symbolication: bitcode symbol maps, PE/PDB, WASM and
 source bundles (`--include-sources`). Split DWARF (`.dwo`, `.dwp`) gives function names only, without
 lines. Swift and C++ names are shown as the debug info spells them: there is no

@@ -6872,6 +6872,15 @@ export interface components {
             body: {
                 [key: string]: unknown;
             };
+            /** @description Only present for resolve=proguard. The stored trace remains available in body. Limited to 256 input and 512 output frames, 256 KiB of preview JSON and three seconds. Busy includes project rate limits. */
+            preview?: {
+                /** @enum {string} */
+                outcome: "resolved" | "missing" | "ineligible" | "busy" | "timeout" | "too_large" | "unavailable";
+                /** @description Present only on success, in the same order and format as body.exceptions. */
+                exceptions?: {
+                    [key: string]: unknown;
+                }[];
+            };
         };
         /** @description Top 10 values per dimension (release, platform, os_version, arch, device_class, environment) and per tag key as `tag:<key>`. */
         AppIssueBreakdownMap: {
@@ -15100,7 +15109,10 @@ export interface operations {
     };
     getAppEvent: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Request a display-only preview for a missing Android mapping. Leaves the stored body, grouping and statistics unchanged. */
+                resolve?: "proguard";
+            };
             header?: never;
             path: {
                 site: number;
@@ -15119,6 +15131,7 @@ export interface operations {
                     "application/json": components["schemas"]["AppEventBody"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["QueryLimit"];

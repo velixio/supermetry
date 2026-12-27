@@ -1,16 +1,23 @@
 package platformhttp_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"supermetry/internal/approllup"
 	"supermetry/internal/db"
+	"supermetry/internal/debugfile"
+	platformhttp "supermetry/internal/platform/http"
+	"supermetry/internal/proguard"
+	"supermetry/internal/replay"
+	"supermetry/internal/sentryingest"
 )
 
 type healthFixture struct {
@@ -303,5 +310,103 @@ func TestAppHealthEventBodyMatrix(t *testing.T) {
 	}
 	if code, _, _ := h.get(t, "owner", "events/evt-own"); code != http.StatusNotFound {
 		t.Fatalf("web project = %d", code)
+	}
+}
+
+func TestAppHealthProguardPreview(t *testing.T) {
+	h := newAppHealthFixture(t)
+	ctx := t.Context()
+	blobs, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.handler = platformhttp.New(platformhttp.Deps{
+		Authenticator: h.authenticator, Sites: h.registry, Store: h.data, Now: func() time.Time { return h.now },
+		AppPreview: sentryingest.NewPreviewer(sentryingest.NewPGArtifactStore(h.pool), blobs, debugfile.NewDiskCache(t.TempDir(), 1<<20)),
+	})
+	const id = "6a1b8c0e-3d5f-3e2a-9b47-0c1d2e3f4a5b"
+	const body = `{"platform":"java","symbolication":"missing","missing_debug":[{"kind":"proguard","debug_id":"` + id + `"}],"exceptions":[{"type":"Error","frames":[{"module":"a","function":"b"}]}]}`
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into app_event_bodies(site_id,ts,event_id,body)
+ select site_id,ts,event_id,$2::jsonb from app_events where site_id=$1 and event_id='c1'`, h.siteID, body)
+	snapshot := func() string {
+		var result string
+		if err := h.pool.QueryRow(ctx, `select jsonb_build_array(
+ (select jsonb_agg(e order by event_id) from app_events e where site_id=$1),
+ (select jsonb_agg(b order by event_id) from app_event_bodies b where site_id=$1),
+ (select jsonb_agg(i order by id) from app_issues i where site_id=$1),
+ (select jsonb_agg(d order by issue_id,day) from app_issue_daily d where site_id=$1),
+ (select jsonb_agg(r order by day,release,platform) from app_release_daily r where site_id=$1)
+ )::text`, h.siteID).Scan(&result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	before := snapshot()
+	const path = "events/c1?resolve=proguard"
+	code, ordinary, _ := h.get(t, "viewer", "events/c1")
+	if code != 200 || ordinary["preview"] != nil {
+		t.Fatal("unexpected ordinary read")
+	}
+	for _, actor := range []string{"foreign-owner", "other-editor"} {
+		if code, _, _ := h.get(t, actor, path); code != 404 && code != 403 {
+			t.Fatalf("%s: %d", actor, code)
+		}
+	}
+	if code, _, _ := h.get(t, "viewer", "events/c1?resolve=javascript"); code != 400 {
+		t.Fatalf("unsupported: %d", code)
+	}
+	check := func(outcome, module string) {
+		t.Helper()
+		code, got, _ := h.get(t, "viewer", path)
+		preview, ok := got["preview"].(map[string]any)
+		delete(got, "preview")
+		if code != 200 || !ok || preview["outcome"] != outcome || !reflect.DeepEqual(got, ordinary) {
+			t.Fatalf("preview: status %d, want %s", code, outcome)
+		}
+		if module != "" {
+			ex := preview["exceptions"].([]any)[0].(map[string]any)
+			frame := ex["frames"].([]any)[0].(map[string]any)
+			if frame["module"] != module {
+				t.Fatalf("want %s, got %v", module, frame["module"])
+			}
+		}
+	}
+	upload := func(site any, n int, name string) {
+		t.Helper()
+		key := "difcache/" + name
+		var index bytes.Buffer
+		if err := proguard.BuildIndex(strings.NewReader(name+" -> a:\n    void run() -> b\n"), &index); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := blobs.PutIfAbsent(ctx, key, &index); err != nil {
+			t.Fatal(err)
+		}
+		exec(`with u as (insert into app_dif_uploads(org_id,site_ids,checksum,state)
+ select org_id,array_remove(array[$2::integer],NULL),$3,'ok' from sites where id=$1 returning id,org_id)
+ insert into app_debug_files(upload_id,org_id,site_id,debug_id,kind,cache_state,cache_key)
+ select id,org_id,$2,$4,'proguard','ok',$5 from u`, h.siteID, site, fmt.Sprintf("%040d", n), id, key)
+	}
+	upload(h.otherSite, 1, "Sibling")
+	check("missing", "")
+	upload(nil, 2, "Shared")
+	check("resolved", "Shared")
+	upload(h.siteID, 3, "Corrected")
+	check("resolved", "Corrected")
+	exec(`delete from app_debug_files where debug_id=$1 and site_id=$2`, id, h.siteID)
+	check("resolved", "Shared")
+	exec(`delete from app_debug_files where debug_id=$1 and site_id is null`, id)
+	check("missing", "")
+	if snapshot() != before {
+		t.Fatal("preview changed event, issue or rollups")
+	}
+	exec(`delete from app_event_bodies where site_id=$1`, h.siteID)
+	if code, _, _ := h.get(t, "viewer", path); code != 404 {
+		t.Fatalf("expired: %d", code)
 	}
 }

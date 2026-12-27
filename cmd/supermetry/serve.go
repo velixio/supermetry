@@ -535,6 +535,8 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	trendingService := ghtrending.NewService(pool, settings.clock.Now)
 	updateController, updateMode := managedUpdater(version)
 	refusedHosts := refusedhosts.New()
+	symbolDisk := debugfile.NewDiskCache(filepath.Join(cfg.DataDir, "symcache"), int64(cfg.SymcacheDiskMB)<<20)
+	artifacts := sentryingest.NewPGArtifactStore(pool)
 	platformHandler := platformhttp.New(platformhttp.Deps{
 		GitHubStars:        starService,
 		GitHubTrending:     trendingService,
@@ -603,6 +605,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		Admin:              adminService,
 		Mail:               sender,
 		AppReads:           appReads,
+		AppPreview:         sentryingest.NewPreviewer(artifacts, replayStore, symbolDisk),
 		WebReads:           engine,
 	})
 	var publicAuthenticator api.Authenticator = apiAuthenticator
@@ -689,10 +692,10 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		symbolMisses = appdebug.NewMissRecorder(pool, 10*time.Second, appdebug.DefaultMaxKeys)
 		symbolMisses.SetStats(sentryHandler.Stats())
 		symbolMisses.Start()
-		symbolicator = sentryingest.NewSymbolicator(sentryingest.NewPGArtifactStore(pool), replayStore, sentryingest.SymbolicatorConfig{
+		symbolicator = sentryingest.NewSymbolicator(artifacts, replayStore, sentryingest.SymbolicatorConfig{
 			Workers: cfg.SymbolicateWorkers, CacheBytes: int64(cfg.SymbolicateCacheMB) << 20, MinidumpInflightBytes: int64(cfg.MinidumpInflightMB) << 20, Remote: remoteSymbols, Stats: sentryHandler.Stats(),
-			Disk:      debugfile.NewDiskCache(filepath.Join(cfg.DataDir, "symcache"), int64(cfg.SymcacheDiskMB)<<20),
-			Resolvers: []sentryingest.Resolver{sentryingest.JSResolver(), sentryingest.JVMResolver(), sentryingest.MinidumpResolver(), sentryingest.NativeResolver()}, DebugFiles: sentryingest.NewPGArtifactStore(pool),
+			Disk:      symbolDisk,
+			Resolvers: []sentryingest.Resolver{sentryingest.JSResolver(), sentryingest.JVMResolver(), sentryingest.MinidumpResolver(), sentryingest.NativeResolver()}, DebugFiles: artifacts,
 			Misses: symbolMisses,
 		})
 		sentryHandler.WithSymbolicator(symbolicator).WithSpans(spanWriter, spanBudget).WithLogs(logWriter, obsQuota)
