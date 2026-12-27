@@ -244,6 +244,18 @@ describe('member permission requests', () => {
       expect(screen.queryByRole('button', { name: 'Copy invitation link' })).not.toBeInTheDocument()
     })
 
+    it('reveals an emailed link for manual copying when clipboard access fails', async () => {
+      request.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ id: 10, link, email: 'sent' }).mockResolvedValue({ data: [] })
+      provider(<InvitationsPage orgId={1} actorRole="owner" />)
+      await screen.findByText('No invitations yet.')
+      invite()
+      const button = await screen.findByRole('button', { name: 'Copy invitation link' })
+      expect(screen.queryByText(link)).toBeNull()
+      fireEvent.click(button)
+      expect(await screen.findByText(/Select the text/)).toBeVisible()
+      expect(screen.getByText(link)).toBeVisible()
+    })
+
     it('frees the form after Invite without waiting for the list', async () => {
       request.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ id: 10, link, email: 'sent' }).mockReturnValue(new Promise(() => {}))
       provider(<InvitationsPage orgId={1} actorRole="owner" now={Date.parse(revoked_at)} />)

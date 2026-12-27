@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldLabel } from '@/components/ui/field'
-import { privateRequest } from '@/features/settings/privateApi'
+import { downloadExport, privateRequest } from '@/features/settings/privateApi'
 import { useReauth } from '@/lib/useReauth'
 import { uiSettings } from '@/messages/uiSettings'
 
@@ -13,6 +13,11 @@ export type ImportReport = {
   sites: { name?: string; slug?: string; action?: string; goals?: number; funnels?: number; segments?: number; alerts?: number; error?: string }[]
   members: { email?: string; role?: string; action?: string; note?: string }[]
   warnings: string[]
+}
+
+function actionLabel(action = '') {
+  const labels = pagesSettingsImports.bundle.actions
+  return Object.hasOwn(labels, action) ? labels[action as keyof typeof labels] : action
 }
 
 function readText(file: File): Promise<string> {
@@ -31,15 +36,28 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
   const [bundle, setBundle] = useState<Record<string, unknown> | null>(null)
   const [invite, setInvite] = useState(false)
   const [report, setReport] = useState<ImportReport | null>(null)
-  const [message, setMessage] = useState('')
+  const downloadPath = `/api/private/orgs/${orgId}/settings-export`
+  const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const path = (dryRun: boolean, inviteMembers: boolean) => `/api/private/orgs/${orgId}/settings-import?dry_run=${dryRun}&invite_members=${inviteMembers}`
 
+  async function download() {
+    if (busy || downloading) return
+    setDownloading(true)
+    setError('')
+    try {
+      await withReauth(() => downloadExport(downloadPath, orgId))
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setDownloading(false)
+    }
+  }
+
   async function check(next: Record<string, unknown>, inviteMembers: boolean) {
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       setReport(await withReauth(() => privateRequest<ImportReport>('POST', path(true, inviteMembers), { orgId, body: next })))
     } catch (failure) {
@@ -53,7 +71,6 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
   async function onFile(file: File | undefined) {
     if (!file) return
     setReport(null)
-    setMessage('')
     try {
       const parsed: unknown = JSON.parse(await readText(file))
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
@@ -70,9 +87,9 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
     setBusy(true)
     setError('')
     try {
-      await withReauth(() => privateRequest<ImportReport>('POST', path(false, invite), { orgId, body: bundle }))
-      setMessage(t.applied)
+      const result = await withReauth(() => privateRequest<ImportReport>('POST', path(false, invite), { orgId, body: bundle }))
       discard()
+      setReport(result)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
@@ -86,6 +103,7 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
     if (input.current) input.current.value = ''
   }
 
+  const title = bundle ? t.reportTitle : t.applied
   const nothing = report && report.sites.length === 0 && report.members.length === 0
 
   return (
@@ -96,7 +114,10 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button asChild variant="outline">
-          <a href={`/api/private/orgs/${orgId}/settings-export`} download>{t.download}</a>
+          <a href={downloadPath} download aria-disabled={busy || downloading} onClick={(event) => {
+            event.preventDefault()
+            void download()
+          }}>{t.download}</a>
         </Button>
         <Field className="w-auto">
           <FieldLabel htmlFor="settings-bundle-file" className="sr-only">{t.importLabel}</FieldLabel>
@@ -104,6 +125,7 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
             ref={input}
             id="settings-bundle-file"
             type="file"
+            disabled={busy || downloading}
             accept="application/json,.json"
             aria-label={t.importLabel}
             className="text-sm file:me-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm"
@@ -115,6 +137,7 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
         <Checkbox
           id="settings-bundle-invite"
           checked={invite}
+          disabled={busy || downloading}
           onCheckedChange={(checked) => {
             const next = checked === true
             setInvite(next)
@@ -125,10 +148,9 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
       </Field>
       {busy && !report ? <p role="status" className="text-sm text-muted-foreground">{t.checking}</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {message ? <p role="status" className="text-sm text-success">{message}</p> : null}
       {report ? (
-        <div className="flex flex-col gap-3 rounded-lg bg-muted/40 p-4" aria-label={t.reportTitle} role="region">
-          <h3 className="text-sm font-medium">{t.reportTitle}</h3>
+        <div className="flex flex-col gap-3 rounded-lg bg-muted/40 p-4" aria-label={title} role="region">
+          <h3 className="text-sm font-medium"><span role="status">{title}</span></h3>
           {nothing ? <p className="text-sm text-muted-foreground">{t.noChanges}</p> : null}
           {report.sites.length ? (
             <div>
@@ -137,7 +159,7 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
                 {report.sites.map((site, index) => (
                   <li key={`${site.slug ?? site.name}-${index}`}>
                     {[
-                      pagesSettingsImports.bundle.siteAction(site.name ?? site.slug ?? '', site.action ?? ''),
+                      pagesSettingsImports.bundle.siteAction(site.name ?? site.slug ?? '', actionLabel(site.action)),
                       site.goals ? pagesSettingsImports.bundle.goals(site.goals) : '',
                       site.funnels ? pagesSettingsImports.bundle.funnels(site.funnels) : '',
                       site.segments ? pagesSettingsImports.bundle.segments(site.segments) : '',
@@ -153,7 +175,7 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
             <div>
               <h4 className="text-xs font-medium text-muted-foreground">{t.membersHeading}</h4>
               <ul className="text-sm">
-                {report.members.map((member, index) => <li key={`${member.email}-${index}`}>{member.email} ({member.role}): {member.action}{member.note ? `, ${member.note}` : ''}</li>)}
+                {report.members.map((member, index) => <li key={`${member.email}-${index}`}>{member.email} ({member.role}): {actionLabel(member.action)}{member.note ? `, ${member.note}` : ''}</li>)}
               </ul>
             </div>
           ) : null}
@@ -163,10 +185,10 @@ export function SettingsBundle({ orgId }: { orgId: number }) {
               <ul className="list-disc ps-5 text-sm">{report.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
             </div>
           ) : null}
-          <div className="flex gap-2">
-            <Button type="button" disabled={busy} aria-busy={busy} onClick={() => void apply()}>{busy ? t.applying : t.apply}</Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={discard}>{t.discard}</Button>
-          </div>
+          {bundle ? <div className="flex gap-2">
+            <Button type="button" disabled={busy || downloading} aria-busy={busy} onClick={() => void apply()}>{busy ? t.applying : t.apply}</Button>
+            <Button type="button" variant="outline" disabled={busy || downloading} onClick={discard}>{t.discard}</Button>
+          </div> : null}
         </div>
       ) : null}
       {reauthDialog}

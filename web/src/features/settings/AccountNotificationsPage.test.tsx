@@ -33,6 +33,24 @@ describe('account notifications', () => {
     }))
   })
 
+  it('keeps the first change when another switch is used during a slow refresh', async () => {
+    const updated = { ...site, resolved: true }
+    let finish!: (value: { sites: typeof site[] }) => void
+    const refresh = new Promise<{ sites: typeof site[] }>(resolve => { finish = resolve })
+    request.mockResolvedValueOnce({ sites: [site] }).mockResolvedValueOnce(updated).mockReturnValueOnce(refresh)
+    mount()
+    fireEvent.click(await screen.findByRole('switch', { name: 'Resolved' }))
+    const assigned = screen.getByRole('switch', { name: 'Assigned to me' })
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+    expect(assigned).toBeDisabled()
+    finish({ sites: [updated] })
+    await waitFor(() => expect(assigned).toBeEnabled())
+    fireEvent.click(assigned)
+    await waitFor(() => expect(request).toHaveBeenCalledWith('PUT', '/api/private/me/app-notifications/7', {
+      body: { assigned: false, resolved: true, regressed: true, weekly_digest: false },
+    }))
+  })
+
   it('says so when there are no app projects, and offers a retry on failure', async () => {
     request.mockResolvedValueOnce({ sites: [] })
     mount()

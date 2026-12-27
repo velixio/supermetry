@@ -45,6 +45,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { Me } from "@/lib/me";
 import { fmt } from "@/lib/format";
 import { en } from "@/messages/en";
 
@@ -219,6 +220,15 @@ export function SiteGeneralPage({
     onSuccess: (value) => {
       const previous = queryClient.getQueryData<Site>(["site", siteId])?.slug;
       queryClient.setQueryData(["site", siteId], value);
+      queryClient.setQueryData<Me>(["me"], (me) => me && {
+        ...me,
+        memberships: me.memberships.map((membership) => membership.org.id === orgId ? {
+          ...membership,
+          sites: membership.sites.map((project) => project.id === siteId
+            ? { ...project, name: value.name, timezone: value.timezone, slug: value.slug ?? project.slug }
+            : project),
+        } : membership),
+      });
       if (value.slug && previous && value.slug !== previous) {
         void queryClient.invalidateQueries({ queryKey: ["me"] });
         onSlugChange?.(value.slug);

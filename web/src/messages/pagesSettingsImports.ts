@@ -19,6 +19,17 @@ export const pagesSettingsImports = {
     testFailedWith: fmt('Connection failed: {error}', (error: string) => ({ error })),
   },
   bundle: {
+    actions: {
+      create: 'create',
+      created: 'created',
+      skip_exists: 'already exists, skipped',
+      failed: 'failed',
+      already_member: 'already a member',
+      listed_only: 'listed only',
+      not_invited: 'not invited',
+      would_invite: 'would invite',
+      invited: 'invited',
+    },
     // One line of the import report: "<project>: <action>", then the counts, joined by commas.
     siteAction: fmt('{site}: {action}', (site: string, action: string) => ({ site, action })),
     goals: fmt('{count} goals', (count: number) => ({ count })),
