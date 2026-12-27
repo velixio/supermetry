@@ -293,7 +293,7 @@ func (b dayBlock) end() time.Time {
 }
 
 func (e *Engine) completedDayBlocks(ctx context.Context, siteID int32) (map[dayBlock]bool, error) {
-	metadata, err := e.closeMemo.closeMetadata(ctx, e, siteID)
+	metadata, err := e.closeMetadata(ctx, siteID)
 	if err != nil {
 		return nil, fmt.Errorf("query completed rollup blocks: %w", err)
 	}

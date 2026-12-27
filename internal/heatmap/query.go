@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/retention"
 	"supermetry/internal/session"
 	"supermetry/internal/sites"
+	"supermetry/internal/visitdays"
 )
 
 const (
@@ -75,6 +76,9 @@ func (s *Service) Query(ctx context.Context, req api.HeatmapRequest) (api.Heatma
 			return err
 		}
 		if err := queryScroll(ctx, tx, normalized, pathID, &response); err != nil {
+			return err
+		}
+		if err := markMissingScroll(ctx, tx, normalized, &response); err != nil {
 			return err
 		}
 		return markMissingClicks(ctx, tx, normalized, s.now(), &response)
@@ -167,8 +171,8 @@ limit $6`, req.siteID, from, req.to, pathID, req.device, maxCells)
 }
 
 // markMissingClicks reports the first day with clicks when the range starts
-// before it. Clicks expire on their own schedule while scroll depth is kept
-// with the closed sessions, so the map is answered instead of refused.
+// before it. Clicks expire on their own schedule, so the map is answered
+// instead of refused.
 func markMissingClicks(ctx context.Context, tx pgx.Tx, req normalizedRequest, now time.Time, response *api.HeatmapResponse) error {
 	available := retention.HeatmapStart(now)
 	if !req.from.Before(available) {
@@ -187,7 +191,19 @@ func markMissingClicks(ctx context.Context, tx pgx.Tx, req normalizedRequest, no
 	return nil
 }
 
-const scrollSQL = `
+// markMissingScroll leaves out the scroll depth when a day of the range has no single visits
+// any more: that of the other days would look like all of it. The clicks are still right.
+func markMissingScroll(ctx context.Context, tx pgx.Tx, req normalizedRequest, response *api.HeatmapResponse) error {
+	available, err := visitdays.From(ctx, tx, req.siteID, req.from, req.to)
+	if err != nil || available.IsZero() {
+		return err
+	}
+	response.ScrollAvailableFrom = &openapi_types.Date{Time: available}
+	response.ScrollBands, response.Totals.PageviewsSampled = emptyResponse().ScrollBands, 0
+	return nil
+}
+
+var scrollSQL = `
 with closed_samples as (
   select sequence.scroll_pct
   from sessions_closed s
@@ -210,6 +226,7 @@ with closed_samples as (
   select site_id,session_id,ts,kind,path_id,0::smallint,scroll_pct,0
   from events
   where site_id=$1 and retention_class=any($2) and kind=2
+    and ` + visitdays.VisibleSQL("$1", visitdays.EventDaySQL("events")) + `
     and ts >= (select min(ts) from hot_matches)
     and session_id in (select session_id from hot_matches)
 ), ` + session.PageReportsSQL + `, hot_samples as (

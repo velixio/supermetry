@@ -23,7 +23,7 @@ var version = "dev"
 // TAG^{tree}). Only the release job sets it, through scripts/release.sh.
 var sourceTree string
 
-const usage = "usage: supermetry [install|serve|migrate|load|close-days|geoip|backup|restore|recompute-rollups|backfill-utm-medium|migrate-labels|user|version]\nWith no command, supermetry serves."
+const usage = "usage: supermetry [install|serve|migrate|load|close-days|geoip|backup|restore|recompute-rollups|detail-removal|backfill-utm-medium|migrate-labels|user|version]\nWith no command, supermetry serves."
 
 // commandName returns the subcommand to run. With no command, supermetry serves.
 func commandName(args []string) string {
@@ -105,6 +105,13 @@ func main() {
 		}
 	case "recompute-rollups":
 		if err := recomputeRollupsCommand(context.Background(), os.Args[2:], os.Getenv); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "detail-removal":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := detailRemovalCommand(ctx, os.Args[2:], os.Stdout, os.Getenv); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

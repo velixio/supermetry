@@ -18,6 +18,7 @@ import (
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/privacy"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/sites"
 )
 
 type compareStore struct {
@@ -36,6 +37,10 @@ func (s *compareStore) ImportedDaily(_ context.Context, _ querylimit.DB, siteID 
 type noPlaces struct{}
 
 func (noPlaces) Read(_ context.Context, fn func(pgx.Tx) error) error { return fn(nil) }
+
+func (noPlaces) AvailableFrom(context.Context, sites.Site) (time.Time, error) {
+	return time.Time{}, nil
+}
 
 type compareQuery struct {
 	request api.QueryRequest

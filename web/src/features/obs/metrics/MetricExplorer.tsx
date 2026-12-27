@@ -88,7 +88,7 @@ export function MetricExplorer({ org, site, siteId, timezone, initial }: Props) 
   const keys = info?.attribute_keys ?? []
 
   if (metrics.isPending) return <Skeleton aria-busy="true" aria-label={t.loading} className="h-64 w-full" role="status" />
-  if (metrics.isError) return <ErrorState detail={metrics.error.message} onRetry={() => void metrics.refetch()} />
+  if (metrics.isError) return <ErrorState detail={metrics.error.message} error={metrics.error} onRetry={() => void metrics.refetch()} />
   if (metrics.data.length === 0) return <AppListEmpty text={t.noMetrics} org={org} site={site} />
 
   return (
@@ -151,7 +151,7 @@ export function MetricExplorer({ org, site, siteId, timezone, initial }: Props) 
 
       <section aria-label={state.name || t.title} className="rounded-lg bg-card p-4">
         {!info ? <p className="text-sm text-muted-foreground">{t.pickMetric}</p>
-          : result.isError ? <ErrorState detail={result.error.message} onRetry={() => void result.refetch()} />
+          : result.isError ? <ErrorState detail={result.error.message} error={result.error} onRetry={() => void result.refetch()} />
           : !result.data ? <Skeleton aria-busy="true" aria-label={t.loading} className="h-64 w-full" role="status" />
           : result.data.series.every((series) => series.points.length === 0) ? <p className="text-sm text-muted-foreground">{t.noData}</p>
           : (

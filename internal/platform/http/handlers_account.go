@@ -216,7 +216,7 @@ func (h *handler) membershipSites(ctx context.Context, membership orgs.Membershi
 		       coalesce(settings->>'icon_url',''),coalesce(settings->'profiles_enabled'='true'::jsonb,false),
 		       coalesce(revenue_currency::text,''),revenue_currency_state,
 		       is_demo,demo_seeded_at is not null,
-		       (select last_event_at from site_last_event where site_id=s.id),kind
+		       (select last_event_at from site_last_event where site_id=s.id),kind,`+detailColumns+`
 		from sites s
 		where s.org_id=$1 and s.deleted_at is null
 		  and ($2::integer[] is null or s.id=any($2))
@@ -230,11 +230,13 @@ func (h *handler) membershipSites(ctx context.Context, membership orgs.Membershi
 	for rows.Next() {
 		var site siteResponse
 		var retention int16
-		if err := rows.Scan(&site.ID, &site.OrgID, &site.PublicID, &site.Slug, &site.Name, &site.Timezone, &retention,
+		var details detailRow
+		if err := rows.Scan(append([]any{&site.ID, &site.OrgID, &site.PublicID, &site.Slug, &site.Name, &site.Timezone, &retention,
 			&site.AllowedHosts, &site.ExcludeIPs, &site.ExcludePaths, &site.IconURL, &site.ProfilesEnabled,
-			&site.RevenueCurrency, &site.RevenueCurrencyState, &site.IsDemo, &site.DemoReady, &site.LastSeenAt, &site.Kind); err != nil {
+			&site.RevenueCurrency, &site.RevenueCurrencyState, &site.IsDemo, &site.DemoReady, &site.LastSeenAt, &site.Kind}, details.targets()...)...); err != nil {
 			return nil, err
 		}
+		site.detailResponse = details.response()
 		site.RetentionDays = int(db.RetentionClass(retention))
 		if site.LastSeenAt == nil {
 			site.LastSeenAt, err = coresites.LastEventAt(ctx, h.deps.Store.Pool, site.ID, db.RetentionClass(retention), search)

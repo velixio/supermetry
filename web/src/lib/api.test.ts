@@ -51,7 +51,7 @@ describe('api client', () => {
     const api = createApi({ fetch: vi.fn().mockImplementation(async () => Response.json({ title: 'Bad request', status: 400, detail: 'date range must start on 2026-10-01 or later', available_from: '2026-10-01' }, { status: 400 })) })
     const { error, response } = await api.POST('/api/private/vitals/query', { body: {} as never })
     expect(response.status).toBe(400)
-    expect(error).toMatchObject({ available_from: '2026-10-01', detail: 'Data for this view is available from Oct 1, 2026. Older raw data is no longer kept.' })
+    expect(error).toMatchObject({ available_from: '2026-10-01', detail: 'Details for this view are available from Oct 1, 2026. Older details are no longer kept.' })
   })
 
   it('puts errors with a code in the language of the user and keeps the headers', async () => {

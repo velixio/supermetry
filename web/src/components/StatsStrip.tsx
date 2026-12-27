@@ -237,7 +237,7 @@ export function StatsStrip({
   const { current, previous, comparisonLoading, comparisonFailed, until, dayOpen, reference } = useStripStats(query, compare, shownMetrics)
   const importedIncluded = current.data?.meta.imported_included
   if (current.isError) {
-    return <ErrorState detail={current.error?.detail} onRetry={() => void current.refetch()} />
+    return <ErrorState detail={current.error?.detail} error={current.error} onRetry={() => void current.refetch()} />
   }
   // Why there is no change to show. While the comparison loads there is nothing to say yet.
   const missing = comparisonFailed ? dashboardView.kpi.comparisonFailed : dayOpen ? dashboardView.kpi.dayOpen : undefined

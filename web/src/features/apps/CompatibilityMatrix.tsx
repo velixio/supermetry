@@ -45,7 +45,7 @@ export function CompatibilityMatrix({ org, site, siteId, timezone, search, onSea
       </div>
       <AvailableFrom day={compat.data?.data_available_from} />
       {compat.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> : null}
-      {compat.isError ? <ErrorState level="page" detail={compat.error.message} onRetry={() => void compat.refetch()} /> : null}
+      {compat.isError ? <ErrorState level="page" detail={compat.error.message} error={compat.error} onRetry={() => void compat.refetch()} /> : null}
       {compat.data && compat.data.rows.length === 0 ? <AppListEmpty text={t.noReports} org={org} site={site} filtered={hasAppFilters(search)} /> : null}
       {compat.data && compat.data.rows.length > 0 ? (
         <Table>

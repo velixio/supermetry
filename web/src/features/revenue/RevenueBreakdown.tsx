@@ -74,7 +74,7 @@ function Customers({ siteId, orgId, currency, timezone, from, to, filters }: Pro
   else if (status === 403) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.customersForbidden}</p>
   else if (rawRange) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{query.error?.message}</p>
   else if (status === 400 || status === 404 || status === 409) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.customersUnavailable}</p>
-  else if (query.isError) body = <ErrorState detail={query.error.message} onRetry={() => void query.refetch()} />
+  else if (query.isError) body = <ErrorState detail={query.error.message} error={query.error} onRetry={() => void query.refetch()} />
   else if (query.data.length === 0) body = <p className="text-sm text-muted-foreground" role="status">{t.customersEmpty}</p>
   else body = <div className="overflow-x-auto" tabIndex={0}>
     <table className="w-full min-w-96 text-sm">
@@ -146,7 +146,7 @@ export function RevenueBreakdown(props: Props) {
   else if (status === 409) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.currencyConflict}</p>
   else if (status === 403) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.forbidden}</p>
   else if (query.error instanceof ApiProblem && query.error.available_from !== undefined) body = <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{query.error.message}</p>
-  else if (query.isError) body = <ErrorState detail={query.error.message} onRetry={() => void query.refetch()} />
+  else if (query.isError) body = <ErrorState detail={query.error.message} error={query.error} onRetry={() => void query.refetch()} />
   else if (!data) body = null
   else body = <>
     {data.truncated ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.truncated}</p> : null}

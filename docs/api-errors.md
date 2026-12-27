@@ -61,6 +61,8 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `dashboard_not_found` | dashboard not found |
 | `debug_file_not_found` | no such debug file |
 | `delivery_not_found` | notification delivery not found |
+| `detail_removal_confirmation_required` | this change deletes visit details for good, or the project was changed meanwhile; confirm it with confirm_detail_removal and the state that you saw |
+| `detail_retention_owner_only` | only owners and admins can change what is kept after the retention period, not API keys |
 | `dsn_key_not_found` | no such DSN key |
 | `email_change_needs_smtp` | email change requires SMTP to be configured |
 | `email_managed` | email is managed by the operator of this instance |
@@ -84,7 +86,9 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `goal_currency_missing` | set the project's permanent revenue currency before enabling revenue for a goal |
 | `goal_currency_mixed` | revenue goals are paused because this project has mixed historical currencies |
 | `goal_invalid` | goal fields are invalid |
+| `goal_changed` | the goal was added or changed after the details of this range were removed, so there is no number for it: details are available from {date} |
 | `goal_not_found` | goal not found |
+| `goals_changed` | a goal was added, changed or deleted after the details of this range were removed, so there is no number for all goals together: details are available from {date} |
 | `identities_not_anonymous` | historical identity reads are unavailable in anonymous tracking mode; authorized erasure remains available |
 | `import_busy` | the import worker is busy |
 | `import_duplicate` | this file was already imported on {date} |
@@ -143,6 +147,18 @@ An error answer (`application/problem+json`) can have a `code`, the stable name 
 | `recording_not_found` | replay not found |
 | `release_not_found` | release not found |
 | `remote_timeout` | the remote service did not answer in time; try a shorter date range |
+| `replay_left_changed` | this storage has changed or is no longer on the list: load the page again |
+| `replay_left_deletions_changed` | the number of deletions that wait for this storage has changed: load the page again |
+| `replay_left_empty` | this storage has no files of the server: is its disk mounted? |
+| `replay_left_foreign` | this storage belongs to another installation |
+| `replay_left_held` | the server could not check the storages at its start: restart it first |
+| `replay_left_in_use` | the server still uses this storage: restart it first |
+| `replay_left_keys_missing` | enter the keys of this storage first |
+| `replay_left_keys_refused` | this storage does not accept these keys |
+| `replay_left_listed` | this storage is on the list or in use already |
+| `replay_left_kinds_changed` | the files that are missing are not the ones that the page has shown: load the page again |
+| `replay_left_no_keys` | this storage has no keys |
+| `replay_left_unreachable` | this storage cannot be used at the moment |
 | `replay_move_running` | the recordings are still being moved to the storage saved before: wait until that is finished, or leave them in place |
 | `replay_needs_account` | saved replays require a user account |
 | `replay_old_files_changed` | the number of files that are not in the new storage has changed: load the page again |

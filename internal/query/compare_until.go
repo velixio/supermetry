@@ -79,7 +79,8 @@ func cutLastDay(req Normalized, parts []Part) []Part {
 	last := parts[len(parts)-1]
 	parts = parts[:len(parts)-1]
 	if last.From.Before(last.To) {
-		parts = append(parts, Part{Route: last.Route, From: last.From, To: last.To.AddDate(0, 0, -1)})
+		last.To = last.To.AddDate(0, 0, -1)
+		parts = append(parts, last)
 	}
 	return append(parts, Part{Route: RouteHot, From: req.To, To: req.To, Until: req.cut, Since: req.cutSince})
 }
@@ -114,7 +115,7 @@ func (e *Engine) requireCutDay(ctx context.Context, req Normalized, site sites.S
 // those of the time zone the site had then.
 func (e *Engine) firstEventOf(ctx context.Context, req Normalized) (time.Time, error) {
 	builder := &sqlBuilder{classes: req.classes}
-	query := `select min(v.start) from sessions v where v.site_id=` + builder.arg(req.SiteID) + ` and ` + builder.inClasses("v") +
+	query := `select min(v.start) from sessions v where v.site_id=` + builder.site(req.SiteID) + ` and ` + builder.inClasses("v") +
 		` and v.local_day=` + builder.arg(dateParam(req.To)) + `::date and v.start>=` + builder.arg(req.To.AddDate(0, 0, -1)) + ` and v.start<` + builder.arg(req.cut)
 	var first *time.Time
 	err := e.read(ctx, func(tx pgx.Tx) error { return tx.QueryRow(ctx, query, builder.args...).Scan(&first) })

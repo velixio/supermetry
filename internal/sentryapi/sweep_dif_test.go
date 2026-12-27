@@ -3,12 +3,15 @@ package sentryapi
 import (
 	"context"
 	"io"
+	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"supermetry/internal/config"
 	"supermetry/internal/debugfile"
 	"supermetry/internal/replay"
 )
@@ -277,4 +280,82 @@ func TestDebugFileRowsComeFromALivingProject(t *testing.T) {
 	if n := e.countOf(t, `select count(*) from app_debug_files where site_id=20`); n != 2 {
 		t.Errorf("%d rows, want the 2 of the living project", n)
 	}
+}
+
+// Someone sends a file that only an erased project has used, and a storage that was left still
+// has it. That storage is away, or waits for an administrator: the request does not depend on it.
+func TestAFileOfAnErasedProjectIsSentAgain(t *testing.T) {
+	for _, unconfirmed := range []bool{false, true} {
+		e, token, sum, req, raw, _ := newDIFEnv(t)
+		ctx := context.Background()
+		dir := t.TempDir() + "/old"
+		old, err := replay.NewDiskStore(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, text := range map[string]string{raw: "old", "storage-move/left": "", "supermetry-installation.txt": "own-id"} {
+			if _, err := old.PutIfAbsent(ctx, key, strings.NewReader(text)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		secret := make([]byte, 32)
+		sealed, err := replay.SealStoredStorage(secret, replay.StoredStorage{Backend: "disk", Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.mustExec(t, `update instance_settings set settings=settings || jsonb_build_object('replay_storage_owner', '{"id":"own-id"}'::jsonb, 'replay_left_storages',
+			jsonb_build_array(jsonb_build_object('id','left','marker','left','reason','stopped','left_at',now(),'storage',$1::jsonb,'unconfirmed',$2::bool)))`, string(sealed), unconfirmed)
+		if err := os.Rename(dir, dir+"-away"); err != nil {
+			t.Fatal(err)
+		}
+		e.eraseProject(t, 10)
+		e.sendDIF(t, token, "appsite00020", sum, req)
+		if !e.hasBlob(t, raw) {
+			t.Error("the new upload has no file")
+		}
+		if err := os.Rename(dir+"-away", dir); err != nil {
+			t.Fatal(err)
+		}
+		running := replay.ResolveStorage(config.ReplayEnv{}, "", replay.StoredStorage{Backend: "disk", Dir: t.TempDir()})
+		blobs := replay.Erasing(e.blobs, replay.NewLeftStorages(e.deps.Pool, secret, running, e.blobs, func(storage replay.StorageSettings) (replay.BlobStore, error) {
+			return replay.NewDiskStore(storage.Dir.V)
+		}))
+		// The file has the same content as the one of the living project: it goes with that.
+		if err := SweepErased(ctx, e.deps.Pool, blobs); err != nil {
+			t.Errorf("unconfirmed %v: %v", unconfirmed, err)
+		}
+		if files, err := old.List(ctx, "difs/"); err != nil || len(files) != 1 {
+			t.Errorf("unconfirmed %v: the old storage has %v, %v", unconfirmed, files, err)
+		}
+		if !e.hasBlob(t, raw) {
+			t.Error("the file of the living project is gone")
+		}
+		e.eraseProject(t, 20)
+		if err := SweepErased(ctx, e.deps.Pool, blobs); unconfirmed != (err != nil) {
+			t.Errorf("unconfirmed %v: %v", unconfirmed, err)
+		}
+		if files, err := old.List(ctx, "difs/"); err != nil || (len(files) != 0) != unconfirmed {
+			t.Errorf("unconfirmed %v: the old storage has %v, %v", unconfirmed, files, err)
+		}
+		if e.hasBlob(t, raw) {
+			t.Error("the storage in use still has the file")
+		}
+	}
+}
+
+// Before a move has begun, nothing can be noted for its old storage.
+func TestAFileOfAnErasedProjectWaitsForTheMove(t *testing.T) {
+	e, token, sum, req, _, _ := newDIFEnv(t)
+	e.eraseProject(t, 10)
+	e.h.deps.Blobs = replay.NewMovingStore(e.deps.Pool, &replay.MoveRequest{}, e.blobs, func() (replay.BlobStore, error) { return replay.NewDiskStore(t.TempDir()) })
+	status, body := e.difs(t, token, "appsite00020", map[string]map[string]any{sum: req})
+	detail, _ := body["detail"].(string)
+	if status != http.StatusServiceUnavailable || body["code"] != "old_storage_unreachable" || !strings.Contains(detail, "older storage") {
+		t.Errorf("status %d, body %v", status, body)
+	}
+	if n := e.countOf(t, `select count(*) from app_dif_uploads`); n != 1 {
+		t.Errorf("%d uploads, want the one with the names of the files", n)
+	}
+	e.h.deps.Blobs = e.blobs
+	e.sendDIF(t, token, "appsite00020", sum, req)
 }

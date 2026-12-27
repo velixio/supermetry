@@ -78,7 +78,13 @@ describe('a range before the raw data still kept', () => {
   it('names the first available date, also without the typed client', async () => {
     const problem = await readApiProblem(Response.json({ status: 400, detail: 'date range must start on 2026-10-01 or later', available_from: '2026-10-01' }, { status: 400 }))
     expect(problem.available_from).toBe('2026-10-01')
-    expect(problem.message).toBe('Data for this view is available from Oct 1, 2026. Older raw data is no longer kept.')
+    expect(problem.message).toBe('Details for this view are available from Oct 1, 2026. Older details are no longer kept.')
+  })
+
+  it('says that a goal was changed, when that is the reason', async () => {
+    const problem = await readApiProblem(Response.json({ status: 400, code: 'goal_changed', params: { date: '2026-10-01' }, detail: 'the goal was added or changed', available_from: '2026-10-01' }, { status: 400 }))
+    expect(problem.available_from).toBe('2026-10-01')
+    expect(problem.message).toBe('This goal was added or changed after the details of older visits were removed. It has numbers only for periods that start on Oct 1, 2026 or later.')
   })
 })
 

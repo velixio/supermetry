@@ -1,7 +1,8 @@
+import { detailRetention } from '@/messages/detailRetention'
 import { useState, type FormEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { TimezoneSelect, retentionLabel } from '@/features/sites/SiteForm'
 import type { AppSiteInput, RetentionDays } from '@/features/sites/types'
@@ -47,11 +48,12 @@ export function AppProjectForm({ submitLabel, onSubmit, retention }: {
         <TimezoneSelect value={timezone} onChange={setTimezone} />
         <Field>
           <FieldLabel htmlFor="app-retention">{en.pixels.appRetention}</FieldLabel>
-          <select id="app-retention" className={selectClass} value={days} onChange={(event) => setDays(Number(event.target.value))}>
+          <select id="app-retention" aria-describedby="app-retention-hint" className={selectClass} value={days} onChange={(event) => setDays(Number(event.target.value))}>
             {retentionOptions(policy).map((option) => (
               <option key={option} value={option}>{retentionLabel(option)}</option>
             ))}
           </select>
+          <FieldDescription id="app-retention-hint">{days === 0 ? detailRetention.newProjectForever : detailRetention.newProject}</FieldDescription>
         </Field>
       </FieldGroup>
       <Button type="submit" disabled={busy || name.trim() === ''}>{busy ? pagesSiteSites.appForm.creating : submitLabel}</Button>

@@ -76,6 +76,23 @@ version they do not know, and match columns by header name rather than by
 position. Version 1 is the first versioned format; its CSV files are unchanged
 from earlier exports, and `manifest.json` is the only addition.
 
+An export has version 2 when its range includes days whose single visits and
+events are no longer kept. `details_available_from` in the manifest is then the
+first date from which on they are. `custom_events.csv` has no rows for the days
+without them, and the added `custom_event_totals.csv` has their number of events
+and revenue by day, event and currency. For those days some names are counted
+under `Other`, and `names_grouped` in the manifest is then `true`: names of
+events, sources, campaigns, UTM contents and terms that fewer than 5 visitors
+used in the retention period, names that look like an email address or contain a
+long number, pages that look like an email address, pages with a long number
+that fewer than 5 visitors opened in that period, and the names with the least
+when a day had more than 1,000 of one kind. The amount of a single order is under `Other` as well. If its
+event has a name of its own, the row with the amount has 0 events, so that the
+events of the file add up. All other files are the same as in version 1, with
+such names under `Other`. If a day keeps names under `Other` after its mark
+for removal is taken back, `names_grouped` is also `true` in exports that
+include that day, even in version 1.
+
 ## Compression and Parquet
 
 Archives are ZIP (deflate). Scheduled exports use the same ZIP so one reader
@@ -125,7 +142,7 @@ The Test action writes and deletes a small `.supermetry-export-check` object.
 
 `GET /api/private/orgs/{org}/settings-export` downloads one JSON document
 (`kind: "supermetry.org-settings"`, `schema_version: 1`) with: sites (name,
-type, time zone, retention, allowed hosts, safe settings), goals, funnels,
+type, time zone, retention, what is kept after it (`detail_retention`), allowed hosts, safe settings), goals, funnels,
 segments, alerts, share-link settings and members (email, role). It never
 contains secrets: no channel configuration or webhook URLs, no share-link
 tokens or password hashes, no API keys, SMTP settings or credentials. Alerts
@@ -137,4 +154,6 @@ organization. Use `?dry_run=true` first: the report lists what would be created.
 Existing sites are left unchanged; share links are never recreated; alerts whose
 channel does not exist in the target arrive disabled until you create a channel
 of the same kind and name. Members are only listed unless `?invite_members=true`
-is given, which sends invitations (never to owners).
+is given, which sends invitations (never to owners). A file of a version before
+`detail_retention` does not say what a site keeps after its retention period: it
+then keeps all visit details (`keep`), and the report has a warning.

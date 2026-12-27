@@ -143,6 +143,9 @@ func TestExportMatchesRegistryAndManifest(t *testing.T) {
 		}
 	}
 	for _, table := range siteexport.Tables() {
+		if table.File == "custom_event_totals.csv" { // see TestExportOfRemovedDays in internal/query
+			continue
+		}
 		if _, ok := listed[table.File]; !ok {
 			t.Errorf("registry table %s was not exported for an app site", table.File)
 		}

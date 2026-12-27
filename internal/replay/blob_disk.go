@@ -439,6 +439,22 @@ func (s *DiskStore) RemoveLeftovers(ctx context.Context) error {
 	return nil
 }
 
+// everything names all files, links and other things that are no folder, whoever has put them
+// there. Unlike Walk it takes nothing for missing.
+func (s *DiskStore) everything(ctx context.Context, visit func(name string) error) error {
+	root, err := s.openRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err = errors.Join(err, ctx.Err()); err != nil || entry.IsDir() {
+			return err
+		}
+		return visit(name)
+	})
+}
+
 func (s *DiskStore) openRoot() (*os.Root, error) {
 	root, err := os.OpenRoot(s.dir)
 	if err != nil {

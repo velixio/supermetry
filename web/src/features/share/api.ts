@@ -18,6 +18,7 @@ export type ShareQueryResult = {
   rows: Record<string, unknown>[]
   /** There are more rows than these. */
   next_cursor?: string
+  meta?: { cohort_available_from?: string; names_grouped?: boolean }
 }
 
 export type ShareSummary = {
@@ -70,13 +71,16 @@ export class ShareProblem extends Error {
   readonly status?: number
   /** After too many requests: the seconds that the server asks to wait. */
   readonly retryAfter?: number
+  /** For a range that starts before the details still kept: the first day it may start on. */
+  readonly availableFrom?: string
 
-  constructor(type: string, message: string, status?: number, retryAfter?: number) {
+  constructor(type: string, message: string, status?: number, more: { retryAfter?: number; availableFrom?: string } = {}) {
     super(message)
     this.name = 'ShareProblem'
     this.type = type
     this.status = status
-    this.retryAfter = retryAfter
+    this.retryAfter = more.retryAfter
+    this.availableFrom = more.availableFrom
   }
 }
 
@@ -87,7 +91,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function problemFrom(value: unknown, response: Response): ShareProblem {
   if (response.status === 429) {
     const wait = secondsToWait(response) ?? 60
-    return new ShareProblem('share-rate-limited', dataErrors.common.rateLimited(Math.ceil(wait / 60)), 429, wait)
+    return new ShareProblem('share-rate-limited', dataErrors.common.rateLimited(Math.ceil(wait / 60)), 429, { retryAfter: wait })
   }
   const problem = isObject(value) ? value : {}
   const rawType = typeof problem.type === 'string' ? problem.type : ''
@@ -99,7 +103,7 @@ function problemFrom(value: unknown, response: Response): ShareProblem {
     typeof problem.detail === 'string'
       ? problem.detail
       : dataErrors.share.unavailable
-  return new ShareProblem(type, detail, response.status)
+  return new ShareProblem(type, detail, response.status, { availableFrom: typeof problem.available_from === 'string' ? problem.available_from : undefined })
 }
 
 function sharePath(slug: string, suffix: string): string {

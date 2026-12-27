@@ -193,6 +193,55 @@ func TestWorkerRebuildsClosedDayAndInvalidatesCachedQuery(t *testing.T) {
 	}
 }
 
+// A day with final totals keeps them, also when visits of the profile are still there.
+func TestWorkerLeavesFinalTotals(t *testing.T) {
+	fixture := newWorkerFixture(t)
+	ctx := context.Background()
+	day := fixture.now.UTC().Truncate(24 * time.Hour)
+	for _, statement := range []string{
+		`insert into day_close(site_id,day,status,version,detail_removed_at) values ($1,$2,'done',3,now())`,
+		`insert into rollup_day(site_id,day,visitors,visits,pageviews,bounces,duration_ms,engagement_ms,scroll_sum,scroll_n)
+		 values ($1,$2,50,60,70,0,0,0,0,0)`,
+		`insert into detail_totals_day select $1,$2::date-n,'event','','name of day '||n,false,null,1,1,1,0,0,0,0,0,0,0,1,0,0,0 from generate_series(0,1) n`,
+	} {
+		if _, err := fixture.pool.Exec(ctx, statement, fixture.siteID, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The worker does not even ask for the day to be closed again. This trigger runs before
+	// the one of the database that would skip it, and closing would skip it too.
+	if _, err := fixture.pool.Exec(ctx, `create table asked(day date);
+		create function note_asked() returns trigger language plpgsql as $$ begin insert into asked values (new.day); return new; end $$;
+		create trigger a_note_asked before insert on dirty_day for each row execute function note_asked()`); err != nil {
+		t.Fatal(err)
+	}
+	worker := NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now}, nil)
+	for range 2 {
+		if err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fixture.pool.Exec(ctx, `update profile_erasure_requests set settle_after=now()-interval '1 second' where id=$1 and status='settling'`, fixture.request.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finished, err := fixture.store.Get(ctx, fixture.request.ID)
+	if err != nil || finished.Status != StatusDone {
+		t.Fatalf("request %+v, %v", finished, err)
+	}
+	var visits, version, again, sessions int
+	if err := fixture.pool.QueryRow(ctx, `select (select sum(visits) from rollup_day),(select version from day_close),(select count(*) from dirty_day)+(select count(*) from asked),(select count(*) from sessions_closed where profile_id=$1)`, fixture.request.ProfileID).Scan(&visits, &version, &again, &sessions); err != nil {
+		t.Fatal(err)
+	}
+	if visits != 60 || version != 3 || again != 0 || sessions != 0 {
+		t.Errorf("%d visits in version %d, %d days to close again, %d closed visits of the profile; want 60, 3, 0, 0", visits, version, again, sessions)
+	}
+	// Totals that were written for a day that is not marked can have names from the erased visits.
+	var names string
+	if err := fixture.pool.QueryRow(ctx, `select coalesce(string_agg(key,','),'') from detail_totals_day`).Scan(&names); err != nil || names != "name of day 0" {
+		t.Errorf("stored names %q, %v; want those of the marked day", names, err)
+	}
+}
+
 func TestWorkerCommitsEachDeletionBatch(t *testing.T) {
 	fixture := newWorkerFixture(t)
 	ctx := context.Background()
@@ -451,12 +500,12 @@ func TestWorkerErasesInTheOldStorageToo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{fixture.blobKey, "storage-move/marker"} {
-		if _, err := old.PutIfAbsent(ctx, key, strings.NewReader("old")); err != nil {
+	for key, text := range map[string]string{fixture.blobKey: "old", "storage-move/marker": "old", "supermetry-installation.txt": "own-id"} {
+		if _, err := old.PutIfAbsent(ctx, key, strings.NewReader(text)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := fixture.pool.Exec(ctx, `update instance_settings set settings=jsonb_set(settings, '{replay_migration}', '{"id":"marker","started":true}')`); err != nil {
+	if _, err := fixture.pool.Exec(ctx, `update instance_settings set settings=settings || '{"replay_storage_owner": {"id":"own-id"}, "replay_migration": {"id":"marker","started":true}}'`); err != nil {
 		t.Fatal(err)
 	}
 	run := func(from replay.BlobStore) Request {
@@ -525,8 +574,8 @@ func TestWorkerGoesOnWithoutTheOldStorage(t *testing.T) {
 	if text := errorText(run(StatusPending).LastError); !strings.Contains(text, "Stop using the old storage") {
 		t.Fatalf("last error %q, want one with the way out", text)
 	}
-	if err := platformstore.StopOldReplayStorage(ctx, &platformstore.Store{Pool: fixture.pool}, 0, replay.OldStorageFailure, func([]byte) (map[string]any, error) {
-		return map[string]any{}, nil
+	if err := platformstore.StopOldReplayStorage(ctx, &platformstore.Store{Pool: fixture.pool}, 0, replay.OldStorageFailure, func(platformstore.ReplayStorageState) ([]byte, map[string]any, error) {
+		return nil, map[string]any{}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}

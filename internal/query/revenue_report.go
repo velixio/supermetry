@@ -16,6 +16,7 @@ import (
 	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
 	"supermetry/internal/sites"
+	"supermetry/internal/visitdays"
 )
 
 const (
@@ -211,11 +212,12 @@ func (e *Engine) revenueSelection(ctx context.Context, site sites.Site, from, to
 }
 
 func revenueOrderSQL(builder *sqlBuilder, req Normalized, start, end time.Time, customers bool) (string, error) {
+	siteArg := builder.site(req.SiteID)
 	from := "events e" + hotCustomSessionJoin(builder, req)
 	if customers {
 		from += " join profiles p on p.id=e.profile_id and p.site_id=e.site_id"
 	}
-	where := "e.site_id=" + builder.arg(req.SiteID) + " and " + builder.inClasses("e") + " and e.kind=1 and e.revenue_micros>0 and e.ts>=" + builder.arg(start) + " and e.ts<" + builder.arg(end)
+	where := "e.site_id=" + siteArg + " and " + builder.inClasses("e") + " and e.kind=1 and e.revenue_micros>0 and e.ts>=" + builder.arg(start) + " and e.ts<" + builder.arg(end)
 	conditions, err := customFilterConditions(builder, req, hotCustomResolver(builder, req), "e")
 	if err != nil {
 		return "", err
@@ -286,8 +288,8 @@ func (e *Engine) loadRevenueTouches(ctx context.Context, siteID int32, classes [
 			rows, err := tx.Query(ctx, `
 select s.start, s.session_id, s.visitor_id, s.source_id, s.campaign_id, p.profile_id
 from (select distinct session_id, profile_id from events
-      where site_id=$1 and retention_class=any($2) and profile_id = any($3) and ts>=$4 and ts<=$5) p
-join sessions s on s.site_id=$1 and s.retention_class=any($2) and s.session_id=p.session_id and s.start>=$4 and s.start<=$5
+      where site_id=$1 and retention_class=any($2) and `+visitdays.VisibleSQL("$1", visitdays.EventDaySQL("events"))+` and profile_id = any($3) and ts>=$4 and ts<=$5) p
+join sessions s on s.site_id=$1 and s.retention_class=any($2) and `+visitdays.VisibleSQL("$1", "s.local_day")+` and s.session_id=p.session_id and s.start>=$4 and s.start<=$5
 limit $6`, siteID, classes, int64Keys(customers), from, latest, maxRevenueTouches)
 			if err != nil {
 				return err
@@ -303,7 +305,7 @@ limit $6`, siteID, classes, int64Keys(customers), from, latest, maxRevenueTouche
 		err := e.read(ctx, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `
 select start, session_id, visitor_id, source_id, campaign_id from sessions
-where site_id=$1 and retention_class=any($2) and visitor_id = any($3) and start>=$4 and start<=$5
+where site_id=$1 and retention_class=any($2) and `+visitdays.VisibleSQL("$1", "local_day")+` and visitor_id = any($3) and start>=$4 and start<=$5
 limit $6`, siteID, classes, int64Keys(visitors), from, latest, maxRevenueTouches)
 			if err != nil {
 				return err
@@ -358,7 +360,7 @@ func (e *Engine) revenueVisitors(ctx context.Context, siteID int32, classes []in
 	err := e.read(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 select count(*) from (select distinct local_day, visitor_id from sessions
-                      where site_id=$1 and retention_class=any($2) and start>=$3 and start<$4) v`, siteID, classes, start, end).Scan(&visitors)
+                      where site_id=$1 and retention_class=any($2) and `+visitdays.VisibleSQL("$1", "local_day")+` and start>=$3 and start<$4) v`, siteID, classes, start, end).Scan(&visitors)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count revenue visitors: %w", err)

@@ -25,6 +25,11 @@ describe('a refused request', () => {
     get.mockResolvedValue({ error: '<h1>Too Many Requests</h1>', response: new Response(null, { status: 429, headers: { 'Retry-After': '120' } }) })
     await expect(getReplayStorage()).rejects.toMatchObject({ status: 429, message: 'Too many attempts. Try again in 2 minutes.' })
   })
+
+  it('keeps the first day with details, so that the page does not offer to try again', async () => {
+    get.mockResolvedValue({ error: { detail: 'x', available_from: '2026-10-12' }, response: new Response(null, { status: 422 }) })
+    await expect(listReplays(1, { from: '2026-10-01', to: '2026-10-11' })).rejects.toMatchObject({ available_from: '2026-10-12' })
+  })
 })
 
 describe('normalizeReplaySettings', () => {

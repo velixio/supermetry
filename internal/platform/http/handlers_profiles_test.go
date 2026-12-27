@@ -751,3 +751,19 @@ func TestProfileErasureHidesLinkedAppCountsWithoutAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestProfilesExcludeMarkedEventsBeforeDeletion(t *testing.T) {
+	f := newProfileFixture(t)
+	if _, err := f.pool.Exec(t.Context(), `insert into day_close(site_id,day,status,version,detail_removed_at) values ($1,'2026-10-09','done',1,now())`, f.siteID); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		fmt.Sprintf("/api/private/sites/%d/profiles", f.siteID): `"sessions":0`,
+		fmt.Sprintf("/api/private/profiles/%d", f.profileID):    `"total":0`,
+	} {
+		got := f.request(t, "viewer", http.MethodGet, path)
+		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"events":0`) || !strings.Contains(got.Body.String(), want) || strings.Contains(got.Body.String(), "signup") {
+			t.Errorf("%s: %d %s", path, got.Code, got.Body.String())
+		}
+	}
+}

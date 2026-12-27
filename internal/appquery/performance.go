@@ -2,6 +2,7 @@ package appquery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -869,6 +870,16 @@ type VitalsLink struct {
 	LCPp75 *float64 `json:"lcp_p75,omitempty"`
 	INPp75 *float64 `json:"inp_p75,omitempty"`
 	CLSp75 *float64 `json:"cls_p75,omitempty"`
+	// DataAvailableFrom is set instead of them if the range starts before the visits that
+	// the web site still has.
+	DataAvailableFrom string `json:"data_available_from,omitempty"`
+}
+
+// VitalsRangeError is the error of a VitalsFunc for a range that starts too early.
+type VitalsRangeError struct{ AvailableFrom time.Time }
+
+func (e *VitalsRangeError) Error() string {
+	return "the visits of the web site are kept from " + e.AvailableFrom.Format(time.DateOnly)
 }
 
 // VitalsFunc reads the 75th percentile Web Vitals of a web site for a range.
@@ -963,8 +974,11 @@ func (q *Querier) PerformanceOverview(ctx context.Context, scope Scope, f Filter
 		link := &VitalsLink{SiteID: web}
 		if q.vitals != nil {
 			done() // the website query has its own limit and connection
+			var early *VitalsRangeError
 			if lcp, inp, cls, verr := q.vitals(ctx, web, f); verr == nil {
 				link.LCPp75, link.INPp75, link.CLSp75 = lcp, inp, cls
+			} else if errors.As(verr, &early) {
+				link.DataAvailableFrom = early.AvailableFrom.Format(time.DateOnly)
 			}
 		}
 		o.VitalsLink = link

@@ -204,8 +204,8 @@ func buildVitalsCTE(req normalizedVitals, dimension *api.VitalsDimension, daily 
 	builder := &sqlBuilder{classes: req.retentionClasses}
 	resolver := vitalsDimensionResolver("e", builder)
 	directFilters, sessionFilters, specialFilters := splitVitalsFilters(req.filters)
-	siteArg := builder.arg(req.siteID)
-	retentionArg := builder.arg(req.retentionClasses)
+	siteArg := builder.site(req.siteID)
+	builder.classArg = builder.arg(req.retentionClasses)
 	fromArg := builder.arg(dateParam(req.from))
 	toArg := builder.arg(dateParam(req.to))
 	fromTimestampArg := builder.arg(req.fromTimestamp)
@@ -214,7 +214,7 @@ func buildVitalsCTE(req normalizedVitals, dimension *api.VitalsDimension, daily 
 	if err != nil {
 		return "", nil, err
 	}
-	filterCTEs, filterConditions, err := vitalsFilterRelations(builder, req, sessionFilters, specialFilters, siteArg, retentionArg)
+	filterCTEs, filterConditions, err := vitalsFilterRelations(builder, req, sessionFilters, specialFilters, siteArg)
 	if err != nil {
 		return "", nil, err
 	}
@@ -230,7 +230,7 @@ func buildVitalsCTE(req normalizedVitals, dimension *api.VitalsDimension, daily 
 		dimensionExpr = dimensionText(column, kind, string(*dimension))
 	}
 
-	where := "e.site_id=" + siteArg + " and e.retention_class=any(" + retentionArg + ")" +
+	where := "e.site_id=" + siteArg + " and " + builder.inClasses("e") +
 		" and e.ts>=" + fromTimestampArg + "::timestamptz and e.ts<" + toTimestampArg + "::timestamptz" +
 		" and e.local_day between " + fromArg + "::date and " + toArg + "::date" +
 		" and e.kind=1 and e.name_id in (select id from dict where kind=" + fmt.Sprint(dict.EventName) + " and value='" + webVitalsEventName + "')" + andSQL(conditions)
@@ -406,7 +406,7 @@ func splitVitalsFilters(filters []api.Filter) (direct, session, special []api.Fi
 	return direct, session, special
 }
 
-func vitalsFilterRelations(builder *sqlBuilder, req normalizedVitals, sessionFilters, specialFilters []api.Filter, siteArg, retentionArg string) ([]string, []string, error) {
+func vitalsFilterRelations(builder *sqlBuilder, req normalizedVitals, sessionFilters, specialFilters []api.Filter, siteArg string) ([]string, []string, error) {
 	ctes := make([]string, 0, len(sessionFilters)+len(specialFilters))
 	conditions := make([]string, 0, len(sessionFilters)+len(specialFilters))
 	filterFrom := req.from.AddDate(0, 0, -1)
@@ -423,7 +423,7 @@ func vitalsFilterRelations(builder *sqlBuilder, req normalizedVitals, sessionFil
 		ctes = append(ctes, name+` as materialized (
   select distinct s.site_id,s.session_id
   from sessions s
-  where s.site_id=`+siteArg+` and s.retention_class=any(`+retentionArg+`)
+  where s.site_id=`+siteArg+` and `+builder.inClasses("s")+`
     and s.local_day between `+builder.arg(dateParam(filterFrom))+`::date and `+builder.arg(dateParam(filterTo))+`::date
     and s.start>=`+builder.arg(filterFromTimestamp)+`::timestamptz and s.start<`+builder.arg(filterToTimestamp)+`::timestamptz`+andSQL(matches)+`
 )`)
@@ -453,7 +453,7 @@ func vitalsFilterRelations(builder *sqlBuilder, req normalizedVitals, sessionFil
 		ctes = append(ctes, name+` as materialized (
   select distinct ce.site_id,ce.session_id
   from events ce
-  where ce.site_id=`+siteArg+` and ce.retention_class=any(`+retentionArg+`)
+  where ce.site_id=`+siteArg+` and `+builder.inClasses("ce")+`
     and ce.local_day between `+builder.arg(dateParam(filterFrom))+`::date and `+builder.arg(dateParam(filterTo))+`::date
     and ce.ts>=`+builder.arg(filterFromTimestamp)+`::timestamptz and ce.ts<`+builder.arg(filterToTimestamp)+`::timestamptz
     and `+predicate+`

@@ -6,8 +6,8 @@ Some visitors run ad blockers or privacy extensions that stop analytics requests
 
 You don't need to change anything for these:
 
-- **Neutral, per-site URLs.** Your site's script sends events to `/e/<site ID>` rather than a well-known analytics path such as `/api/.../events`. Session replay uses the same base: `/e/<site ID>/r.js`, `/s`, `/c` and `/k/...`. Most filter rules are written for well-known paths and don't match these.
-- **Ordinary requests.** Events go out as normal `fetch` requests (with `keepalive`, so the last event before a page closes still arrives), not as `sendBeacon` "ping" requests, which many filter lists block outright.
+- **Neutral, per-site URLs.** Your site's script sends events to `/e/<site ID>` rather than a well-known analytics path such as `/api/.../events`. Session replay uses the same base: `/e/<site ID>/r.js`, `/s`, `/c` and `/k/...`.
+- **Ordinary requests.** The tracker sends events with `fetch` and `keepalive` so a request can continue after the page closes.
 - **Short module names.** Optional modules load as `?m=v,h,r`, so the script URL never contains words like `replay` or `heatmap`.
 
 Some blockers still block requests to the Supermetry domain itself (`app.supermetry.com` on Supermetry Cloud, or your own Supermetry host), whatever the path. To count those visitors, use one of the options below.

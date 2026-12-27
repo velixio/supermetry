@@ -102,7 +102,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false, t
               ))}
             </ul>
           ) : funnels.isError ? (
-            <ErrorState detail={funnels.error.message} onRetry={() => void funnels.refetch()} />
+            <ErrorState detail={funnels.error.message} error={funnels.error} onRetry={() => void funnels.refetch()} />
           ) : funnels.isPending ? <p className="text-sm text-muted-foreground" role="status">{pagesReportFunnels.page.loading}</p> : <FeatureEmptyState kind="funnels" noAction={!canEdit} onAction={() => document.getElementById('funnel-name')?.focus()} />}
         </section>
         <section className="flex min-w-0 flex-col gap-5 rounded-lg bg-card p-4">
@@ -162,7 +162,7 @@ export function FunnelsPage({ siteId, orgId, dateRange, funnelId, app = false, t
               }
             }}
           />
-          {result.isError ? <ErrorState detail={result.error.message} onRetry={() => void result.refetch()} /> : null}
+          {result.isError ? <ErrorState detail={result.error.message} error={result.error} onRetry={() => void result.refetch()} /> : null}
           {result.data && !result.isError ? (
             <FunnelChart
               countLabel={result.data.count_by === 'visitors' ? (app ? 'Installs' : 'Visitors') : 'Sessions'}

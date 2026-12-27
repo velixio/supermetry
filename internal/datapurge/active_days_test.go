@@ -210,8 +210,8 @@ func TestPurgeCorrectsWhatAFailedOneLeft(t *testing.T) {
 	// Another purge does not fail because of the old one.
 	runToDone(t, p.Pool, NewWorker(p.Pool, nil), createPurge(t, p, day, day))
 	wantScreens(t, p, "after a purge that could not correct it", "2026-10-07", map[string]int{"A": 1, "B": 1})
-	if left := knownVisits(t, p, failed); left != 2 {
-		t.Fatalf("%d visits of the failed purge are known, want 2", left)
+	if left := knownVisits(t, p, failed); left != 1 {
+		t.Fatalf("%d visits of the failed purge are known, want the one of the other day", left)
 	}
 
 	allow()
@@ -272,4 +272,38 @@ select site_id,retention_class,'2026-10-07',$2,visitor_id,session_id,0,'US' from
 	runToDone(t, p.Pool, NewWorker(p.Pool, nil), createPurge(t, p, day, day))
 	wantScreens(t, p, "after the purge", "2026-10-06", map[string]int{"A": 1})
 	wantScreens(t, p, "after the purge", "2026-10-07", map[string]int{"A": 1, "B": 1})
+}
+
+// A purge finds no visits on a day without single visits. An install that was active there
+// stays, also on the day after, where its visit could have gone on.
+func TestPurgeLeavesTheInstallsOfDaysWithoutVisits(t *testing.T) {
+	ctx := context.Background()
+	for name, tt := range map[string]struct {
+		marked string
+		want   map[string]map[string]int
+	}{
+		"no day":         {"", map[string]map[string]int{"2026-10-06": {"A": 1}, "2026-10-07": {"A": 1}}},
+		"the first day":  {"2026-10-06", map[string]map[string]int{"2026-10-06": {"A": 1, "B": 1}, "2026-10-07": {"A": 1, "B": 1}}},
+		"the second day": {"2026-10-07", map[string]map[string]int{"2026-10-06": {"A": 1}, "2026-10-07": {"A": 1, "B": 1, "C": 1}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, day := newPurgeApp(t, "UTC")
+			p.Add(t, appfixture.ProductHit{Install: "C", Country: "US", At: day.Add(35 * time.Hour), Screen: "/home", Platform: "ios"}) // only on the 7th
+			recomputeActive(t, p, day)
+			if _, err := p.Pool.Exec(ctx, `insert into day_close(site_id,day,status,version,detail_removed_at) select 7,d::date,'done',1,case when d=$1 then now() end from unnest(array['2026-10-06','2026-10-07']) d`, tt.marked); err != nil {
+				t.Fatal(err)
+			}
+			id := createPurge(t, p, day, day.AddDate(0, 0, 1))
+			if err := NewWorker(p.Pool, nil).RunOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			settleNow(t, p, id)
+			if status := statusOf(t, p.Pool, id); status != "done" {
+				t.Fatalf("purge is %q", status)
+			}
+			for day, want := range tt.want {
+				wantScreens(t, p, "after the purge", day, want)
+			}
+		})
+	}
 }

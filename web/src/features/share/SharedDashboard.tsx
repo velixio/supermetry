@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query'
 
 import { deviceName } from '@/components/visitor/DeviceLabel'
 import { Button } from '@/components/ui/button'
@@ -15,12 +15,14 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { hourLabel, orderedWeekdays } from '@/features/map/trafficGrid'
 import { breakdownLabel } from '@/lib/breakdown-labels'
 import { metricLabel } from '@/lib/breakdown-metrics'
+import { lastDay } from '@/lib/cohortStart'
 import { countryLabel } from '@/lib/country'
 import { fmt } from '@/lib/format'
 import { en } from '@/messages/en'
 import { pagesReportMap } from '@/messages/pagesReportMap'
 import { pagesSitePixels } from '@/messages/pagesSitePixels'
-import { shell } from '@/messages/shell'
+import { ErrorState } from '@/components/ErrorState'
+import { NamesGrouped } from '@/components/NamesGrouped'
 import { PoweredBySupermetry } from '@/components/PoweredBySupermetry'
 import { BrandLogo } from '@/components/BrandLogo'
 import { OtherZone } from '@/components/TimesIn'
@@ -82,9 +84,10 @@ function displayValue(value: unknown): string {
   return '—'
 }
 
-function SectionPanel({ section, result, pending, failed, range }: { section: Exclude<ShareSection, 'kpis'>; result?: ShareQueryResult; pending: boolean; failed: boolean; range?: SharedRange }) {
+function SectionPanel({ section, query, range }: { section: Exclude<ShareSection, 'kpis'>; query: UseQueryResult<ShareQueryResult>; range?: SharedRange }) {
+  const { data, isPending: pending, error } = query
   const t = pagesSitePixels.share
-  if (section === 'goals' && failed) result = undefined
+  const result = section === 'goals' && error ? undefined : data
   const columns = result?.columns.filter((column) => column !== 'goal_name') ?? []
   const rows = result?.rows ?? []
   // The server sorts all of them by size, except the days of the chart, which are never cut.
@@ -92,7 +95,12 @@ function SectionPanel({ section, result, pending, failed, range }: { section: Ex
   return (
     <section className="min-w-0 rounded-lg bg-card p-4" aria-busy={pending}>
       <h2 className="text-base font-semibold">{sectionLabel(section)}</h2>
-      {pending ? <Skeleton className="mt-4 h-28 w-full" /> : section === 'chart' && hasTraffic(rows) ? (
+      {pending ? <Skeleton className="mt-4 h-28 w-full" /> : error && !result ? (
+        // Asking again for the same range gives the same answer.
+        error instanceof ShareProblem && error.availableFrom
+          ? <p className="mt-3 text-sm text-muted-foreground" role="status">{error.message}</p>
+          : <ErrorState onRetry={() => void query.refetch()} />
+      ) : section === 'chart' && hasTraffic(rows) ? (
         <TrafficChart rows={rows} range={range} />
       ) : section !== 'chart' && rows.length ? (
         <div className="mt-3 overflow-x-auto">
@@ -111,7 +119,8 @@ function SectionPanel({ section, result, pending, failed, range }: { section: Ex
             <p className="mt-2 text-xs text-muted-foreground">{(result?.next_cursor ? t.topOfMore : t.topOf)(fmt.number(top.length), fmt.number(rows.length))}</p>
           ) : null}
         </div>
-      ) : <p className="mt-3 text-sm text-muted-foreground">{failed && !result ? shell.errorState.fallback : t.noData}</p>}
+      ) : <p className="mt-3 text-sm text-muted-foreground">{t.noData}</p>}
+      <NamesGrouped className="mt-2" report={result} />
     </section>
   )
 }
@@ -227,6 +236,7 @@ export function SharedDashboard({
   useEffect(() => {
     if (refused) void reloadSummary({ cancelRefetch: false })
   }, [refused, reloadSummary])
+  const activityFrom = lastDay([summary.data?.data, ...sectionQueries.map((query) => query.data)].map((answer) => answer?.meta?.cohort_available_from))
 
   useEffect(() => {
     const root = document.documentElement
@@ -258,6 +268,17 @@ export function SharedDashboard({
           openShare={openShare}
           onOpened={() => Promise.all([summary.refetch(), ...sectionQueries.filter((query) => query.isError).map((query) => query.refetch())])}
         />
+      )
+    }
+    // The link works, only its range or filter needs visits that are gone.
+    if (summary.error instanceof ShareProblem && summary.error.availableFrom) {
+      return (
+        <main className="grid min-h-dvh place-items-center px-6">
+          <div className="max-w-md">
+            <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+            <p role="status" className="mt-2 text-sm text-muted-foreground">{summary.error.message}</p>
+          </div>
+        </main>
       )
     }
     return (
@@ -295,6 +316,7 @@ export function SharedDashboard({
           {summary.data?.timezone ? <OtherZone timeZone={summary.data.timezone} /> : null}
         </div>
       </header>
+      {activityFrom ? <p className="text-xs text-muted-foreground" role="status">{t.activityFrom(fmt.date(activityFrom, 'UTC'))}</p> : null}
       {summary.data?.sections.includes('kpis') || summary.isPending ? <section
         aria-busy={summary.isPending}
         aria-label={t.summaryLabel}
@@ -318,7 +340,7 @@ export function SharedDashboard({
       {enabledSections.length ? (
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           {enabledSections.map((section, index) => (
-            <SectionPanel key={section} section={section} range={summary.data} result={sectionQueries[index]?.data} pending={sectionQueries[index]?.isPending ?? true} failed={sectionQueries[index]?.isError ?? false} />
+            <SectionPanel key={section} section={section} range={summary.data} query={sectionQueries[index]!} />
           ))}
         </div>
       ) : null}

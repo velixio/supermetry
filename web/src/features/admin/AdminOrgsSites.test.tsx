@@ -11,6 +11,8 @@ vi.mock('@/features/settings/privateApi', async (original) => ({
   privateRequest,
 }))
 
+import { ApiProblem } from '@/lib/apiProblem'
+
 import { AdminOrganizationsPage } from './AdminOrganizationsPage'
 import { AdminSitesPage } from './AdminSitesPage'
 
@@ -36,7 +38,9 @@ const site = {
 }
 
 function renderPage(node: ReactNode) {
-  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>{node}</QueryClientProvider>)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  render(<QueryClientProvider client={client}>{node}</QueryClientProvider>)
+  return client
 }
 
 beforeEach(() => {
@@ -159,6 +163,119 @@ describe('admin sites', () => {
     renderPage(<AdminSitesPage />)
     expect(await screen.findByText('Calculating…')).toBeVisible()
     expect(screen.queryByText('0 B')).not.toBeInTheDocument()
+  })
+
+  type Change = { body: { retention_days: number; confirm_detail_removal?: boolean; seen_retention_days?: number; seen_detail_retention?: string } }
+  /** A list that was loaded with `before`. The project has the state `after` when the first change comes. */
+  const serveSite = (before: object, after = before) => {
+    let stored: { retention_days: number; detail_retention?: string } = { ...site, ...before }
+    let moved = false
+    privateRequest.mockImplementation(async (method: string, _path: string, options?: Change) => {
+      if (method === 'GET') return { data: [stored] }
+      if (!moved) stored = { ...stored, ...after }
+      moved = true
+      const { body } = options!
+      const { retention_days, detail_retention } = stored
+      if ((body.confirm_detail_removal && (body.seen_retention_days !== retention_days || body.seen_detail_retention !== detail_retention))
+        || (detail_retention === 'totals' && !body.confirm_detail_removal && body.retention_days < retention_days)) throw new ApiProblem(409, { code: 'detail_removal_confirmation_required', title: 'x' })
+      stored = { ...stored, retention_days: body.retention_days }
+      return { id: 11, retention_days: body.retention_days }
+    })
+  }
+  const changes = () => privateRequest.mock.calls.filter(([method]) => method === 'PATCH').map(([, , options]) => (options as Change).body)
+  const lower = async () => {
+    fireEvent.change(await screen.findByLabelText('Retention for Blog'), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }))
+    return screen.findByRole('alertdialog')
+  }
+  const confirmIn = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole('button', { name: 'Lower retention' }))
+
+  it('says what a shorter period deletes where only totals are kept, and confirms what was seen', async () => {
+    serveSite({ detail_retention: 'totals' })
+    renderPage(<AdminSitesPage />)
+    const dialog = await lower()
+    expect(screen.getByText('Totals only')).toBeInTheDocument()
+    expect(dialog).toHaveTextContent('recordings of these days are deleted for good')
+    confirmIn(dialog)
+    expect(await screen.findByText('Retention updated for Blog.')).toBeVisible()
+    expect(changes()).toEqual([{ retention_days: 30, confirm_detail_removal: true, seen_retention_days: 365, seen_detail_retention: 'totals' }])
+    expect(screen.getByLabelText('Retention for Blog')).toHaveValue('30')
+  })
+
+  it('confirms the period and choice shown even if the list refreshes behind the dialog', async () => {
+    serveSite({ detail_retention: 'keep' }, { detail_retention: 'totals', retention_days: 90 })
+    const client = renderPage(<AdminSitesPage />)
+    confirmIn(await lower())
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('Its retention period now: 90 days'))
+    const dialog = screen.getByRole('alertdialog')
+    serveSite({ detail_retention: 'keep', retention_days: 365 })
+    await client.refetchQueries({ queryKey: ['admin', 'sites'] })
+    expect(await screen.findByText('All visit details')).toBeInTheDocument()
+    expect(dialog).toHaveTextContent('This project keeps totals only')
+    expect(dialog).toHaveTextContent('Its retention period now: 90 days')
+    confirmIn(dialog)
+    await waitFor(() => expect(changes()).toEqual([{ retention_days: 30 }, { retention_days: 30, confirm_detail_removal: true, seen_retention_days: 90, seen_detail_retention: 'totals' }]))
+  })
+
+  it('asks again with the state of now when somebody has chosen totals only since the list was loaded', async () => {
+    serveSite({ detail_retention: 'keep' }, { detail_retention: 'totals', retention_days: 90 })
+    renderPage(<AdminSitesPage />)
+    const first = await lower()
+    expect(first).not.toHaveTextContent('totals only')
+    confirmIn(first)
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('This project keeps totals only, so this also deletes'))
+    const dialog = screen.getByRole('alertdialog')
+    // A new dialog, so that it begins at its top, with the focus on Cancel.
+    expect(dialog).not.toBe(first)
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+    expect(dialog).toHaveTextContent('changed meanwhile. Its retention period now: 90 days')
+    // After Cancel, saving asks again: the list has the new state.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(changes()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }))
+    const again = await screen.findByRole('alertdialog')
+    expect(again).toHaveTextContent('This project keeps totals only, so this also deletes')
+    expect(changes()).toHaveLength(1)
+    confirmIn(again)
+    await waitFor(() => expect(changes()).toEqual([{ retention_days: 30 }, { retention_days: 30, confirm_detail_removal: true, seen_retention_days: 90, seen_detail_retention: 'totals' }]))
+  })
+
+  it('asks nothing when the period is no longer a shorter one', async () => {
+    serveSite({ detail_retention: 'totals' }, { retention_days: 7 })
+    renderPage(<AdminSitesPage />)
+    confirmIn(await lower())
+    expect(await screen.findByText(/changed meanwhile. Its retention period now: 7 days/)).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(changes()).toHaveLength(1)
+  })
+
+  it('asks before a longer period is saved that has become a shorter one', async () => {
+    serveSite({ detail_retention: 'totals', retention_days: 7 }, { retention_days: 90 })
+    renderPage(<AdminSitesPage />)
+    fireEvent.change(await screen.findByLabelText('Retention for Blog'), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Its retention period now: 90 days')
+    expect(changes()).toEqual([{ retention_days: 30 }])
+  })
+
+  it('asks the administrator to sign in again where the server wants it, and sends the same change', async () => {
+    let denied = true
+    privateRequest.mockImplementation(async (method: string) => {
+      if (method === 'GET') return { data: [{ ...site, detail_retention: 'totals' }] }
+      if (denied) { denied = false; throw new ApiProblem(403, { code: 'reauth_required', title: 'x' }) }
+      return { id: 11, retention_days: 30 }
+    })
+    renderPage(<AdminSitesPage />)
+    confirmIn(await lower())
+    const reauth = await screen.findByRole('dialog', { name: 'Confirm it is you' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 204 }))
+    fireEvent.change(within(reauth).getByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.click(within(reauth).getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByText('Retention updated for Blog.')).toBeVisible()
+    const change = { retention_days: 30, confirm_detail_removal: true, seen_retention_days: 365, seen_detail_retention: 'totals' }
+    expect(changes()).toEqual([change, change])
   })
 
   it('edits retention per row and confirms a reduction', async () => {

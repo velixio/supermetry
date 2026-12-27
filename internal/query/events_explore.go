@@ -372,7 +372,7 @@ func buildEventsExploreCountSQL(req normalizedEventExplore) (string, []any, erro
 }
 
 func exploreBaseSQL(builder *sqlBuilder, req normalizedEventExplore) (string, string) {
-	where := "e.site_id=" + builder.arg(req.siteID) +
+	where := "e.site_id=" + builder.site(req.siteID) +
 		" and " + builder.inClasses("e") +
 		" and e.local_day between " + builder.arg(dateParam(req.from)) + "::date and " + builder.arg(dateParam(req.to)) + "::date" +
 		" and e.ts>=" + builder.arg(req.start) + " and e.ts<" + builder.arg(req.end)

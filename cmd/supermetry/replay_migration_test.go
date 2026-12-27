@@ -329,9 +329,15 @@ func (f *moveFixture) save(next replay.StoredStorage, move bool) error {
 		f.t.Fatal(err)
 	}
 	save := replay.SavedStorage{Current: f.saved, Next: next, Running: f.running, Resolve: f.resolve, Move: move}
-	err = store.SetInstanceReplayStorage(context.Background(), &store.Store{Pool: f.pool}, 0, sealed, replay.OldStorageFailure, func(stored []byte) ([]byte, map[string]any, error) {
-		request, err := save.Request(f.secret, stored, time.Now())
-		return request, nil, err
+	err = store.SetInstanceReplayStorage(context.Background(), &store.Store{Pool: f.pool}, 0, sealed, replay.OldStorageFailure, func(stored store.ReplayStorageState) (store.ReplayStorageSave, error) {
+		from := func(stored replay.StoredStorage) replay.StorageSettings {
+			return replay.MovedFrom(config.ReplayEnv{}, f.data, stored)
+		}
+		saved, err := save.Save(f.secret, replay.StartState{Move: stored.Move}, from, time.Now())
+		if err != nil {
+			return store.ReplayStorageSave{}, err
+		}
+		return store.ReplayStorageSave{Move: saved.Move}, nil // the list is for other tests
 	})
 	if err == nil {
 		f.saved = next
@@ -580,12 +586,12 @@ func TestStopUsingAnUnreachableStorage(t *testing.T) {
 		t.Fatalf("error = %v, want the one of the old storage", err)
 	}
 
-	if err := store.StopOldReplayStorage(ctx, &store.Store{Pool: f.pool}, 0, replay.OldStorageFailure, func(raw []byte) (map[string]any, error) {
-		old := replay.OldStorageOf(f.secret, raw, f.running, f.resolve)
+	if err := store.StopOldReplayStorage(ctx, &store.Store{Pool: f.pool}, 0, replay.OldStorageFailure, func(stored store.ReplayStorageState) ([]byte, map[string]any, error) {
+		old := replay.OldStorageOf(f.secret, stored.Move, f.running, f.resolve)
 		if old.Look(ctx, f.store); !old.CanStop() || old.Place != f.server.URL+"/old" {
 			t.Errorf("old storage: %+v", old)
 		}
-		return map[string]any{}, nil
+		return nil, map[string]any{}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -599,6 +605,54 @@ func TestStopUsingAnUnreachableStorage(t *testing.T) {
 	f.mustJob()
 	if f.pending() {
 		t.Error("the request is back")
+	}
+}
+
+func TestAStorageThatIsUsedAgainIsNotOnTheList(t *testing.T) {
+	ctx := context.Background()
+	pool, _ := testpg.New(t)
+	secret := bytes.Repeat([]byte{7}, 32)
+	data := &store.Store{Pool: pool}
+	first, second, third := t.TempDir(), t.TempDir(), t.TempDir()
+	leave := func(dir string) {
+		t.Helper()
+		sealed, err := replay.SealStoredStorage(secret, replay.StoredStorage{Backend: "disk", Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `
+			update instance_settings set settings=jsonb_set(settings, '{replay_left_storages}',
+				coalesce(settings->'replay_left_storages', '[]') || jsonb_build_array(jsonb_build_object('id', $1::text, 'storage', $2::jsonb, 'marker', $1::text, 'left_at', now(), 'reason', 'stopped')))`, dir, sealed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leave(first)
+	leave(second)
+	if _, err := pool.Exec(ctx, `update instance_settings set settings=settings || jsonb_build_object('replay_storage_used', jsonb_build_object('env', '', 'storage', jsonb_build_object('backend', 'disk', 'dir', $1::text)))`, third); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ saved, runs, list, audit string }{
+		{"", third, first + ", " + second, ""},
+		{third, first, second + ", " + third, first}, // a save has put the one in use on the list
+		{"", first, second + ", " + third, first},    // the next start
+		{first, second, third + ", " + first, first + ", " + second},
+	} {
+		if step.saved != "" {
+			leave(step.saved)
+		}
+		if err := noteReplayStorage(ctx, data, replay.StartedStorage{MasterKey: secret, Running: diskStorage(step.runs)}); err != nil {
+			t.Fatal(err)
+		}
+		var list, audit string
+		if err := pool.QueryRow(ctx, `
+			select case when settings ? 'replay_left_storages' then (select string_agg(concat(entry->>'id', case when entry ? 'unconfirmed' then '?' end), ', ' order by place) from jsonb_array_elements(settings->'replay_left_storages') with ordinality as list(entry, place)) else 'none' end,
+			       (select coalesce(string_agg(metadata->>'place', ', ' order by id), '') from audit_log where action='instance.replay_storage.used_again')
+			from instance_settings where id`).Scan(&list, &audit); err != nil {
+			t.Fatal(err)
+		}
+		if list != step.list || audit != step.audit {
+			t.Errorf("the server runs with %s: list %q, audit %q; want %q and %q", step.runs, list, audit, step.list, step.audit)
+		}
 	}
 }
 
@@ -637,12 +691,12 @@ func TestStopUsingTheStorageOfAMoveOf0139(t *testing.T) {
 				if _, err := f.store.Delete(ctx, movedRecording); err == nil || !strings.Contains(err.Error(), "Stop using the old storage") {
 					t.Fatalf("error = %v, want one that names the way out", err)
 				}
-				if err := store.StopOldReplayStorage(ctx, &store.Store{Pool: f.pool}, 0, replay.OldStorageFailure, func(raw []byte) (map[string]any, error) {
-					shown := replay.OldStorageOf(f.secret, raw, f.running, f.resolve)
+				if err := store.StopOldReplayStorage(ctx, &store.Store{Pool: f.pool}, 0, replay.OldStorageFailure, func(stored store.ReplayStorageState) ([]byte, map[string]any, error) {
+					shown := replay.OldStorageOf(f.secret, stored.Move, f.running, f.resolve)
 					if shown.Look(ctx, f.store); shown.State != replay.OldUnreachable || shown.Place != old {
 						t.Errorf("old storage: %+v, want %s", shown, old)
 					}
-					return map[string]any{}, nil
+					return nil, map[string]any{}, nil
 				}); err != nil {
 					t.Fatal(err)
 				}

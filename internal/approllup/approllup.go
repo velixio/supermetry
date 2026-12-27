@@ -20,6 +20,7 @@ import (
 	"supermetry/internal/rawcoverage"
 	"supermetry/internal/scheduler"
 	"supermetry/internal/sites"
+	"supermetry/internal/visitdays"
 )
 
 // Every is how often the scheduler job reruns the recent days.
@@ -80,6 +81,7 @@ select e.visitor_id,
 from events e
 left join dict h on h.kind = ` + fmt.Sprint(int16(dict.Hostname)) + ` and h.id = e.hostname_id
 where e.site_id = $1 and e.ts >= $3 and e.ts < $4 and e.kind in (0, 1)
+  and ` + visitdays.VisibleSQL("$1", visitdays.EventDaySQL("e")) + `
 group by e.visitor_id`
 
 // raiseActive makes the insert into app_active_day (alias d) raise the numbers of
@@ -214,11 +216,11 @@ func recomputeDay(ctx context.Context, pool *pgxpool.Pool, siteID int32, day tim
 		var statements []statement
 		insertActive := `
 insert into app_active_day as d (site_id, day, visitor_id, release, platform, country, os_id, device, events, screens, sessions, engagement_ms)
-select $1, $2::date, a.* from (` + ActiveDaySelect + `) a`
+select $1, $2::date, a.* from (` + ActiveDaySelect + `) a where ` + visitdays.VisibleSQL("$1", "$2::date")
 		if keepActive {
 			insertActive += raiseActive
 		} else {
-			statements = append(statements, statement{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2`, []any{siteID, date}})
+			statements = append(statements, statement{"clear app active day", `delete from app_active_day where site_id = $1 and day = $2 and ` + visitdays.VisibleSQL("$1", "$2::date"), []any{siteID, date}})
 		}
 		statements = append(statements, statement{"insert app active day", insertActive, []any{siteID, date, start, activeEnd}})
 		ofIssues := []statement{

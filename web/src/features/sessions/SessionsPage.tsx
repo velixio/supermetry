@@ -28,6 +28,7 @@ import { interpolate } from '@/lib/i18n'
 import type { Filter } from '@/lib/search'
 import { useSourcesKept } from '@/lib/sources-kept'
 import { en } from '@/messages/en'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
 import { PlayIcon } from 'lucide-react'
 
@@ -186,8 +187,9 @@ export function SessionsPage({
   return (
     <PageContainer>
       <PageHeader title={t.title} description={t.description} actions={toolbar} />
+      {data?.cohort_available_from ? <p className="text-xs text-muted-foreground" role="status">{pagesReportMisc.cohorts.dataFrom(fmt.date(data.cohort_available_from, 'UTC'))}</p> : null}
       {sessions.isError ? (
-        <ErrorState level="page" detail={sessions.error?.detail} onRetry={() => void sessions.refetch()} />
+        <ErrorState level="page" detail={sessions.error?.detail} error={sessions.error} onRetry={() => void sessions.refetch()} />
       ) : sessions.isPending ? (
         <div aria-label={t.loading} className="flex flex-col gap-3">
           <Skeleton className="h-10 w-full" />
@@ -286,7 +288,7 @@ export function SessionsPage({
             <TimesIn timeZone={timeZone} />
           </SheetHeader>
           {detail.isError ? (
-            <div className="px-4"><ErrorState detail={detail.error?.detail} onRetry={() => void detail.refetch()} /></div>
+            <div className="px-4"><ErrorState detail={detail.error?.detail} error={detail.error} onRetry={() => void detail.refetch()} /></div>
           ) : detail.isPending ? (
             <div aria-label={t.timelineLoading} className="flex flex-col gap-3 px-4">
               <Skeleton className="h-16 w-full" />

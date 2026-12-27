@@ -3,6 +3,7 @@ import { fmt, registerCatalogue } from '@/lib/i18n'
 // Strings of the Goals page and the goal editor. Read them when rendering, never at module scope.
 export const pagesReportGoals = {
   page: {
+    goalChanged: 'Added or changed later',
     title: 'Goals',
     description: 'Track the pages and events that matter.',
     columns: {

@@ -73,3 +73,17 @@ func checkExportRows(t *testing.T, files map[string][][]string, name string, wan
 		t.Errorf("%s = %q, want header followed by %q", name, rows, want)
 	}
 }
+
+func TestExportUsesFinalOwnershipAfterDetailsAreGone(t *testing.T) {
+	e, ctx, pool := newAppExportPool(t)
+	if _, err := pool.Exec(ctx, `
+ insert into imports(id,site_id,source,status,file_name) overriding system value values (1,8,'umami','completed','history.csv');
+ insert into imported_day(site_id,import_id,day,visitors) values (8,1,'2026-10-01',10),(8,1,'2026-10-02',20);
+ insert into day_close(site_id,day,status,version,detail_removed_at) values (8,'2026-10-01','done',1,now()),(8,'2026-10-02','done',1,now());
+ insert into detail_removal_day(site_id,day,marked_at,marked_by,due_at,version,program,checksum,marked_with,own_day)
+ select site_id,day,now(),'job',now()+interval '168 hours',version,'test','','{}',day='2026-10-01' from day_close where site_id=8`); err != nil {
+		t.Fatal(err)
+	}
+	files, _, _ := exportFiles(t, e, ctx, 8)
+	checkExportRows(t, files, "daily_totals.csv", [][]string{{"2026-10-02", "20", "0", "0", "0", "0"}})
+}

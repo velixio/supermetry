@@ -48,6 +48,7 @@ describe('ProfilesPage', () => {
         next_cursor: cursor ? null : 'next-1',
         total: 26,
         total_capped: false,
+        data_available_from: '2026-10-03',
       },
       isPending: false,
       isError: false,
@@ -61,6 +62,7 @@ describe('ProfilesPage', () => {
     expect(await screen.findByRole('link', { name: 'ada-42' })).toHaveAttribute('href', '/app/acme/docs/profiles/12')
     expect(screen.getByRole('cell', { name: '19' })).toBeVisible()
     expect(screen.getByText('Times in UTC')).toBeVisible()
+    expect(screen.getByText('Details for this view are available from Oct 3, 2026. Older details are no longer kept.')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     expect(onNext).toHaveBeenCalledWith('next-1')
   })

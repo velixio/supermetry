@@ -160,3 +160,48 @@ values (1,30,'2026-10-07','2026-10-07 11:00Z',2002,202,1,20,3,11,70,4000000,'EUR
 		t.Fatalf("with imported day: %+v, without revenue: %+v", got, base)
 	}
 }
+
+func TestMixedRevenueNamesGrouped(t *testing.T) {
+	pool := detailFixture(t)
+	removeDetails(t, pool, detailEngine(t, pool, detailGoals), "2026-10-05")
+	detailExec(t, pool, `insert into detail_totals_day(site_id,day,kind,key,grouped,visitors,visits,pageviews,bounces,duration_ms,engagement_ms,exits,engaged_n,scroll_sum,scroll_n,events,converted,revenue_micros,revenue_events)
+ values (1,'2026-10-05','shared_names','2',true,0,0,0,0,0,0,0,0,0,0,0,0,0,0)`)
+	for _, tc := range []struct {
+		name             string
+		traffic, revenue bool
+	}{
+		{"neither", false, false}, {"traffic", true, false}, {"revenue", false, true}, {"both", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			detailExec(t, pool, `update detail_totals_day set grouped=case when kind='shared_names' then $1::boolean else currency='USD' and $2 end where day='2026-10-05' and kind in ('shared_names','revenue_by_source')`, tc.traffic, tc.revenue)
+			engine := detailEngine(t, pool, detailGoals)
+			engine.SetCache(query.NewCache(1 << 20))
+			req := queryRequestRange("2026-10-05", "2026-10-05", []string{"source"}, nil)
+			req.Metrics = []api.Metric{api.Visitors, api.TotalRevenue}
+			req.Limit = ptr(1)
+			check := func(want bool) api.QueryResponse {
+				t.Helper()
+				got := mustQuery(t, engine, req)
+				if (got.Meta.NamesGrouped != nil && *got.Meta.NamesGrouped) != want {
+					t.Errorf("grouping for %+v: %+v, want %v", req, got.Meta, want)
+				}
+				return got
+			}
+			want := tc.traffic || tc.revenue
+			first := check(want)
+			if first.NextCursor == nil {
+				t.Fatal("no second page")
+			}
+			if !check(want).Meta.Cached {
+				t.Error("missing cached page")
+			}
+			req.Cursor = first.NextCursor
+			check(want)
+			req = queryRequestRange("2026-10-06", "2026-10-06", []string{"source"}, nil)
+			req.Metrics = []api.Metric{api.Visitors, api.TotalRevenue}
+			check(false)
+			req.Compare = ptr(api.PreviousPeriod)
+			check(want)
+		})
+	}
+}

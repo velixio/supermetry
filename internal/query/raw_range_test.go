@@ -207,7 +207,7 @@ func checkRawBoundary(t *testing.T, engine *Engine, boundary, early, today strin
 		return
 	}
 	dayBefore := dateForTest(boundary).AddDate(0, 0, -1).Format(time.DateOnly)
-	want := "date range must start on " + boundary + " or later: this report reads raw data, and raw data of earlier visits has expired"
+	want := "date range must start on " + boundary + " or later: this report needs the details of single visits, and those of earlier visits are no longer kept"
 	for name, run := range rawReports(engine) {
 		if err := run(boundary, today); err != nil {
 			t.Errorf("%s from the first complete day %s: %v", name, boundary, err)

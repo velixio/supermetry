@@ -92,6 +92,9 @@ type Normalized struct {
 	cut time.Time
 	// cutSince is before every event of that last day (see firstEventOf).
 	cutSince time.Time
+	// ownRows, if set, are the values that keep a row of their own in a breakdown by one
+	// dimension, for a name its id of dict. All others share the row sharedRow.
+	ownRows []string
 }
 
 // Normalize validates req and resolves its date range in the requested time

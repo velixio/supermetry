@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -45,6 +46,7 @@ import (
 	"supermetry/internal/debugfile"
 	"supermetry/internal/deletedvisits"
 	"supermetry/internal/demo"
+	"supermetry/internal/detailremoval"
 	"supermetry/internal/dict"
 	"supermetry/internal/dropstats"
 	"supermetry/internal/exportschedule"
@@ -211,6 +213,8 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if err := db.Migrate(ctx, pool); err != nil {
 		return err
 	}
+	servers := &detailremoval.Servers{Pool: pool, Version: programVersion(), ID: rand.Text(), Every: settings.every(time.Minute)}
+	showAtStart(ctx, servers)
 	var usersExist bool
 	if err := pool.QueryRow(ctx, `select exists(select 1 from users where not is_system)`).Scan(&usersExist); err != nil {
 		return fmt.Errorf("check platform users: %w", err)
@@ -238,6 +242,15 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if replayStore, err = withOldReplayStore(ctx, pool, replayStorage, replayStore, cfg.Replay, cfg.DataDir, cfg.SecretKey); err != nil {
 		return err
 	}
+	leftStorages := replay.NewLeftStorages(pool, cfg.SecretKey, replayStorage, replayStore, func(storage replay.StorageSettings) (replay.BlobStore, error) {
+		return openReplayStore(storage, cfg.DataDir)
+	})
+	if err := noteReplayStorage(ctx, platformStore, replay.StartedStorage{MasterKey: cfg.SecretKey, Env: cfg.Replay, DataDir: cfg.DataDir, Running: replayStorage, Pool: pool, Store: replayStore}); err != nil {
+		leftStorages.HoldAll()
+		slog.Error("the storage of this start is not noted, so nothing is deleted in the storages used before until the next start", "error", err)
+	}
+	// For what the erasure of a person, a project or a release deletes.
+	erasingStore := replay.Erasing(replayStore, leftStorages)
 	replayIndex := replay.NewIndexWriter(pool, settings.every(5*time.Second), func() { health.ReplayDropped.Add(1) })
 	var replayDiskLow atomic.Bool
 	var refreshReplayDiskGuard func()
@@ -323,7 +336,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	profileErasures := profileerasure.New(pool)
 	appErasures := profileerasure.NewAppStore(pool)
 	appErasureWorker := profileerasure.NewAppWorker(pool, appErasures)
-	profileErasureWorker := profileerasure.NewWorker(pool, profileErasures, replayStore, settings.clock, engine.InvalidateSite)
+	profileErasureWorker := profileerasure.NewWorker(pool, profileErasures, erasingStore, settings.clock, engine.InvalidateSite)
 	rollupBackfill := closer.NewRollupBackfill(pool, query.CurrentRollupLayout(), pauseRollupBackfill, engine.InvalidateSite)
 	heatmaps := heatmap.New(engine, registry)
 	smtpBox, err := platformcrypto.NewSecretBox(cfg.SecretKey, mail.SMTPSecretInfo)
@@ -549,6 +562,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		UpdateMode:         updateMode,
 		TrackingMode:       cfg.Tracking.Mode,
 		RefusedHosts:       refusedHosts,
+		DetailRemoval:      detailRemovalState{newDetailRemoval(pool, nil, engine, definitionService, nil)},
 		MaxOrgsPerUser:     cfg.MaxOrgsPerUser,
 		MaxSitesPerOrg:     cfg.MaxSitesPerOrg,
 		BaseURL:            cfg.BaseURL, HomepageURL: cfg.HomepageURL, GeoIPSource: enricher.GeoIPSource, TrackerPath: cfg.TrackerPath, EventPath: cfg.EventPath,
@@ -595,6 +609,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 		OrgBundle:          orgBundle,
 		ReplayEnv:          cfg.Replay,
 		ReplayRunning:      &replayStorage,
+		ReplayLeft:         leftStorages,
 		DataDir:            cfg.DataDir,
 		SecretKey:          cfg.SecretKey,
 		AdminAPIKey:        cfg.AdminAPIKey,
@@ -812,6 +827,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 			return pixelRegistry.Run(ctx, settings.every(30*time.Second))
 		}),
 		work.start("replay index", replayIndex.Run),
+		work.start("sign of this server", servers.Run),
 		work.start("refused hosts", func(ctx context.Context) error { return refusedHosts.Run(ctx, settings.clock.Now) }),
 	}
 	if counterRecorder != nil {
@@ -832,7 +848,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	if compatibility != nil {
 		refreshSites = compatibility.Refresh
 	}
-	jobs := scheduledJobs(pool, registry, refreshSites, dictionary, saltStore, sessions, closed, reportService, alertEvaluator, geo, replayStore, cfg.Replay, cfg.DataDir, cfg.SecretKey, refreshReplayDiskGuard, cfg.OpenCounters, settings.clock, engine.InvalidateSite)
+	jobs := scheduledJobs(pool, registry, refreshSites, dictionary, saltStore, sessions, closed, reportService, alertEvaluator, geo, erasingStore, cfg.Replay, cfg.DataDir, cfg.SecretKey, refreshReplayDiskGuard, cfg.OpenCounters, settings.clock, engine.InvalidateSite)
 	if replayStore != nil {
 		jobs = append(jobs, scheduler.Job{Name: "remote-symbols-sweep", Every: time.Hour, Run: func(ctx context.Context) error {
 			_, err := sentryapi.SweepRemoteSymbols(ctx, pool, replayStore, settings.clock.Now(), int64(cfg.RemoteSymbolsMB)<<20)
@@ -859,6 +875,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	starService.AlertSender = alertDispatcher
 	jobs = append(jobs, starService.ReconcileJob(), starService.ImportJob(), starService.AlertsJob(), trendingService.Job())
 	dataPurgeWorker := datapurge.NewWorker(pool, engine.InvalidateSite)
+	jobs = append(jobs, detailRemovalJob(newDetailRemoval(pool, erasingStore, engine, definitionService, servers)))
 	jobs = append(jobs, exportSchedules.Job(), deletionNotices.Job(), profileErasureWorker.Job(), profileErasureWorker.HashJob(), profileErasureWorker.LateRecordingsJob(), appErasureWorker.Job(), feedbackcopy.Job(pool), dataPurgeWorker.Job(), rollupBackfill.Job(), demoService.Job(), demoService.ExpiryJob())
 	ruleEvaluator := alerts.NewRuleEvaluator(alertService, alertService, appAlertStore, appAlertStore, alertDispatcher, registry, settings.clock.Now,
 		func(alertID, channelID int64, kind alerts.ChannelKind, deliveryErr error) {
@@ -1004,7 +1021,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	ending.wait(ending.counts, ending.part(dropStats, ending.counts))
 
 	ending.wait(ending.erase, resume(ending.start("erase of deleted projects", func() error {
-		return eraseAtShutdown(pool, replayStore, settings.clock.Now(), min(eraseShutdownTimeout, time.Until(ending.began.Add(ending.erase))))
+		return eraseAtShutdown(pool, erasingStore, settings.clock.Now(), min(eraseShutdownTimeout, time.Until(ending.began.Add(ending.erase))))
 	}))...)
 	if closer, ok := replay.Opened(replayStore).(interface{ Close(context.Context) error }); ok {
 		ending.wait(ending.uploads, resume(ending.start("uploads of recordings", func() error {
@@ -1465,7 +1482,7 @@ func scheduledJobs(
 	reportService *reports.Reports,
 	alertJobs interface{ Job() scheduler.Job },
 	geo *geoService,
-	replayStore replay.BlobStore,
+	erasingStore replay.BlobStore, // see replay.Erasing
 	replayEnvironment config.ReplayEnv,
 	dataDir string,
 	secretKey []byte,
@@ -1475,6 +1492,7 @@ func scheduledJobs(
 	closeInvalidators ...func(int32),
 ) []scheduler.Job {
 	started := clk.Now()
+	replayStore := replay.InUse(erasingStore)
 	jobs := []scheduler.Job{
 		minutes.NewStore(pool).Job(clk.Now),
 		{Name: "close-days", Every: time.Minute, Run: func(ctx context.Context) error {
@@ -1514,15 +1532,15 @@ func scheduledJobs(
 			return refreshRegistry()
 		}},
 		{Name: "site-erasure", Every: time.Minute, Run: func(ctx context.Context) error {
-			return eraseDeletedSites(ctx, pool, replayStore, clk.Now())
+			return eraseDeletedSites(ctx, pool, erasingStore, clk.Now())
 		}},
 		// Again for what an upload stored during an erase, after an error, and once for
 		// projects that were erased before the server did this.
 		{Name: "release-data-erasure", Every: time.Hour, RunOnStart: true, Run: func(ctx context.Context) error {
-			return eraseReleaseData(ctx, pool, replayStore)
+			return eraseReleaseData(ctx, pool, erasingStore)
 		}},
 		{Name: "site-leftovers-erasure", Every: leftoversPeriod, RunOnStart: true, Run: func(ctx context.Context) error {
-			if err := eraseLeftovers(ctx, pool, replayStore, clk.Now()); err != nil {
+			if err := eraseLeftovers(ctx, pool, erasingStore, clk.Now()); err != nil {
 				// A storage can be away for days, so not sooner than usual.
 				return scheduler.Again(leftoversPeriod, err)
 			}
@@ -1546,13 +1564,16 @@ func scheduledJobs(
 	}
 	if replayStore != nil {
 		jobs = append(jobs, scheduler.Job{Name: "sentry-artifact-sweep", Every: 24 * time.Hour, Run: func(ctx context.Context) error {
-			if _, err := sentryapi.Sweep(ctx, pool, replayStore, clk.Now(), sentryapi.ChunkGrace); err != nil {
+			if _, err := sentryapi.Sweep(ctx, pool, erasingStore, clk.Now(), sentryapi.ChunkGrace); err != nil {
 				return scheduler.Again(time.Hour, err)
 			}
 			return nil
 		}})
 		jobs = append(jobs, scheduler.Job{Name: "replay-retention", Every: time.Hour, Run: func(ctx context.Context) error {
 			return replay.RunRetentionConfigured(ctx, pool, replayStore, clk.Now(), replayEnvironment)
+		}})
+		jobs = append(jobs, scheduler.Job{Name: "storages-used-before", Every: time.Hour, Run: func(ctx context.Context) error {
+			return cleanLeftStorages(ctx, pool, erasingStore, replayEnvironment, secretKey, clk.Now())
 		}})
 		orphans := replay.NewOrphanCleaner(pool, replayStore, replayEnvironment)
 		jobs = append(jobs, scheduler.Job{Name: "replay-files-without-entry", Every: 24 * time.Hour, Run: func(ctx context.Context) error {
@@ -1593,6 +1614,42 @@ func scheduledJobs(
 		jobs = append(jobs, alertJobs.Job())
 	}
 	return jobs
+}
+
+// cleanLeftStorages deletes what the server has deleted since it uses another storage, and looks
+// what is left there. A storage without files is taken off the list.
+func cleanLeftStorages(ctx context.Context, pool *pgxpool.Pool, erasingStore replay.BlobStore, environment config.ReplayEnv, secretKey []byte, now time.Time) error {
+	if err := errors.Join(
+		sentryapi.DeleteNoted(ctx, pool, erasingStore),
+		dropEmptyStorages(ctx, &store.Store{Pool: pool}, erasingStore, environment, secretKey, now),
+	); err != nil {
+		return scheduler.Again(time.Hour, err)
+	}
+	return nil
+}
+
+// dropEmptyStorages counts the files in the storages used before, and takes those that are proven
+// to have none off the list, unless something can still need them.
+func dropEmptyStorages(ctx context.Context, data *store.Store, erasingStore replay.BlobStore, environment config.ReplayEnv, secretKey []byte, now time.Time) error {
+	empty, failed := replay.LookAtLeft(ctx, erasingStore, environment, now)
+	for _, entry := range empty {
+		err := store.ChangeLeftReplayStorages(ctx, data, 0, replay.OldStorageFailure, func(left []byte) (store.LeftReplayStorageChange, error) {
+			next, err := replay.EditLeft(left, entry, nil)
+			return store.LeftReplayStorageChange{
+				Left: next, Action: "instance.replay_storage.left_empty", Metadata: replay.LeftAudit(secretKey, []replay.LeftStorage{entry})[0],
+				Gone: &store.GoneReplayStorage{ID: entry.ID, Key: entry.Marker}, Unasked: true,
+			}, err
+		})
+		if errors.Is(err, replay.ErrLeftChanged) || errors.Is(err, store.ErrPendingDeletions) || errors.Is(err, store.ErrStorageAwaited) {
+			continue // the count of the next day decides
+		}
+		if err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
+		replay.Unmark(ctx, erasingStore, entry)
+	}
+	return failed
 }
 
 // replayMoveDelay is longer than a server takes to stop.
@@ -1687,6 +1744,60 @@ func withOldReplayStore(ctx context.Context, pool *pgxpool.Pool, running replay.
 		}
 		return openReplayStore(source, dataDir)
 	}), nil
+}
+
+// noteReplayStorage compares the storage that the server starts with to the one of the start
+// before, see replay.StartedStorage. A disk or a database that does not answer ends it.
+func noteReplayStorage(ctx context.Context, data *store.Store, started replay.StartedStorage) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	stored, err := store.ReplayStorageAtStart(ctx, data)
+	if err != nil {
+		return err
+	}
+	disks, cancelDisks := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelDisks()
+	if err := started.Resolve(disks, replay.StartState{Storage: stored.Storage, Move: stored.Move, Left: stored.Left, Used: stored.Used}); err != nil {
+		return err
+	}
+	unconfirmed, byHand, endsMove := 0, "", false
+	err = store.StartReplayStorage(ctx, data, func(stored store.ReplayStorageState) (*store.ReplayStorageStart, error) {
+		change, err := started.Change(replay.StartState{Storage: stored.Storage, Move: stored.Move, Left: stored.Left, Used: stored.Used}, time.Now())
+		if err != nil || change == nil {
+			return nil, err
+		}
+		unconfirmed, byHand, endsMove = change.Unconfirmed, change.ByHand, change.EndsMove
+		return &store.ReplayStorageStart{
+			Left: change.Left, Used: change.Used, Notes: change.Marker, EndsMove: change.EndsMove,
+			Again: replay.LeftAudit(started.MasterKey, change.Again), New: replay.LeftAudit(started.MasterKey, change.Added),
+		}, nil
+	})
+	if err == nil && unconfirmed > 0 {
+		slog.WarnContext(ctx, "the server started with another storage for recordings than before, without a change in the dashboard, or the storage has lost its ID: "+
+			"nothing is deleted in the storages used before until an administrator confirms them", "storages", unconfirmed)
+	}
+	if err == nil && endsMove {
+		slog.WarnContext(ctx, "ended the move of the recordings, because the environment sets the storage now: the files that are not moved stay in the old one, which is on the list of the storages used before")
+	}
+	if err == nil && byHand != "" {
+		slog.WarnContext(ctx, "the folder for recordings of the last start is gone or empty, so its files count as moved by hand to the one in use. "+
+			"If its disk is only not mounted, files remain there, and nothing is deleted in them: mount it, and start the server with that folder again", "folder", byHand)
+	}
+	if err != nil {
+		return err
+	}
+	earlier, err := store.NoteEarlierReplayStorages(ctx, data, func(stored store.ReplayStorageState, place string) bool {
+		return replay.KnownPlace(started.MasterKey, replay.StartState{Move: stored.Move, Left: stored.Left}, started.Running, func(from replay.StoredStorage) replay.StorageSettings {
+			return replay.MovedFrom(started.Env, started.DataDir, from)
+		}, place)
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "it is not known whether an earlier version has left storages for recordings", "error", err)
+	}
+	if len(earlier) > 0 {
+		slog.WarnContext(ctx, "an earlier version has left storages for recordings, and deletions do not reach them: add or dismiss them in the replay storage settings", "storages", len(earlier))
+	}
+	return nil
 }
 
 // runReplayMigration moves the files to the storage of the settings, once this server
@@ -2082,10 +2193,18 @@ func closeDays(ctx context.Context, args []string) error {
 	if err := db.Migrate(ctx, pool); err != nil {
 		return err
 	}
+	var final []string
 	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
-		if _, err := closer.CloseDay(ctx, pool, []int32{int32(*siteID)}, day); err != nil {
+		stats, err := closer.CloseDay(ctx, pool, []int32{int32(*siteID)}, day)
+		if err != nil {
 			return fmt.Errorf("close site %d day %s: %w", *siteID, day.Format(time.DateOnly), err)
 		}
+		if stats.Final > 0 {
+			final = append(final, day.Format(time.DateOnly))
+		}
+	}
+	if len(final) > 0 {
+		return fmt.Errorf("not closed again: %s. The single visits of these days are removed, so their totals are final", strings.Join(final, ", "))
 	}
 	return nil
 }
@@ -2290,19 +2409,28 @@ func ensureLogPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time)
 	return db.EnsureDailyPartitions(ctx, pool, "logs", now.AddDate(0, 0, -1), now.AddDate(0, 0, 3))
 }
 
+type vitalsReader interface {
+	Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsResponse, error)
+}
+
 // appQuerier builds the app read querier and lets the performance overview
 // show the 75th percentile Web Vitals of a linked web site.
-func appQuerier(pool *pgxpool.Pool, now func() time.Time, engine interface {
-	Vitals(ctx context.Context, req api.VitalsRequest) (api.VitalsResponse, error)
-}) *appquery.Querier {
-	return appquery.New(pool, now).WithVitals(func(ctx context.Context, siteID int32, f appquery.Filter) (*float64, *float64, *float64, error) {
+func appQuerier(pool *pgxpool.Pool, now func() time.Time, engine vitalsReader) *appquery.Querier {
+	return appquery.New(pool, now).WithVitals(linkedVitals(engine))
+}
+
+func linkedVitals(engine vitalsReader) appquery.VitalsFunc {
+	return func(ctx context.Context, siteID int32, f appquery.Filter) (*float64, *float64, *float64, error) {
 		res, err := engine.Vitals(ctx, api.VitalsRequest{
 			SiteId:    siteID,
 			DateRange: api.DateRange{From: openapi_types.Date{Time: f.From}, To: openapi_types.Date{Time: f.To}},
 		})
+		if early := new(api.RawRangeError); errors.As(err, &early) {
+			return nil, nil, nil, &appquery.VitalsRangeError{AvailableFrom: early.AvailableFrom}
+		}
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		return res.Overall.Lcp.P75, res.Overall.Inp.P75, res.Overall.Cls.P75, nil
-	})
+	}
 }

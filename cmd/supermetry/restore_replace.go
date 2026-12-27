@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/db"
+	"supermetry/internal/detailremoval"
 )
 
 // A connection that has just been closed is visible for a moment longer.
@@ -122,6 +123,10 @@ func replaceDatabase(ctx context.Context, dsn string, plan restorePlan, output i
 	var loaded int
 	if err := conn.QueryRow(ctx, `select count(*) from `+pgx.Identifier{plan.schema, "schema_migrations"}.Sanitize()).Scan(&loaded); err != nil || loaded != len(plan.versions) {
 		return errors.Join(errors.New("the backup was not loaded completely"), err)
+	}
+	// Together with the list of migrations, without which no server uses the database.
+	if err := detailremoval.PauseRestored(ctx, conn, plan.schema); err != nil {
+		return err
 	}
 	after, err := r.extras(ctx)
 	if err != nil {

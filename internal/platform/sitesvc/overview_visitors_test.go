@@ -132,4 +132,16 @@ select $1,30,$2,7,$3::timestamptz + n * interval '1 minute',$4,0,1 from generate
 	check(Overview24Hours, 2, 1)
 	check(Overview7Days, 2, 0)
 	check(Overview30Days, 2, 0)
+	if _, err := pool.Exec(ctx, `update day_close set detail_removed_at=now() where site_id=$1`, site); err != nil {
+		t.Fatal(err)
+	}
+	check(Overview7Days, 2, 0)
+	service := NewOverview(&store.Store{Pool: pool}, nil)
+	figures, err := service.figures(ctx, sites, Overview24Hours, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := figures[site]; got.visitors != 1 || got.previous != 0 {
+		t.Errorf("counted visits pending removal: %d/%d", got.visitors, got.previous)
+	}
 }

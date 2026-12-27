@@ -13,7 +13,7 @@ import (
 type interruptedRemoval struct {
 	pgx.Tx
 	marked, committed, detached, detachedBeforeCommit bool
-	denied                                            bool
+	denied, commitFailed                              bool
 }
 
 func (r *interruptedRemoval) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
@@ -44,6 +44,9 @@ func TestInterruptedDetachLeavesMark(t *testing.T) {
 }
 
 func (r *interruptedRemoval) Commit(context.Context) error {
+	if r.commitFailed {
+		return errors.New("commit failed")
+	}
 	r.committed = r.marked
 	return nil
 }
@@ -83,5 +86,32 @@ func TestRemovalMarkBindsRelationAndRange(t *testing.T) {
 		if !ok || original.mark(other) == mark {
 			t.Errorf("invalid mark for %s", name)
 		}
+	}
+}
+
+func TestRemovalChecksListedParentAndBounds(t *testing.T) {
+	_, _, want, ok := removalRange("app_events_202603")
+	if !ok {
+		t.Fatal("missing month")
+	}
+	p := want
+	p.Parent = "app_sessions"
+	if matchesPartition(p, want) {
+		t.Fatal("accepted another parent")
+	}
+	p.Parent = "app_events"
+	if !matchesPartition(p, want) {
+		t.Fatal("rejected matching month")
+	}
+	p.To = p.To.AddDate(0, 0, 1)
+	if matchesPartition(p, want) {
+		t.Fatal("accepted a longer month")
+	}
+}
+
+func TestFailedMarkCommitStopsDetach(t *testing.T) {
+	r := &interruptedRemoval{commitFailed: true}
+	if err := markAndDetach(t.Context(), r, r, "logs", "logs_20260101", "test-mark", false); err == nil || !r.marked || r.detached {
+		t.Fatalf("marked %v, detached %v, error %v", r.marked, r.detached, err)
 	}
 }

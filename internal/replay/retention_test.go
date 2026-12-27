@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"supermetry/internal/config"
@@ -335,8 +334,8 @@ func TestRetentionGoesOnAfterAProjectWithAnError(t *testing.T) {
 
 type quotaIndex struct{}
 
-func (quotaIndex) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
-	return pgconn.CommandTag{}, nil
+func (quotaIndex) forgetRecordings(context.Context, BlobStore, func([]string) []string, string, ...any) error {
+	return nil
 }
 
 func TestQuotaAcrossMidnight(t *testing.T) {

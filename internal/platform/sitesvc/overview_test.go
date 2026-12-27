@@ -278,4 +278,19 @@ func TestOverviewHighlightsFromRollupsAndAppTables(t *testing.T) {
 	if *app.Highlights[0].Count != 2 || *app.Highlights[1].Points != 10 {
 		t.Fatalf("app highlight values=%+v", app.Highlights)
 	}
+
+	var otherID int32
+	if err := pool.QueryRow(ctx, `insert into dict(kind,value) values(2,'Other') on conflict (kind,value) do update set value=excluded.value returning id`).Scan(&otherID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update rollup_day_dim set value_id=$2 where site_id=$1 and dim=2 and value_id=0`, webID, otherID); err != nil {
+		t.Fatal(err)
+	}
+	var id int32
+	var name string
+	var visitors, total int64
+	on := []time.Time{now.AddDate(0, 0, -1)}
+	if err := pool.QueryRow(ctx, topSourceSQL, []int32{webID}, on, on).Scan(&id, &name, &visitors, &total); err != nil || id != webID || name != "google.com" || visitors != 15 || total != 40 {
+		t.Errorf("top source when Other is first: %d %s %d of %d, %v", id, name, visitors, total, err)
+	}
 }

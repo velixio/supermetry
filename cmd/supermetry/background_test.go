@@ -141,7 +141,7 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 		// The app events above give it work.
 		"app totals": nil,
 		// These read, or run jobs that report their own errors.
-		"pixel registry": nil, "scheduler": nil, "profile tombstones": nil, "imports": nil,
+		"pixel registry": nil, "scheduler": nil, "profile tombstones": nil, "imports": nil, "sign of this server": nil,
 		// This works in memory only and never uses the database.
 		"refused hosts": nil,
 	}

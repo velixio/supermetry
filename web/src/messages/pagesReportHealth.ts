@@ -17,6 +17,8 @@ export const pagesReportHealth = {
     },
     appErasureTitle: 'Erasing user data failed',
     appErasureBody: fmt("{count, plural, one {# request to erase a user's data in an app project failed.} other {# requests to erase a user's data in app projects failed.}} To retry, request it again for the same user.", (count: number) => ({ count })),
+    leftStorages: fmt('{count, plural, one {Deletions do not reach # storage that was used before. Files of deleted people can still be there.} other {Deletions do not reach # storages that were used before. Files of deleted people can still be there.}}', (count: number) => ({ count })),
+    leftStoragesLink: 'Open Replay storage',
     counters: {
       ingest_rate: 'Events per second',
       drops_503: 'Events rejected',

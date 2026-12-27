@@ -1,14 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useReplayAvailability, useReplayInUse } from './api'
+import { useReplayAvailability, useReplayStorageShown } from './api'
 
 const getReplaySettings = vi.fn()
 const getReplayInUse = vi.fn()
+const getLeftStorages = vi.fn()
 vi.mock('@/lib/replay-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/replay-api')>()),
+  getLeftStorages: (...args: unknown[]) => getLeftStorages(...args),
   getReplayInUse: (...args: unknown[]) => getReplayInUse(...args),
   getReplaySettings: (...args: unknown[]) => getReplaySettings(...args),
 }))
@@ -26,14 +28,35 @@ describe('useReplayAvailability', () => {
   })
 })
 
-describe('useReplayInUse', () => {
+describe('useReplayStorageShown', () => {
+  beforeEach(() => vi.resetAllMocks())
+
   it('asks about the organization, and not at all without one', async () => {
     getReplayInUse.mockResolvedValueOnce(true)
-    const { result } = renderHook(() => useReplayInUse(3), { wrapper })
+    const { result } = renderHook(() => useReplayStorageShown(3), { wrapper })
     expect(result.current).toBe(false)
     await waitFor(() => expect(result.current).toBe(true))
     expect(getReplayInUse).toHaveBeenCalledWith(3, expect.anything())
-    expect(renderHook(() => useReplayInUse(undefined), { wrapper }).result.current).toBe(false)
+    expect(renderHook(() => useReplayStorageShown(undefined), { wrapper }).result.current).toBe(false)
     expect(getReplayInUse).toHaveBeenCalledOnce()
+    expect(getLeftStorages).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a storage is on the list', { storages: [{}], earlier: [] }, true],
+    ['the audit log knows one', { storages: [], earlier: [{}] }, true],
+    ['there is none', { storages: [], earlier: [] }, false],
+    ['the person may not see them', null, false],
+  ])('without recordings it depends on the storages used before: %s', async (_, list, shown) => {
+    getReplayInUse.mockResolvedValueOnce(false)
+    if (list) getLeftStorages.mockResolvedValueOnce(list)
+    else getLeftStorages.mockRejectedValueOnce(new Error('forbidden'))
+    const { result } = renderHook(() => useReplayStorageShown(3), { wrapper })
+    await waitFor(() => expect(getLeftStorages).toHaveBeenCalledOnce())
+    if (shown) await waitFor(() => expect(result.current).toBe(true))
+    else {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(result.current).toBe(false)
+    }
   })
 })

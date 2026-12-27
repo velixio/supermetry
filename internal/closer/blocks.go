@@ -77,8 +77,24 @@ func refreshDayBlocks(ctx context.Context, tx pgx.Tx, siteIDs []int32, day time.
 }
 
 const deleteBlockDimensionsSQL = `
+with wanted as (
+  select * from unnest($1::int[], $2::date[]) w(site_id, start_day)
+), refreshed as (
+  -- Level one sums days. Higher levels inherit the limits of the contributing half.
+  update detail_totals_day t set sum_caps = (
+    select jsonb_object_agg(name, amount) from (
+      select key as name, value as amount from jsonb_each(t.sum_caps) where split_part(key, ':', 1) <> $3::smallint::text
+      union all
+      select $3::smallint::text || ':' || split_part(key, ':', 2), value from jsonb_each(t.sum_caps)
+      where $3::smallint > 1 and split_part(key, ':', 1) = ($3::smallint - 1)::text
+    ) limits
+  )
+  from wanted
+  where t.site_id = wanted.site_id and t.kind = '` + SharedNames + `' and t.sum_caps is not null
+    and t.day >= wanted.start_day and t.day < wanted.start_day + (1 << $3::smallint)
+)
 delete from rollup_block_dim block
-using unnest($1::int[], $2::date[]) wanted(site_id, start_day)
+using wanted
 where block.site_id = wanted.site_id and block.k = $3 and block.start_day = wanted.start_day`
 
 const deleteBlockDoneSQL = `

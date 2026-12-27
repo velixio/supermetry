@@ -76,7 +76,7 @@ func (s *Service) loadChannels(ctx context.Context, tx pgx.Tx, orgID int64, b *B
 }
 
 func (s *Service) loadSites(ctx context.Context, tx pgx.Tx, orgID int64, b *Bundle) error {
-	rows, err := tx.Query(ctx, `select id,name,slug,kind,timezone,retention_class,allowed_hosts,coalesce(revenue_currency,''),settings
+	rows, err := tx.Query(ctx, `select id,name,slug,kind,timezone,retention_class,allowed_hosts,coalesce(revenue_currency,''),detail_retention,settings
 		from sites where org_id=$1 and deleted_at is null and erased_at is null and not is_demo order by id`, orgID)
 	if err != nil {
 		return err
@@ -89,7 +89,7 @@ func (s *Service) loadSites(ctx context.Context, tx pgx.Tx, orgID int64, b *Bund
 	for rows.Next() {
 		var r row
 		var settings []byte
-		if err := rows.Scan(&r.id, &r.Name, &r.Slug, &r.Kind, &r.Timezone, &r.RetentionDays, &r.AllowedHosts, &r.RevenueCurrency, &settings); err != nil {
+		if err := rows.Scan(&r.id, &r.Name, &r.Slug, &r.Kind, &r.Timezone, &r.RetentionDays, &r.AllowedHosts, &r.RevenueCurrency, &r.DetailRetention, &settings); err != nil {
 			rows.Close()
 			return err
 		}

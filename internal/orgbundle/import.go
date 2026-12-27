@@ -17,6 +17,7 @@ import (
 	"supermetry/internal/platform/invites"
 	"supermetry/internal/platform/mail"
 	"supermetry/internal/platform/sitesvc"
+	"supermetry/internal/platform/store"
 	"supermetry/internal/replay"
 	"supermetry/internal/shownerror"
 	coresites "supermetry/internal/sites"
@@ -108,6 +109,9 @@ func Validate(b Bundle) error {
 			return bad("site %q needs a unique slug, a name and a kind of web, pixel or app", s.Name)
 		}
 		slugs[s.Slug] = true
+		if s.DetailRetention != "" && s.DetailRetention != store.KeepTotals && s.DetailRetention != store.KeepDetails {
+			return bad("site %q has a detail_retention that is neither totals nor keep", s.Name)
+		}
 		if len(s.Goals) > maxPerSite || len(s.Funnels) > maxPerSite || len(s.Segments) > maxPerSite || len(s.Alerts) > maxPerSite {
 			return bad("site %q has too many goals, funnels, segments or alerts", s.Name)
 		}
@@ -252,9 +256,14 @@ func (s *Service) Import(ctx context.Context, principal authz.Principal, b Bundl
 			report.Sites = append(report.Sites, res)
 			continue
 		}
+		if site.DetailRetention == "" {
+			// The version that wrote the file kept all details, and nobody has decided otherwise.
+			site.DetailRetention = store.KeepDetails
+		}
 		created, err := s.sites.Create(ctx, principal, sitesvc.CreateInput{
 			Name: site.Name, Kind: site.Kind, Hosts: site.AllowedHosts, Timezone: site.Timezone,
 			RetentionDays: site.RetentionDays, RevenueCurrency: site.RevenueCurrency,
+			DetailRetention: site.DetailRetention,
 		})
 		if err != nil {
 			res.Action, res.Error = "failed", shown(ctx, "create site", err)
@@ -303,6 +312,9 @@ type resolvedAlert struct {
 // prepare counts what a site import will create and resolves alert channels.
 func (s *Service) prepare(t *plan, site Site, res *SiteResult) items {
 	res.Goals, res.Funnels, res.Segments = len(site.Goals), len(site.Funnels), len(site.Segments)
+	if site.DetailRetention == "" {
+		t.report.warn("the file does not say what %q keeps after its retention period: it keeps all visit details", site.Slug)
+	}
 	var it items
 	var dropped []string
 	it.settings, dropped = SanitizeSettings(site.Settings)

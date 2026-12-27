@@ -53,7 +53,7 @@ ORDER BY child.relname`, table)
 		if err != nil {
 			return nil, fmt.Errorf("partition %s: %w", name, err)
 		}
-		partitions = append(partitions, Partition{Name: name, From: from, To: to})
+		partitions = append(partitions, Partition{Name: name, Parent: table, From: from, To: to})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate %s monthly partitions: %w", table, err)

@@ -14,7 +14,7 @@ older SDK version needs something else, the step says so.
 
 On 2026-12-27 errors, messages, transactions, logs, cron check-ins and, where the SDK can
 send them, sessions were also checked with Node 11.29.0, Python 3.1.0, Go 0.50.1, PHP 5.0.0,
-Ruby 7.3.0, Java 8.69.1 and .NET 7.1.0. Logs from the Go SDK need a version newer than 0.2.4.
+Ruby 7.3.0, Java 8.69.1 and .NET 7.1.0. Logs from the Go SDK need version 0.3.0 or newer.
 
 ## What moves and what does not
 

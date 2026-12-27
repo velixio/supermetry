@@ -50,6 +50,9 @@ type SweepResult struct {
 //
 // A step that fails does not hold up the others.
 //
+// The storage in use is cleaned at once. What is to be deleted in storages that the server used
+// before is noted first, see replay.RecordDeletions, and deleted at the end or by a later sweep.
+//
 // A bundle row keeps its chunks referenced from the moment the assemble call
 // creates it, so created and assembling bundles protect their chunks, and the
 // grace period covers chunks uploaded before that call. It is safe to run on
@@ -63,6 +66,7 @@ func Sweep(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now 
 		sweepUploads(ctx, pool, blobs, now.Add(-FailedBundleAge), &res),
 		sweepLostFiles(ctx, pool, blobs, now, grace),
 		sweepChunks(ctx, pool, blobs, now, grace, &res),
+		deleteInOldStorages(ctx, pool, blobs),
 	)
 	if res.Bundles > 0 || res.DIFs > 0 || res.Chunks > 0 {
 		slog.Info("sentryapi: swept artifact storage", "bundles", res.Bundles, "debug_files", res.DIFs, "chunks", res.Chunks, "chunk_bytes", res.ChunkBytes)
@@ -83,7 +87,7 @@ func SweepErased(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore
 	if blobs == nil {
 		return nil
 	}
-	return sweepUploads(ctx, pool, blobs, time.Time{}, &SweepResult{})
+	return errors.Join(sweepUploads(ctx, pool, blobs, time.Time{}, &SweepResult{}), deleteInOldStorages(ctx, pool, blobs))
 }
 
 // sweepUploads removes the uploads of erased organizations and projects, and the bundles
@@ -172,7 +176,7 @@ func sweepLostFiles(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobSt
 			if err := tx.QueryRow(ctx, `select exists (select 1 from app_dif_uploads where org_id=$1 and checksum=$2)`, u.org, u.sum).Scan(&exists); err != nil || exists {
 				return err
 			}
-			return difUploads.deleteFiles(ctx, blobs, u.org, u.sum)
+			return difUploads.deleteFiles(ctx, tx, blobs, u.org, u.sum)
 		}); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("delete files without an upload: %w", err))
 			if ctx.Err() != nil {
@@ -201,57 +205,132 @@ func walk(ctx context.Context, blobs replay.BlobStore, prefix string, visit func
 
 func sweepChunks(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, now time.Time, grace time.Duration, res *SweepResult) error {
 	cutoff := now.Add(-grace)
-	type candidate struct {
-		sha  string
-		size int64
-	}
-	var old []candidate
+	var old []chunk
 	visit := func(b replay.BlobInfo) error {
 		sha, ok := strings.CutPrefix(b.Key, "chunks/")
 		if ok && validSHA1(sha) && b.Modified.Before(cutoff) {
-			old = append(old, candidate{sha, b.Size})
+			old = append(old, chunk{sha, b.Size})
 		}
 		return nil
 	}
 	if err := walk(ctx, blobs, "chunks/", visit); err != nil {
 		return fmt.Errorf("list chunks: %w", err)
 	}
-	if len(old) == 0 {
+	var failed error
+	inARow := 0
+	for len(old) > 0 {
+		batch := old[:min(len(old), chunkBatch)]
+		// Read the references after the listing and again for each batch, so that a bundle
+		// created meanwhile still protects its chunks.
+		names := make([]string, len(batch))
+		for i, c := range batch {
+			names[i] = chunkKey(c.sha)
+		}
+		looked := time.Now()
+		unneeded, err := replay.UnneededFiles(ctx, pool, names)
+		if err != nil {
+			return errors.Join(failed, err)
+		}
+		if err := replay.RecordDeletions(ctx, pool, blobs, unneeded...); err != nil {
+			return errors.Join(failed, fmt.Errorf("delete chunks: %w", err))
+		}
+		unused := make(map[string]bool, len(unneeded))
+		for _, name := range unneeded {
+			unused[name] = true
+		}
+		files := replay.DeleteInUse(blobs)
+		done := 0
+		for i, c := range batch {
+			if i > 0 && time.Since(looked) > chunkLook {
+				break
+			}
+			done++
+			if !unused[chunkKey(c.sha)] {
+				continue
+			}
+			_, err := files.Delete(ctx, chunkKey(c.sha))
+			if ctx.Err() != nil {
+				return errors.Join(failed, ctx.Err())
+			}
+			if err != nil { // the next sweep tries it again
+				if failed == nil {
+					failed = fmt.Errorf("delete chunk: %w", err)
+				}
+				if inARow++; inARow == chunkErrors {
+					return failed
+				}
+				continue
+			}
+			inARow = 0
+			res.Chunks++
+			res.ChunkBytes += c.size
+		}
+		old = old[done:]
+	}
+	return failed
+}
+
+const (
+	// chunkBatch is how many chunks are looked up at once: each look reads all uploads.
+	chunkBatch = 5000
+	// chunkErrors is after how many errors in a row the storage counts as away.
+	chunkErrors = 5
+)
+
+// chunkLook is how long a look is good for, if the storage is slow.
+var chunkLook = 30 * time.Second
+
+type chunk struct {
+	sha  string
+	size int64
+}
+
+// deleteInOldStorages deletes what the storage in use has deleted, now or before, in those that
+// the server used before.
+func deleteInOldStorages(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore) error {
+	return replay.DeleteRecorded(ctx, pool, blobs, replay.NotedDeletions{
+		Unneeded: func(ctx context.Context, names []string) ([]string, error) {
+			return replay.UnneededFiles(ctx, pool, names)
+		},
+		InUse: func(ctx context.Context, name string) error { return deleteWithoutUpload(ctx, pool, blobs, name) },
+	})
+}
+
+// DeleteNoted deletes what is noted for the storages that the server used before.
+func DeleteNoted(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore) error {
+	return deleteInOldStorages(ctx, pool, blobs)
+}
+
+// deleteWithoutUpload deletes files in the storage in use that have no upload any more. Nobody
+// can create the upload until they are gone. Chunks are left to sweepChunks: one can belong to an
+// upload whose request comes next.
+func deleteWithoutUpload(ctx context.Context, pool *pgxpool.Pool, blobs replay.BlobStore, name string) error {
+	table, orgID, checksum, ok := replay.UploadOf(name)
+	// Symbols of other servers are public, and can be fetched again under the same name.
+	if strings.HasPrefix(name, "chunks/") || strings.HasPrefix(name, "remote-symbols/") {
 		return nil
 	}
-	// Read the references after the listing, so a bundle created while the
-	// store was being listed still protects its chunks.
-	refs := map[string]struct{}{}
-	rows, err := pool.Query(ctx, `select unnest(chunks) from app_artifact_bundles union select unnest(chunks) from app_dif_uploads`)
-	if err != nil {
-		return fmt.Errorf("list chunk references: %w", err)
-	}
-	for rows.Next() {
-		var c string
-		if err := rows.Scan(&c); err != nil {
-			rows.Close()
-			return fmt.Errorf("scan chunk reference: %w", err)
-		}
-		refs[c] = struct{}{}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("list chunk references: %w", err)
-	}
-	for _, c := range old {
-		if _, held := refs[c.sha]; held {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
+	if !ok { // a recording does not come back under its name
+		unneeded, err := replay.UnneededFiles(ctx, pool, []string{name})
+		if err != nil || len(unneeded) == 0 {
 			return err
 		}
-		if _, err := blobs.Delete(ctx, chunkKey(c.sha)); err != nil {
-			return fmt.Errorf("delete chunk: %w", err)
-		}
-		res.Chunks++
-		res.ChunkBytes += c.size
+		return deleteInUse(ctx, blobs, name)
 	}
-	return nil
+	uploads := bundleUploads
+	if table == difUploads.table {
+		uploads = difUploads
+	}
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := uploads.lock(ctx, tx, orgID, checksum); err != nil {
+			return err
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from `+uploads.table+` where org_id=$1 and checksum=$2)`, orgID, checksum).Scan(&exists); err != nil || exists {
+			return err
+		}
+		return deleteInUse(ctx, blobs, name)
+	})
 }
 
 // RemoteSymbolsNegativeTTL is how long a missing or failed remote symbol lookup
@@ -311,11 +390,16 @@ func SweepRemoteSymbols(ctx context.Context, pool *pgxpool.Pool, blobs replay.Bl
 			}
 			// Row first: a lookup racing the sweep then misses and refetches
 			// instead of being handed a key whose blob is about to vanish.
-			if _, err := pool.Exec(ctx, `delete from app_remote_symbols where source = $1 and debug_file = $2 and debug_id = $3`, v.source, v.file, v.id); err != nil {
+			if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `delete from app_remote_symbols where source = $1 and debug_file = $2 and debug_id = $3`, v.source, v.file, v.id); err != nil || v.key == "" {
+					return err
+				}
+				return replay.RecordDeletions(ctx, tx, blobs, v.key)
+			}); err != nil {
 				return evicted, fmt.Errorf("evict remote symbol: %w", err)
 			}
 			if v.key != "" {
-				if _, err := blobs.Delete(ctx, v.key); err != nil {
+				if err := deleteInUse(ctx, blobs, v.key); err != nil {
 					return evicted, fmt.Errorf("delete remote symbol blob: %w", err)
 				}
 			}

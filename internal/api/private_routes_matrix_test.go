@@ -34,10 +34,15 @@ func TestPrivateRoutesMatrixAuthentication(t *testing.T) {
 				Name: t.Name(), Method: route.method, Path: route.path,
 				Body: bodyOrNil(route.body), Headers: headers,
 			})
-			if response.Status != http.StatusUnauthorized {
-				t.Fatalf("status=%d body=%s, want 401", response.Status, response.Body)
+			// Who has a shared link needs no session. This one does not exist.
+			want := http.StatusUnauthorized
+			if strings.HasPrefix(route.path, "/api/private/share/") {
+				want = http.StatusNotFound
 			}
-			assertPrivateProblem(t, response, http.StatusUnauthorized)
+			if response.Status != want {
+				t.Fatalf("status=%d body=%s, want %d", response.Status, response.Body, want)
+			}
+			assertPrivateProblem(t, response, want)
 		})
 	}
 }
@@ -190,6 +195,7 @@ func privateMatrixRoutes() []privateMatrixRoute {
 		{name: "sites create", method: http.MethodPost, path: "/api/private/sites", body: `{}`},
 		{name: "site get", method: http.MethodGet, path: "/api/private/sites/1"},
 		{name: "site snippet", method: http.MethodGet, path: "/api/private/sites/1/snippet"},
+		{name: "site detail removal", method: http.MethodGet, path: "/api/private/sites/1/detail-removal"},
 		{name: "site icon refetch", method: http.MethodPost, path: "/api/private/sites/1/icon/refetch"},
 		{name: "site update", method: http.MethodPatch, path: "/api/private/sites/1", body: `{}`},
 		{name: "site delete", method: http.MethodDelete, path: "/api/private/sites/1"},

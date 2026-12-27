@@ -37,10 +37,12 @@ func newOldStore(t *testing.T, f workerFixture) *oldStore {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := disk.PutIfAbsent(context.Background(), "storage-move/marker", strings.NewReader("")); err != nil {
-		t.Fatal(err)
+	for key, text := range map[string]string{"storage-move/marker": "", "supermetry-installation.txt": "own-id"} {
+		if _, err := disk.PutIfAbsent(context.Background(), key, strings.NewReader(text)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := f.pool.Exec(context.Background(), `update instance_settings set settings=jsonb_set(settings, '{replay_migration}', '{"id":"marker","started":true}')`); err != nil {
+	if _, err := f.pool.Exec(context.Background(), `update instance_settings set settings=settings || '{"replay_storage_owner": {"id":"own-id"}, "replay_migration": {"id":"marker","started":true}}'`); err != nil {
 		t.Fatal(err)
 	}
 	return &oldStore{BlobStore: disk}

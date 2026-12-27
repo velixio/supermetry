@@ -63,6 +63,47 @@ func TestLastDayVisitorsNeedsTheVisitsOfAWeekAgo(t *testing.T) {
 			t.Error("counts a day whose visits are gone")
 		}
 	})
+	t.Run("only totals", func(t *testing.T) {
+		now := at("2026-10-31 12:00")
+		engine := setupRawSite(t, rawSite{first: "2026-09-20", last: "2026-10-31", now: now, current: -1, classes: "0"})
+		site, _ := engine.registry.Site(1)
+		// The visits of a marked day may be there still, or be deleted in part.
+		mark := func(day string) {
+			t.Helper()
+			if _, err := engine.pool.Exec(t.Context(), `update day_close set detail_removed_at=now(), version=version+1 where site_id=1 and day=$1::text::date`, day); err != nil {
+				t.Fatal(err)
+			}
+			engine.InvalidateSite(1)
+		}
+		earlier := func(weeks int) bool {
+			t.Helper()
+			_, err := engine.EarlierDayVisitors(t.Context(), site, now, weeks)
+			var missing *api.RawRangeError
+			if err != nil && !errors.As(err, &missing) {
+				t.Fatal(err)
+			}
+			return err != nil
+		}
+		// The 24 hours of two weeks ago are parts of the 16th and the 17th.
+		mark("2026-10-15")
+		if refused(t, engine, now) || earlier(2) {
+			t.Error("refuses although every visit of the windows is there")
+		}
+		if !earlier(3) {
+			t.Error("counts three weeks ago, before a day without visits")
+		}
+		mark("2026-10-16")
+		if !earlier(2) {
+			t.Error("counts two weeks ago without the visits of its first day")
+		}
+		if refused(t, engine, now) {
+			t.Error("last week does not need the marked day")
+		}
+		mark("2026-10-23")
+		if !refused(t, engine, now) {
+			t.Error("counts a week ago without the visits of its first day")
+		}
+	})
 	t.Run("imported", func(t *testing.T) {
 		now := at("2026-10-31 12:00")
 		engine := setupRawSite(t, rawSite{first: "2026-10-10", last: "2026-10-31", now: now})

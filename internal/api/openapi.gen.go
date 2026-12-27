@@ -277,6 +277,24 @@ func (e AdminSettingsPatchSignupMode) Valid() bool {
 	}
 }
 
+// Defines values for AdminSiteDetailRetention.
+const (
+	AdminSiteDetailRetentionKeep   AdminSiteDetailRetention = "keep"
+	AdminSiteDetailRetentionTotals AdminSiteDetailRetention = "totals"
+)
+
+// Valid indicates whether the value is a known member of the AdminSiteDetailRetention enum.
+func (e AdminSiteDetailRetention) Valid() bool {
+	switch e {
+	case AdminSiteDetailRetentionKeep:
+		return true
+	case AdminSiteDetailRetentionTotals:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminSiteRetentionDays.
 const (
 	AdminSiteRetentionDaysN0   AdminSiteRetentionDays = 0
@@ -1078,6 +1096,24 @@ func (e AuditActorKind) Valid() bool {
 	}
 }
 
+// Defines values for CreateSiteRequestDetailRetention.
+const (
+	CreateSiteDetailRetentionKeep   CreateSiteRequestDetailRetention = "keep"
+	CreateSiteDetailRetentionTotals CreateSiteRequestDetailRetention = "totals"
+)
+
+// Valid indicates whether the value is a known member of the CreateSiteRequestDetailRetention enum.
+func (e CreateSiteRequestDetailRetention) Valid() bool {
+	switch e {
+	case CreateSiteDetailRetentionKeep:
+		return true
+	case CreateSiteDetailRetentionTotals:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateSiteRequestKind.
 const (
 	CreateSiteRequestKindApp   CreateSiteRequestKind = "app"
@@ -1201,6 +1237,24 @@ func (e DemoErrorError) Valid() bool {
 	case DemoExists:
 		return true
 	case InvalidTimezone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DetailRemovalStatusPausedFor.
+const (
+	DetailRemovalPausedForAll     DetailRemovalStatusPausedFor = "all"
+	DetailRemovalPausedForProject DetailRemovalStatusPausedFor = "project"
+)
+
+// Valid indicates whether the value is a known member of the DetailRemovalStatusPausedFor enum.
+func (e DetailRemovalStatusPausedFor) Valid() bool {
+	switch e {
+	case DetailRemovalPausedForAll:
+		return true
+	case DetailRemovalPausedForProject:
 		return true
 	default:
 		return false
@@ -2098,6 +2152,201 @@ func (e QueryRequestCompareUntil) Valid() bool {
 	}
 }
 
+// Defines values for ReplayEarlierStorageBackend.
+const (
+	ReplayEarlierStorageBackendDisk ReplayEarlierStorageBackend = "disk"
+	ReplayEarlierStorageBackendS3   ReplayEarlierStorageBackend = "s3"
+)
+
+// Valid indicates whether the value is a known member of the ReplayEarlierStorageBackend enum.
+func (e ReplayEarlierStorageBackend) Valid() bool {
+	switch e {
+	case ReplayEarlierStorageBackendDisk:
+		return true
+	case ReplayEarlierStorageBackendS3:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplayLeftStorageBackend.
+const (
+	ReplayLeftStorageBackendDisk    ReplayLeftStorageBackend = "disk"
+	ReplayLeftStorageBackendS3      ReplayLeftStorageBackend = "s3"
+	ReplayLeftStorageBackendUnknown ReplayLeftStorageBackend = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the ReplayLeftStorageBackend enum.
+func (e ReplayLeftStorageBackend) Valid() bool {
+	switch e {
+	case ReplayLeftStorageBackendDisk:
+		return true
+	case ReplayLeftStorageBackendS3:
+		return true
+	case ReplayLeftStorageBackendUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplayLeftStorageError.
+const (
+	ReplayLeftStorageErrorAccessDenied       ReplayLeftStorageError = "access_denied"
+	ReplayLeftStorageErrorBucketMissing      ReplayLeftStorageError = "bucket_missing"
+	ReplayLeftStorageErrorFailed             ReplayLeftStorageError = "failed"
+	ReplayLeftStorageErrorFilesMissing       ReplayLeftStorageError = "files_missing"
+	ReplayLeftStorageErrorFilesVanished      ReplayLeftStorageError = "files_vanished"
+	ReplayLeftStorageErrorKeysMissing        ReplayLeftStorageError = "keys_missing"
+	ReplayLeftStorageErrorLessThannil        ReplayLeftStorageError = "<nil>"
+	ReplayLeftStorageErrorNoAnswer           ReplayLeftStorageError = "no_answer"
+	ReplayLeftStorageErrorNotChecked         ReplayLeftStorageError = "not_checked"
+	ReplayLeftStorageErrorNotConfirmed       ReplayLeftStorageError = "not_confirmed"
+	ReplayLeftStorageErrorOtherInstallation  ReplayLeftStorageError = "other_installation"
+	ReplayLeftStorageErrorPlaceUnknown       ReplayLeftStorageError = "place_unknown"
+	ReplayLeftStorageErrorUsedStorageChanged ReplayLeftStorageError = "used_storage_changed"
+	ReplayLeftStorageErrorUsedStorageFailed  ReplayLeftStorageError = "used_storage_failed"
+	ReplayLeftStorageErrorUsedStorageLost    ReplayLeftStorageError = "used_storage_lost"
+)
+
+// Valid indicates whether the value is a known member of the ReplayLeftStorageError enum.
+func (e ReplayLeftStorageError) Valid() bool {
+	switch e {
+	case ReplayLeftStorageErrorAccessDenied:
+		return true
+	case ReplayLeftStorageErrorBucketMissing:
+		return true
+	case ReplayLeftStorageErrorFailed:
+		return true
+	case ReplayLeftStorageErrorFilesMissing:
+		return true
+	case ReplayLeftStorageErrorFilesVanished:
+		return true
+	case ReplayLeftStorageErrorKeysMissing:
+		return true
+	case ReplayLeftStorageErrorLessThannil:
+		return true
+	case ReplayLeftStorageErrorNoAnswer:
+		return true
+	case ReplayLeftStorageErrorNotChecked:
+		return true
+	case ReplayLeftStorageErrorNotConfirmed:
+		return true
+	case ReplayLeftStorageErrorOtherInstallation:
+		return true
+	case ReplayLeftStorageErrorPlaceUnknown:
+		return true
+	case ReplayLeftStorageErrorUsedStorageChanged:
+		return true
+	case ReplayLeftStorageErrorUsedStorageFailed:
+		return true
+	case ReplayLeftStorageErrorUsedStorageLost:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplayLeftStorageKeptReason.
+const (
+	ReplayLeftStorageKeptReasonCountFailed     ReplayLeftStorageKeptReason = "count_failed"
+	ReplayLeftStorageKeptReasonCountUnfinished ReplayLeftStorageKeptReason = "count_unfinished"
+	ReplayLeftStorageKeptReasonFilesVanished   ReplayLeftStorageKeptReason = "files_vanished"
+	ReplayLeftStorageKeptReasonLessThannil     ReplayLeftStorageKeptReason = "<nil>"
+	ReplayLeftStorageKeptReasonNotReadable     ReplayLeftStorageKeptReason = "not_readable"
+	ReplayLeftStorageKeptReasonOtherFiles      ReplayLeftStorageKeptReason = "other_files"
+)
+
+// Valid indicates whether the value is a known member of the ReplayLeftStorageKeptReason enum.
+func (e ReplayLeftStorageKeptReason) Valid() bool {
+	switch e {
+	case ReplayLeftStorageKeptReasonCountFailed:
+		return true
+	case ReplayLeftStorageKeptReasonCountUnfinished:
+		return true
+	case ReplayLeftStorageKeptReasonFilesVanished:
+		return true
+	case ReplayLeftStorageKeptReasonLessThannil:
+		return true
+	case ReplayLeftStorageKeptReasonNotReadable:
+		return true
+	case ReplayLeftStorageKeptReasonOtherFiles:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplayLeftStorageReason.
+const (
+	ReplayLeftStorageReasonAdded       ReplayLeftStorageReason = "added"
+	ReplayLeftStorageReasonEnvironment ReplayLeftStorageReason = "environment"
+	ReplayLeftStorageReasonLeftInPlace ReplayLeftStorageReason = "left_in_place"
+	ReplayLeftStorageReasonStopped     ReplayLeftStorageReason = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the ReplayLeftStorageReason enum.
+func (e ReplayLeftStorageReason) Valid() bool {
+	switch e {
+	case ReplayLeftStorageReasonAdded:
+		return true
+	case ReplayLeftStorageReasonEnvironment:
+		return true
+	case ReplayLeftStorageReasonLeftInPlace:
+		return true
+	case ReplayLeftStorageReasonStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplayLeftStorageState.
+const (
+	ReplayLeftStorageStateAway             ReplayLeftStorageState = "away"
+	ReplayLeftStorageStateInUse            ReplayLeftStorageState = "in_use"
+	ReplayLeftStorageStateOk               ReplayLeftStorageState = "ok"
+	ReplayLeftStorageStateRefusesDeletions ReplayLeftStorageState = "refuses_deletions"
+	ReplayLeftStorageStateUnconfirmed      ReplayLeftStorageState = "unconfirmed"
+)
+
+// Valid indicates whether the value is a known member of the ReplayLeftStorageState enum.
+func (e ReplayLeftStorageState) Valid() bool {
+	switch e {
+	case ReplayLeftStorageStateAway:
+		return true
+	case ReplayLeftStorageStateInUse:
+		return true
+	case ReplayLeftStorageStateOk:
+		return true
+	case ReplayLeftStorageStateRefusesDeletions:
+		return true
+	case ReplayLeftStorageStateUnconfirmed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplayLeftStorageInputBackend.
+const (
+	ReplayLeftStorageInputBackendDisk ReplayLeftStorageInputBackend = "disk"
+	ReplayLeftStorageInputBackendS3   ReplayLeftStorageInputBackend = "s3"
+)
+
+// Valid indicates whether the value is a known member of the ReplayLeftStorageInputBackend enum.
+func (e ReplayLeftStorageInputBackend) Valid() bool {
+	switch e {
+	case ReplayLeftStorageInputBackendDisk:
+		return true
+	case ReplayLeftStorageInputBackendS3:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReplayOldStorageBackend.
 const (
 	ReplayOldStorageBackendDisk    ReplayOldStorageBackend = "disk"
@@ -2121,25 +2370,25 @@ func (e ReplayOldStorageBackend) Valid() bool {
 
 // Defines values for ReplayOldStorageState.
 const (
-	FilesLeft        ReplayOldStorageState = "files_left"
-	Moving           ReplayOldStorageState = "moving"
-	NotBegun         ReplayOldStorageState = "not_begun"
-	RefusesDeletions ReplayOldStorageState = "refuses_deletions"
-	Unreachable      ReplayOldStorageState = "unreachable"
+	ReplayOldStorageStateFilesLeft        ReplayOldStorageState = "files_left"
+	ReplayOldStorageStateMoving           ReplayOldStorageState = "moving"
+	ReplayOldStorageStateNotBegun         ReplayOldStorageState = "not_begun"
+	ReplayOldStorageStateRefusesDeletions ReplayOldStorageState = "refuses_deletions"
+	ReplayOldStorageStateUnreachable      ReplayOldStorageState = "unreachable"
 )
 
 // Valid indicates whether the value is a known member of the ReplayOldStorageState enum.
 func (e ReplayOldStorageState) Valid() bool {
 	switch e {
-	case FilesLeft:
+	case ReplayOldStorageStateFilesLeft:
 		return true
-	case Moving:
+	case ReplayOldStorageStateMoving:
 		return true
-	case NotBegun:
+	case ReplayOldStorageStateNotBegun:
 		return true
-	case RefusesDeletions:
+	case ReplayOldStorageStateRefusesDeletions:
 		return true
-	case Unreachable:
+	case ReplayOldStorageStateUnreachable:
 		return true
 	default:
 		return false
@@ -2545,6 +2794,24 @@ func (e ShareTheme) Valid() bool {
 	}
 }
 
+// Defines values for SiteDetailRetention.
+const (
+	SiteDetailRetentionKeep   SiteDetailRetention = "keep"
+	SiteDetailRetentionTotals SiteDetailRetention = "totals"
+)
+
+// Valid indicates whether the value is a known member of the SiteDetailRetention enum.
+func (e SiteDetailRetention) Valid() bool {
+	switch e {
+	case SiteDetailRetentionKeep:
+		return true
+	case SiteDetailRetentionTotals:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SiteInstallStatus.
 const (
 	SiteInstallStatusQuiet     SiteInstallStatus = "quiet"
@@ -2839,6 +3106,24 @@ func (e UpdateCurrentUserRequestPreferencesSitesView) Valid() bool {
 	}
 }
 
+// Defines values for UpdateSiteRequestDetailRetention.
+const (
+	UpdateSiteDetailRetentionKeep   UpdateSiteRequestDetailRetention = "keep"
+	UpdateSiteDetailRetentionTotals UpdateSiteRequestDetailRetention = "totals"
+)
+
+// Valid indicates whether the value is a known member of the UpdateSiteRequestDetailRetention enum.
+func (e UpdateSiteRequestDetailRetention) Valid() bool {
+	switch e {
+	case UpdateSiteDetailRetentionKeep:
+		return true
+	case UpdateSiteDetailRetentionTotals:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateSiteRequestRetentionDays.
 const (
 	UpdateSiteRequestRetentionDaysN0   UpdateSiteRequestRetentionDays = 0
@@ -2860,6 +3145,33 @@ func (e UpdateSiteRequestRetentionDays) Valid() bool {
 	case UpdateSiteRequestRetentionDaysN7:
 		return true
 	case UpdateSiteRequestRetentionDaysN90:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateSiteRequestSeenRetentionDays.
+const (
+	UpdateSiteRequestSeenRetentionDaysN0   UpdateSiteRequestSeenRetentionDays = 0
+	UpdateSiteRequestSeenRetentionDaysN30  UpdateSiteRequestSeenRetentionDays = 30
+	UpdateSiteRequestSeenRetentionDaysN365 UpdateSiteRequestSeenRetentionDays = 365
+	UpdateSiteRequestSeenRetentionDaysN7   UpdateSiteRequestSeenRetentionDays = 7
+	UpdateSiteRequestSeenRetentionDaysN90  UpdateSiteRequestSeenRetentionDays = 90
+)
+
+// Valid indicates whether the value is a known member of the UpdateSiteRequestSeenRetentionDays enum.
+func (e UpdateSiteRequestSeenRetentionDays) Valid() bool {
+	switch e {
+	case UpdateSiteRequestSeenRetentionDaysN0:
+		return true
+	case UpdateSiteRequestSeenRetentionDaysN30:
+		return true
+	case UpdateSiteRequestSeenRetentionDaysN365:
+		return true
+	case UpdateSiteRequestSeenRetentionDaysN7:
+		return true
+	case UpdateSiteRequestSeenRetentionDaysN90:
 		return true
 	default:
 		return false
@@ -3034,6 +3346,51 @@ func (e AdminSetSiteRetentionJSONBodyRetentionDays) Valid() bool {
 	case AdminSetSiteRetentionJSONBodyRetentionDaysN7:
 		return true
 	case AdminSetSiteRetentionJSONBodyRetentionDaysN90:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminSetSiteRetentionJSONBodySeenDetailRetention.
+const (
+	SeenDetailRetentionKeep   AdminSetSiteRetentionJSONBodySeenDetailRetention = "keep"
+	SeenDetailRetentionTotals AdminSetSiteRetentionJSONBodySeenDetailRetention = "totals"
+)
+
+// Valid indicates whether the value is a known member of the AdminSetSiteRetentionJSONBodySeenDetailRetention enum.
+func (e AdminSetSiteRetentionJSONBodySeenDetailRetention) Valid() bool {
+	switch e {
+	case SeenDetailRetentionKeep:
+		return true
+	case SeenDetailRetentionTotals:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminSetSiteRetentionJSONBodySeenRetentionDays.
+const (
+	AdminSetSiteRetentionJSONBodySeenRetentionDaysN0   AdminSetSiteRetentionJSONBodySeenRetentionDays = 0
+	AdminSetSiteRetentionJSONBodySeenRetentionDaysN30  AdminSetSiteRetentionJSONBodySeenRetentionDays = 30
+	AdminSetSiteRetentionJSONBodySeenRetentionDaysN365 AdminSetSiteRetentionJSONBodySeenRetentionDays = 365
+	AdminSetSiteRetentionJSONBodySeenRetentionDaysN7   AdminSetSiteRetentionJSONBodySeenRetentionDays = 7
+	AdminSetSiteRetentionJSONBodySeenRetentionDaysN90  AdminSetSiteRetentionJSONBodySeenRetentionDays = 90
+)
+
+// Valid indicates whether the value is a known member of the AdminSetSiteRetentionJSONBodySeenRetentionDays enum.
+func (e AdminSetSiteRetentionJSONBodySeenRetentionDays) Valid() bool {
+	switch e {
+	case AdminSetSiteRetentionJSONBodySeenRetentionDaysN0:
+		return true
+	case AdminSetSiteRetentionJSONBodySeenRetentionDaysN30:
+		return true
+	case AdminSetSiteRetentionJSONBodySeenRetentionDaysN365:
+		return true
+	case AdminSetSiteRetentionJSONBodySeenRetentionDaysN7:
+		return true
+	case AdminSetSiteRetentionJSONBodySeenRetentionDaysN90:
 		return true
 	default:
 		return false
@@ -3536,18 +3893,23 @@ type AdminSettingsPatchSignupMode string
 
 // AdminSite defines model for AdminSite.
 type AdminSite struct {
-	Id            int32                  `json:"id"`
-	LastEventAt   *time.Time             `json:"last_event_at,omitempty"`
-	Name          string                 `json:"name"`
-	OrgId         int64                  `json:"org_id"`
-	Organization  string                 `json:"organization"`
-	Pageviews     int64                  `json:"pageviews"`
-	PublicId      string                 `json:"public_id"`
-	RetentionDays AdminSiteRetentionDays `json:"retention_days"`
+	// DetailRetention What the project keeps of the days after its retention period.
+	DetailRetention AdminSiteDetailRetention `json:"detail_retention"`
+	Id              int32                    `json:"id"`
+	LastEventAt     *time.Time               `json:"last_event_at,omitempty"`
+	Name            string                   `json:"name"`
+	OrgId           int64                    `json:"org_id"`
+	Organization    string                   `json:"organization"`
+	Pageviews       int64                    `json:"pageviews"`
+	PublicId        string                   `json:"public_id"`
+	RetentionDays   AdminSiteRetentionDays   `json:"retention_days"`
 
 	// Storage Complete published site estimate. Null until the first reconciliation publishes a snapshot.
 	Storage *AdminSiteStorageUsage `json:"storage"`
 }
+
+// AdminSiteDetailRetention What the project keeps of the days after its retention period.
+type AdminSiteDetailRetention string
 
 // AdminSiteRetentionDays defines model for AdminSite.RetentionDays.
 type AdminSiteRetentionDays int
@@ -4631,9 +4993,12 @@ type AppPerformanceOverview struct {
 	Transactions      int64               `json:"transactions"`
 	VitalsLink        *struct {
 		ClsP75 *float64 `json:"cls_p75,omitempty"`
-		InpP75 *float64 `json:"inp_p75,omitempty"`
-		LcpP75 *float64 `json:"lcp_p75,omitempty"`
-		SiteId int32    `json:"site_id"`
+
+		// DataAvailableFrom Set, without the three numbers, when the range starts before the visits of the website that are still kept: the first day, in the time zone of the website, that a range may start on.
+		DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+		InpP75            *float64            `json:"inp_p75,omitempty"`
+		LcpP75            *float64            `json:"lcp_p75,omitempty"`
+		SiteId            int32               `json:"site_id"`
 	} `json:"vitals_link,omitempty"`
 }
 
@@ -5155,6 +5520,9 @@ type CreateShareRequest struct {
 
 // CreateSiteRequest hosts are required when kind is web (the default); hosts and revenue_currency are ignored for pixel and app.
 type CreateSiteRequest struct {
+	// DetailRetention What is kept of the days after the retention period, see Site.
+	DetailRetention *CreateSiteRequestDetailRetention `json:"detail_retention,omitempty"`
+
 	// Hosts Hostnames the tracker may report. On a managed instance (SUPERMETRY_MANAGED) each new host must look like a domain (contain a dot, for example example.com or *.example.com); localhost and IPv4 addresses are also accepted, and any other single-label host is rejected with 400.
 	Hosts *[]string `json:"hosts,omitempty"`
 
@@ -5169,6 +5537,9 @@ type CreateSiteRequest struct {
 	RevenueCurrency *string `json:"revenue_currency,omitempty"`
 	Timezone        string  `json:"timezone"`
 }
+
+// CreateSiteRequestDetailRetention What is kept of the days after the retention period, see Site.
+type CreateSiteRequestDetailRetention string
 
 // CreateSiteRequestKind Fixed at creation.
 type CreateSiteRequestKind string
@@ -5384,6 +5755,97 @@ type DemoError struct {
 
 // DemoErrorError defines model for DemoError.Error.
 type DemoErrorError string
+
+// DetailRemovalKeptDay defines model for DetailRemovalKeptDay.
+type DetailRemovalKeptDay struct {
+	// Accepted Somebody has accepted the totals as they are, and the next run goes on with the day.
+	Accepted bool `json:"accepted"`
+
+	// CanCount The late events can still be counted with close-again. False if there are none, or if the deletion of the details of a day up to two days before or after it has begun.
+	CanCount bool `json:"can_count"`
+
+	// CountUntil When the deletion of the details of such a day can begin. A time that has passed is no end: the late events can be counted until the deletion really begins, see can_count. Missing if no such day is marked, or if can_count is false.
+	CountUntil *time.Time         `json:"count_until,omitempty"`
+	Day        openapi_types.Date `json:"day"`
+
+	// LateEvents There are events that no total is known to have.
+	LateEvents bool `json:"late_events"`
+
+	// Reason A code as in reasons.
+	Reason string `json:"reason"`
+}
+
+// DetailRemovalReturnedDay defines model for DetailRemovalReturnedDay.
+type DetailRemovalReturnedDay struct {
+	At   time.Time          `json:"at"`
+	Day  openapi_types.Date `json:"day"`
+	Rows int64              `json:"rows"`
+}
+
+// DetailRemovalServer Only for instance admins.
+type DetailRemovalServer struct {
+	// OlderConnections The names of the connections to the database that can be of an older server. A connection without a name is an empty string.
+	OlderConnections []string   `json:"older_connections"`
+	OlderSeenAt      *time.Time `json:"older_seen_at,omitempty"`
+	PausedBy         *string    `json:"paused_by,omitempty"`
+}
+
+// DetailRemovalStatus defines model for DetailRemovalStatus.
+type DetailRemovalStatus struct {
+	// CameBack Finished days for which events or visits were found later and deleted again, the last first, at most 50.
+	CameBack []DetailRemovalReturnedDay `json:"came_back"`
+	Days     struct {
+		Deleting int `json:"deleting"`
+		Finished int `json:"finished"`
+
+		// Marked Days that show their totals and still have their details.
+		Marked int `json:"marked"`
+	} `json:"days"`
+
+	// Kept Days that are old enough and keep their details, the oldest first, at most 50.
+	Kept      []DetailRemovalKeptDay `json:"kept"`
+	KeptTotal int                    `json:"kept_total"`
+
+	// LastRunAt Missing if the removal has never run.
+	LastRunAt *time.Time `json:"last_run_at,omitempty"`
+
+	// NextDeletionAt When the details of the first marked day can be deleted.
+	NextDeletionAt *time.Time `json:"next_deletion_at,omitempty"`
+
+	// PausedFor Whether paused or restored holds all projects or only this one. If both are paused, all.
+	PausedFor *DetailRemovalStatusPausedFor `json:"paused_for,omitempty"`
+
+	// Reasons Why details stay that would be deleted otherwise, the weightiest first. Empty if nothing holds them. New codes can be added.
+	Reasons []string `json:"reasons"`
+
+	// RecordingDeletionsPending Only for owners who can view Replay storage. Recording files of this project still await deletion. A day can be finished while copies remain.
+	RecordingDeletionsPending *bool `json:"recording_deletions_pending,omitempty"`
+
+	// Server Only for instance admins.
+	Server *DetailRemovalServer `json:"server,omitempty"`
+
+	// Since When what holds up this project began.
+	Since *time.Time `json:"since,omitempty"`
+
+	// Waiting Days that have to be counted again first, the oldest first, at most 50. They have waited for more than a day, or marked days beside them wait for them.
+	Waiting      []DetailRemovalWaitingDay `json:"waiting"`
+	WaitingTotal int                       `json:"waiting_total"`
+
+	// WaitsUntil Nothing is marked or deleted before, in any project.
+	WaitsUntil *time.Time `json:"waits_until,omitempty"`
+}
+
+// DetailRemovalStatusPausedFor Whether paused or restored holds all projects or only this one. If both are paused, all.
+type DetailRemovalStatusPausedFor string
+
+// DetailRemovalWaitingDay defines model for DetailRemovalWaitingDay.
+type DetailRemovalWaitingDay struct {
+	Day openapi_types.Date `json:"day"`
+
+	// Holds Days beside it that are due wait for it.
+	Holds bool      `json:"holds"`
+	Since time.Time `json:"since"`
+}
 
 // ErasureAccepted defines model for ErasureAccepted.
 type ErasureAccepted struct {
@@ -5992,8 +6454,11 @@ type HeatmapResponse struct {
 	// Cells Cells with the most clicks first, breaking ties by gx then gy. If their clicks sum to less than totals.clicks, quieter cells were omitted.
 	Cells []HeatmapCell `json:"cells"`
 
-	// ClicksAvailableFrom Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth covers the whole range.
+	// ClicksAvailableFrom Set when the range starts before the clicks still kept. Clicks are kept for at least 90 days and deleted by whole month. Clicks before this date are not included; scroll depth does not depend on it.
 	ClicksAvailableFrom *openapi_types.Date `json:"clicks_available_from,omitempty"`
+
+	// ScrollAvailableFrom Set when the range contains days whose single visits are no longer kept. Then scroll_bands and pageviews_sampled are 0, because there is no scroll depth for the whole range. It is the first date from which on there is. The clicks do not depend on it.
+	ScrollAvailableFrom *openapi_types.Date `json:"scroll_available_from,omitempty"`
 	ScrollBands         []ScrollBand        `json:"scroll_bands"`
 	Totals              HeatmapTotals       `json:"totals"`
 }
@@ -6541,9 +7006,11 @@ type Profile struct {
 
 // ProfileDetail defines model for ProfileDetail.
 type ProfileDetail struct {
-	Events      int64     `json:"events"`
-	ExternalId  string    `json:"external_id"`
-	FirstSeenAt time.Time `json:"first_seen_at"`
+	// DataAvailableFrom Set when visits and events of earlier days are no longer kept: the first day from which on `sessions`, `events` and `timeline` have all of them. Earlier ones are not counted. Not set when the profile was first seen on that day or later.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	Events            int64               `json:"events"`
+	ExternalId        string              `json:"external_id"`
+	FirstSeenAt       time.Time           `json:"first_seen_at"`
 
 	// HasReplay True only when a recording exists and the caller has replay read access; otherwise false.
 	HasReplay   bool              `json:"has_replay"`
@@ -6572,11 +7039,14 @@ type ProfileEvent struct {
 
 // ProfileList defines model for ProfileList.
 type ProfileList struct {
-	Data            []Profile `json:"data"`
-	NextCursor      *string   `json:"next_cursor,omitempty"`
-	ProfilesEnabled bool      `json:"profiles_enabled"`
-	Total           int       `json:"total"`
-	TotalCapped     bool      `json:"total_capped"`
+	Data []Profile `json:"data"`
+
+	// DataAvailableFrom Set when visits and events of earlier days are no longer kept: the first day from which on `sessions` and `events` of the profiles count all of them. Earlier ones are not counted. Not set when none of the listed profiles was seen before that day.
+	DataAvailableFrom *openapi_types.Date `json:"data_available_from,omitempty"`
+	NextCursor        *string             `json:"next_cursor,omitempty"`
+	ProfilesEnabled   bool                `json:"profiles_enabled"`
+	Total             int                 `json:"total"`
+	TotalCapped       bool                `json:"total_capped"`
 }
 
 // PropertyKeyCount defines model for PropertyKeyCount.
@@ -6612,12 +7082,18 @@ type QueryEventAttributionCoverage string
 type QueryMeta struct {
 	Cached bool `json:"cached"`
 
+	// CohortAvailableFrom Set with a cohort filter whose window reaches back further than the events that are still kept: the first day, in the site's time zone, from which on they are complete. Earlier activity is not counted, so people can be missing from the cohort or be in it by mistake.
+	CohortAvailableFrom *openapi_types.Date `json:"cohort_available_from,omitempty"`
+
 	// ComparisonAvailableFrom Set, with no comparison in the response, when the comparison needs raw data from before this date: for an hour, weekday or hour_of_day query from the start of the comparison period, with compare_until from its last day.
 	ComparisonAvailableFrom *openapi_types.Date    `json:"comparison_available_from,omitempty"`
 	EventAttribution        *QueryEventAttribution `json:"event_attribution,omitempty"`
 	ImportedIncluded        bool                   `json:"imported_included"`
-	Privacy                 *QueryPrivacy          `json:"privacy,omitempty"`
-	SourcesUsed             []string               `json:"sources_used"`
+
+	// NamesGrouped True when rows can be counted under "Other" on days whose details were removed, in the report or its comparison: names that fewer than 5 visitors used in the retention period, names that look like an email address or contain a long number, pages that look like an email address, pages with a long number that fewer than 5 visitors opened in that period, names beyond the 1,000 largest of a day, and, in revenue reports, rows with a single order. The row of such a name can then be too low or missing, while the totals are complete.
+	NamesGrouped *bool         `json:"names_grouped,omitempty"`
+	Privacy      *QueryPrivacy `json:"privacy,omitempty"`
+	SourcesUsed  []string      `json:"sources_used"`
 }
 
 // QueryPrivacy defines model for QueryPrivacy.
@@ -6844,6 +7320,144 @@ type RecentActivity struct {
 type RenderedNotification struct {
 	Body    string  `json:"body"`
 	Subject *string `json:"subject,omitempty"`
+}
+
+// ReplayEarlierStorage A storage that a version without this list has left, from the audit log. Files of the server can be there, and deletions do not reach it. An administrator adds it to the list or dismisses it.
+type ReplayEarlierStorage struct {
+	Backend ReplayEarlierStorageBackend `json:"backend"`
+	LeftAt  time.Time                   `json:"left_at"`
+
+	// Place The folder, or endpoint, bucket and prefix.
+	Place string `json:"place"`
+}
+
+// ReplayEarlierStorageBackend defines model for ReplayEarlierStorage.Backend.
+type ReplayEarlierStorageBackend string
+
+// ReplayEarlierStorageDismissal defines model for ReplayEarlierStorageDismissal.
+type ReplayEarlierStorageDismissal struct {
+	// Place The place as it is in earlier.
+	Place string `json:"place"`
+}
+
+// ReplayLeftStorage A storage that the server used before and in which files of it can be.
+type ReplayLeftStorage struct {
+	Backend ReplayLeftStorageBackend `json:"backend"`
+
+	// CountTriedAt When the last count was tried, once a day. The same time as counted_at if that count worked, later if it failed.
+	CountTriedAt *time.Time `json:"count_tried_at"`
+
+	// CountedAt When they were counted. A storage without any file leaves the list after two counts in a row
+	CountedAt *time.Time `json:"counted_at"`
+
+	// Error Why it is not ok. files_missing: it has no file of the server, for example because its disk is not mounted. other_installation: it has the ID of another installation, and cannot be confirmed. keys_missing: its keys are not stored or cannot be read. files_vanished: it can be used, but it had files of a kind (for example recordings) of which none is there now, and the server has not deleted the last one; the disk with them may not be mounted. Deletions that find nothing there wait until files are back, an administrator says that they are gone for good, or the storage is taken off the list. not_checked: the server could not check its storages at its start, so it deletes in none of them; restart it. The others are about the storage in use, not about this one. used_storage_changed: a server that started later uses another storage, so this one deletes nothing here. used_storage_lost: the storage in use does not have the ID of this installation any more; its disk may not be mounted. used_storage_failed: the storage in use did not answer or refused.
+	Error *ReplayLeftStorageError `json:"error"`
+
+	// ErrorAt When the error was last seen; null if only now.
+	ErrorAt *time.Time `json:"error_at"`
+
+	// Files How many files it has, from a count once a day. null before the first one.
+	Files *int64 `json:"files"`
+	Id    string `json:"id"`
+
+	// KeptReason Why the storage does not leave the list by itself, from the last count or, for files_vanished, also from a deletion since; null if files of the server were counted and none have vanished, or if nothing is in the way. not_readable: a part of the storage cannot be listed, so files can be there. other_files: no file of the server was found, but files of someone else. files_vanished: see error; files of another kind can be there. count_unfinished: it did not answer in time. count_failed: the count or the check failed otherwise. An administrator can take such a storage off the list.
+	KeptReason *ReplayLeftStorageKeptReason `json:"kept_reason"`
+
+	// LastOkAt When the server could last use it. null if never since it is on the list.
+	LastOkAt *time.Time `json:"last_ok_at"`
+
+	// LeftAt Since when it is on the list.
+	LeftAt time.Time `json:"left_at"`
+
+	// PendingDeletions How many deletions wait for this storage - expired recordings
+	PendingDeletions int64 `json:"pending_deletions"`
+
+	// Place The folder, or endpoint, bucket and prefix; "unknown" if it cannot be read.
+	Place string `json:"place"`
+
+	// Reason left_in_place: another storage was saved with "Leave in place". stopped: the use of the old storage of a move was stopped. environment: the server was started with another storage. added: an administrator has added it.
+	Reason ReplayLeftStorageReason `json:"reason"`
+
+	// SecretKeySet Whether an S3 storage has a secret key. Always false for a folder.
+	SecretKeySet bool `json:"secret_key_set"`
+
+	// State ok: deletions reach it. away: it cannot be used now, see error; deletions wait. unconfirmed: nothing is deleted there until an administrator confirms that its files are ours. refuses_deletions: it can be read, but the last deletion failed. in_use: the server uses it until its restart, and deletions reach it; with an error, those in pending_deletions wait.
+	State ReplayLeftStorageState `json:"state"`
+
+	// UnknownBytes The size of the unknown files.
+	UnknownBytes *int64 `json:"unknown_bytes"`
+
+	// UnknownFiles How many of them the server has no entry for. It does not delete them.
+	UnknownFiles *int64 `json:"unknown_files"`
+
+	// VanishedKinds With files_vanished: the kinds of files that it had and of which none is there now, by the name of their folder, in order. Sent back to confirmLeftReplayStorageFilesGone.
+	VanishedKinds []string `json:"vanished_kinds"`
+}
+
+// ReplayLeftStorageBackend defines model for ReplayLeftStorage.Backend.
+type ReplayLeftStorageBackend string
+
+// ReplayLeftStorageError Why it is not ok. files_missing: it has no file of the server, for example because its disk is not mounted. other_installation: it has the ID of another installation, and cannot be confirmed. keys_missing: its keys are not stored or cannot be read. files_vanished: it can be used, but it had files of a kind (for example recordings) of which none is there now, and the server has not deleted the last one; the disk with them may not be mounted. Deletions that find nothing there wait until files are back, an administrator says that they are gone for good, or the storage is taken off the list. not_checked: the server could not check its storages at its start, so it deletes in none of them; restart it. The others are about the storage in use, not about this one. used_storage_changed: a server that started later uses another storage, so this one deletes nothing here. used_storage_lost: the storage in use does not have the ID of this installation any more; its disk may not be mounted. used_storage_failed: the storage in use did not answer or refused.
+type ReplayLeftStorageError string
+
+// ReplayLeftStorageKeptReason Why the storage does not leave the list by itself, from the last count or, for files_vanished, also from a deletion since; null if files of the server were counted and none have vanished, or if nothing is in the way. not_readable: a part of the storage cannot be listed, so files can be there. other_files: no file of the server was found, but files of someone else. files_vanished: see error; files of another kind can be there. count_unfinished: it did not answer in time. count_failed: the count or the check failed otherwise. An administrator can take such a storage off the list.
+type ReplayLeftStorageKeptReason string
+
+// ReplayLeftStorageReason left_in_place: another storage was saved with "Leave in place". stopped: the use of the old storage of a move was stopped. environment: the server was started with another storage. added: an administrator has added it.
+type ReplayLeftStorageReason string
+
+// ReplayLeftStorageState ok: deletions reach it. away: it cannot be used now, see error; deletions wait. unconfirmed: nothing is deleted there until an administrator confirms that its files are ours. refuses_deletions: it can be read, but the last deletion failed. in_use: the server uses it until its restart, and deletions reach it; with an error, those in pending_deletions wait.
+type ReplayLeftStorageState string
+
+// ReplayLeftStorageConfirmation defines model for ReplayLeftStorageConfirmation.
+type ReplayLeftStorageConfirmation struct {
+	// Place The place of the storage as it is in the list, so that never another one is meant.
+	Place string `json:"place"`
+}
+
+// ReplayLeftStorageFilesGone defines model for ReplayLeftStorageFilesGone.
+type ReplayLeftStorageFilesGone struct {
+	// Kinds The vanished_kinds of the storage.
+	Kinds []string `json:"kinds"`
+
+	// Place The place as it is in the list.
+	Place string `json:"place"`
+}
+
+// ReplayLeftStorageInput defines model for ReplayLeftStorageInput.
+type ReplayLeftStorageInput struct {
+	Backend ReplayLeftStorageInputBackend `json:"backend"`
+
+	// Dir For disk: the absolute folder on the server.
+	Dir *string               `json:"dir,omitempty"`
+	S3  *ReplayStorageS3Input `json:"s3,omitempty"`
+}
+
+// ReplayLeftStorageInputBackend defines model for ReplayLeftStorageInput.Backend.
+type ReplayLeftStorageInputBackend string
+
+// ReplayLeftStorageKeys defines model for ReplayLeftStorageKeys.
+type ReplayLeftStorageKeys struct {
+	AccessKey string `json:"access_key"`
+
+	// Place The place of the storage as it is in the list, so that never another one is meant.
+	Place     string `json:"place"`
+	SecretKey string `json:"secret_key"`
+}
+
+// ReplayLeftStorageRemoval defines model for ReplayLeftStorageRemoval.
+type ReplayLeftStorageRemoval struct {
+	// PendingDeletions The number of the list, which the user has agreed to give up. If it is another one now, the answer is 409.
+	PendingDeletions int64 `json:"pending_deletions"`
+
+	// Place The place of the storage as the user has typed it. It has to be the one in the list.
+	Place string `json:"place"`
+}
+
+// ReplayLeftStorages defines model for ReplayLeftStorages.
+type ReplayLeftStorages struct {
+	Earlier  []ReplayEarlierStorage `json:"earlier"`
+	Storages []ReplayLeftStorage    `json:"storages"`
 }
 
 // ReplayList defines model for ReplayList.
@@ -7227,10 +7841,12 @@ type SessionDetail struct {
 
 // SessionList defines model for SessionList.
 type SessionList struct {
-	Data        []SessionSummary `json:"data"`
-	NextCursor  *string          `json:"next_cursor,omitempty"`
-	Total       int              `json:"total"`
-	TotalCapped bool             `json:"total_capped"`
+	// CohortAvailableFrom Set with a cohort filter whose window reaches back further than the events that are still kept: the first day, in the site's time zone, from which on they are complete. Earlier activity is not counted, so people can be missing from the cohort or be in it by mistake.
+	CohortAvailableFrom *openapi_types.Date `json:"cohort_available_from,omitempty"`
+	Data                []SessionSummary    `json:"data"`
+	NextCursor          *string             `json:"next_cursor,omitempty"`
+	Total               int                 `json:"total"`
+	TotalCapped         bool                `json:"total_capped"`
 }
 
 // SessionSummary defines model for SessionSummary.
@@ -7384,12 +8000,21 @@ type Site struct {
 	DeletedAt        *time.Time `json:"deleted_at,omitempty"`
 
 	// DemoExpiresAt Expiry time for a demo project; returned only by private endpoints.
-	DemoExpiresAt   *time.Time `json:"demo_expires_at,omitempty"`
-	DemoReady       bool       `json:"demo_ready"`
-	ExcludeIps      []string   `json:"exclude_ips"`
-	ExcludePaths    []string   `json:"exclude_paths"`
-	HeatmapsEnabled bool       `json:"heatmaps_enabled"`
-	Id              int32      `json:"id"`
+	DemoExpiresAt *time.Time `json:"demo_expires_at,omitempty"`
+	DemoReady     bool       `json:"demo_ready"`
+
+	// DetailAvailableFrom The first day after those that have only their totals. Missing if there are none.
+	DetailAvailableFrom *openapi_types.Date `json:"detail_available_from,omitempty"`
+
+	// DetailRemovalStartsAt No details are deleted before this time, 7 days after totals or a shorter retention period was chosen. Missing if nothing is deleted, or if the project has had totals from the start.
+	DetailRemovalStartsAt *time.Time `json:"detail_removal_starts_at,omitempty"`
+
+	// DetailRetention What is kept of the days after the retention period. totals deletes their visitor IDs, single visits, events and recordings for good; keep leaves them. Has no effect while retention_days is 0.
+	DetailRetention *SiteDetailRetention `json:"detail_retention,omitempty"`
+	ExcludeIps      []string             `json:"exclude_ips"`
+	ExcludePaths    []string             `json:"exclude_paths"`
+	HeatmapsEnabled bool                 `json:"heatmaps_enabled"`
+	Id              int32                `json:"id"`
 
 	// InstallStatus Derived from the site's most recent accepted event.
 	InstallStatus SiteInstallStatus `json:"install_status"`
@@ -7417,6 +8042,9 @@ type Site struct {
 	StrictOrigin bool   `json:"strict_origin"`
 	Timezone     string `json:"timezone"`
 }
+
+// SiteDetailRetention What is kept of the days after the retention period. totals deletes their visitor IDs, single visits, events and recordings for good; keep leaves them. Has no effect while retention_days is 0.
+type SiteDetailRetention string
 
 // SiteInstallStatus Derived from the site's most recent accepted event.
 type SiteInstallStatus string
@@ -7588,12 +8216,18 @@ type UpdateCurrentUserRequestPreferencesSitesView string
 type UpdateSiteRequest struct {
 	// BlockedReferrers Lowercase hostnames without schemes or paths; subdomains also match.
 	BlockedReferrers *[]string `json:"blocked_referrers,omitempty"`
-	ExcludeIps       *[]string `json:"exclude_ips,omitempty"`
-	ExcludePaths     *[]string `json:"exclude_paths,omitempty"`
-	HeatmapsEnabled  *bool     `json:"heatmaps_enabled,omitempty"`
-	Hosts            *[]string `json:"hosts,omitempty"`
-	Name             *string   `json:"name,omitempty"`
-	ProfilesEnabled  *bool     `json:"profiles_enabled,omitempty"`
+
+	// ConfirmDetailRemoval Needed to choose totals, or a shorter retention_days with it. Says that the person knows that visit details are deleted for good. It has to come with seen_retention_days. Without them the answer is 409 with the code detail_removal_confirmation_required.
+	ConfirmDetailRemoval *bool `json:"confirm_detail_removal,omitempty"`
+
+	// DetailRetention What is kept of the days after the retention period, see Site. Only owners and admins with a recent sign-in can change it, API keys cannot. The same holds for a shorter retention_days while it is totals.
+	DetailRetention *UpdateSiteRequestDetailRetention `json:"detail_retention,omitempty"`
+	ExcludeIps      *[]string                         `json:"exclude_ips,omitempty"`
+	ExcludePaths    *[]string                         `json:"exclude_paths,omitempty"`
+	HeatmapsEnabled *bool                             `json:"heatmaps_enabled,omitempty"`
+	Hosts           *[]string                         `json:"hosts,omitempty"`
+	Name            *string                           `json:"name,omitempty"`
+	ProfilesEnabled *bool                             `json:"profiles_enabled,omitempty"`
 
 	// RespectPrivacySignals Respect Sec-GPC 1 and DNT 1 request headers during event ingestion.
 	RespectPrivacySignals *bool                           `json:"respect_privacy_signals,omitempty"`
@@ -7601,6 +8235,9 @@ type UpdateSiteRequest struct {
 
 	// RevenueCurrency Permanent once selected; only unconfigured projects may set it.
 	RevenueCurrency *string `json:"revenue_currency,omitempty"`
+
+	// SeenRetentionDays The retention_days that the person saw before the change. Required with confirm_detail_removal. If the project has another period by then, nothing is stored and the answer is 409 with the code detail_removal_confirmation_required: read the project again and ask again.
+	SeenRetentionDays *UpdateSiteRequestSeenRetentionDays `json:"seen_retention_days,omitempty"`
 
 	// Slug Readable URL segment, unique per organization. Reserved words (sites, settings, health, new) and twelve-character ids are rejected; a taken slug returns 409.
 	Slug *string `json:"slug,omitempty"`
@@ -7610,8 +8247,14 @@ type UpdateSiteRequest struct {
 	Timezone     *string `json:"timezone,omitempty"`
 }
 
+// UpdateSiteRequestDetailRetention What is kept of the days after the retention period, see Site. Only owners and admins with a recent sign-in can change it, API keys cannot. The same holds for a shorter retention_days while it is totals.
+type UpdateSiteRequestDetailRetention string
+
 // UpdateSiteRequestRetentionDays defines model for UpdateSiteRequest.RetentionDays.
 type UpdateSiteRequestRetentionDays int
+
+// UpdateSiteRequestSeenRetentionDays The retention_days that the person saw before the change. Required with confirm_detail_removal. If the project has another period by then, nothing is stored and the answer is 409 with the code detail_removal_confirmation_required: read the project again and ask again.
+type UpdateSiteRequestSeenRetentionDays int
 
 // UserPreferences defines model for UserPreferences.
 type UserPreferences struct {
@@ -7932,11 +8575,25 @@ type AdminListSitesParams struct {
 
 // AdminSetSiteRetentionJSONBody defines parameters for AdminSetSiteRetention.
 type AdminSetSiteRetentionJSONBody struct {
-	RetentionDays AdminSetSiteRetentionJSONBodyRetentionDays `json:"retention_days"`
+	// ConfirmDetailRemoval Says that the person knows that visit details of more days are deleted for good.
+	ConfirmDetailRemoval *bool                                      `json:"confirm_detail_removal,omitempty"`
+	RetentionDays        AdminSetSiteRetentionJSONBodyRetentionDays `json:"retention_days"`
+
+	// SeenDetailRetention The detail_retention that the person saw before the change. Required with confirm_detail_removal.
+	SeenDetailRetention *AdminSetSiteRetentionJSONBodySeenDetailRetention `json:"seen_detail_retention,omitempty"`
+
+	// SeenRetentionDays The retention_days that the person saw before the change. Required with confirm_detail_removal. If the project has another period or detail_retention by then, nothing is stored and the answer is 409 with the code detail_removal_confirmation_required: read the project again and ask again.
+	SeenRetentionDays *AdminSetSiteRetentionJSONBodySeenRetentionDays `json:"seen_retention_days,omitempty"`
 }
 
 // AdminSetSiteRetentionJSONBodyRetentionDays defines parameters for AdminSetSiteRetention.
 type AdminSetSiteRetentionJSONBodyRetentionDays int
+
+// AdminSetSiteRetentionJSONBodySeenDetailRetention defines parameters for AdminSetSiteRetention.
+type AdminSetSiteRetentionJSONBodySeenDetailRetention string
+
+// AdminSetSiteRetentionJSONBodySeenRetentionDays defines parameters for AdminSetSiteRetention.
+type AdminSetSiteRetentionJSONBodySeenRetentionDays int
 
 // AdminSetSiteRetention200JSONResponseBodyRetentionDays defines parameters for AdminSetSiteRetention.
 type AdminSetSiteRetention200JSONResponseBodyRetentionDays int
@@ -8950,6 +9607,24 @@ type UpdateCohortJSONRequestBody = CohortInput
 // UpdateReplayStorageJSONRequestBody defines body for UpdateReplayStorage for application/json ContentType.
 type UpdateReplayStorageJSONRequestBody = ReplayStorageInput
 
+// DismissEarlierReplayStorageJSONRequestBody defines body for DismissEarlierReplayStorage for application/json ContentType.
+type DismissEarlierReplayStorageJSONRequestBody = ReplayEarlierStorageDismissal
+
+// AddLeftReplayStorageJSONRequestBody defines body for AddLeftReplayStorage for application/json ContentType.
+type AddLeftReplayStorageJSONRequestBody = ReplayLeftStorageInput
+
+// RemoveLeftReplayStorageJSONRequestBody defines body for RemoveLeftReplayStorage for application/json ContentType.
+type RemoveLeftReplayStorageJSONRequestBody = ReplayLeftStorageRemoval
+
+// ConfirmLeftReplayStorageJSONRequestBody defines body for ConfirmLeftReplayStorage for application/json ContentType.
+type ConfirmLeftReplayStorageJSONRequestBody = ReplayLeftStorageConfirmation
+
+// ConfirmLeftReplayStorageFilesGoneJSONRequestBody defines body for ConfirmLeftReplayStorageFilesGone for application/json ContentType.
+type ConfirmLeftReplayStorageFilesGoneJSONRequestBody = ReplayLeftStorageFilesGone
+
+// SetLeftReplayStorageKeysJSONRequestBody defines body for SetLeftReplayStorageKeys for application/json ContentType.
+type SetLeftReplayStorageKeysJSONRequestBody = ReplayLeftStorageKeys
+
 // DeleteCurrentUserJSONRequestBody defines body for DeleteCurrentUser for application/json ContentType.
 type DeleteCurrentUserJSONRequestBody DeleteCurrentUserJSONBody
 
@@ -9779,6 +10454,27 @@ type ServerInterface interface {
 	// UpdateReplayStorage Replace instance replay storage settings
 	// (PUT /api/private/instance/replay-storage)
 	UpdateReplayStorage(w http.ResponseWriter, r *http.Request)
+	// DismissEarlierReplayStorage Dismiss a replay storage that an earlier version has left
+	// (DELETE /api/private/instance/replay-storage/earlier)
+	DismissEarlierReplayStorage(w http.ResponseWriter, r *http.Request)
+	// ListLeftReplayStorages List the replay storages used before
+	// (GET /api/private/instance/replay-storage/left)
+	ListLeftReplayStorages(w http.ResponseWriter, r *http.Request)
+	// AddLeftReplayStorage Add a replay storage used before
+	// (POST /api/private/instance/replay-storage/left)
+	AddLeftReplayStorage(w http.ResponseWriter, r *http.Request)
+	// RemoveLeftReplayStorage Give up a replay storage used before
+	// (DELETE /api/private/instance/replay-storage/left/{id})
+	RemoveLeftReplayStorage(w http.ResponseWriter, r *http.Request, id string)
+	// ConfirmLeftReplayStorage Confirm that the files in a replay storage are ours
+	// (POST /api/private/instance/replay-storage/left/{id}/confirm)
+	ConfirmLeftReplayStorage(w http.ResponseWriter, r *http.Request, id string)
+	// ConfirmLeftReplayStorageFilesGone Say that missing files of a replay storage are gone for good
+	// (POST /api/private/instance/replay-storage/left/{id}/files-gone)
+	ConfirmLeftReplayStorageFilesGone(w http.ResponseWriter, r *http.Request, id string)
+	// SetLeftReplayStorageKeys Give new keys for an S3 storage used before
+	// (PUT /api/private/instance/replay-storage/left/{id}/keys)
+	SetLeftReplayStorageKeys(w http.ResponseWriter, r *http.Request, id string)
 	// StopOldReplayStorage Stop using the old replay storage
 	// (DELETE /api/private/instance/replay-storage/old)
 	StopOldReplayStorage(w http.ResponseWriter, r *http.Request, params StopOldReplayStorageParams)
@@ -9950,6 +10646,9 @@ type ServerInterface interface {
 	// DeletePrivateSite Schedule or immediately delete a site
 	// (DELETE /api/private/sites/{site_id})
 	DeletePrivateSite(w http.ResponseWriter, r *http.Request, siteId SitePathID)
+	// GetDetailRemoval Read how far the removal of old visit details is, and what it waits for
+	// (GET /api/private/sites/{site_id}/detail-removal)
+	GetDetailRemoval(w http.ResponseWriter, r *http.Request, siteId SitePathID)
 	// ListOpenProfileErasures List the profile erasures of a project that are not finished
 	// (GET /api/private/sites/{site_id}/erasures)
 	ListOpenProfileErasures(w http.ResponseWriter, r *http.Request, siteId SitePathID, params ListOpenProfileErasuresParams)
@@ -12200,6 +12899,152 @@ func (siw *ServerInterfaceWrapper) UpdateReplayStorage(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// DismissEarlierReplayStorage operation middleware
+func (siw *ServerInterfaceWrapper) DismissEarlierReplayStorage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DismissEarlierReplayStorage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListLeftReplayStorages operation middleware
+func (siw *ServerInterfaceWrapper) ListLeftReplayStorages(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLeftReplayStorages(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddLeftReplayStorage operation middleware
+func (siw *ServerInterfaceWrapper) AddLeftReplayStorage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddLeftReplayStorage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveLeftReplayStorage operation middleware
+func (siw *ServerInterfaceWrapper) RemoveLeftReplayStorage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveLeftReplayStorage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmLeftReplayStorage operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmLeftReplayStorage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmLeftReplayStorage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmLeftReplayStorageFilesGone operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmLeftReplayStorageFilesGone(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmLeftReplayStorageFilesGone(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetLeftReplayStorageKeys operation middleware
+func (siw *ServerInterfaceWrapper) SetLeftReplayStorageKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetLeftReplayStorageKeys(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StopOldReplayStorage operation middleware
 func (siw *ServerInterfaceWrapper) StopOldReplayStorage(w http.ResponseWriter, r *http.Request) {
 
@@ -14130,6 +14975,32 @@ func (siw *ServerInterfaceWrapper) DeletePrivateSite(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeletePrivateSite(w, r, siteId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDetailRemoval operation middleware
+func (siw *ServerInterfaceWrapper) GetDetailRemoval(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "site_id" -------------
+	var siteId SitePathID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "site_id", r.PathValue("site_id"), &siteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "site_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDetailRemoval(w, r, siteId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23533,6 +24404,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/overview", wrapper.GetSitesOverview)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/sites/{site_id}", wrapper.DeletePrivateSite)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/sites/{site_id}/restore", wrapper.RestoreSite)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site_id}/detail-removal", wrapper.GetDetailRemoval)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/sites/{site}/snippet", wrapper.GetSiteSnippet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/sites/{site}/demo/heartbeat", wrapper.HeartbeatDemoProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/me/email", wrapper.StartCurrentUserEmailChange)
@@ -23556,6 +24428,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/instance/replay-storage", wrapper.GetReplayStorage)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/private/instance/replay-storage", wrapper.UpdateReplayStorage)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/instance/replay-storage/old", wrapper.StopOldReplayStorage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/private/instance/replay-storage/left", wrapper.ListLeftReplayStorages)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/instance/replay-storage/left", wrapper.AddLeftReplayStorage)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/instance/replay-storage/left/{id}", wrapper.RemoveLeftReplayStorage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/instance/replay-storage/left/{id}/confirm", wrapper.ConfirmLeftReplayStorage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/private/instance/replay-storage/left/{id}/files-gone", wrapper.ConfirmLeftReplayStorageFilesGone)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/private/instance/replay-storage/left/{id}/keys", wrapper.SetLeftReplayStorageKeys)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/private/instance/replay-storage/earlier", wrapper.DismissEarlierReplayStorage)
 	m.HandleFunc(http.MethodOptions+" "+options.BaseURL+"/api/public/v1/events", wrapper.PreflightEvent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/public/v1/events", wrapper.SubmitEvent)
 	m.HandleFunc(http.MethodOptions+" "+options.BaseURL+"/api/public/v1/app-events", wrapper.PreflightAppEvents)

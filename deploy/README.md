@@ -5,9 +5,20 @@ path; the manual paths below are available when you need complete control.
 
 ## Install with the installer
 
-On Linux and macOS, the shortest way is Docker, which includes PostgreSQL. It
-asks nothing and needs only Docker with the Compose plugin. If Supermetry already
-runs on this machine, see [Upgrade](#upgrade) instead:
+If Supermetry already runs here, see [Upgrade](#upgrade). A checkout and an
+installer folder called `supermetry` can share data even in different directories.
+
+In Docker mode, the installer generates a Compose file with the database included. For a
+[checkout](#docker-compose-by-hand), edit the root `.env` and use `--profile bundled-db` for that database.
+
+- For a local test on Linux or macOS, use the command below with the Compose plugin.
+  The service listens on loopback only.
+  For a remote test, run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer.
+- For public access, use your HTTPS address for `--base-url` and configure a
+  [reverse proxy](#reverse-proxy) before opening the setup link.
+- With `~/supermetry`, update manually. For dashboard updates, use
+  `--dir /opt/supermetry` on Linux with downloaded images. The host needs
+  root or `sudo`, systemd and `pg_restore` 18 or newer.
 
 ```sh
 curl -fsSL https://github.com/velixio/supermetry/releases/latest/download/install.sh | sh -s -- --mode docker --dir ~/supermetry --base-url http://localhost:8787 --yes
@@ -63,7 +74,7 @@ For unattended use, pass `--yes` and every required value. Available flags are:
 - `--image download|build`
 - `--dir`
 - `--replace-compose`, which replaces a `docker-compose.yml` you edited (not in 0.1.37; see [Upgrade](#upgrade))
-- `--dry-run`, which prints the plan and changes nothing; it needs the same values as `--yes`
+- `--dry-run`, which prints the plan without applying it. Supply the same values as for `--yes`. The shell script still downloads, verifies, extracts and runs the installer.
 - `--yes`
 
 For example, to see what a binary install would do:
@@ -79,8 +90,9 @@ tests PostgreSQL before it writes files or creates a user or service.
 ## Create the first account
 
 Until an account exists, Supermetry prints a one-time setup link in its log, and
-the sign-in page shows how to find it. Print the link, open it, create the admin
-account, then sign in. Only the newest link works: every restart prints a new one.
+the sign-in page shows how to find it. Open the link and create the admin
+account. Setup normally signs you in. If the sign-in page appears,
+use the account you just created. Each restart replaces the setup link.
 If the page cannot check whether setup is available, choose **Try again** on
 the same page once the server is reachable.
 If the link starts with `http://localhost:8787` and Supermetry is on a remote
@@ -319,8 +331,12 @@ after a reboot. Run `up -d` then, until you upgrade.
 
 ## Email (SMTP), optional
 
-Email enables invitations, password resets, and reports. The simplest way is
-the app: sign in as an instance admin, open Instance admin, then Email (SMTP),
+Setup and sign-in work without email. Share invitation links privately.
+For password recovery, run `supermetry user reset-password --email EMAIL --print`
+and give the link only to the account owner. Email delivery of invitations,
+reset links, alerts and reports needs a mail server.
+
+To configure it in the app, sign in as an instance admin, open Instance admin, then Email (SMTP),
 fill in the form and use Send test email. No restart is needed. If you prefer
 files, edit the install's `.env` file and fill in `SUPERMETRY_SMTP_HOST`,
 `SUPERMETRY_SMTP_PORT`, `SUPERMETRY_SMTP_USER`, `SUPERMETRY_SMTP_PASS`, and
@@ -342,6 +358,11 @@ docker compose up -d supermetry
 ```
 
 ## Upgrade
+
+**With several servers sharing a database**, stop all servers running 0.2.4 or older before
+starting the new version if you have used more than one storage for recordings. While an old
+server runs, its cleanup misses copies in previous storages and can erase the only record of
+which files to delete.
 
 1. [Back up the database](#backup-and-restore) and copy the settings file, which
    holds the secret key.
@@ -406,6 +427,34 @@ change. They also:
   database: see [Go back to the previous version](#go-back-to-the-previous-version).
 
 ### Go back to the previous version
+
+**From 0.3.0 to 0.2.4 or older**, stop writes and changes to settings on every server.
+Use the new binary for these checks before starting any older server, even by hand.
+
+1. Run `supermetry detail-removal pause` and `supermetry detail-removal status`. The line
+   **Days with only totals in the whole database** also counts projects in the trash, which can be
+   restored later. If it says `0 cannot`, run `supermetry detail-removal unmark PROJECT` for each
+   project with marked days, also for those in the trash. Check the status again: the line must say
+   `0 can be unmarked, 0 cannot`.
+2. If it names even one day that cannot be unmarked, the only way back is to restore a database backup
+   from before the marks. **Everything recorded after that backup is then missing.** Restore it into a
+   new, empty database and keep the present one, as described below under **For other versions**.
+   A backup made with 0.3.0 can only be restored with the program or image of 0.3.0; start the older
+   version on that database afterwards.
+   Supermetry backups never include recordings.
+3. Even without marks, finish any storage move and check **Replay storage**. Resolve outstanding
+   deletions and make sure no copies still need cleanup in previous storages. Version 0.2.4 and
+   older know neither the list nor the queue. Their cleanup misses those copies and saving
+   settings can lose deletion instructions. Keep 0.3.0 until this work is done.
+
+Without marks and without outstanding deletions you need no backup, and everything recorded since the
+update stays. Use the commands below with `0.2.4` in place of `0.2.0`. To go further back than 0.2.4,
+also do what the sections below say for each version on the way.
+
+The database keeps the structure of 0.3.0. So 0.2.4 and older refuse to restore a backup that you make
+after going back: keep the program or image of 0.3.0 and use it for `restore`. When you update again
+later, the deletion of visit details stays paused until you run `supermetry detail-removal continue`,
+and once more with the project for each project that you unmarked.
 
 **From 0.2.4 to 0.2.3 you need no backup** and there is nothing to do first. 0.2.4 does not change
 the structure of the database, and everything recorded since the update stays. What 0.2.4 has
@@ -569,7 +618,8 @@ When everything works and you need nothing more from the updated database, delet
 
 ### Docker: update from the dashboard
 
-A Docker install in `/opt/supermetry` can be updated under **Instance administration → System
+On Linux, the installer sets up dashboard updates for downloaded images in
+`/opt/supermetry`. Open **Instance administration → System
 update**. The installer writes the image by the digest in the signed release manifest,
 and the updater replaces only that `image:` line. It makes a database backup first.
 
@@ -872,7 +922,17 @@ docker compose -f deploy/docker-compose.yml --profile bundled-db up -d --build
 
 ## Backup and restore
 
-Backups use the PostgreSQL connection settings in the server URL. If the URL
+Keep three things together for each restore point. Encrypt the copies yourself
+and test a restore in an isolated installation with its own database and storage.
+
+1. The database archive made below.
+2. The settings file (`supermetry.env` or `.env`) and any overrides, especially
+   `SUPERMETRY_SECRET_KEY`. You need the original key to decrypt stored secrets.
+3. A separate copy of the [replay directory or bucket prefix](#session-replay).
+   It can also hold uploaded source maps and debug files. Include pending uploads
+   in `$SUPERMETRY_DATA_DIR/replay-spill` when using object storage.
+
+Backups use the server’s [database settings](../docs/guide/configuration.md#database). If the URL
 specifies certificate or key files, make them readable at the same paths where
 `pg_dump` runs, including inside the container for a Docker installation.
 
@@ -898,10 +958,7 @@ archive="backup-$(date +%Y%m%d-%H%M%S)-$$.tar.gz" &&
 
 If the copy fails, the new archive stays in the container at `/data/$archive`. Retry the copy with the same filename before removing it.
 
-The archive contains the PostgreSQL dump and a manifest, but not GeoIP databases,
-replay files or `SUPERMETRY_SECRET_KEY`. Save the settings file (`supermetry.env` or
-`.env`) separately: without the key, two-factor and notification secrets cannot be
-read.
+The archive contains only the database dump and a manifest. Save any custom GeoIP files separately.
 
 **Restore deletes the current data.** Everything recorded after the backup was made is
 lost, and this cannot be undone. Back up the current database under another file name
@@ -1199,30 +1256,74 @@ replay turned on in each project's settings. Apply the server setting as describ
   prefix. The file `supermetry-installation.txt` has a random ID of the installation. If it
   does not match the database, the server log says so, and recording files that are missing
   in the list of recordings stay.
-- **Changing the storage:** a storage saved in the dashboard is used after the next restart. If you
+  A copy of the database also knows the storages that the real server used before. Start a test
+  copy or a restored backup with its own storage in the environment (`SUPERMETRY_REPLAY_DIR` or the
+  S3 settings): if a server starts with another storage or data folder than the time before, without a
+  change in the dashboard, or if its storage has lost `supermetry-installation.txt`, it deletes nothing in the storages used before until an administrator confirms them,
+  and deletions of people and projects stay incomplete until then. If you move the folder of the
+  recordings by hand and change `SUPERMETRY_REPLAY_DIR`, take along `supermetry-installation.txt` and
+  leave no file in the old folder: then the old folder needs no confirmation. A folder that is only
+  not mounted at that start counts as moved too: the log names it, and nothing is deleted in it. A copy that starts with the same
+  folder name or bucket cannot be told from the real server.
+- **Changing the storage:** a storage saved in the dashboard is used after the next restart, and each
+  change is in the audit log of the instance as `instance.replay_storage.updated`. If you
   chose to move the recordings, the move starts about five minutes after it. It takes along the
   uploaded source maps and debug files, which are in the same storage. Stop the old server
   before you start the new one: Supermetry runs as a single instance. Until the restart you can choose
   another storage or go back. If the S3 keys may only use some folders, they also need `storage-move/`
-  in both storages. While the recordings are being moved, a further move is refused; a storage
-  saved with "Leave in place" ends the move, and the rest stays in the old storage. What stays there is not shown, and deletions do
-  not reach it. Until a recording is moved, it plays from the old storage; one that went on
+  and the file `supermetry-installation.txt` in both storages. While the recordings are being moved, a further move is refused; a storage
+  saved with "Leave in place" ends the move, and the rest stays in the old storage. What stays there is not shown, but what
+  Supermetry deletes later is deleted there too, see "Storages used before". Until a recording is moved, it plays from the old storage; one that went on
   during the restart shows only its later part until the move joins the two. Recordings that the
   database does not know stay in the old storage; delete them there by hand. Keep the old storage
   until the move has ended, and as long as the replay storage page says that files were left there:
-  deletions need it. If you no longer have it, choose "Stop using the old storage" on that page;
-  no restart is needed. Supermetry then no longer reads or deletes anything there, and you
-  have to delete by hand what is left. The page offers this when files were left, when the storage
-  cannot be used, or when it refuses deletions and the new one has all its files. Page and dialog say
+  deletions need it. "Stop using the old storage" on that page ends the move without a restart:
+  Supermetry then no longer reads anything there, and the storage is one of those used before. The page offers this when files were left, when the storage
+  cannot be used, when files are missing there that Supermetry has not deleted (also if you have deleted
+  the last ones by hand), or when it refuses deletions and the new one has all its files. Page and dialog say
   how many files are not copied. If the new storage already has another content under the name of an
   old file, the old one stays, and log and page name it: one of the two can be damaged. If files can never be read, the page names them, and only "Leave in
   place" ends the move. "Leave in place" ends the use of an older storage in the same way. Both
   write `instance.replay_storage.old_stopped` to the audit log of the instance (Admin, Audit log),
-  with the IDs of the deletion requests for people that were open then. If you move back to a
-  storage in which files were left, deletions between the save and the restart do not reach
-  those files, so restart soon.
+  with the IDs of the deletion requests for people that were open then.
   After a downgrade, a version up to 0.1.39 does not see the parts of recordings that wait for their
   upload; they are uploaded after the next update.
+  Do not use a bucket that S3 replicates to another one with a delay, or the same network folder
+  mounted in two places, as two storages: the server cannot tell that they are the same files, and
+  what it deletes in the one can be missing in the other.
+  Deletions do not reach parts that wait for their upload to S3 on the disk of another server:
+  delete the `replay-spill` folder of a server that you no longer use.
+- **Storages used before:** Supermetry remembers each storage in which it has left files. When it
+  deletes a person, a project, an expired recording or an uploaded file, it deletes them there too,
+  so keep such a storage reachable, and its S3 keys valid. While one is away or refuses, deletions of
+  people and projects stay incomplete, and other deletions wait for it. The list is at
+  `GET /api/private/instance/replay-storage/left`, with the state of each storage. An administrator can
+  - confirm that the files in a storage are those of this server, if it waits for that,
+  - enter new keys for an S3 storage,
+  - say that files that are missing in a storage are gone for good, so that no deletion waits for them,
+  - say that a storage no longer exists. Supermetry then forgets it and the deletions that wait for
+    it. If the storage does exist, delete its files by hand.
+
+  Once a day Supermetry counts the files there. It does not delete files that it has no entry for:
+  delete them by hand. A storage in which nothing but the marks of Supermetry was found by two counts in a
+  row leaves the list, unless a move or a deletion still waits. It stays if that cannot be proven,
+  for example because a folder like `lost+found` cannot be read, S3 keys may only use some folders, or
+  its files are gone although Supermetry has not deleted the last one: `kept_reason` in the answer says why.
+  Then take it off the list yourself. If the reason is `files_vanished`, first check that the disk with the
+  files is mounted. Until they are back, deletions that do not find their file there wait, also those of
+  people and projects. If the files are gone for good, say so
+  (`POST /api/private/instance/replay-storage/left/{id}/files-gone`): the deletions then finish, and the
+  storage stays on the list. If the disk comes back after that, delete these files by hand.
+  Supermetry cannot notice a disk that goes away while it deletes the last known file of a kind. After a
+  timeout or a crash in that moment, this lasts until the next look at the storage that works. If the storage is a disk, mount it as the whole folder, not as one inside it:
+  Supermetry sees that a disk is missing by its marks at the top.
+  Versions up to 0.2.4 kept no such list. If they have stopped the use of an old storage, the log
+  names the number of them after the update, and the answer has them in `earlier`: add such a storage,
+  or dismiss it. A storage that was left with "Leave in place" without a move before it, or by another
+  setting in the environment, is not known: add it yourself. Nothing is deleted in an added storage
+  until you confirm it.
+  If you go back to version 0.2.4 or older, it knows no list: what it deletes stays in the storages used
+  before, and deletions that wait for them can be lost.
 - **Limits:** 15% of sessions sampled, 30-day retention and a 5 GiB quota per site by
   default. Hourly quota cleanup works from oldest to newest. It keeps recordings
   active in the last 30 minutes, even across midnight. If these alone exceed the

@@ -19,6 +19,7 @@ import (
 	"supermetry/internal/realtime"
 	"supermetry/internal/session"
 	coresites "supermetry/internal/sites"
+	"supermetry/internal/visitdays"
 )
 
 const (
@@ -317,6 +318,7 @@ cross join lateral (
   from sessions s
   where s.site_id=w.site_id and s.start >= w.since - interval '24 hours' and s.start < w.since + interval '24 hours'
     and s.start >= $3 and s.start < $4
+    and `+visitdays.VisibleSQL("w.site_id", "s.local_day")+`
   group by s.local_day, s.visitor_id, (s.start >= w.since)
 ) v
 group by w.site_id, bucket`, ids, starts, from, to)

@@ -1050,9 +1050,17 @@ func (r *EventReservation) Store(ctx context.Context, tx pgx.Tx, e Event, create
 
 func (w *Writer) storeEvent(ctx context.Context, tx pgx.Tx, events []Event) (bool, error) {
 	_, late := lateEvent(&events[0])
-	if late {
+	oldDay := len(olderLocalDays(w, events, w.now(), eventDay)) != 0
+	checkDeletion := late || oldDay
+	if checkDeletion {
 		if err := lockLateRows(ctx, tx, w.dayCloseLockWait); err != nil {
 			return false, err
+		}
+		// The original day can be closing even when the event is reported today.
+		if !oldDay {
+			if err := lockDayClose(ctx, tx, w.dayCloseLockWait); err != nil {
+				return false, err
+			}
 		}
 	}
 	savepoint, err := tx.Begin(ctx)
@@ -1063,12 +1071,14 @@ func (w *Writer) storeEvent(ctx context.Context, tx pgx.Tx, events []Event) (boo
 	if err := w.writeEvents(ctx, savepoint, events); err != nil {
 		return false, err
 	}
-	if row, ok := lateEvent(&events[0]); ok {
-		if !late {
-			return false, errTurnLate
-		}
+	if _, nowLate := lateEvent(&events[0]); nowLate && !checkDeletion {
+		return false, errTurnLate
+	}
+	if checkDeletion {
+		row := eventRow(&events[0])
 		// Match the original visit even if the resend is reported on a later day.
 		row.first, row.last = row.received, row.received
+		row.direct = true
 		found, err := findDeleted(ctx, savepoint, []lateRow{row}, func(int) {})
 		if err != nil {
 			return false, err
@@ -1115,13 +1125,17 @@ func lateEvent(e *Event) (lateRow, bool) {
 	if e.received.IsZero() || time.Since(e.received) < lateAfter {
 		return lateRow{}, false
 	}
+	return eventRow(e), true
+}
+
+func eventRow(e *Event) lateRow {
 	row := lateRow{site: e.SiteID, session: e.SessionID, visitor: e.VisitorID, day: rowDay(e.LocalDay, e.TS),
 		first: e.TS, last: e.TS, received: e.received, profile: e.erased}
 	if e.ProfileExternalID != "" {
 		hash := sha256.Sum256([]byte(e.ProfileExternalID))
 		row.profile = hash[:]
 	}
-	return row, true
+	return row
 }
 
 func lateVisit(s *session.Snapshot) (lateRow, bool) {

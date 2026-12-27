@@ -99,6 +99,15 @@ describe('RevenueReport', () => {
     }
   })
 
+  it('says it under a list whose names are partly counted under Other', () => {
+    useStats.mockImplementation((query: { dimensions?: string[] }) => {
+      const data = response(query.dimensions?.[0])
+      return { data: { ...data, meta: { ...data.meta, names_grouped: query.dimensions?.[0] === 'utm_campaign' } }, isPending: false, isError: false, refetch: vi.fn() }
+    })
+    render(<RevenueReport {...base} />)
+    expect(screen.getAllByText(/counted under “Other”/)).toHaveLength(1)
+  })
+
   it.each([['KWD', 'KWD 1.234'], ['JPY', '¥1']])('uses %s precision for totals', (currency, expected) => {
     const data = response()
     data.totals.total_revenue = 1.234
@@ -123,7 +132,7 @@ describe('RevenueReport', () => {
       render(<RevenueReport {...base} dateRange={{ from: '2026-03-08', to: '2026-03-08' }} />)
       expect(screen.queryByText(/vs previous period/)).not.toBeInTheDocument()
       expect(screen.getAllByText('Compared when the day is over')).toHaveLength(2)
-      expect(useStats.mock.calls.every(([query]) => query.compare === 'off')).toBe(true)
+      expect(useStats.mock.calls.every(([query]) => (query.compare ?? 'off') === 'off')).toBe(true)
     } finally {
       vi.useRealTimers()
     }
@@ -151,6 +160,13 @@ describe('RevenueReport', () => {
     })
     render(<RevenueReport {...base} filters={[{ dimension: 'source', operator: 'is', values: ['Newsletter'] }]} />)
     expect(screen.getByText(/partial: legacy events are excluded/i)).toBeVisible()
+  })
+
+  it('compares the trend only, not the lists', () => {
+    render(<RevenueReport {...base} />)
+    const lists = useStats.mock.calls.filter(([query]) => query.dimensions?.[0] !== 'time')
+    expect(lists.length).toBeGreaterThan(0)
+    expect(lists.every(([query]) => query.compare === undefined)).toBe(true)
   })
 
   it('renders genuine zero and a retryable error', () => {

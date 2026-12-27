@@ -23,7 +23,7 @@ with visited as materialized (
 )
 select closed.site_id, closed.day
 from day_close closed join visited using (site_id, day)
-where closed.status = 'done'`
+where closed.status = 'done' and closed.detail_removed_at is null`
 
 type siteDay struct {
 	siteID int32

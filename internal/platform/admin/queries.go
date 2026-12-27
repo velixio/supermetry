@@ -61,15 +61,17 @@ const (
 )
 
 type Site struct {
-	ID            int32         `json:"id"`
-	OrgID         int64         `json:"org_id"`
-	Organization  string        `json:"organization"`
-	PublicID      string        `json:"public_id"`
-	Name          string        `json:"name"`
-	RetentionDays int           `json:"retention_days"`
-	Pageviews     int64         `json:"pageviews"`
-	LastEventAt   *time.Time    `json:"last_event_at,omitempty"`
-	Storage       *StorageUsage `json:"storage"`
+	ID            int32  `json:"id"`
+	OrgID         int64  `json:"org_id"`
+	Organization  string `json:"organization"`
+	PublicID      string `json:"public_id"`
+	Name          string `json:"name"`
+	RetentionDays int    `json:"retention_days"`
+	// DetailRetention is totals if the visits of older days are deleted, otherwise keep.
+	DetailRetention string        `json:"detail_retention"`
+	Pageviews       int64         `json:"pageviews"`
+	LastEventAt     *time.Time    `json:"last_event_at,omitempty"`
+	Storage         *StorageUsage `json:"storage"`
 }
 
 // StorageUsage is the last completely published storage estimate. Category
@@ -392,7 +394,7 @@ type scannedSite struct {
 func scanSite(rows pgx.Rows, paged bool) (scannedSite, error) {
 	var item scannedSite
 	storage, targets := storageScanTargets(true)
-	dest := []any{&item.ID, &item.OrgID, &item.Organization, &item.PublicID, &item.Name, &item.RetentionDays, &item.Pageviews, &item.LastEventAt,
+	dest := []any{&item.ID, &item.OrgID, &item.Organization, &item.PublicID, &item.Name, &item.RetentionDays, &item.DetailRetention, &item.Pageviews, &item.LastEventAt,
 		targets[0], targets[1], targets[2], targets[3], targets[4], targets[5], targets[6], targets[7], targets[8], targets[9]}
 	if paged {
 		var sk any
@@ -484,7 +486,7 @@ const getOrganizationSQL = `
 	where o.id=$1 and o.erased_at is null`
 
 const listSitesHead = `
-	select s.id,s.org_id,o.name,s.public_id,s.name,s.retention_class,
+	select s.id,s.org_id,o.name,s.public_id,s.name,s.retention_class,s.detail_retention,
 	       coalesce((select sum(r.pageviews) from rollup_day r where r.site_id=s.id),0),
 	       case when s.kind='app' then
 	           (select a.ts from app_events a where a.site_id=s.id order by a.ts desc limit 1)

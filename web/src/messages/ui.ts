@@ -31,6 +31,7 @@ export const ui = {
     loading: fmt('Loading {title}', (title: string) => ({ title })),
     filterBy: fmt('Filter by {dimension} {label}', (dimension: string, label: string) => ({ dimension, label })),
     unverifiedCoverage: 'Verified page coverage could not be confirmed. Reload before viewing this breakdown.',
+    namesGrouped: 'On days without details, names with few visitors, names and pages that look personal, and single orders are counted under “Other”. A name can be too low or missing here; the totals are complete.',
     noVerifiedData: 'No verified page data in this range. Older unverified records and imports are excluded.',
   },
   menus: {

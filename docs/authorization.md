@@ -21,6 +21,15 @@ does not authorize reading otherwise-protected data. Unknown capability names ar
 rejected. Existing ordinary capabilities, including managing one's own aggregate
 email-report subscriptions, keep their existing role behavior.
 
+What a project keeps after its retention period (`detail_retention`) can be changed
+only by an Owner or Admin whose sign-in or re-authentication is less than ten minutes
+old. The same holds for a shorter retention period while it is `totals`. API keys can
+read the field, and choose it when they create a project, but not change it. An
+instance administrator who is signed in as a member can only go back to `keep`. Every
+member who can read the site also sees how far the removal of details is and why
+it waits. Only instance administrators, in their own session, see the names of
+database connections and who paused it.
+
 Billing Admin is an independent `billing_admin` assignment. Only an Owner may
 change this assignment. An Admin cannot grant themselves billing authority.
 A billing-only API assignment combines Viewer, no sites (`site_ids: []`), and

@@ -11,8 +11,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"supermetry/internal/closer"
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
+	"supermetry/internal/query"
 	"supermetry/internal/shownerror"
 	"supermetry/internal/testpg"
 )
@@ -412,7 +414,7 @@ func insertSession(t *testing.T, pool *pgxpool.Pool, siteID int32, sessionID, vi
 		args []any
 	}{
 		{`insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values ($1,30,$2::date,$3::timestamptz,$4,$5,0)`, []any{siteID, day, at, visitorID, sessionID}},
-		{`insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,source_id,country) values ($1,30,$2,$3,$4,$4,$5,$6,$7)`, []any{siteID, sessionID, visitorID, at, day, source, country}},
+		{`insert into sessions(site_id,retention_class,session_id,visitor_id,start,last,local_day,source_id,country,pageviews) values ($1,30,$2,$3,$4,$4,$5,$6,$7,1)`, []any{siteID, sessionID, visitorID, at, day, source, country}},
 		{`insert into sessions_closed(site_id,day,visitor_id,session_id,pageviews,custom,duration_ms,engagement_ms,vd_n,flags,seq,seq_engage,seq_scroll,source_id,country,started_at) values ($1,$2,$3,$4,1,1,0,0,1,0,'{}','{}','{}',$5,$6,$7)`, []any{siteID, day, visitorID, sessionID, source, country, at}},
 		{`insert into custom_closed(site_id,day,visitor_id,name_id,path_id,session_id) values ($1,$2,$3,1,1,$4)`, []any{siteID, day, visitorID, sessionID}},
 		{`insert into verified_page_sessions(site_id,day,session_id,visitor_id,path_id,path_policy_id,path_sanitizer_version,pageviews) values ($1,$2,$3,$4,1,'policy',1,1)`, []any{siteID, day, sessionID, visitorID}},
@@ -420,5 +422,94 @@ func insertSession(t *testing.T, pool *pgxpool.Pool, siteID int32, sessionID, vi
 		if _, err := pool.Exec(ctx, statement.sql, statement.args...); err != nil {
 			t.Fatalf("seed session %d: %v", sessionID, err)
 		}
+	}
+}
+
+// A purge deletes the visits that are left of a day with final totals, but does not count
+// the day again.
+func TestPurgeLeavesFinalTotals(t *testing.T) {
+	pool, siteID, _ := newFixture(t)
+	ctx := context.Background()
+	day := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	if _, err := pool.Exec(ctx, `insert into rollup_day(site_id,day,visitors,visits,pageviews,bounces,duration_ms,engagement_ms,scroll_sum,scroll_n) values ($1,$2,50,60,70,0,0,0,0,0)`, siteID, day); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into day_close(site_id,day,status,version,detail_removed_at) values ($1,$2,'done',4,now())`, siteID, day); err != nil {
+		t.Fatal(err)
+	}
+	// The worker does not even ask for the day to be closed again. This trigger runs before
+	// the one of the database that would skip it, and closing would skip it too.
+	if _, err := pool.Exec(ctx, `create table asked(day date);
+		create function note_asked() returns trigger language plpgsql as $$ begin insert into asked values (new.day); return new; end $$;
+		create trigger a_note_asked before insert on dirty_day for each row execute function note_asked()`); err != nil {
+		t.Fatal(err)
+	}
+	request, err := Create(ctx, pool, Input{SiteID: siteID, From: day, To: day, Source: "spam.test", RequestedBy: "user:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runToDone(t, pool, NewWorker(pool, nil), request.ID)
+	var visits, version, left, again int
+	if err := pool.QueryRow(ctx, `select (select sum(visits) from rollup_day),(select version from day_close),(select count(*) from sessions_closed),(select count(*) from dirty_day)+(select count(*) from asked)`).Scan(&visits, &version, &left, &again); err != nil {
+		t.Fatal(err)
+	}
+	if visits != 60 || version != 4 || left != 1 || again != 0 {
+		t.Errorf("%d visits in version %d, %d closed visits left, %d days to close again; want 60, 4, 1, 0", visits, version, left, again)
+	}
+}
+
+// The first pass of a purge has deleted visits, but the day is put on the list of days to
+// close again only by the last one. Until then its totals are not final.
+func TestDayIsNotMarkedDuringAPurge(t *testing.T) {
+	pool, siteID, _ := newFixture(t)
+	ctx := context.Background()
+	day := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
+	if _, err := pool.Exec(ctx, `delete from verified_page_sessions`); err != nil { // the fixture has no raw rows for them
+		t.Fatal(err)
+	}
+	if _, err := closer.CloseDay(ctx, pool, []int32{siteID}, day); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closer.NewRollupBackfill(pool, query.CurrentRollupLayout(), nil).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	engine := query.NewEngine(pool, dict.New(pool), nil)
+	mark := func() error {
+		t.Helper()
+		version, err := engine.WriteDetailTotals(ctx, siteID, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return closer.MarkDetailsRemoved(ctx, pool, query.CurrentRollupLayout(), siteID, day, version, closer.Marker{By: "test"})
+	}
+	request, err := Create(ctx, pool, Input{SiteID: siteID, From: day, To: day, Source: "spam.test", RequestedBy: "user:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := NewWorker(pool, nil)
+	if err := worker.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var visits, dirty int
+	if err := pool.QueryRow(ctx, `select (select count(*) from sessions_closed), (select count(*) from dirty_day)`).Scan(&visits, &dirty); err != nil || visits != 1 || dirty != 0 {
+		t.Fatalf("%d visits, %d days to close again, %v; the purge is not between its passes", visits, dirty, err)
+	}
+	if err := mark(); !errors.Is(err, closer.ErrTotalsNotFinal) {
+		t.Errorf("between the passes: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `update data_purge_requests set settle_after=now()-interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	runToDone(t, pool, worker, request.ID)
+	var left int // of what was written before the last visit was deleted
+	if err := pool.QueryRow(ctx, `select count(*) from detail_totals_day`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d stored totals of the unmarked day are left, %v", left, err)
+	}
+	if err := mark(); err != nil {
+		t.Errorf("after the purge: %v", err)
+	}
+	var rollup, totals int
+	if err := pool.QueryRow(ctx, `select (select visits from rollup_day), (select visits from detail_totals_day where kind='total')`).Scan(&rollup, &totals); err != nil || rollup != 1 || totals != 1 {
+		t.Errorf("rollup_day has %d visits, detail_totals_day %d, %v; want 1 in both", rollup, totals, err)
 	}
 }

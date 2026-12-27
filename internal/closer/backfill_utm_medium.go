@@ -24,7 +24,7 @@ type UTMMediumBackfillResult struct {
 // tagged (utm_source_id <> 0), then rebuilds rollup dimension 17 for the
 // affected days. It is a one-off operator task: idempotent, resumable, and
 // bounded to batch rows per transaction. Raw events and hot sessions are not
-// touched.
+// touched, and neither are days whose single visits are removed.
 func BackfillUTMMedium(ctx context.Context, pool *pgxpool.Pool, batch int, logger *slog.Logger) (UTMMediumBackfillResult, error) {
 	if batch <= 0 {
 		batch = DefaultUTMMediumBatch
@@ -45,18 +45,18 @@ func BackfillUTMMedium(ctx context.Context, pool *pgxpool.Pool, batch int, logge
 			`update sessions_closed t set utm_medium_id = t.medium_id
 			 where t.site_id=$1 and t.day=$2 and t.ctid = any(array(select c.ctid from sessions_closed c
 			   where c.site_id=$1 and c.day=$2 and c.utm_source_id<>0 and c.utm_medium_id=0 and c.medium_id<>0 limit $3))`,
-			`select distinct site_id, day from sessions_closed where utm_source_id<>0 and utm_medium_id=0 and medium_id<>0 order by day, site_id`},
+			`select distinct site_id, day from sessions_closed closed where utm_source_id<>0 and utm_medium_id=0 and medium_id<>0 and ` + notFinalSQL + ` order by day, site_id`},
 		{"custom_closed", &result.Custom,
 			`update custom_closed t set utm_medium_id = t.medium_id
 			 where t.site_id=$1 and t.day=$2 and t.ctid = any(array(select c.ctid from custom_closed c
 			   where c.site_id=$1 and c.day=$2 and c.utm_source_id<>0 and c.utm_medium_id=0 and c.medium_id<>0 limit $3))`,
-			`select distinct site_id, day from custom_closed where utm_source_id<>0 and utm_medium_id=0 and medium_id<>0 order by day, site_id`},
+			`select distinct site_id, day from custom_closed closed where utm_source_id<>0 and utm_medium_id=0 and medium_id<>0 and ` + notFinalSQL + ` order by day, site_id`},
 		{"custom_closed event", &result.CustomEvent,
 			`update custom_closed t set event_raw_utm_medium_id = t.event_utm_medium_id
 			 where t.site_id=$1 and t.day=$2 and t.ctid = any(array(select c.ctid from custom_closed c
 			   where c.site_id=$1 and c.day=$2 and c.event_raw_utm_medium_id is null
 			     and c.event_utm_source_id<>0 and c.event_utm_medium_id is not null limit $3))`,
-			`select distinct site_id, day from custom_closed where event_raw_utm_medium_id is null and event_utm_source_id<>0 and event_utm_medium_id is not null order by day, site_id`},
+			`select distinct site_id, day from custom_closed closed where event_raw_utm_medium_id is null and event_utm_source_id<>0 and event_utm_medium_id is not null and ` + notFinalSQL + ` order by day, site_id`},
 	}
 	type siteDay struct {
 		site int32
@@ -99,7 +99,7 @@ func BackfillUTMMedium(ctx context.Context, pool *pgxpool.Pool, batch int, logge
 	// changed in this run, so a run interrupted before this step is repaired.
 	rows, err := pool.Query(ctx, `
 select day, array_agg(distinct site_id order by site_id)::int[]
-from sessions_closed where utm_source_id<>0 and utm_medium_id<>0
+from sessions_closed closed where utm_source_id<>0 and utm_medium_id<>0 and `+notFinalSQL+`
 group by day order by day`)
 	if err != nil {
 		return result, fmt.Errorf("load days for rollup rebuild: %w", err)
@@ -123,10 +123,14 @@ group by day order by day`)
 	}
 	for i, d := range days {
 		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			if err := recomputeDayDimensions(ctx, tx, d.day, d.sites, []int16{17}); err != nil {
+			siteIDs, err := lockClosed(ctx, tx, d.day, d.sites)
+			if err != nil || len(siteIDs) == 0 {
 				return err
 			}
-			return bumpCloseVersions(ctx, tx, d.day, d.sites)
+			if err := recomputeDayDimensions(ctx, tx, d.day, siteIDs, []int16{17}); err != nil {
+				return err
+			}
+			return bumpCloseVersions(ctx, tx, d.day, siteIDs)
 		}); err != nil {
 			return result, fmt.Errorf("rebuild utm medium rollup for %s: %w", d.day.Format(time.DateOnly), err)
 		}

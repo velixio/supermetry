@@ -22,6 +22,7 @@ import { fullReport as t } from '@/messages/fullReport'
 import { EmptyState } from './EmptyState'
 import { ErrorState } from './ErrorState'
 import { downloadStatsJSON } from './fullReportExport'
+import { NamesGrouped } from './NamesGrouped'
 import { shell } from '@/messages/shell'
 import { shellDashboard } from '@/messages/shellDashboard'
 
@@ -68,6 +69,7 @@ export function FullReportDialog({ dimension, query, title, revenueCurrency, all
 
   const reportQuery = useMemo<StatsQuery>(() => ({
     ...query,
+    compare: undefined, // not shown, see BreakdownCard
     dimensions: dimension === 'region' || dimension === 'city' ? [dimension, 'country'] : [dimension],
     orderBy: [{ column: sortMetric, direction: 'desc' }],
     limit: 1000,
@@ -129,7 +131,7 @@ export function FullReportDialog({ dimension, query, title, revenueCurrency, all
     setBusy(kind)
     setStatus(undefined)
     try {
-      const exportQuery = { ...reportQuery, metrics: (exportMetrics.length > 0 ? exportMetrics : [sortMetric]) as StatsQuery['metrics'], limit: undefined }
+      const exportQuery = { ...reportQuery, compare: query.compare, metrics: (exportMetrics.length > 0 ? exportMetrics : [sortMetric]) as StatsQuery['metrics'], limit: undefined }
       if (kind === 'csv') {
         const limit = await downloadStatsCSV(exportQuery)
         setStatus({ ok: true, text: limit ? shellDashboard.exportMenu.limited(fmt.full(limit)) : t.exported('CSV') })
@@ -179,7 +181,7 @@ export function FullReportDialog({ dimension, query, title, revenueCurrency, all
         </div>
         <div ref={region} className="max-h-[max(12rem,calc(100dvh-24rem))] overflow-auto rounded-lg" role="region" aria-label={t.tableLabel(title)} tabIndex={0}>
           {result.isError ? (
-            <ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} />
+            <ErrorState detail={result.error?.detail} error={result.error} onRetry={() => void result.refetch()} />
           ) : result.isPending ? (
             <p className="py-12 text-center text-sm text-muted-foreground">{t.loading}</p>
           ) : rows.length === 0 ? (
@@ -220,6 +222,7 @@ export function FullReportDialog({ dimension, query, title, revenueCurrency, all
             </table>
           )}
         </div>
+        <NamesGrouped report={result.data} />
         {nextCursor ? (
           <div className="flex flex-col items-start gap-2">
             {loadMoreFailed ? <p className="text-xs text-destructive" role="alert">{shell.errorState.fallback}</p> : null}

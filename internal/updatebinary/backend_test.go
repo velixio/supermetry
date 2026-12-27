@@ -3,6 +3,7 @@ package updatebinary
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -489,6 +490,7 @@ func (r *fakeRunner) run(program string) {
 type fakeBackup struct {
 	request  BackupRequest
 	verified bool
+	schema   int64 // 0 means 149
 	on       func()
 }
 
@@ -498,7 +500,7 @@ func (b *fakeBackup) CreateAndVerify(_ context.Context, request BackupRequest) (
 		b.on()
 	}
 	b.verified = true
-	return appbackup.Result{Path: request.OutputPath, SchemaVersion: 149}, nil
+	return appbackup.Result{Path: request.OutputPath, SchemaVersion: int(cmp.Or(b.schema, 149))}, nil
 }
 
 // upTo is a schema with every migration up to version.
@@ -511,12 +513,18 @@ func upTo(version int64) updatehelper.Schema {
 }
 
 type fakeProbe struct {
+	marked    updatehelper.MarkedDays
+	markedErr error
 	applied   func() updatehelper.Schema // instead of every migration up to schema
 	schema    int64
 	schemaErr error
 	schemaOf  func() (int64, error)
 	check     func() (HealthStatus, error)
 	statuses  []HealthStatus
+}
+
+func (p *fakeProbe) MarkedDays(context.Context) (updatehelper.MarkedDays, error) {
+	return p.marked, p.markedErr
 }
 
 func (p *fakeProbe) CurrentSchema(context.Context) (updatehelper.Schema, error) {

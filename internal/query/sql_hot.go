@@ -32,7 +32,7 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 		return buildCustomHotSQL(req, part)
 	}
 	builder := &sqlBuilder{classes: req.classes}
-	siteArg := builder.arg(req.SiteID)
+	siteArg := builder.site(req.SiteID)
 	pageDimension := containsAny(req.Dimensions, "page", "path")
 	pageFilters, remainingFilters := splitPageFilters(req.Filters)
 	specialFilters, otherFilters := splitSpecialFilters(remainingFilters)
@@ -172,6 +172,9 @@ func buildHotSQL(req Normalized, part Part) (string, []any, error) {
 		return "", nil, err
 	}
 	conditions = append(conditions, presentConditions...)
+	if containsAny(req.Dimensions, "entry", "exit") {
+		conditions = append(conditions, "s.pageviews>0")
+	}
 	eventStartArg, eventEndArg := "", ""
 	if len(specialFilters) > 0 {
 		eventStartArg, eventEndArg = hotEventRangeArgs(builder, part)
@@ -308,7 +311,7 @@ func buildCustomHotSQL(req Normalized, part Part) (string, []any, error) {
 	}
 	conditions = append(conditions, presentConditions...)
 	start, end := hotEventRangeArgs(builder, part)
-	where := "e.site_id=" + builder.arg(req.SiteID) + " and " + builder.inClasses("e") + " and e.local_day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date and e.ts>=" + start + " and e.ts<" + end + " and e.kind=1" + andSQL(conditions)
+	where := "e.site_id=" + builder.site(req.SiteID) + " and " + builder.inClasses("e") + " and e.local_day between " + builder.arg(dateParam(part.From)) + "::date and " + builder.arg(dateParam(part.To)) + "::date and e.ts>=" + start + " and e.ts<" + end + " and e.kind=1" + andSQL(conditions)
 	visitors := "count(distinct (e.local_day,e.visitor_id))::int8"
 	sums := []string{
 		visitors, "count(distinct e.session_id)::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8", "0::int8",

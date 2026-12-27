@@ -12,6 +12,7 @@ import (
 
 	"supermetry/internal/closer"
 	"supermetry/internal/db"
+	"supermetry/internal/retention"
 	"supermetry/internal/testpg"
 )
 
@@ -307,6 +308,101 @@ func TestRollupBackfillResumesAfterInterruption(t *testing.T) {
 	}
 	if rows != 2 {
 		t.Fatalf("browser-version rows after resume = %d, want one per site", rows)
+	}
+}
+
+// leftTotals counts what is stored for a site besides its visits.
+func leftTotals(t *testing.T, pool *pgxpool.Pool, site int32) map[string]int {
+	t.Helper()
+	left := map[string]int{}
+	for _, table := range []string{"rollup_day", "rollup_day_dim", "rollup_month_dim", "rollup_month_done", "rollup_block_dim", "rollup_block_done", "cube_day", "visitor_day", "verified_page_day", "day_close"} {
+		var rows int
+		if err := pool.QueryRow(t.Context(), `select count(*) from `+table+` where site_id=$1`, site).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		if rows != 0 {
+			left[table] = rows
+		}
+	}
+	return left
+}
+
+// An erase can end between two days of the backfill, which has listed its days before.
+func TestRollupBackfillLeavesNothingOfAnErasedProject(t *testing.T) {
+	for name, layout := range map[string]closer.RollupLayout{"some dimensions": legacyLayout, "everything": closer.NewRollupLayout(currentLayout.Dimensions, []string{"visitors"})} {
+		t.Run(name, func(t *testing.T) {
+			pool, _ := testpg.New(t)
+			closeBackfillFixture(t, pool)
+			storeRollupLayout(t, pool, layout, 0)
+			erased := 0
+			progress, err := closer.NewRollupBackfill(pool, currentLayout, func(ctx context.Context) error {
+				if erased++; erased > 1 {
+					return nil
+				}
+				return retention.Erase(ctx, pool, 2, 100, 0)
+			}).Run(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if progress.Running || progress.DaysDone != 2 || erased == 0 {
+				t.Fatalf("progress = %+v after %d erases, want finished 2/2", progress, erased)
+			}
+			if left := leftTotals(t, pool, 2); len(left) != 0 {
+				t.Errorf("rows of the erased project: %v", left)
+			}
+			if left := leftTotals(t, pool, 1); left["rollup_block_done"] == 0 {
+				t.Errorf("the other project has %v", left)
+			}
+		})
+	}
+}
+
+// The erase of a project meets a day that is being rebuilt.
+func TestEraseWaitsForADayThatIsRebuilt(t *testing.T) {
+	pool, _ := testpg.New(t)
+	closeBackfillFixture(t, pool)
+	const gate = 4711
+	if _, err := pool.Exec(t.Context(), `create function wait_at_gate() returns trigger language plpgsql as $$
+		begin perform pg_advisory_xact_lock_shared(4711); return null; end $$;
+		create trigger wait_at_gate after insert on rollup_block_done for each statement execute function wait_at_gate()`); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closed.Rollback(context.Background())
+	if _, err := closed.Exec(t.Context(), `select pg_advisory_xact_lock($1)`, gate); err != nil {
+		t.Fatal(err)
+	}
+	waiting := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			var n int
+			if err := pool.QueryRow(t.Context(), `select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d connections wait, want %d", n, want)
+			}
+		}
+	}
+	rebuilt, erased := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := closer.RecomputeRollups(t.Context(), pool); rebuilt <- err }()
+	waiting(1)
+	go func() { erased <- retention.Erase(t.Context(), pool, 2, 100, 0) }()
+	waiting(2)
+	if err := closed.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(<-rebuilt, <-erased); err != nil {
+		t.Fatal(err)
+	}
+	if left := leftTotals(t, pool, 2); len(left) != 0 {
+		t.Errorf("rows of the erased project: %v", left)
 	}
 }
 

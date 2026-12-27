@@ -1,6 +1,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"supermetry/internal/dict"
 	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
+	"supermetry/internal/visitdays"
 )
 
 const (
@@ -110,10 +112,17 @@ func (e *Engine) Sessions(ctx context.Context, siteID int32, params api.ListSess
 			}
 			response.Data = append(response.Data, item)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return api.RequireVisits(ctx, tx, siteID, from, to)
 	})
 	if err != nil {
 		return api.SessionList{}, fmt.Errorf("query sessions: %w", err)
+	}
+	// Asked after the read, it covers what was removed meanwhile.
+	if response.CohortAvailableFrom, err = e.cohortStart(ctx, site, filters); err != nil {
+		return api.SessionList{}, err
 	}
 	if len(response.Data) > limit {
 		last := response.Data[limit-1]
@@ -160,7 +169,11 @@ func (e *Engine) Session(ctx context.Context, siteID int32, sessionID int64) (ap
 				return err
 			}
 			if closedDay == nil {
-				return api.ErrSessionNotFound
+				// Nothing says any more whether there was such a visit on a day without visits.
+				return cmp.Or(removedVisit(ctx, tx, siteID, time.Time{}, e.now()), api.ErrSessionNotFound)
+			}
+			if err := removedVisit(ctx, tx, siteID, *closedDay, *closedDay); err != nil {
+				return err
 			}
 			if boundary := coverage.availableFrom; closedDay.Before(boundary) {
 				return &api.RawRangeError{AvailableFrom: boundary, Cause: api.ErrSessionRawExpired}
@@ -207,12 +220,26 @@ limit `+strconv.Itoa(maxSessionEvents), siteID, classes, sessionID, dict.EventNa
 			}
 			detail.Timeline = append(detail.Timeline, item)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// Rows of a visit that is being removed say nothing about the others.
+		return removedVisit(ctx, tx, siteID, localDay, localDay)
 	})
 	if err != nil {
 		return api.SessionDetail{}, fmt.Errorf("query session: %w", err)
 	}
 	return detail, nil
+}
+
+// removedVisit is the error for a visit that can be one of a day with only totals, or nil if no
+// day of the range is one.
+func removedVisit(ctx context.Context, tx pgx.Tx, siteID int32, from, to time.Time) error {
+	available, err := visitdays.From(ctx, tx, siteID, from, to)
+	if err != nil || available.IsZero() {
+		return err
+	}
+	return &api.RawRangeError{AvailableFrom: available, Cause: api.ErrSessionNotFound}
 }
 
 func buildSessionsSQL(siteID int32, location *time.Location, profilesEnabled bool, from, to time.Time, filters []api.Filter, hasReplay *bool, cursor *sessionCursor, limit int, classes []int16) (string, []any, error) {
@@ -283,7 +310,7 @@ func buildSessionExploreSources(siteID int32, location *time.Location, from, to 
 	}
 	startTS, endTS := localday.Range(from, to, location)
 	builder := &sqlBuilder{classes: classes}
-	siteArg := builder.arg(siteID)
+	siteArg := builder.site(siteID)
 	fromArg, toArg := builder.arg(dateParam(from)), builder.arg(dateParam(to))
 	startArg, endArg := builder.arg(startTS), builder.arg(endTS)
 	closedConditions, err := sessionExploreConditions(builder, filters, true, Part{From: from, To: to})

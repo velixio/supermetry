@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ import (
 	"supermetry/internal/dict"
 	"supermetry/internal/localday"
 	"supermetry/internal/privacy"
+	"supermetry/internal/sites"
+	"supermetry/internal/visitdays"
 )
 
 // Bounds that keep an on-demand cohort evaluation cheap enough to run inside
@@ -344,7 +347,7 @@ func customReportConditions(b *sqlBuilder, req Normalized, resolver dimensionRes
 		if err != nil {
 			return nil, err
 		}
-		site := b.arg(req.SiteID)
+		site := b.site(req.SiteID)
 		if tier == tierClosed {
 			conditions = append(conditions, `(c.day,c.session_id) in (
   select cs.day,cs.session_id from sessions_closed cs
@@ -372,12 +375,51 @@ func cohortMembership(b *sqlBuilder, filter api.Filter, column string) (string, 
 	if err := json.Unmarshal([]byte(filter.Values[0]), &payload); err != nil || payload.AsOf.IsZero() {
 		return "", errors.New("cohort filter was not resolved")
 	}
-	siteArg := b.arg(payload.SiteID)
+	siteArg := b.site(payload.SiteID)
 	predicate, err := cohortPredicate(b, siteArg, payload.Definition, payload.AsOf)
 	if err != nil {
 		return "", err
 	}
 	return column + " in (select p.id from profiles p where p.site_id=" + siteArg + " and " + predicate + ")", nil
+}
+
+// readsEvents reports whether a condition looks at the events of the window. The others
+// compare times that the profile itself has.
+func readsEvents(def api.CohortDefinition) bool {
+	return slices.ContainsFunc(def.Conditions, func(c api.CohortCondition) bool {
+		return string(c.Type) != cohortFirstSeen && string(c.Type) != cohortLastSeen
+	})
+}
+
+// cohortStart is the first day from which on the events are complete that decide who is in
+// the cohorts of resolved filters, or nil when none is missing. The window ends now, so it
+// has nothing to do with the range of the report.
+func (e *Engine) cohortStart(ctx context.Context, site sites.Site, filters []api.Filter) (*openapi_types.Date, error) {
+	var first time.Time
+	for _, filter := range filters {
+		if filter.Dimension != "cohort" {
+			continue
+		}
+		var payload cohortFilterPayload
+		if err := json.Unmarshal([]byte(filter.Values[0]), &payload); err != nil {
+			return nil, fmt.Errorf("decode cohort filter: %w", err)
+		}
+		if from, _ := cohortWindow(payload.Definition, payload.AsOf); readsEvents(payload.Definition) && (first.IsZero() || from.Before(first)) {
+			first = from
+		}
+	}
+	if first.IsZero() {
+		return nil, nil
+	}
+	location := site.TZ
+	if location == nil {
+		location = time.UTC
+	}
+	boundary, err := e.rawStart(ctx, site, first.In(location))
+	if err != nil || boundary.IsZero() {
+		return nil, err
+	}
+	return &openapi_types.Date{Time: boundary}, nil
 }
 
 func hasCohortFilter(filters []api.Filter) bool {
@@ -496,7 +538,7 @@ func (e *Engine) EvaluateCohort(ctx context.Context, siteID int32, cohortID int6
 		return api.CohortEvaluation{}, err
 	}
 	b := &sqlBuilder{classes: classes}
-	siteArg := b.arg(siteID)
+	siteArg := b.site(siteID)
 	predicate, err := cohortPredicate(b, siteArg, def, asOf)
 	if err != nil {
 		return api.CohortEvaluation{}, err
@@ -511,7 +553,7 @@ func (e *Engine) EvaluateCohort(ctx context.Context, siteID int32, cohortID int6
 	}
 	if wantSample {
 		sb := &sqlBuilder{classes: classes}
-		sSite := sb.arg(siteID)
+		sSite := sb.site(siteID)
 		sPredicate, predicateErr := cohortPredicate(sb, sSite, def, asOf)
 		if predicateErr != nil {
 			return api.CohortEvaluation{}, predicateErr
@@ -609,7 +651,7 @@ func (e *Engine) PowerUsers(ctx context.Context, siteID int32, from, to time.Tim
 	}
 	activity := `select e.profile_id, count(distinct e.session_id) as sessions, count(*) as events
 from events e
-where e.site_id=$1 and e.retention_class=any($7) and e.profile_id is not null and e.kind in (0,1) and e.ts>=$2 and e.ts<$3
+where e.site_id=$1 and e.retention_class=any($7) and ` + visitdays.VisibleSQL("$1", visitdays.EventDaySQL("e")) + ` and e.profile_id is not null and e.kind in (0,1) and e.ts>=$2 and e.ts<$3
 group by e.profile_id
 having ` + column + `>=$4`
 	result := api.PowerUsers{Metric: metric, Min: int32(minimum), Data: []api.PowerUser{}}

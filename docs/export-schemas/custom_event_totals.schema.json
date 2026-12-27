@@ -1,0 +1,49 @@
+{
+  "$id": "https://supermetry.com/schemas/export/v1/custom_event_totals.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Custom events per day for the days without single events, which custom_events.csv does not have. Only in exports with such days.",
+  "properties": {
+    "day": {
+      "format": "date",
+      "type": "string"
+    },
+    "event": {
+      "type": "string"
+    },
+    "events": {
+      "type": "integer"
+    },
+    "revenue_currency": {
+      "description": "An empty CSV cell is null.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "revenue_micros": {
+      "description": "An empty CSV cell is null.",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "day",
+    "event",
+    "events",
+    "revenue_micros",
+    "revenue_currency"
+  ],
+  "title": "custom_event_totals.csv",
+  "type": "object",
+  "x-supermetry-columns": [
+    "day",
+    "event",
+    "events",
+    "revenue_micros",
+    "revenue_currency"
+  ],
+  "x-supermetry-schema-version": 2
+}

@@ -14,7 +14,7 @@ const maxSessionLimit = 1000
 
 var (
 	ErrSessionNotFound   = errors.New("session not found")
-	ErrSessionRawExpired = errors.New("session timeline is beyond the raw retention window")
+	ErrSessionRawExpired = errors.New("the timeline of this session is no longer kept")
 )
 
 type sessionExploreService interface {
@@ -121,6 +121,11 @@ func (h *handlers) getSession(w http.ResponseWriter, r *http.Request) {
 
 func writeSessionError(w http.ResponseWriter, r *http.Request, err error) {
 	if problem, ok := rawRangeProblem(err); ok {
+		if errors.Is(err, ErrSessionNotFound) {
+			missing := notFound(*problem.Detail)
+			missing.AvailableFrom = problem.AvailableFrom
+			problem = missing
+		}
 		writeProblem(w, problem)
 		return
 	}

@@ -182,7 +182,7 @@ function GoalsWidget({ title, query, limit }: { title: string; query: StatsQuery
     filters: query.filters,
     timezone: query.timezone,
   })
-  if (goals.isError) return <WidgetCard title={title}><ErrorState detail={goals.error?.detail} onRetry={() => void goals.refetch()} /></WidgetCard>
+  if (goals.isError) return <WidgetCard title={title}><ErrorState detail={goals.error?.detail} error={goals.error} onRetry={() => void goals.refetch()} /></WidgetCard>
   if (goals.isPending) return <WidgetCard title={title}><Loading title={title} /></WidgetCard>
   if (goals.data.length === 0) return <WidgetCard title={title}><Message>{t.goalsEmpty}</Message></WidgetCard>
   const counts = new Map((conversions.data?.rows ?? []).map((row) => [String(row.goal ?? ''), Number(row.conversions)]))
@@ -193,7 +193,7 @@ function GoalsWidget({ title, query, limit }: { title: string; query: StatsQuery
     .slice(0, limit)
   return (
     <WidgetCard title={title}>
-      {conversions.isError ? <ErrorState detail={conversions.error?.detail} onRetry={() => void conversions.refetch()} /> : (
+      {conversions.isError ? <ErrorState detail={conversions.error?.detail} error={conversions.error} onRetry={() => void conversions.refetch()} /> : (
         <div className="overflow-x-auto" tabIndex={0}>
           <table aria-busy={conversions.isPending} className="w-full text-sm">
             <thead className="text-start text-muted-foreground">
@@ -220,14 +220,14 @@ function FunnelWidget({ title, query, funnelId }: { title: string; query: StatsQ
   const funnel = funnels.data?.find((item) => item.id === funnelId)
   const steps = funnel?.steps ?? []
   const result = useFunnelResult(query.siteId, query.dateRange, steps, 'sessions', 'session')
-  if (funnels.isError) return <WidgetCard title={title}><ErrorState detail={funnels.error?.detail} onRetry={() => void funnels.refetch()} /></WidgetCard>
+  if (funnels.isError) return <WidgetCard title={title}><ErrorState detail={funnels.error?.detail} error={funnels.error} onRetry={() => void funnels.refetch()} /></WidgetCard>
   if (funnels.isPending) return <WidgetCard title={title}><Loading title={title} /></WidgetCard>
   if (!funnel) return <WidgetCard title={title}><Message>{t.funnelMissing}</Message></WidgetCard>
   if (steps.length < 2) return <WidgetCard title={title}><Message>{t.funnelShort}</Message></WidgetCard>
   return (
     <WidgetCard title={title}>
       {query.filters.length > 0 ? <p className="mb-3 text-sm" role="status">{t.funnelFilters}</p> : null}
-      {result.isError ? <ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} />
+      {result.isError ? <ErrorState detail={result.error?.detail} error={result.error} onRetry={() => void result.refetch()} />
         : result.data ? (
           <FunnelChart
             countLabel={result.data.count_by === 'visitors' ? 'Visitors' : 'Sessions'}
@@ -242,7 +242,7 @@ function RetentionWidget({ title, query }: { title: string; query: StatsQuery })
   const report = useRetentionReport(query.siteId, query.dateRange, query.filters, 'week', 'anonymous')
   return (
     <WidgetCard title={title}>
-      {report.isError ? <ErrorState detail={report.error?.detail} onRetry={() => void report.refetch()} />
+      {report.isError ? <ErrorState detail={report.error?.detail} error={report.error} onRetry={() => void report.refetch()} />
         : report.isPending ? <Loading title={title} />
         : report.data.cohorts.length === 0 ? <Message>{t.retentionEmpty}</Message>
         : <div className="overflow-x-auto" tabIndex={0}><RetentionHeatmap cohorts={report.data.cohorts} identityWindow={report.data.identity_window} interval="week" /></div>}
@@ -267,7 +267,7 @@ function formatP75(metric: VitalMetricName, value: number): string {
 
 function VitalsWidget({ title, query }: { title: string; query: StatsQuery }) {
   const result = useVitals({ siteId: query.siteId, dateRange: query.dateRange, filters: query.filters, dimension: 'page' })
-  if (result.isError) return <WidgetCard title={title}><ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} /></WidgetCard>
+  if (result.isError) return <WidgetCard title={title}><ErrorState detail={result.error?.detail} error={result.error} onRetry={() => void result.refetch()} /></WidgetCard>
   if (result.isPending) return <WidgetCard title={title}><Loading title={title} /></WidgetCard>
   const overall = result.data.overall
   const samples = vitalDefinitions.reduce((sum, item) => sum + overall[item.key].samples, 0)

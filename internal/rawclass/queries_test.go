@@ -35,6 +35,8 @@ var allowed = map[string]string{
 	"internal/writer/writer.go storedEvent":                   "looks for one row that was just written, with its class",
 	"internal/platform/sitesvc/overview.go loadHourlyFigures": "reads projects of several classes, within a few days",
 	"internal/platform/sitesvc/overview.go loadDailyFigures":  "reads projects of several classes, within the days shown",
+	"internal/detailremoval/empty.go rowsLeftSQL":             "a day is finished only when no class has a row of it",
+	"internal/detailremoval/mark.go findDays":                 "a removal must find the rows of all classes",
 }
 
 var (

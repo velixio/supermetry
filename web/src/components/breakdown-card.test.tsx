@@ -87,6 +87,26 @@ describe('BreakdownCard', () => {
     expect(screen.queryByText('99')).not.toBeInTheDocument()
   })
 
+  it('says once under the list when names with few visitors are counted under Other', () => {
+    const channels = data('utm_campaign', 'spring', 4)
+    const shown = (meta: object) => {
+      useStats.mockReturnValue(result({ data: { ...channels, meta: { ...channels.meta, ...meta } } }))
+      render(<BreakdownCard title="Campaigns" tabs={tabs('utm_campaign')} query={baseQuery} onFilter={vi.fn()} />)
+      return screen.queryAllByText(/^On days without details, names with few visitors/).length
+    }
+    expect(shown({ names_grouped: true })).toBe(1)
+    cleanup()
+    expect(shown({})).toBe(0)
+  })
+
+  it('does not ask for a comparison that it does not show', () => {
+    // The earlier range can be without details, and then the server would refuse the whole list.
+    useStats.mockReturnValue(result({ data: data('country', 'US', 2) }))
+    render(<BreakdownCard title="Countries" tabs={tabs('country')} query={{ ...baseQuery, compare: 'previous_period' }} onFilter={vi.fn()} />)
+    expect(useStats.mock.calls.length).toBeGreaterThan(0)
+    expect(useStats.mock.calls.every(([query]) => query.compare === undefined)).toBe(true)
+  })
+
   it('keeps canonical detail search disabled in anonymous mode', async () => {
     useStats.mockReturnValue(result({ data: data('country', 'US', 2) }))
     render(<BreakdownCard title="Countries" tabs={tabs('country')} query={baseQuery} onFilter={vi.fn()} allowSearch={false} />)

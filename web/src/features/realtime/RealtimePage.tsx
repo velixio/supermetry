@@ -212,7 +212,7 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
   }
 
   if (realtime.isError || !realtime.data) {
-    return <ErrorState detail={realtime.error?.detail} onRetry={() => void realtime.refetch()} />
+    return <ErrorState detail={realtime.error?.detail} error={realtime.error} onRetry={() => void realtime.refetch()} />
   }
 
   const data = realtime.data
@@ -291,7 +291,7 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
           </CardHeader>
           <CardContent>
             {chartPending ? <Skeleton aria-label={chartCopy.loading} className="h-44 w-full" /> : null}
-            {chartError ? <ErrorState detail={historical.error?.detail} onRetry={() => void historical.refetch()} /> : null}
+            {chartError ? <ErrorState detail={historical.error?.detail} error={historical.error} onRetry={() => void historical.refetch()} /> : null}
             {!chartPending && !chartError && chartPoints.every((point) => point.visitors === 0) ? (
               <p className="flex h-44 w-full items-center justify-center rounded-md bg-muted/50 px-4 text-center text-sm text-muted-foreground" data-testid="realtime-empty">
                 {en.uiFix.realtimeEmpty}

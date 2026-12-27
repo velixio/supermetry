@@ -3,9 +3,12 @@ import type { CSSProperties } from 'react'
 import { ErrorState } from '@/components/ErrorState'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CohortStart } from '@/lib/cohortStart'
+import { fmt } from '@/lib/format'
 import type { Compare, Filter, Period } from '@/lib/search'
 import type { StatsQuery } from '@/lib/stats'
 import { en } from '@/messages/en'
+import { pagesReportMisc } from '@/messages/pagesReportMisc'
 
 import { useDashboards } from './api'
 import { dashboardCompare, readingOrder, widgetQuery } from './layout'
@@ -64,7 +67,7 @@ export function DashboardViewer(props: DashboardViewerProps) {
   }
   const compare = dashboardCompare(layout, props.compare) ?? 'off'
   const context = { base: props.base, period: props.period, from: props.from, to: props.to, timezone: props.timezone }
-  return (
+  const grid = (
     <div aria-label={t.widgetGrid} className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2 lg:grid-cols-12" data-dashboard-id={dashboard.id} role="group">
       {readingOrder(layout.widgets).map((widget) => {
         const title = widgetTitle(widget)
@@ -92,5 +95,10 @@ export function DashboardViewer(props: DashboardViewerProps) {
         )
       })}
     </div>
+  )
+  return (
+    <CohortStart line={(day) => <p className="mb-3 text-xs text-muted-foreground" role="status">{pagesReportMisc.dashboards.cohortFrom(fmt.date(day, 'UTC'))}</p>}>
+      {grid}
+    </CohortStart>
   )
 }

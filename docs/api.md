@@ -70,6 +70,8 @@ curl "https://supermetry.com/api/public/v1/stats/breakdown?site_id=1&period=30d&
 }
 ```
 
+`meta.names_grouped` is `true` when names can be counted under `Other` on days whose details were removed: names that fewer than 5 visitors used in the retention period, names that look like an email address or contain a long number, pages that look like an email address, pages with a long number that fewer than 5 visitors opened in that period, names beyond the 1,000 largest of a day, and, in revenue reports, rows with a single order. The row of such a name can then be too low or missing; the totals are complete. A CSV file has the response header `X-Supermetry-Names-Grouped: true`.
+
 Weekly rhythm totals add up hourly counts. A visitor who starts visits in two different hours counts twice in the sum. The API's `totals` are calculated separately.
 
 Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0` through `23`. Buckets are computed in the site's time zone. Like `hour`, these dimensions need raw data (see [Explore raw data](#explore-raw-data)). The 30-day limit for `interval=hour` time series does not apply. If only the comparison period starts too early, the answer has no comparison and `meta.comparison_available_from` gives the first possible date.
@@ -81,7 +83,7 @@ Weekdays are numbered `0` for Sunday through `6` for Saturday; hours run from `0
 | POST | `/funnels/query` | Conversion through a saved or ad-hoc funnel |
 | POST | `/journeys/query` | Page-to-page flow from a start page or into an end page |
 | POST | `/retention/query` | Cohort retention (across days for identified profiles; same-day for anonymous visitors) |
-| POST | `/heatmaps/query` | Click grid and scroll map for a page and device. Clicks are kept for at least 90 days and deleted by whole month: the map counts clicks from the first day of the month in which that 90-day period starts. `clicks_available_from` gives this date when the range starts earlier |
+| POST | `/heatmaps/query` | Click grid and scroll map for a page and device. Clicks are kept for at least 90 days and deleted by whole month: the map counts clicks from the first day of the month in which that 90-day period starts. `clicks_available_from` gives this date when the range starts earlier. The scroll map needs single visits: when some of the range are no longer kept, it is empty, and `scroll_available_from` gives the first date from which on it is complete |
 | POST | `/vitals/query` | Web Vitals (LCP, CLS, INP) overall/breakdown p75 and ratings plus retained daily p50/p75/p95 trends and sample counts, using site-timezone buckets |
 
 Journeys follow page views in time order within one site-local session; consecutive repeats of a page collapse, and a session that ends before `steps` pages adds an `exit` node. `start_path` anchors at the first visit to a page, `end_path` at the last (steps count backwards). Each step keeps the top `limit` pages and groups the rest as `other`, so node totals match at every step. `visitors` counts distinct visitors per day, not people across days. Ranges up to 366 days read closed days plus recent raw events (not limited to raw retention). Anonymous tracking mode answers `403`; `start_path` and `end_path` are at most 2048 bytes.
@@ -100,8 +102,8 @@ For an event step, set `prop_key` and `prop_value` together to require a propert
 | GET | `/sites/{site_id}/properties` | Custom property keys with event counts |
 | GET | `/sites/{site_id}/properties/{key}/values` | Top values of one property |
 | GET | `/sites/{site_id}/suggestions?dimension&q` | Up to 20 matching values for a filter dimension |
-| GET | `/sites/{site_id}/profiles` | Identified profiles (only for sites with profiles turned on) |
-| GET | `/profiles/{profile_id}` | One profile's traits and event timeline |
+| GET | `/sites/{site_id}/profiles` | Identified profiles (only for sites with profiles turned on). Sessions and events are counted from raw data; `data_available_from` is set when some has expired that a listed profile can have, and gives the first day from which on they are complete |
+| GET | `/profiles/{profile_id}` | One profile's traits and event timeline, with `data_available_from` as in the list |
 
 Both property endpoints accept the same repeated `filter` parameters as the events list. Use `event=signup` on these endpoints for `name=signup` on the list. Counts cover all matching raw events in the date range, including those on closed days.
 
@@ -114,7 +116,7 @@ A range that starts earlier returns `400` (see the limits below). `available_fro
   "type": "https://supermetry.com/problems/bad-request",
   "title": "Bad request",
   "status": 400,
-  "detail": "date range must start on 2026-10-01 or later: this report reads raw data, and raw data of earlier visits has expired",
+  "detail": "date range must start on 2026-10-01 or later: this report needs the details of single visits, and those of earlier visits are no longer kept",
   "available_from": "2026-10-01"
 }
 ```
@@ -163,6 +165,15 @@ How the numbers are computed:
 | API keys | `GET/POST /api-keys`, `DELETE /api-keys/{key}` | `keys:manage` |
 
 Reads need `stats:read`. Every write is recorded in the organization's audit log.
+
+### What is kept after the retention period
+
+A site has `detail_retention`: `totals` or `keep`, see [What is kept after the retention period](guide/retention.md). `detail_removal_starts_at` is the time before which nothing is deleted after a change, and `detail_available_from` the first day after those with totals only. API keys can read these fields, but only an owner or admin can change `detail_retention`, in the dashboard or with `PATCH /api/private/sites/{site}`:
+
+- Choosing `totals`, or a shorter `retention_days` with it, needs `"confirm_detail_removal": true` and `seen_retention_days`, the `retention_days` that the person saw before the change (0 for ever). Without them, or if the project has another period by then, nothing is stored and the answer is 409 with the code `detail_removal_confirmation_required`. Read the site again and ask the person again.
+- Every change needs a recent sign-in, otherwise the code is `reauth_required`. Other roles get 403 with `detail_retention_owner_only`. An instance admin who is signed in as somebody else can only go back to `keep`, otherwise the code is `not_while_impersonating`.
+
+`GET /api/private/sites/{site}/detail-removal` says how far the deletion is, for every member who can read the site: `reasons` has a code for each thing that holds it, for the server or the project, and is empty if nothing does. `days` counts the marked, deleted and finished days, `kept` lists days that keep their details and why, and `waiting` those that have to be counted again first. Only instance admins get `server`, with the names of the connections that can be of an older server. API keys cannot use this route.
 
 When editing a goal, send only the goal settings in the request body. Use the goal ID in the URL and omit `id` and `site_id` from the body. The dashboard refreshes conversions for the selected period, including visits before the goal was created.
 
@@ -276,7 +287,7 @@ Rules worth knowing:
 - Counts stop at 100,000 (`size_capped`). Evaluation runs under the statement timeout and the shared query-slot limit; a definition that cannot finish in time answers `503`.
 - The `evaluate` sample (up to 50 profiles with their external ids) is returned only to callers holding `profiles:read`; others get the size and `sample_withheld: true`. Power users always need `profiles:read`.
 - Anonymous mode, or a site with profiles off, answers `403` with the policy explanation.
-- A saved cohort works as a filter: `{"dimension": "cohort", "operator": "is", "values": ["<id>"]}` in `/api/private/query` and the sessions list. It matches sessions of people in the cohort evaluated at query time, including their custom events in breakdowns and CSV exports (sessions without a profile never match), bypasses result caching, and is not available for funnels, journeys or retention. Journeys and Retention also exclude segments that use a cohort. Remove the cohort filter from a saved link to see the report.
+- A saved cohort works as a filter: `{"dimension": "cohort", "operator": "is", "values": ["<id>"]}` in `/api/private/query` and the sessions list. It matches sessions of people in the cohort evaluated at query time, including their custom events in breakdowns and CSV exports (sessions without a profile never match), bypasses result caching, and is not available for funnels, journeys or retention. Journeys and Retention also exclude segments that use a cohort. Remove the cohort filter from a saved link to see the report. The window of the cohort ends now and has nothing to do with the range of the report. If it reaches back to days whose activity is no longer complete, `meta.cohort_available_from` (in the sessions list `cohort_available_from`, in a CSV file the response header `X-Supermetry-Cohort-Available-From`) gives the first complete day.
 - `sessions` count distinct sessions with a pageview or custom event; `events` count pageviews and custom events. Engagement beacons never count.
 
 ## Custom dashboards

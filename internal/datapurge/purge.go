@@ -35,7 +35,7 @@ const (
 	// that had to wait in the writer until then is left out.
 	keepSessions = 48 * time.Hour
 	// keepFailedSessions is how long those of a failed purge stay known, for the next
-	// purge of the project, which corrects their days.
+	// purge of the project, which corrects their days. See takeOverFailed.
 	keepFailedSessions = 30 * 24 * time.Hour
 	statusPending      = "pending"
 	statusRunning      = "running"
@@ -236,10 +236,28 @@ func (w *Worker) claim(ctx context.Context) (claimed, bool, error) {
 	return c, true, nil
 }
 
+// closeAgainSQL puts the closed days of the visits of request $1 on the list of days to close
+// again. Visits go on after midnight, and their day can come from an earlier time zone.
+const closeAgainSQL = `
+	insert into dirty_day(site_id,day,reason)
+	select r.site_id, closed.day, 'data_purge'
+	from data_purge_requests r join day_close closed on closed.site_id=r.site_id
+	where r.id=$1 and closed.status='done' and closed.detail_removed_at is null and exists (
+		select 1 from data_purge_sessions affected
+		where affected.request_id=r.id
+		  and closed.day between affected.local_day-1 and affected.local_day+1
+	)
+	order by 1,2
+	on conflict (site_id,day) do update set reason=excluded.reason
+	returning day`
+
 // fail returns the request to the queue after a pause that doubles from 5 s, or
 // fails it for good at the attempt limit. settle_after is also the time of the
 // next attempt. On a failed request it says that the first pass was over, see
 // correctFailedPurges.
+//
+// A purge that failed for good can have deleted some of its visits, so its days are closed
+// again in any case.
 func (w *Worker) fail(ctx context.Context, request claimed, shown string) error {
 	status := statusPending
 	if request.attempts >= maxAttempts {
@@ -248,16 +266,29 @@ func (w *Worker) fail(ctx context.Context, request claimed, shown string) error 
 	if request.status == statusSettle && status == statusPending {
 		status = statusSettle
 	}
-	_, err := w.pool.Exec(ctx, `
-		update data_purge_requests set status=$2,last_error=$3,updated_at=now(),
-			settle_after=case when $2='failed' then case when $4 then now() end else
-				now()+least(600::double precision,5*power(2,greatest(attempts-1,0)))*interval '1 second' end
-		where id=$1`, request.id, status, shown, request.status == statusSettle)
-	return err
+	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			update data_purge_requests set status=$2,last_error=$3,updated_at=now(),
+				settle_after=case when $2='failed' then case when $4 then now() end else
+					now()+least(600::double precision,5*power(2,greatest(attempts-1,0)))*interval '1 second' end
+			where id=$1`, request.id, status, shown, request.status == statusSettle); err != nil {
+			return err
+		}
+		if status != statusFailed {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, closeAgainSQL, request.id); err != nil {
+			return fmt.Errorf("mark the days of a failed purge dirty: %w", err)
+		}
+		return nil
+	})
 }
 
 func (w *Worker) process(ctx context.Context, request claimed) error {
 	settling := request.status == statusSettle
+	if err := w.takeOverFailed(ctx, request); err != nil {
+		return err
+	}
 	before, err := deletedvisits.Listed(ctx, w.pool, "data_purge_sessions", request.id)
 	if err != nil {
 		return fmt.Errorf("count active sessions: %w", err)
@@ -294,6 +325,28 @@ func (w *Worker) process(ctx context.Context, request claimed) error {
 	}
 	if w.invalidateSite != nil {
 		w.invalidateSite(request.siteID)
+	}
+	return nil
+}
+
+// takeOverFailed moves visits of failed purges to its own list: those on a day of this one, if it
+// includes the rest of the failed one's filter. It cannot find again those that they have
+// deleted already, and it has to delete what is left of them and close their days again.
+func (w *Worker) takeOverFailed(ctx context.Context, request claimed) error {
+	if _, err := w.pool.Exec(ctx, `
+		with visits as (
+			delete from data_purge_sessions k using data_purge_requests failed, data_purge_requests r
+			where r.id=$1 and failed.site_id=r.site_id and failed.id<>r.id and failed.status='failed'
+			  and (r.source='' or lower(failed.source)=lower(r.source))
+			  and (r.country='' or failed.country=r.country)
+			  and k.request_id=failed.id and k.local_day between r.from_day and r.to_day
+			returning k.session_id,k.visitor_id,k.local_day,k.first_ts,k.last_ts
+		)
+		insert into data_purge_sessions(request_id,session_id,visitor_id,local_day,first_ts,last_ts)
+		select $1,session_id,min(visitor_id),local_day,min(first_ts),max(last_ts)
+		from visits group by session_id,local_day order by session_id,local_day
+		on conflict do nothing`, request.id); err != nil {
+		return fmt.Errorf("take over the visits of failed purges: %w", err)
 	}
 	return nil
 }
@@ -403,17 +456,7 @@ func (w *Worker) deleteRows(ctx context.Context, request claimed) error {
 }
 
 func (w *Worker) rebuildDays(ctx context.Context, request claimed) error {
-	rows, err := w.pool.Query(ctx, `
-		insert into dirty_day(site_id,day,reason)
-		select distinct $2::integer, closed.day, 'data_purge'
-		from day_close closed
-		where closed.site_id=$2 and closed.status='done' and exists (
-			select 1 from data_purge_sessions affected
-			where affected.request_id=$1
-			  and closed.day between affected.local_day-1 and affected.local_day+1
-		)
-		on conflict (site_id,day) do update set reason=excluded.reason
-		returning day`, request.id, request.siteID)
+	rows, err := w.pool.Query(ctx, closeAgainSQL, request.id)
 	if err != nil {
 		return fmt.Errorf("mark purge days dirty: %w", err)
 	}
@@ -435,7 +478,7 @@ func (w *Worker) rebuildDays(ctx context.Context, request claimed) error {
 			return fmt.Errorf("rebuild day %s: %w", day.Format(time.DateOnly), err)
 		}
 	}
-	return nil
+	return closer.DeleteUnmarkedTotals(ctx, w.pool, request.siteID)
 }
 
 func (w *Worker) finish(ctx context.Context, request claimed) error {

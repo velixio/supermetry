@@ -34,6 +34,13 @@ const summary = {
 }
 
 describe('SessionsPage', () => {
+  it('says from when on the activity of a filtered cohort counts', () => {
+    useSessions.mockReturnValue({ data: { data: [summary], cohort_available_from: '2026-09-30' }, isPending: false, isError: false, isFetching: false })
+    useSession.mockReturnValue({ isPending: false, isError: false })
+    render(<SessionsPage timeZone="UTC" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={undefined} siteId={7} />)
+    expect(screen.getByText('Activity is available from Sep 30, 2026. Earlier activity in this window is not counted.')).toBeVisible()
+  })
+
   it('renders full visitor dimensions and selects a timeline', () => {
     const onSelect = vi.fn()
     useSessions.mockReturnValue({

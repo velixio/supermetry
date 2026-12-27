@@ -32,21 +32,32 @@ group by site_id, local_day, session_id, visitor_id, path_id, path_policy_id, pa
 // refreshVerifiedPages executes before the existing close deletes any rows and
 // shares its transaction and advisory lock. Checking each group (rather than a
 // global count) catches partial raw expiry as well as complete expiry.
-func refreshVerifiedPages(ctx context.Context, tx pgx.Tx, day, from, to time.Time, siteIDs []int32) error {
-	var incomplete bool
-	err := tx.QueryRow(ctx, `with raw as (`+verifiedPageRawGroupsSQL+`)
+func refreshVerifiedPages(ctx context.Context, tx pgx.Tx, day, from, to time.Time, siteIDs []int32, partitionsGone bool) error {
+	incomplete := `with raw as (` + verifiedPageRawGroupsSQL + `)
 select exists (
- select 1 from verified_page_sessions closed
+ select 1 from verified_page_sessions v
  left join raw using (site_id,day,session_id,visitor_id,path_id,path_policy_id,path_sanitizer_version)
- where closed.day=$1 and closed.site_id=any($4)
-   and coalesce(raw.pageviews,0)<closed.pageviews
-)`, day, from, to, siteIDs).Scan(&incomplete)
-	if err != nil {
-		return fmt.Errorf("check verified page source: %w", err)
+ where v.day=$1 and v.site_id=any($4)
+   and coalesce(raw.pageviews,0)<v.pageviews`
+	// Rows of a visit that a purge or an erasure deletes, and whose events are gone already, are
+	// no reason to keep the day as it is. Few days have any, so the lists are read last.
+	args := []any{day, from, to, siteIDs}
+	for _, check := range []struct {
+		sql  string
+		args []any
+	}{{incomplete + `)`, args}, {incomplete + ` and not ` + deletedPagesSQL + `)`, append(args, partitionsGone)}} {
+		var found bool
+		if err := tx.QueryRow(ctx, check.sql, check.args...).Scan(&found); err != nil {
+			return fmt.Errorf("check verified page source: %w", err)
+		}
+		if !found {
+			return replaceVerifiedPages(ctx, tx, day, from, to, siteIDs)
+		}
 	}
-	if incomplete {
-		return ErrVerifiedPageSourceIncomplete
-	}
+	return ErrVerifiedPageSourceIncomplete
+}
+
+func replaceVerifiedPages(ctx context.Context, tx pgx.Tx, day, from, to time.Time, siteIDs []int32) error {
 	if _, err := tx.Exec(ctx, `delete from verified_page_sessions where day=$1 and site_id=any($2)`, day, siteIDs); err != nil {
 		return err
 	}

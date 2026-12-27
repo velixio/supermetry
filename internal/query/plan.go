@@ -36,6 +36,7 @@ const (
 	RouteCube
 	RouteClosed
 	RouteHot
+	RouteDetailTotals
 )
 
 // Part is an inclusive civil-date range answered by one route.
@@ -44,6 +45,8 @@ type Part struct {
 	From, To time.Time
 	Until    time.Time // if set, only what happened before it (raw rows only)
 	Since    time.Time // if set, no event of these days is older; else a safe start is used
+	// VisitsFrom is set for RouteDetailTotals: the first day whose single visits are kept.
+	VisitsFrom time.Time
 }
 
 var (
@@ -61,19 +64,34 @@ var (
 // Plan splits an inclusive range at closedThrough and chooses the cheapest
 // exact source capable of answering the closed part.
 func Plan(req Normalized, closedThrough time.Time) []Part {
-	return planParts(req, req.From, func(day time.Time) bool {
-		return !day.After(civilDate(closedThrough))
+	return planParts(req, req.From, func(day time.Time) Route {
+		if day.After(civilDate(closedThrough)) {
+			return RouteHot
+		}
+		return closedRoute(req)
 	})
 }
 
 func (m closeMetadata) plan(req Normalized) []Part {
-	return cutLastDay(req, planParts(req, m.dataStart(req.From), func(day time.Time) bool {
-		_, ok := m.closed[day]
-		return ok
-	}))
+	parts := planParts(req, m.dataStart(req.From), func(day time.Time) Route {
+		if _, ok := m.closed[day]; !ok {
+			return RouteHot
+		}
+		route := closedRoute(req)
+		if route == RouteClosed && m.removed[day] {
+			return RouteDetailTotals
+		}
+		return route
+	})
+	for index := range parts {
+		if parts[index].Route == RouteDetailTotals {
+			parts[index].VisitsFrom = m.visitsFrom
+		}
+	}
+	return cutLastDay(req, parts)
 }
 
-func planParts(req Normalized, from time.Time, isClosed func(time.Time) bool) []Part {
+func planParts(req Normalized, from time.Time, routeOf func(time.Time) Route) []Part {
 	if req.From.After(req.To) {
 		return nil
 	}
@@ -93,8 +111,8 @@ func planParts(req Normalized, from time.Time, isClosed func(time.Time) bool) []
 			continue
 		}
 		route := RouteHot
-		if !raw && isClosed(day) {
-			route = closedRoute(req)
+		if !raw {
+			route = routeOf(day)
 		}
 		if len(parts) > 0 && parts[len(parts)-1].Route == route && parts[len(parts)-1].To.AddDate(0, 0, 1).Equal(day) {
 			parts[len(parts)-1].To = day
@@ -173,7 +191,10 @@ type Engine struct {
 	now          func() time.Time
 	rawMemo      *rawCoverageMemo
 	limit        *querylimit.Limiter
-	allClasses   bool // tests compare with a read of all retention classes
+	allClasses   bool      // tests compare with a read of all retention classes
+	asRemoved    time.Time // see CompareReports
+	asRemovedOwn bool      // what the record of that day would have in own_day
+	storedNames  bool      // read the names of ids from the database, not from memory
 }
 
 // NewEngine constructs a query engine.
@@ -286,11 +307,15 @@ func (e *Engine) Query(ctx context.Context, req api.QueryRequest) (api.QueryResp
 			return api.QueryResponse{}, err
 		}
 	}
-	metadata, err := e.closeMemo.closeMetadata(ctx, e, normalized.SiteID)
+	metadata, err := e.closeMetadata(ctx, normalized.SiteID)
 	if err != nil {
 		return api.QueryResponse{}, err
 	}
 	response, _, err := e.queryNormalized(ctx, req, site, normalized, now, metadata)
+	if err != nil {
+		return api.QueryResponse{}, err
+	}
+	response.Meta.CohortAvailableFrom, err = e.cohortStart(ctx, site, normalized.Filters)
 	return response, err
 }
 
@@ -549,6 +574,16 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 		}
 		response.Rows = append(response.Rows, item)
 	}
+	grouped, err := e.namesGrouped(ctx, traffic, trafficParts)
+	if err == nil && split && !grouped {
+		grouped, err = e.namesGrouped(ctx, revenue, parts)
+	}
+	if err != nil {
+		return api.QueryResponse{}, false, err
+	}
+	if grouped {
+		response.Meta.NamesGrouped = &grouped
+	}
 	comparisonProvisional := false
 	if normalized.Compare != nil {
 		if comparisonProvisional, err = e.addComparison(ctx, req, site, normalized, now, metadata, &response); err != nil {
@@ -638,6 +673,9 @@ func (e *Engine) addComparison(ctx context.Context, req api.QueryRequest, site s
 		Rows:             comparisonResponse.Rows,
 		Totals:           comparisonResponse.Totals,
 	}
+	if comparisonResponse.Meta.NamesGrouped != nil {
+		response.Meta.NamesGrouped = comparisonResponse.Meta.NamesGrouped
+	}
 	if !comparisonNormalized.cut.IsZero() {
 		response.Comparison.Until = &comparisonNormalized.cut
 	}
@@ -712,7 +750,11 @@ func (e *Engine) nothingLeftOut(ctx context.Context, req Normalized, parts []Par
 		return true, nil
 	}
 	check := func(ctx context.Context, chunk Part) error {
-		querySQL, args, err := buildUnattributedSQL(req, chunk)
+		build := buildUnattributedSQL
+		if chunk.Route == RouteDetailTotals {
+			build = buildLeftOutSQL
+		}
+		querySQL, args, err := build(req, chunk)
 		if err != nil {
 			return err
 		}
@@ -851,6 +893,9 @@ func (e *Engine) queryParts(ctx context.Context, req Normalized, parts []Part) (
 }
 
 func (e *Engine) queryPart(ctx context.Context, req Normalized, part Part) ([]resultRow, error) {
+	if part.Route == RouteDetailTotals {
+		return e.queryDetailTotals(ctx, req, part)
+	}
 	if hasRevenueMetric(req.Metrics) && containsDimension(req.Dimensions, "goal") {
 		return e.queryGoalRevenue(ctx, req, part)
 	}
@@ -871,7 +916,7 @@ func (e *Engine) queryPart(ctx context.Context, req Normalized, part Part) ([]re
 }
 
 func (e *Engine) closedThrough(ctx context.Context, siteID int32, from, to time.Time) (time.Time, error) {
-	metadata, err := e.closeMemo.closeMetadata(ctx, e, siteID)
+	metadata, err := e.closeMetadata(ctx, siteID)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("query closed-through day: %w", err)
 	}
@@ -1074,6 +1119,8 @@ func (route Route) String() string {
 		return "closed"
 	case RouteHot:
 		return "hot"
+	case RouteDetailTotals:
+		return "detail_totals"
 	default:
 		return "unknown"
 	}

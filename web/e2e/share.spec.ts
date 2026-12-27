@@ -132,3 +132,28 @@ test('a shared dashboard whose link ends while it waits says so', async ({ page,
   await expect(page.getByRole('heading', { name: 'Link unavailable' })).toBeVisible({ timeout: 10_000 })
   expect(asked.get('summary')).toBe(2)
 })
+
+test('the notes about older activity and grouped names fit a 320 px window', async ({ page, owner }) => {
+  const meta = { sources_used: [], cached: false, imported_included: false, cohort_available_from: '2026-10-03', names_grouped: true }
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.route('**/api/private/share/*/query', async (route) => {
+    const { section } = route.request().postDataJSON() as { section: string }
+    if (section === 'goals') {
+      await route.fulfill({ status: 400, contentType: 'application/problem+json', json: { type: 'about:blank', title: 'Bad request', status: 400, detail: 'a goal was changed', code: 'goals_changed', params: { date: '2026-10-03' }, available_from: '2026-10-03' } })
+      return
+    }
+    await route.fulfill({ json: { totals: {}, columns: ['page', 'visitors'], rows: section === 'pages' ? [{ page: 'Other', visitors: 3 }] : [], meta: section === 'pages' ? meta : { ...meta, names_grouped: undefined } } })
+  })
+  await page.goto(`/share/${owner.shareSlug}`)
+  await expect(page.getByText(/^Some activity from before Oct 3, 2026 is no longer kept\./)).toHaveCount(1)
+  await expect(page.getByText(/^On days without details, names with few visitors/)).toHaveCount(1)
+  await expect(page.getByText(/^A goal was added, changed or deleted .* Oct 3, 2026 or later\.$/)).toBeVisible()
+  for (const locale of ['en', 'ar', 'de', 'ru']) {
+    await page.evaluate((code) => window.localStorage.setItem('supermetry.locale', code), locale)
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('lang', locale)
+    await expect(page.locator('section[aria-busy="false"]')).toHaveCount(9)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), locale).toBeLessThanOrEqual(320)
+    await page.screenshot({ path: `e2e/screenshots/shares/notes-${locale}-320.png`, fullPage: true })
+  }
+})

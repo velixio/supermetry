@@ -2,6 +2,13 @@ package closer
 
 import "supermetry/internal/session"
 
+// The low eight bits of flags are visitor flags. This one says that a rebuild of the steps found
+// an ordinary event that came after the visit was closed, and that the stored count hides it:
+// versions up to 0.2.3 counted Web Vitals too.
+const lateCustomFlag = "256"
+
+const webVitalsStepSQL = `(select -id from dict where kind=7 and value='Web Vitals')`
+
 const sessionSequencesSQL = `
 pageviews as (
   select e.site_id, e.session_id, e.ts, e.path_id,

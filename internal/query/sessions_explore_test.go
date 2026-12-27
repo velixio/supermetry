@@ -163,7 +163,7 @@ delete from events where site_id=1 and session_id=201;
 delete from sessions where site_id=1 and session_id=201`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Session(context.Background(), 1, 201); err == nil || !strings.Contains(err.Error(), "raw retention") {
+	if _, err := engine.Session(context.Background(), 1, 201); !errors.Is(err, api.ErrSessionRawExpired) {
 		t.Fatalf("closed session error = %v", err)
 	}
 	if _, err := engine.Session(context.Background(), 1, 999); err == nil || !strings.Contains(err.Error(), "not found") {

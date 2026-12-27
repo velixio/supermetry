@@ -29,10 +29,12 @@ var ErrSamePlace = errors.New("the old and the new storage are the same place")
 
 type migrationCheckpoint struct {
 	// ID names the markers of this move. Started: the old storage has the first one.
-	ID       string `json:"id,omitempty"`
-	Started  bool   `json:"started,omitempty"`
-	Complete bool   `json:"complete"`
-	Version  int    `json:"version,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Started bool   `json:"started,omitempty"`
+	// Owned: the old storage had the ID of this installation. Without it, it is another one now.
+	Owned    bool `json:"owned,omitempty"`
+	Complete bool `json:"complete"`
+	Version  int  `json:"version,omitempty"`
 	// Left counts the files that stay in the old place: the new one cannot have a file with
 	// that name, or the database does not know the recording.
 	Left int64 `json:"left,omitempty"`
@@ -167,6 +169,11 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 	if err != nil {
 		return ofOld(err)
 	}
+	if ours, err := isOurs(ctx, conn, from); err != nil { // its files are not for this server
+		return ofOld(err)
+	} else if !ours && checkpoint.Owned {
+		return ofOld(errOldID)
+	}
 	if err := startMove(ctx, conn, &checkpoint, from, target); err != nil {
 		return err
 	}
@@ -178,8 +185,21 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		}
 	}
 	var failed failedFiles
-	blobs, err := listNow(ctx, from, func(folder string, err error) { failed.addFolder(folder, err) })
+	kinds := s.kindsOf(checkpoint.ID)
+	kinds.track(true)
+	defer func() {
+		kinds.track(false)
+		s.later, s.stayed = nil, nil // they can be long
+	}()
+	s.stayed = nil
+	blobs, err := listNow(ctx, from, func(folder string, err error) {
+		failed.addFolder(folder, err)
+		s.stayed = append(s.stayed, folder)
+	})
 	if err != nil {
+		return err
+	}
+	if err := kinds.remember(ctx, from, blobs); err != nil {
 		return err
 	}
 	report := newRunReport(conn, &checkpoint, blobs)
@@ -189,7 +209,8 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 	var left, unstorable, young, deleted, moved, refused int64
 	var refusal error
 	inARow := 0
-	for _, blob := range blobs {
+	for i, blob := range blobs {
+		s.later = blobs[i+1:]
 		mode := takeKeep
 		if isRecording(blob.Key) {
 			mode = takeJoin
@@ -200,6 +221,9 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		}
 		if errors.Is(err, errOtherRequest) {
 			return err
+		}
+		if err != nil || result != blobMoved && result != blobDeleted {
+			s.stayed = append(s.stayed, blob.Key)
 		}
 		if err := report.file(ctx, blob, result, err, &failed); err != nil {
 			return err
@@ -240,13 +264,21 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 	}
 	left += unstorable
 	// Did a file come to the old place meanwhile? Then the next run goes on.
+	var unread []string
 	now, listErr := listNow(ctx, from, func(folder string, err error) {
+		unread = append(unread, folder)
 		if failed.files[folder+"/"] == 0 {
 			failed.addFolder(folder, err)
 		}
 	})
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if listErr != nil {
+		unread = movedFolders // who knows
+	}
+	if _, err := kinds.missing(ctx, now, unread); err != nil { // the next run tells what is missing
+		return err
 	}
 	if failed.count+refused+young > 0 || listErr != nil || int64(len(now)) != left {
 		if err := report.end(ctx, now, listErr == nil, &failed); err != nil {
@@ -267,7 +299,7 @@ func (s *MovingStore) runMove(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		return errors.Join(failed.err(), refusal, listErr) // or else the next run looks again
 	}
 	checkpoint.Others, checkpoint.OtherNames = report.others.count, namesOf(&report.others)
-	if err := finishMove(ctx, conn, checkpoint, from, left); err != nil {
+	if err := s.finishMove(ctx, conn, checkpoint, from, now); err != nil {
 		return err
 	}
 	report.logOthers(ctx)
@@ -290,25 +322,47 @@ func (s *MovingStore) countLeft(ctx context.Context, conn *pgxpool.Conn, checkpo
 	if err != nil {
 		return err
 	}
-	left, err := countBlobs(ctx, from)
+	if err := findMarker(ctx, from, markerKey(checkpoint.ID)); err != nil {
+		return err
+	}
+	if err := claimOld(ctx, conn, &checkpoint, from); err != nil {
+		return err
+	}
+	files, err := listNow(ctx, from, nil)
 	if err != nil {
 		return err
 	}
-	return finishMove(ctx, conn, checkpoint, from, left)
+	return s.finishMove(ctx, conn, checkpoint, from, files)
 }
 
-func finishMove(ctx context.Context, conn *pgxpool.Conn, checkpoint migrationCheckpoint, from BlobStore, left int64) error {
-	marker := markerKey(checkpoint.ID)
+func (s *MovingStore) finishMove(ctx context.Context, conn *pgxpool.Conn, checkpoint migrationCheckpoint, from BlobStore, files []BlobInfo) error {
+	marker, left := markerKey(checkpoint.ID), int64(len(files))
 	// A disk that went away looks empty too.
 	if err := findMarker(ctx, from, marker); err != nil {
 		return err
+	}
+	kinds := s.kindsOf(checkpoint.ID)
+	// It ends the notes about last files. With one, remember forgets a kind whose disk went away after the list.
+	missing, err := kinds.missing(ctx, files, nil)
+	if err != nil {
+		return err
+	}
+	if err := kinds.remember(ctx, from, files); err != nil { // an older version did not
+		return err
+	}
+	if len(missing) > 0 {
+		return ofOld(fmt.Errorf("look for the files of the old storage: %w", errVanished))
 	}
 	checkpoint.Complete, checkpoint.Version, checkpoint.Left, checkpoint.Run = true, MoveVersion, left, nil
 	if checkpoint.Others = min(checkpoint.Others, left); checkpoint.Others == 0 {
 		checkpoint.OtherNames = nil
 	}
 	if left == 0 {
-		checkpoint.ID, checkpoint.Started = "", false
+		// Before the key goes: notes without one are about the storage in use.
+		if _, err := conn.Exec(ctx, `delete from old_storage_deletions where storage=$1`, checkpoint.ID); err != nil {
+			return fmt.Errorf("remove the notes about the old storage: %w", err)
+		}
+		checkpoint.ID, checkpoint.Started, checkpoint.Owned = "", false, false
 	}
 	if err := saveMigrationCheckpoint(ctx, conn, checkpoint); err != nil {
 		return err
@@ -318,6 +372,12 @@ func finishMove(ctx context.Context, conn *pgxpool.Conn, checkpoint migrationChe
 	}
 	if _, err := from.Delete(ctx, marker); err != nil {
 		slog.WarnContext(ctx, "the marker of the move stays in the old storage", "error", err)
+	}
+	if ours, err := isOurs(ctx, conn, from); err != nil || !ours {
+		return nil
+	}
+	if _, err := from.Delete(ctx, installationKey); err != nil {
+		slog.WarnContext(ctx, "the ID of this installation stays in the old storage", "error", err)
 	}
 	return nil
 }
@@ -346,8 +406,15 @@ func startMove(ctx context.Context, conn *pgxpool.Conn, checkpoint *migrationChe
 	}
 	marker := markerKey(checkpoint.ID)
 	if !checkpoint.Started {
-		if err := checkSourceHasFiles(ctx, conn, from, to); err != nil {
-			return err
+		// With both files, which the save has written, it is the right one, also if it is empty.
+		if marked, err := blobExists(ctx, from, marker); err != nil {
+			return ofOld(fmt.Errorf("look for the marker in the old storage: %w", err))
+		} else if ours, err := isOurs(ctx, conn, from); err != nil {
+			return ofOld(err)
+		} else if !marked || !ours {
+			if err := checkSourceHasFiles(ctx, conn, from, to); err != nil {
+				return err
+			}
 		}
 		// The marker of a move that a save has ended.
 		if _, err := from.DeletePrefix(ctx, moveFolder); err != nil {
@@ -361,7 +428,35 @@ func startMove(ctx context.Context, conn *pgxpool.Conn, checkpoint *migrationChe
 			return err
 		}
 	}
-	return ofOld(findMarker(ctx, from, marker))
+	if err := findMarker(ctx, from, marker); err != nil {
+		return ofOld(err)
+	}
+	return claimOld(ctx, conn, checkpoint, from)
+}
+
+var errOldID = errors.New("it does not have the ID of this installation any more: is its disk mounted?")
+
+// claimOld makes sure that the old storage, which has the marker, has the ID of this
+// installation too: deletions there need both. It gives the ID once, because older versions did
+// not write it.
+func claimOld(ctx context.Context, conn *pgxpool.Conn, checkpoint *migrationCheckpoint, from BlobStore) error {
+	ours, err := isOurs(ctx, conn, from)
+	if err != nil {
+		return ofOld(err)
+	}
+	if !ours {
+		if checkpoint.Owned {
+			return ofOld(errOldID)
+		}
+		if err := giveID(ctx, conn, from); err != nil {
+			return ofOld(fmt.Errorf("write the installation ID to the old storage: %w", err))
+		}
+	}
+	if checkpoint.Owned {
+		return nil
+	}
+	checkpoint.Owned = true
+	return saveMigrationCheckpoint(ctx, conn, *checkpoint)
 }
 
 // findMarker returns an error if the old storage has no marker.
@@ -512,6 +607,11 @@ func (s *MovingStore) moveOne(ctx context.Context, conn *pgxpool.Conn, checkpoin
 			return blobStays, nil // no proof that somebody deleted it
 		}
 	}
+	if !remove && !strings.HasPrefix(blob.Key, "replay/") && !strings.HasPrefix(blob.Key, chunkFolder) {
+		if remove, err = isRecorded(ctx, conn, checkpoint.ID, blob.Key); err != nil {
+			return blobStays, err
+		}
+	}
 	if remove {
 		if err := s.deleteMoved(ctx, from, blob.Key); err != nil {
 			return blobStays, fmt.Errorf("%w: %w", errDeleteOld, kindError{err})
@@ -529,7 +629,7 @@ func (s *MovingStore) moveOne(ctx context.Context, conn *pgxpool.Conn, checkpoin
 		return blobDeleted, nil
 	}
 	if errors.Is(err, errSourceGone) {
-		return deleteCopy(ctx, conn, checkpoint, from, to, blob.Key)
+		return s.deleteCopy(ctx, conn, checkpoint, from, to, blob.Key)
 	}
 	return result, err
 }
@@ -539,7 +639,7 @@ func (s *MovingStore) moveOne(ctx context.Context, conn *pgxpool.Conn, checkpoin
 // have been joined to a part that only the new storage had.
 // An entry in the database is no reason to keep the copy: the retention and the erasure
 // of a project delete the files first.
-func deleteCopy(ctx context.Context, conn *pgxpool.Conn, checkpoint migrationCheckpoint, from BlobStore, to taker, key string) (moveResult, error) {
+func (s *MovingStore) deleteCopy(ctx context.Context, conn *pgxpool.Conn, checkpoint migrationCheckpoint, from BlobStore, to taker, key string) (moveResult, error) {
 	marked, err := blobExists(ctx, from, markerKey(checkpoint.ID))
 	if err == nil && !marked {
 		err = errors.New("the file is missing after its copy, and so is the marker of the move: is the old disk mounted?")
@@ -551,6 +651,12 @@ func deleteCopy(ctx context.Context, conn *pgxpool.Conn, checkpoint migrationChe
 		return blobStays, errors.New("the file was missing in the old storage for a moment")
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return blobStays, fmt.Errorf("read the size of a file in the old storage: %w", kindError{err})
+	}
+	kinds := s.kindsOf(checkpoint.ID)
+	if state, err := kinds.settleIn(ctx, kinds.of(key), from, false, recountLimit); err != nil {
+		return blobStays, fmt.Errorf("look for other files in the old storage: %w", err)
+	} else if state == kindVanished {
+		return blobStays, fmt.Errorf("the file is missing after its copy: %w", errVanished)
 	}
 	// Without the lock of this connection, another server can have moved the file: then this
 	// is no copy but the only one. A request that a save has ended or replaced does not matter:
@@ -790,12 +896,6 @@ func shownName(key string) string {
 		return path.Dir(key) + "/"
 	}
 	return key
-}
-
-// countBlobs counts what the old place still has, with the waiting parts.
-func countBlobs(ctx context.Context, from BlobStore) (int64, error) {
-	blobs, err := listNow(ctx, from, nil)
-	return int64(len(blobs)), err
 }
 
 // listNow is listReadable with the waiting parts.

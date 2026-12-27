@@ -54,7 +54,7 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
   const header = <><PageHeader titleIsData title={name} description={t.transaction.pageDescription} actions={<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} hidePlatform />} /><AvailableFrom day={detail.data?.data_available_from} /></>
   const back = <Link className="text-sm font-medium underline" to="/app/$org/$site/performance" params={{ org, site }} search={{ period: search.period }}>{t.common.backToPerformance}</Link>
   if (detail.isPending) return <PageContainer>{header}{back}<p role="status" className="text-sm text-muted-foreground">{t.transaction.loading}</p></PageContainer>
-  if (detail.isError) return <PageContainer>{header}{back}<ErrorState level="page" detail={detail.error.message} onRetry={() => void detail.refetch()} /></PageContainer>
+  if (detail.isError) return <PageContainer>{header}{back}<ErrorState level="page" detail={detail.error.message} error={detail.error} onRetry={() => void detail.refetch()} /></PageContainer>
   const data = detail.data
   return (
     <PageContainer>

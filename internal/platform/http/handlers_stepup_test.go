@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"supermetry/internal/platform/admin"
 	platformauth "supermetry/internal/platform/auth"
 	"supermetry/internal/platform/authz"
 	platformcrypto "supermetry/internal/platform/crypto"
@@ -59,6 +60,7 @@ func newStepUpEnv(t *testing.T) *stepUpEnv {
 	keyService := keys.New(f.data)
 	t.Cleanup(keyService.Close)
 	handler := platformhttp.New(platformhttp.Deps{
+		Admin:        admin.New(f.data),
 		TrackingMode: privacy.Identified,
 		Auth:         authService, Authenticator: platformhttp.NewAuthenticator(authService, keyService, nil, f.orgs),
 		Store: f.data, Sites: f.registry, Keys: keyService, Orgs: f.orgs, Exporter: zipExporter{},

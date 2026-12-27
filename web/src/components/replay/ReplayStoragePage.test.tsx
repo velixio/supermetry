@@ -4,12 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { getReplayStorage, ReplayApiError, stopOldReplayStorage, type ReplayStorageSettings } from '@/lib/replay-api'
+import { getLeftStorages, getReplayStorage, ReplayApiError, stopOldReplayStorage, type ReplayStorageSettings } from '@/lib/replay-api'
 
 import { ReplayStoragePage } from './ReplayStoragePage'
 
 vi.mock('@/lib/replay-api', async (original) => ({
   ...(await original<typeof import('@/lib/replay-api')>()),
+  getLeftStorages: vi.fn(async () => ({ storages: [], earlier: [] })),
   getReplayStorage: vi.fn(),
   stopOldReplayStorage: vi.fn(),
 }))
@@ -40,5 +41,7 @@ it('asks for the confirmation of the account before it stops the use of the old 
   await waitFor(() => expect(stopOldReplayStorage).toHaveBeenCalledTimes(2))
   expect(stopOldReplayStorage).toHaveBeenLastCalledWith('/mnt/old', 1)
   await waitFor(() => expect(screen.queryByText('Old storage')).toBeNull())
+  // The storage is on the list of those used before now.
+  await waitFor(() => expect(getLeftStorages).toHaveBeenCalledTimes(2))
   vi.unstubAllGlobals()
 })

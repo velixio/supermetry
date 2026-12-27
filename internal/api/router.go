@@ -601,6 +601,7 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"GET " + privatePrefix + "/sites/{site}",
 		"GET " + privatePrefix + "/sites/{site}/snippet",
 		"GET " + privatePrefix + "/sites/{site}/refused-hosts",
+		"GET " + privatePrefix + "/sites/{site}/detail-removal",
 		"POST " + privatePrefix + "/sites/{site}/icon/refetch",
 		"PATCH " + privatePrefix + "/sites/{site}",
 		"DELETE " + privatePrefix + "/sites/{site}",
@@ -757,6 +758,13 @@ func registerPlatformRoutes(mux *http.ServeMux, platform http.Handler, auth Auth
 		"GET " + privatePrefix + "/instance/replay-storage",
 		"PUT " + privatePrefix + "/instance/replay-storage",
 		"DELETE " + privatePrefix + "/instance/replay-storage/old",
+		"GET " + privatePrefix + "/instance/replay-storage/left",
+		"POST " + privatePrefix + "/instance/replay-storage/left",
+		"POST " + privatePrefix + "/instance/replay-storage/left/{id}/confirm",
+		"PUT " + privatePrefix + "/instance/replay-storage/left/{id}/keys",
+		"DELETE " + privatePrefix + "/instance/replay-storage/left/{id}",
+		"POST " + privatePrefix + "/instance/replay-storage/left/{id}/files-gone",
+		"DELETE " + privatePrefix + "/instance/replay-storage/earlier",
 	} {
 		mux.Handle(pattern, platform)
 	}

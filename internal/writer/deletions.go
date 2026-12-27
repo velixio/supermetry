@@ -43,6 +43,7 @@ type lateRow struct {
 	received         time.Time
 	profile          []byte // the hash of an event's profile
 	visit            bool
+	direct           bool  // a delivery can be reported on a later day
 	source           int32 // of a visit
 	country          string
 }
@@ -293,7 +294,17 @@ func findDeleted(ctx context.Context, tx pgx.Tx, rows []lateRow, covered func(in
 		days, at, received = append(days, row.day), append(at, row.first), append(received, row.received)
 		profiles, isVisit, countries = append(profiles, row.profile), append(isVisit, row.visit), append(countries, row.country)
 	}
-	found, err := tx.Query(ctx, findDeletedSQL, sites, visits, days, at, received, profiles, isVisit, sources, countries, int16(dict.Source), int64(deletedvisits.ClockAhead/time.Second), int64(deletedvisits.Kept/time.Second))
+	query := findDeletedSQL
+	if rows[0].direct {
+		// A resend must not restore details on either the original or the reporting day.
+		query += `
+union all
+select late.n, '', 0::bigint, null, true
+from late join sites on sites.id=late.site_id
+join day_close d on d.site_id=late.site_id and d.day in (late.day, (late.received at time zone sites.timezone)::date)
+where d.detail_removed_at is not null`
+	}
+	found, err := tx.Query(ctx, query, sites, visits, days, at, received, profiles, isVisit, sources, countries, int16(dict.Source), int64(deletedvisits.ClockAhead/time.Second), int64(deletedvisits.Kept/time.Second))
 	if err != nil {
 		return nil, fmt.Errorf("compare late rows with deletions: %w", err)
 	}
@@ -504,7 +515,7 @@ select distinct late.site_id, late.day, 'late_event'
 from unnest($1::integer[], $2::date[]) as late(site_id, day)
 where exists (
   select 1 from day_close closed
-  where closed.site_id=late.site_id and closed.day=late.day and closed.status='done'
+  where closed.site_id=late.site_id and closed.day=late.day and closed.status='done' and closed.detail_removed_at is null
 )
 order by 1, 2
 on conflict (site_id, day) do nothing`, siteIDs, dates); err != nil {

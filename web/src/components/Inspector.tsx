@@ -94,7 +94,7 @@ function ValueBody({ target, query, anonymous, onFilter, applied, filter }: Insp
     limit: 10,
   }
 
-  if (totals.isError) return <ErrorState detail={totals.error?.detail} onRetry={() => void totals.refetch()} />
+  if (totals.isError) return <ErrorState detail={totals.error?.detail} error={totals.error} onRetry={() => void totals.refetch()} />
   if (totals.isPending) return <InspectorLoading />
   const values = totals.data?.totals ?? {}
   if (!(Number(values.visitors ?? 0) > 0)) return <OutOfRange />
@@ -140,7 +140,7 @@ function CrossBreakdown({ dimension, query }: { dimension: string; query: StatsQ
   const sourcesAreKept = useSourcesKept()
   const result = useBreakdown({ ...query, metrics: ['visitors'], dimensions: [dimension], limit: 5, compare: undefined })
   const title = ui.inspector.topBy(inspectorDimensionLabel(dimension))
-  if (result.isError) return <ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} />
+  if (result.isError) return <ErrorState detail={result.error?.detail} error={result.error} onRetry={() => void result.refetch()} />
   if (result.isPending) return <Skeleton aria-label={title} className="h-24 w-full" role="status" />
   const rows = result.data?.rows ?? []
   if (rows.length === 0) return null
@@ -162,7 +162,7 @@ function CrossBreakdown({ dimension, query }: { dimension: string; query: StatsQ
 function TrafficCellBody({ target, query, trafficMetric }: InspectorProps) {
   // Identical to WeeklyRhythmCard's request, so it reads the cached grid instead of fetching again.
   const traffic = useBreakdown({ ...query, metrics: [trafficMetric], dimensions: ['weekday', 'hour_of_day'], limit: 168 })
-  if (traffic.isError) return <ErrorState detail={traffic.error?.detail} onRetry={() => void traffic.refetch()} />
+  if (traffic.isError) return <ErrorState detail={traffic.error?.detail} error={traffic.error} onRetry={() => void traffic.refetch()} />
   if (traffic.isPending) return <InspectorLoading />
   const row = (traffic.data?.rows ?? []).find((candidate) =>
     Number(candidate.weekday) === Number(target.values[0]) && Number(candidate.hour_of_day) === Number(target.values[1]))

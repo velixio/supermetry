@@ -266,6 +266,26 @@ func (s *S3Store) Walk(ctx context.Context, prefix string, visit func(BlobInfo) 
 	return ctx.Err()
 }
 
+// everything names all objects under the prefix, whoever has put them there, and the recordings
+// that wait for their upload.
+func (s *S3Store) everything(ctx context.Context, visit func(name string) error) error {
+	for _, key := range s.spills.keys() {
+		if err := visit(key); err != nil {
+			return err
+		}
+	}
+	folder := s.objectKey("")
+	for object := range s.client.ListObjectsIter(ctx, s.bucket, minio.ListObjectsOptions{Prefix: folder, Recursive: true}) {
+		if object.Err != nil {
+			return kindError{object.Err}
+		}
+		if err := visit(strings.TrimPrefix(object.Key, folder)); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
 type spillInfo struct {
 	file *spillFile
 	info BlobInfo

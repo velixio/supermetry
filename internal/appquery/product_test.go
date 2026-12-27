@@ -258,3 +258,22 @@ func TestActiveUsersFilterAndRange(t *testing.T) {
 		t.Fatal("empty range accepted")
 	}
 }
+
+func TestMarkedDayKeepsActiveTotalsWithoutEngagement(t *testing.T) {
+	e := productSetup(t, "2026-10-08")
+	ctx := t.Context()
+	day := d("2026-10-06")
+	if _, err := e.p.Pool.Exec(ctx, `insert into day_close(site_id,day,status,version,detail_removed_at) values ($1,$2,'done',1,now())`, e.p.SiteID, day); err != nil {
+		t.Fatal(err)
+	}
+	if err := approllup.RecomputeDay(ctx, e.p.Pool, e.p.SiteID, day); err != nil {
+		t.Fatal(err)
+	}
+	filter := appquery.Filter{From: day, To: day}
+	if got, err := e.q.Engagement(ctx, e.scope, filter); err != nil || got.Sessions != 0 || got.DataAvailableFrom != "2026-10-07" {
+		t.Fatalf("engagement %+v, %v", got, err)
+	}
+	if got, err := e.q.ActiveUsers(ctx, e.scope, filter); err != nil || got.Distinct != 3 {
+		t.Fatalf("active users %+v, %v", got, err)
+	}
+}

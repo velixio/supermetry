@@ -26,6 +26,7 @@ import (
 	"supermetry/internal/db"
 	"supermetry/internal/dict"
 	"supermetry/internal/heatmap"
+	"supermetry/internal/imports"
 	"supermetry/internal/ingest"
 	"supermetry/internal/integrations/stripe"
 	"supermetry/internal/minutes"
@@ -45,9 +46,11 @@ import (
 	"supermetry/internal/privacy"
 	analyticsquery "supermetry/internal/query"
 	"supermetry/internal/querylimit"
+	"supermetry/internal/replay"
 	"supermetry/internal/routehits"
 	"supermetry/internal/salts"
 	"supermetry/internal/session"
+	"supermetry/internal/siteexport"
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/testpg"
 )
@@ -97,25 +100,42 @@ type Env struct {
 	orgs        *orgs.Orgs
 	definitions *platformgoals.Goals
 	dictionary  *dict.Dict
+	blobs       replay.BlobStore
+	engine      *analyticsquery.Engine
 }
 
 // New constructs a Redis-free environment with production services.
 func New(t testing.TB) *Env {
-	return newEnv(t, 2, 30)
+	return newEnv(t, 2, 30, nil)
+}
+
+// NewWithTracer is New for tests that look at the SQL of a request. There is no limit of requests.
+func NewWithTracer(t testing.TB, tracer pgx.QueryTracer) *Env {
+	return newEnv(t, 0, 30, tracer)
 }
 
 // NewWithRateLimit constructs an environment with a deterministic keyed
 // limiter configuration for rate-limit contract tests.
 func NewWithRateLimit(t testing.TB, rate float64, burst int) *Env {
-	return newEnv(t, rate, burst)
+	return newEnv(t, rate, burst, nil)
 }
 
-func newEnv(t testing.TB, rate float64, burst int) *Env {
+func newEnv(t testing.TB, rate float64, burst int, tracer pgx.QueryTracer) *Env {
 	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatalf("migrate test database: %v", err)
+	}
+	if tracer != nil {
+		config := pool.Config()
+		config.ConnConfig.Tracer = tracer
+		traced, err := pgxpool.NewWithConfig(ctx, config)
+		if err != nil {
+			t.Fatalf("open traced pool: %v", err)
+		}
+		t.Cleanup(traced.Close)
+		pool = traced
 	}
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 	if err := db.EnsurePartitions(ctx, pool, now.AddDate(0, 0, -40), now.AddDate(0, 1, 0)); err != nil {
@@ -157,6 +177,17 @@ func newEnv(t testing.TB, rate float64, burst int) *Env {
 	places := querylimit.NewPlaces(pool.Config().MaxConns)
 	engine.SetLimiter(places.Website(0))
 	reads := places.App(0)
+	exporter := siteexport.New(pool)
+	exporter.SetTrackingMode(privacy.Identified)
+	overview := sitesvc.NewOverview(data, live)
+	overview.SetReader(engine)
+	// Each look is later than the short cache of the overview lasts.
+	var looks atomic.Int64
+	overview.SetClock(func() time.Time { return now.Add(time.Duration(looks.Add(1)) * 6 * time.Second) })
+	blobs, err := replay.NewDiskStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("open replay store: %v", err)
+	}
 	platform := platformhttp.New(platformhttp.Deps{
 		AppReads: reads, WebReads: engine,
 		Now: func() time.Time { return now }, TrackingMode: privacy.Identified,
@@ -165,10 +196,11 @@ func newEnv(t testing.TB, rate float64, burst int) *Env {
 		Orgs: orgService, Keys: keyService, Definitions: definitions,
 		Mutations: platformhttp.Services{Sites: siteService, Keys: keyService, Store: data},
 		Stripe:    stripeService,
+		Shares:    shareService, Query: engine, Exporter: exporter, Overview: overview, ReplayStore: blobs, Imports: imports.NewStore(pool, engine.InvalidateSite),
 	})
 	router := api.NewRouter(api.Deps{
 		Config: config.Config{EventPath: "/api/public/v1/events", TrackerPath: "/js/script.js", Tracking: config.TrackingMode{Mode: privacy.Identified}},
-		Query:  engine, SessionExplore: engine, Heatmaps: heatmap.New(engine, registry), AppQuery: appquery.New(pool, func() time.Time { return now }).WithLimit(reads), AppIssues: appissues.New(pool, func() time.Time { return now }).WithLimit(reads), AppLogs: &obslogs.Reader{Pool: pool, Now: func() time.Time { return now }, Limit: reads},
+		Query:  engine, SessionExplore: engine, Revenue: engine, Cohorts: engine, Heatmaps: heatmap.New(engine, registry), AppQuery: appquery.New(pool, func() time.Time { return now }).WithLimit(reads), AppIssues: appissues.New(pool, func() time.Time { return now }).WithLimit(reads), AppLogs: &obslogs.Reader{Pool: pool, Now: func() time.Time { return now }, Limit: reads},
 		PublicAuth: analyticsAuthenticator, PrivateAuth: analyticsAuthenticator, Sites: registry,
 		Platform: platform, Sessions: live, MinuteSource: minutes.NewStore(pool), Dictionary: dictionary,
 		Now: func() time.Time { return now }, RateLimitNow: func() time.Time { return now },
@@ -180,7 +212,7 @@ func newEnv(t testing.TB, rate float64, burst int) *Env {
 			Mode: privacy.Identified, Now: func() time.Time { return now },
 		},
 	})
-	env := &Env{Pool: pool, Handler: router, Now: now, PrivateAuth: analyticsAuthenticator, data: data, registry: registry, sites: siteService, keys: keyService, auth: authService, orgs: orgService, definitions: definitions, dictionary: dictionary}
+	env := &Env{Pool: pool, Handler: router, Now: now, PrivateAuth: analyticsAuthenticator, data: data, registry: registry, sites: siteService, keys: keyService, auth: authService, orgs: orgService, definitions: definitions, dictionary: dictionary, blobs: blobs, engine: engine}
 	t.Cleanup(func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()

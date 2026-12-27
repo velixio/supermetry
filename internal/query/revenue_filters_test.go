@@ -29,7 +29,7 @@ func TestRevenueOrderFilters(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"e.source_id in", "join sessions s", "s.hostname_id in", "e.props ->>", "e.revenue_currency"} {
+		for _, want := range []string{"e.source_id in", "join sessions s", "s.hostname_id in", "e.props ->>", "e.revenue_currency", "s.local_day not in", "coalesce(e.local_day", "d.site_id=$1 and d.detail_removed_at is not null"} {
 			if !strings.Contains(sql, want) {
 				t.Errorf("missing %q in %s", want, sql)
 			}

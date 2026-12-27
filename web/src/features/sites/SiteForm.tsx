@@ -14,6 +14,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { nativeSelectClass } from '@/lib/nativeSelect'
 import { retentionOptions, retentionPolicy, type RetentionPolicy } from '@/lib/instanceConfig'
+import { detailRetention } from '@/messages/detailRetention'
 import { uiFlows } from '@/messages/uiFlows'
 
 import { missingTwins, parseHosts } from './hosts'
@@ -83,10 +84,10 @@ export function SiteForm({
   const [chosenDays, setChosenDays] = useState<RetentionDays>()
   const options = retentionOptions(policy)
   const selectedDays = chosenDays !== undefined && options.includes(chosenDays) ? chosenDays : undefined
+  const days = selectedDays ?? policy.defaultDays
   const [error, setError] = useState<{ field: FieldName; message: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [currency, setCurrency] = useState('')
-  const period = selectedDays ?? policy.defaultDays
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [domains, setDomains] = useState('')
   // Twins the person took out. A twin stays out while the domain is edited.
@@ -189,7 +190,7 @@ export function SiteForm({
           <summary className="cursor-pointer text-sm font-medium select-none">
             {uiFlows.site.advanced}
             {!advancedOpen ? (
-              <span className="block text-sm font-normal text-muted-foreground">{uiFlows.site.advancedSummary(retentionLabel(period), currency)}</span>
+              <span className="block text-sm font-normal text-muted-foreground">{uiFlows.site.advancedSummary(retentionLabel(days), currency)}</span>
             ) : null}
           </summary>
           <FieldGroup className="pt-4 pb-2">
@@ -198,7 +199,7 @@ export function SiteForm({
               <select
                 id="site-retention"
                 name="retention"
-                value={period}
+                value={days}
                 onChange={(event) => setChosenDays(Number(event.currentTarget.value) as RetentionDays)}
                 className={nativeSelectClass}
                 aria-invalid={Boolean(retentionError) || undefined}
@@ -208,7 +209,7 @@ export function SiteForm({
                   <option key={days} value={days}>{retentionLabel(days)}</option>
                 ))}
               </select>
-              <FieldDescription id="site-retention-hint">{uiFlows.site.retentionHint}</FieldDescription>
+              <FieldDescription id="site-retention-hint">{days === 0 ? detailRetention.newProjectForever : detailRetention.newProject}</FieldDescription>
               {retentionError ? <FieldError id="site-retention-error">{retentionError}</FieldError> : null}
             </Field>
             <Field data-invalid={Boolean(currencyError) || undefined}>

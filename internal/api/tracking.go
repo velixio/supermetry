@@ -185,7 +185,7 @@ func SanitizeAnonymousResponseWithPolicy(response QueryResponse, request QueryRe
 			continue
 		}
 		switch source {
-		case "rollup", "visitor_day", "cube_day", "closed", "hot", "imported":
+		case "rollup", "visitor_day", "cube_day", "closed", "hot", "detail_totals", "imported":
 			sources = append(sources, source)
 		}
 	}

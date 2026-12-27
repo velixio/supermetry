@@ -67,7 +67,7 @@ func (e *Engine) visitorWindows(ctx context.Context, site sites.Site, ends ...ti
 		for i, to := range ends {
 			builder := &sqlBuilder{classes: classes}
 			// A visitor counts once a day, as in the reports.
-			query := `select count(distinct (s.local_day,s.visitor_id))::float8 from sessions s where s.site_id=` + builder.arg(site.ID) + ` and ` + builder.inClasses("s") +
+			query := `select count(distinct (s.local_day,s.visitor_id))::float8 from sessions s where s.site_id=` + builder.site(site.ID) + ` and ` + builder.inClasses("s") +
 				` and s.start>=` + builder.arg(to.Add(-24*time.Hour)) + ` and s.start<` + builder.arg(to)
 			if err := tx.QueryRow(ctx, query, builder.args...).Scan(&counts[i]); err != nil {
 				return err

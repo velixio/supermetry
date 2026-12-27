@@ -29,6 +29,35 @@ func (r reliabilityRegistry) ByPublicID(id string) (sites.Site, bool) {
 }
 func (r reliabilityRegistry) All() []sites.Site { return []sites.Site{r.site} }
 
+// An event for a day with final totals is stored, but the day is not closed again.
+func TestALateEventLeavesFinalTotals(t *testing.T) {
+	pool, _ := testpg.New(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	day := utcDay(time.Now()).AddDate(0, 0, -1)
+	if err := db.EnsurePartitions(ctx, pool, day, day.AddDate(0, 0, 2)); err != nil {
+		t.Fatal(err)
+	}
+	seedReliabilitySession(t, pool, day)
+	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `update day_close set detail_removed_at=now() where day=$1`, day); err != nil {
+		t.Fatal(err)
+	}
+	w := New(pool, nil, 1, time.Second, time.Second)
+	w.SetTrackingPolicy(privacy.Anonymous, reliabilityRegistry{site: sites.Site{ID: 1, PublicID: "site", TZ: time.UTC}})
+	if err := w.copyEvents(ctx, []Event{reliabilityEvent(day)}); err != nil {
+		t.Fatal(err)
+	}
+	var events, dirty int
+	if err := pool.QueryRow(ctx, `select (select count(*) from events),(select count(*) from dirty_day)`).Scan(&events, &dirty); err != nil || events != 1 || dirty != 0 {
+		t.Errorf("%d events, %d days to close again, %v; want 1 and 0", events, dirty, err)
+	}
+}
+
 func TestCopyEventsMarksDayClosedByAnotherEngineDirty(t *testing.T) {
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
@@ -278,4 +307,36 @@ func reliabilityEvent(day time.Time) Event {
 func utcDay(value time.Time) time.Time {
 	value = value.UTC()
 	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func TestDirectDeliveryDoesNotRestoreRemovedDetails(t *testing.T) {
+	pool, w, day := deletionFixture(t)
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, `insert into day_close(site_id,day,status,version,detail_removed_at) values (1,$1,'done',1,now())`, day); err != nil {
+		t.Fatal(err)
+	}
+	for _, delivery := range []struct{ reported, created time.Time }{
+		{day, day.Add(time.Hour)},
+		{day.AddDate(0, 0, 1), day.Add(time.Hour)},
+		{day, time.Now()},
+	} {
+		slot, ok := w.ReserveEvent()
+		if !ok {
+			t.Fatal("reserve")
+		}
+		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			stored, err := slot.Store(ctx, tx, reliabilityEvent(delivery.reported), delivery.created)
+			if stored {
+				t.Errorf("restored payment reported on %s", delivery.reported)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows int
+	if err := pool.QueryRow(ctx, `select (select count(*) from events)+(select count(*) from dirty_day)+(select count(*) from site_last_event)`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("stored %d rows, %v", rows, err)
+	}
 }

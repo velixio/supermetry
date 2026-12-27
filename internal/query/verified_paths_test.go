@@ -105,6 +105,17 @@ func TestVerifiedPathsExcludeLegacyImportsAndPreserveAcrossClose(t *testing.T) {
 	}
 	engine.InvalidateSite(1)
 	check(mustQuery(t, engine, req))
+	// Nor do they need the single visits.
+	for _, table := range []string{"sessions_closed", "custom_closed", "verified_page_sessions"} {
+		if _, err = pool.Exec(ctx, `delete from `+table+` where day='2026-10-08'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = pool.Exec(ctx, `update day_close set detail_removed_at=now(), version=version+1 where day='2026-10-08'`); err != nil {
+		t.Fatal(err)
+	}
+	engine.InvalidateSite(1)
+	check(mustQuery(t, engine, req))
 	// Configuration changes neither expose cached old labels nor relabel old rows.
 	engine.SetPathPolicy(privacy.PathPolicy{})
 	restricted := mustQuery(t, engine, req)

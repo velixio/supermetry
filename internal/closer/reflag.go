@@ -19,7 +19,7 @@ with wanted as (
   select distinct day, visitor_id
   from unnest($2::date[], $3::bigint[]) as pairs(day, visitor_id)
 ), survivors as (
-  select s.tableoid as table_id, s.ctid as row_id, s.day, s.visitor_id, s.session_id, s.seq, s.seq_at,
+  select s.tableoid as table_id, s.ctid as row_id, s.day, s.visitor_id, s.session_id, s.seq, s.seq_at, s.flags,
          coalesce(s.started_at, s.day::timestamptz) as started_at,
          s.source_id, s.entry_path, s.exit_path, s.utm_source_id, s.screen_bucket, s.language_id, s.hostname_id
   from sessions_closed s
@@ -28,7 +28,8 @@ with wanted as (
 ), flagged as (
   select table_id, row_id,
          least(32767, count(*) over (partition by day, visitor_id))::smallint as vd_n,
-         (case when row_number() over (partition by day, visitor_id order by started_at, session_id) = 1 then 1 else 0 end
+         (flags & ` + lateCustomFlag + `
+          | case when row_number() over (partition by day, visitor_id order by started_at, session_id) = 1 then 1 else 0 end
           | case when row_number() over (partition by day, visitor_id, source_id order by started_at, session_id) = 1 then 2 else 0 end
           | case when row_number() over (partition by day, visitor_id, entry_path order by started_at, session_id) = 1 then 4 else 0 end
           | case when row_number() over (partition by day, visitor_id, exit_path order by started_at, session_id) = 1 then 8 else 0 end
@@ -91,13 +92,22 @@ func DeleteClosedSessions(ctx context.Context, tx pgx.Tx, siteID int32, targetSQ
 	if err != nil {
 		return 0, 0, err
 	}
-	if len(days) == 0 {
-		return found, 0, nil
-	}
-	if _, err := tx.Exec(ctx, reflagVisitorsSQL, siteID, days, visitors); err != nil {
-		return 0, 0, fmt.Errorf("repair visitor flags: %w", err)
+	if err := RepairVisitors(ctx, tx, siteID, days, visitors); err != nil {
+		return 0, 0, err
 	}
 	return found, tag.RowsAffected(), nil
+}
+
+// RepairVisitors has the visitors counted by the visits that they still have on a day, after
+// others were deleted from sessions_closed. days and visitors belong together.
+func RepairVisitors(ctx context.Context, tx pgx.Tx, siteID int32, days []time.Time, visitors []int64) error {
+	if len(days) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, reflagVisitorsSQL, siteID, days, visitors); err != nil {
+		return fmt.Errorf("repair visitor flags: %w", err)
+	}
+	return nil
 }
 
 // trimClosedSessionsSQL recomputes closed sessions $5 of site $4 on day $1 from
@@ -126,6 +136,7 @@ set profile_id = rest.profile_id, pageviews = rest.pageviews, custom = rest.cust
     engagement_ms = rest.engagement_ms, entry_path = rest.entry_path, exit_path = rest.exit_path,
     duration_ms = least(2147483647::numeric, greatest(0::numeric,
       round(extract(epoch from (rest.last - coalesce(c.started_at, c.day::timestamptz))) * 1000)))::integer,
+    flags = c.flags & ~` + lateCustomFlag + `,
     seq = q.seq, seq_engage = q.seq_engage, seq_scroll = q.seq_scroll, seq_at = q.seq_at
 from rest
 join sequences q on q.session_id = rest.session_id

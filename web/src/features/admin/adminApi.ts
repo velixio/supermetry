@@ -114,11 +114,15 @@ export function useRestoreAdminOrganization() {
   })
 }
 
-export function useSetAdminSiteRetention() {
+/** `seen` is what the person knows of a project that keeps totals only. The server refuses the change if that is not so any more. */
+export type AdminSiteRetention = { id: number; retentionDays: number; seen?: { seen_retention_days: number; seen_detail_retention: string } }
+
+export function useSetAdminSiteRetention(confirm: Confirm = unconfirmed, onError?: (error: Error, change: AdminSiteRetention) => Promise<void>) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, retentionDays }: { id: number; retentionDays: number }) =>
-      privateRequest<{ id: number; retention_days: number }>('PATCH', `${base}/sites/${id}`, { body: { retention_days: retentionDays } }),
+    mutationFn: ({ id, retentionDays, seen }: AdminSiteRetention) =>
+      confirm(() => privateRequest<{ id: number; retention_days: number }>('PATCH', `${base}/sites/${id}`, { body: { retention_days: retentionDays, ...(seen ? { confirm_detail_removal: true, ...seen } : {}) } })),
+    onError,
     onSuccess: () => client.invalidateQueries({ queryKey: ['admin', 'sites'] }),
   })
 }

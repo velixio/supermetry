@@ -108,6 +108,9 @@ func endedForSilence(err error) bool {
 	return hasCode(err, "25P03")
 }
 
+// IsUndefinedTable reports that a table is not there, such as a partition that was dropped.
+func IsUndefinedTable(err error) bool { return hasCode(err, "42P01") }
+
 func hasCode(err error, codes ...string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && slices.Contains(codes, pgErr.Code)
@@ -151,10 +154,11 @@ var monthlyDayTables = []string{
 
 // Partition describes a leaf partition below a retention-class partition.
 type Partition struct {
-	Name  string
-	Class RetentionClass
-	From  time.Time
-	To    time.Time
+	Name   string
+	Parent string // only from ListMonthlyPartitions
+	Class  RetentionClass
+	From   time.Time
+	To     time.Time
 }
 
 // EnsurePartitions creates every hot-tier partition needed to cover [from, to).
