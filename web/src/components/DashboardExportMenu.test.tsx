@@ -5,10 +5,12 @@ import type { StatsQuery } from '@/lib/stats'
 import { en } from '@/messages/en'
 import { shellDashboard } from '@/messages/shellDashboard'
 
-const { downloadStatsCSV, toast } = vi.hoisted(() => ({
+const { downloadStatsCSV, toast, useDashboards } = vi.hoisted(() => ({
   downloadStatsCSV: vi.fn(),
+  useDashboards: vi.fn(),
   toast: { warning: vi.fn(() => 'notice'), error: vi.fn(), dismiss: vi.fn() },
 }))
+vi.mock('@/features/dashboards/api', () => ({ useDashboards }))
 vi.mock('sonner', () => ({ toast }))
 vi.mock('@/lib/csv', () => ({ downloadStatsCSV }))
 vi.mock('@/lib/authorization', () => ({ useCapability: () => true }))
@@ -42,4 +44,31 @@ it('keeps the notice about the row limit until it is closed or the next export s
   await exportPages(2)
   expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith('notice')
   expect(toast.warning).toHaveBeenCalledTimes(1)
+})
+
+it('exports saved and URL filters together without widget filters', async () => {
+  const country = { dimension: 'country', operator: 'is', values: ['DE'] }
+  const device = { dimension: 'device', operator: 'is' as const, values: ['Desktop'] }
+  useDashboards.mockReturnValue({ data: [
+    { id: 1, layout: {} },
+    { id: 2, layout: { filters: [country], widgets: [{ filters: [device] }] } },
+  ] })
+  const view = render(<DashboardExportMenu dashboardId={2} query={query} />)
+  fireEvent.keyDown(screen.getByRole('button', { name: t.exportCsv }), { key: 'ArrowDown' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: t.options.country }))
+  await waitFor(() => expect(downloadStatsCSV).toHaveBeenCalledWith({
+    ...query, dimensions: ['country'], filters: [country],
+  }))
+  view.rerender(<DashboardExportMenu dashboardId={2} query={{ ...query, filters: [device] }} />)
+  await exportPages(2)
+  expect(downloadStatsCSV).toHaveBeenCalledWith(expect.objectContaining({ filters: [country, device] }))
+})
+
+it('cannot export without the selected dashboard layout', () => {
+  useDashboards.mockReturnValue({ isPending: true })
+  const view = render(<DashboardExportMenu dashboardId={2} query={query} />)
+  expect(screen.queryByRole('button', { name: t.exportCsv })).toBeNull()
+  useDashboards.mockReturnValue({ data: [] })
+  view.rerender(<DashboardExportMenu dashboardId={2} query={query} />)
+  expect(screen.queryByRole('button', { name: t.exportCsv })).toBeNull()
 })

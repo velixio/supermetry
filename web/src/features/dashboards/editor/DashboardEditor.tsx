@@ -38,6 +38,7 @@ export type DashboardEditorProps = {
   siteId: number
   /** web, pixel or app; custom metric widgets are offered on app projects only. */
   siteKind?: string
+  revenueCurrency?: string
   orgId?: number
   canWrite: boolean
   anonymous: boolean
@@ -126,7 +127,7 @@ type BodyProps = DashboardEditorProps & {
   start: Start
 }
 
-function EditorBody({ siteId, siteKind, orgId, anonymous, base, timezone, dashboards, refetch, start, onOpen, onExit, onDeleted }: BodyProps) {
+function EditorBody({ siteId, siteKind, revenueCurrency, orgId, anonymous, base, timezone, dashboards, refetch, start, onOpen, onExit, onDeleted }: BodyProps) {
   const [draft, dispatch] = useReducer(reduceDraft, start.draft)
   const [baseline, setBaseline] = useState<Draft>(start.draft)
   const [current, setCurrent] = useState({ id: start.id, version: start.version })
@@ -173,6 +174,7 @@ function EditorBody({ siteId, siteKind, orgId, anonymous, base, timezone, dashbo
     compare: (draft.layout.compare ?? 'off') as Compare,
   }), [base, timezone, draft.layout.compare])
   const preview = {
+    revenueCurrency,
     compare: context.compare,
     anonymous,
     onFilter: () => undefined,

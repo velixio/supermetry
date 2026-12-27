@@ -14,6 +14,9 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- CSV exports now include saved dashboard filters.
+- Funnel widgets now explain when active filters do not apply.
+- Saved KPI widgets now show selected metrics such as events and revenue and flag unsupported page metrics.
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.

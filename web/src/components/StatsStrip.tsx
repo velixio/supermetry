@@ -3,6 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronUpIcon, MinusIcon }
 
 import { ErrorState } from './ErrorState'
 import { Button } from '@/components/ui/button'
+import { activeLocale } from '@/lib/i18n/intl'
 import { rangeLengthDays } from '@/lib/chart'
 import { dashboardView } from '@/messages/dashboardView'
 
@@ -20,7 +21,9 @@ export const statMetrics = [
   'engagement_time',
 ] as const satisfies readonly StatsQuery['metrics'][number][]
 
+type Metric = Exclude<StatsQuery['metrics'][number], 'exit_rate' | 'time_on_page'>
 export type StatMetric = (typeof statMetrics)[number]
+export const isRevenueMetric = (value: string) => value === 'total_revenue' || value === 'average_revenue'
 export const isStatMetric = (value: string): value is StatMetric => (statMetrics as readonly string[]).includes(value)
 
 type StatsStripProps = {
@@ -30,8 +33,8 @@ type StatsStripProps = {
   selected?: string
   /** Without a handler the tiles are plain read-only figures. */
   onSelectMetric?: (metric: StatMetric) => void
-  /** Show only these tiles; the underlying query is unchanged so the cache is shared. */
-  metrics?: readonly StatMetric[]
+  revenueCurrency?: string
+  metrics?: readonly Metric[]
   /** `tabs` joins the figures into one strip that heads the chart below it (the dashboard); `cards` are separate tiles (widgets). */
   variant?: 'cards' | 'tabs'
   /** Tabs only: a line of prose (the dashboard summary) in the block's footer, between the toggle and the reference. */
@@ -79,13 +82,16 @@ function comparisonRange(
   }
 }
 
-function metricLabel(metric: StatMetric): string {
+function metricLabel(metric: Metric): string {
   return dashboardView.kpi.labels[metric] ?? metric
 }
 
-export function metricValue(metric: StatMetric, value: number): string {
+export function metricValue(metric: Metric, value: number, currency?: string): string {
   if (metric === 'engagement_time' && value <= 0) return '—'
-  if (metric === 'bounce_rate') return fmt.percent(value)
+  if (isRevenueMetric(metric)) {
+    return currency ? new Intl.NumberFormat(activeLocale(), { style: 'currency', currency }).format(value) : fmt.full(value)
+  }
+  if (metric === 'bounce_rate' || metric === 'scroll_depth' || metric === 'conversion_rate') return fmt.percent(value)
   if (metric === 'visit_duration' || metric === 'engagement_time') {
     return fmt.duration(value)
   }
@@ -110,7 +116,7 @@ export function formatDelta(value: number): string {
 export const NEUTRAL_DELTA = 1
 
 /** A rising bounce rate is bad; every other card metric is good when it rises. Changes under 1% are neutral. */
-export function deltaTrend(metric: StatMetric, value: number | undefined): 'good' | 'bad' | 'neutral' {
+export function deltaTrend(metric: Metric, value: number | undefined): 'good' | 'bad' | 'neutral' {
   if (value === undefined || Math.abs(value) < NEUTRAL_DELTA) return 'neutral'
   return (metric === 'bounce_rate' ? value < 0 : value > 0) ? 'good' : 'bad'
 }
@@ -124,7 +130,7 @@ export function referenceLabel(range: StatsQuery['dateRange'], compare: Compare,
   return days === 1 ? t.vsYesterdayUntil(until) : t.vsPreviousUntil(days, until)
 }
 
-function Delta({ metric, value, reference }: { metric: StatMetric; value?: number; reference: string }) {
+function Delta({ metric, value, reference }: { metric: Metric; value?: number; reference: string }) {
   const trend = deltaTrend(metric, value)
   if (value === undefined || trend === 'neutral') {
     return (
@@ -154,7 +160,7 @@ function Delta({ metric, value, reference }: { metric: StatMetric; value?: numbe
  * It starts with the exact text the card shows (label, value, signed change), so the accessible name contains the
  * visible text (WCAG 2.5.3, axe label-content-name-mismatch).
  */
-export function cardAriaLabel(metric: StatMetric, valueText: string, delta: number | undefined, reference: string, missing = dashboardView.kpi.deltaNone): string {
+export function cardAriaLabel(metric: Metric, valueText: string, delta: number | undefined, reference: string, missing = dashboardView.kpi.deltaNone): string {
   const t = dashboardView.kpi
   const label = metricLabel(metric)
   if (delta === undefined) return t.ariaFlat(label, `${valueText} \u2014`, missing)
@@ -182,21 +188,23 @@ type StripStats = {
  * same hook, so both share the cached answers.
  *
  * A range that ends today is compared up to the same time of day. Without the hours of that day (they expire with the
- * raw data) a longer range is compared with whole days instead, and today alone is not compared.
+ * raw data) a longer range is compared with whole days instead, and today alone is not compared. The same holds for
+ * revenue, which the API does not compare up to a time of day.
  *
  * The figures have a request of their own: the comparison reads raw data, which can take long or fail.
  */
-export function useStripStats(query: StatsQuery, compare: Compare): StripStats {
+export function useStripStats(query: StatsQuery, compare: Compare, metrics: readonly Metric[] = statMetrics): StripStats {
   const reference = compare === 'previous_year' ? 'previous_year' : 'previous_period'
   const today = resolveRange('today', query.timezone || 'UTC', new Date()).to
   const running = query.dateRange.to === today
   const onlyToday = running && query.dateRange.from === today
-  const wholeQuery: StatsQuery = { ...query, metrics: [...statMetrics], dimensions: undefined, compare: undefined }
+  const wholeQuery: StatsQuery = { ...query, metrics: [...metrics], dimensions: undefined, compare: undefined }
   const current = useStats(wholeQuery)
   // Where a query is not needed, the one for the figures stands in: the same query again costs no request.
-  const untilNow = useStats(running ? { ...wholeQuery, compare: reference, compareUntilNow: true } : wholeQuery)
-  const cut = running ? untilNow.data?.comparison : undefined
-  const noHours = running && untilNow.data !== undefined && !cut
+  const byTime = running && !metrics.some(isRevenueMetric)
+  const untilNow = useStats(byTime ? { ...wholeQuery, compare: reference, compareUntilNow: true } : wholeQuery)
+  const cut = byTime ? untilNow.data?.comparison : undefined
+  const noHours = running && (!byTime || untilNow.data !== undefined) && !cut
   const wholeDays = !running || (noHours && !onlyToday)
   const whole = useStats(wholeDays ? { ...wholeQuery, dateRange: comparisonRange(query.dateRange, reference) } : wholeQuery)
   const comparison = wholeDays ? whole : untilNow
@@ -211,8 +219,8 @@ export function useStripStats(query: StatsQuery, compare: Compare): StripStats {
   }
 }
 
-const primaryMetrics: readonly StatMetric[] = ['visitors', 'visits', 'pageviews', 'bounce_rate', 'visit_duration']
-const secondaryMetrics: readonly StatMetric[] = ['views_per_visit', 'engagement_time']
+const primaryMetrics: readonly Metric[] = ['visitors', 'visits', 'pageviews', 'bounce_rate', 'visit_duration']
+const secondaryMetrics: readonly Metric[] = ['views_per_visit', 'engagement_time']
 
 export function StatsStrip({
   query,
@@ -220,6 +228,7 @@ export function StatsStrip({
   selected,
   onSelectMetric,
   metrics: shownMetrics,
+  revenueCurrency,
   variant = 'cards',
   footnote,
 }: StatsStripProps) {
@@ -229,7 +238,7 @@ export function StatsStrip({
   useEffect(() => {
     if (selectedSecondary) setExpanded(true)
   }, [selectedSecondary])
-  const { current, previous, comparisonLoading, comparisonFailed, until, dayOpen, reference } = useStripStats(query, compare)
+  const { current, previous, comparisonLoading, comparisonFailed, until, dayOpen, reference } = useStripStats(query, compare, shownMetrics)
   const importedIncluded = current.data?.meta.imported_included
   if (current.isError) {
     return <ErrorState detail={current.error?.detail} onRetry={() => void current.refetch()} />
@@ -238,10 +247,10 @@ export function StatsStrip({
   const missing = comparisonFailed ? dashboardView.kpi.comparisonFailed : dayOpen ? dashboardView.kpi.dayOpen : undefined
   const referenceText = missing ?? referenceLabel(query.dateRange, reference, until)
 
-  const card = (metric: StatMetric) => {
+  const card = (metric: Metric) => {
     const primary = primaryMetrics.includes(metric)
     const value = current.data?.totals[metric] ?? 0
-    const valueText = current.isLoading ? '\u2014' : metricValue(metric, value)
+    const valueText = current.isLoading ? '\u2014' : metricValue(metric, value, revenueCurrency)
     const delta = previous && current.data ? deltaValue(value, previous[metric] ?? 0) : undefined
     const isSelected = selected === metric
     const className = tabs
@@ -257,7 +266,7 @@ export function StatsStrip({
         {comparisonLoading ? <span className="h-4" aria-hidden="true" /> : <Delta metric={metric} value={delta} reference={referenceText} />}
       </>
     )
-    if (!onSelectMetric) {
+    if (!onSelectMetric || !isStatMetric(metric)) {
       return <div key={metric} className={className} data-priority={primary ? 'primary' : 'secondary'}>{content}</div>
     }
     return (
@@ -277,10 +286,8 @@ export function StatsStrip({
     )
   }
 
-  const visible = (list: readonly StatMetric[]) => list.filter((metric) => !shownMetrics || shownMetrics.includes(metric))
-  // Without a metric filter (widgets pass one) the strip is the dashboard's own: five primary cards, the rest on demand.
-  const shown = shownMetrics ? visible(statMetrics) : visible(primaryMetrics)
-  const more = shownMetrics ? [] : visible(secondaryMetrics)
+  const shown = shownMetrics ?? primaryMetrics
+  const more = shownMetrics ? [] : secondaryMetrics
   const grid = tabs
     ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
     : 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5'

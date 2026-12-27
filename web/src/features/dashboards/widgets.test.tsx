@@ -1,0 +1,71 @@
+import '@testing-library/jest-dom/vitest'
+
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+
+import type { StatsQuery } from '@/lib/stats'
+import { WidgetBody, type WidgetContext } from './widgets'
+
+const { useStats } = vi.hoisted(() => ({ useStats: vi.fn() }))
+vi.mock('@/lib/stats', () => ({ useStats }))
+vi.mock('@/features/funnels/api', () => ({
+  useFunnels: () => ({ data: [{ id: 1, steps: [{ value: '/' }, { value: '/buy' }] }] }),
+  useFunnelResult: () => ({ data: { count_by: 'sessions', steps: [{ step: 1, count: 12 }, { step: 2, count: 6 }] } }),
+}))
+
+afterEach(cleanup)
+
+const props: WidgetContext = {
+  widget: { id: 'a', kind: 'funnel', x: 0, y: 0, w: 12, h: 3, config: { funnel_id: 1 } },
+  query: { siteId: 3, dateRange: { from: '2026-01-01', to: '2026-01-02' }, metrics: ['visitors'], filters: [] },
+  compare: 'off', anonymous: false, onFilter: vi.fn(), onShorten: vi.fn(),
+}
+
+it('warns about unfiltered funnel results only when filters are active', () => {
+  const notice = 'Filters do not apply to this funnel.'
+  const view = render(<WidgetBody {...props} />)
+  expect(screen.queryByText(notice)).toBeNull()
+  view.rerender(<WidgetBody {...props} query={{ ...props.query, filters: [{ dimension: 'country', operator: 'is', values: ['DE'] }] }} />)
+  expect(screen.getByText(notice)).toBeVisible()
+  expect(screen.getAllByText('/buy').length).toBeGreaterThan(0)
+})
+
+it.each([
+  { metrics: ['events'], values: ['Events', '42'] },
+  { metrics: ['total_revenue'], values: ['Total revenue', '$12.34'] },
+  { metrics: ['pageviews', 'events', 'conversion_rate', 'scroll_depth'], values: ['Pageviews', 'Events', 'Conversion rate', '25%', 'Scroll depth'] },
+] satisfies { metrics: StatsQuery['metrics']; values: string[] }[])('shows the saved KPI selection $metrics', ({ metrics, values }) => {
+  useStats.mockClear().mockReturnValue({ data: { meta: {}, totals: { events: 42, total_revenue: 12.34, conversion_rate: 25 } } })
+  render(<WidgetBody {...props} revenueCurrency="USD" widget={{ ...props.widget, kind: 'kpi_strip', config: { metrics } }} />)
+  expect(useStats).toHaveBeenCalled()
+  for (const [request] of useStats.mock.calls) expect(request.metrics).toEqual(metrics)
+  for (const text of values) expect(screen.getByText(text)).toBeVisible()
+  expect(screen.queryByText('Visitors')).toBeNull()
+})
+
+it('explains page-only metrics in saved strips without querying them or substituting defaults', () => {
+  useStats.mockClear().mockReturnValue({ data: { meta: {}, totals: { events: 42 } } })
+  const strip = (metrics: StatsQuery['metrics']) => <WidgetBody {...props} widget={{ ...props.widget, kind: 'kpi_strip', config: { metrics } }} />
+  const view = render(strip(['exit_rate']))
+  expect(screen.getByText('KPI strips cannot show exit rate or time on page.')).toBeVisible()
+  expect(useStats).not.toHaveBeenCalled()
+  view.rerender(strip(['events', 'time_on_page']))
+  expect(screen.getByText('KPI strips cannot show exit rate or time on page.')).toBeVisible()
+  expect(screen.getByText('42')).toBeVisible()
+  expect(useStats).toHaveBeenCalledWith(expect.objectContaining({ metrics: ['events'] }))
+})
+
+it('keeps traffic figures when revenue cannot be shown', () => {
+  useStats.mockClear().mockReturnValue({ data: { meta: {}, totals: { visitors: 42, total_revenue: 12.34 } } })
+  const strip = (currency?: string) => <WidgetBody {...props} revenueCurrency={currency} widget={{ ...props.widget, kind: 'kpi_strip', config: { metrics: ['visitors', 'total_revenue'] } }} />
+  const view = render(strip())
+  expect(screen.getByText('42')).toBeVisible()
+  expect(screen.getByText(/Set a revenue currency in project settings first/)).toBeVisible()
+  for (const [request] of useStats.mock.calls) expect(request.metrics).toEqual(['visitors'])
+  view.rerender(strip('USD'))
+  expect(screen.getByText('$12.34')).toBeVisible()
+  const today = new Date().toISOString().slice(0, 10)
+  useStats.mockClear()
+  view.rerender(<WidgetBody {...props} revenueCurrency="USD" query={{ ...props.query, dateRange: { from: '2026-01-01', to: today } }} widget={{ ...props.widget, kind: 'kpi_strip', config: { metrics: ['visitors', 'total_revenue'] } }} />)
+  for (const [request] of useStats.mock.calls) if (request.compareUntilNow) expect(request.metrics).toEqual(['visitors'])
+})

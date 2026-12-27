@@ -3,7 +3,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { BreakdownCard } from '@/components/BreakdownCard'
 import { ErrorState } from '@/components/ErrorState'
 import { MainChart } from '@/components/MainChart'
-import { isStatMetric, StatsStrip, type StatMetric } from '@/components/StatsStrip'
+import { isRevenueMetric, StatsStrip } from '@/components/StatsStrip'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { FunnelChart } from '@/features/funnels/FunnelChart'
@@ -22,6 +22,8 @@ import { isAnonymousDimensionAllowed } from '@/lib/tracking-policy'
 import { en } from '@/messages/en'
 
 import type { DashboardWidget } from './api'
+import { isKpiMetric } from './layout'
+import { mainIntegrations } from '@/messages/mainIntegrations'
 import { pagesReportMisc } from '@/messages/pagesReportMisc'
 import { pagesReportVitals } from '@/messages/pagesReportVitals'
 
@@ -32,6 +34,7 @@ export type WidgetContext = {
   query: StatsQuery
   compare: Compare
   anonymous: boolean
+  revenueCurrency?: string
   onFilter: (filter: Filter) => void
   onShorten: (from: string) => void
 }
@@ -104,11 +107,19 @@ export function WidgetBody(props: WidgetContext) {
   const config = widget.config ?? {}
   switch (widget.kind) {
     case 'kpi_strip': {
-      const shown = (config.metrics ?? []).filter(isStatMetric) as StatMetric[]
+      const metrics = config.metrics ?? []
+      const shown = metrics.filter(isKpiMetric)
+      // Revenue has a query of its own: it fails without a currency, and the other figures must not fail with it.
+      const revenue = shown.filter(isRevenueMetric)
+      const traffic = shown.filter((metric) => !isRevenueMetric(metric))
       return (
         <div className="flex flex-col gap-2">
           <h2 className="sr-only">{title}</h2>
-          <StatsStrip query={query} compare={compare} metrics={shown.length > 0 ? shown : undefined} />
+          {shown.length < metrics.length ? <Message>{t.kpiPageMetrics}</Message> : null}
+          {traffic.length > 0 ? <StatsStrip query={query} compare={compare} metrics={traffic} /> : null}
+          {revenue.length === 0 ? null : props.revenueCurrency
+            ? <StatsStrip query={query} compare={compare} metrics={revenue} revenueCurrency={props.revenueCurrency} />
+            : <Message>{mainIntegrations.stripe.currencyMissing}</Message>}
         </div>
       )
     }
@@ -204,6 +215,7 @@ function FunnelWidget({ title, query, funnelId }: { title: string; query: StatsQ
   if (steps.length < 2) return <WidgetCard title={title}><Message>{t.funnelShort}</Message></WidgetCard>
   return (
     <WidgetCard title={title}>
+      {query.filters.length > 0 ? <p className="mb-3 text-sm" role="status">{t.funnelFilters}</p> : null}
       {result.isError ? <ErrorState detail={result.error?.detail} onRetry={() => void result.refetch()} />
         : result.data ? (
           <FunnelChart

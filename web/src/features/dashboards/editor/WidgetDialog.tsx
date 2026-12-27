@@ -9,11 +9,13 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { useFunnels } from '@/features/funnels/api'
 import { useObsMetrics } from '@/features/obs/metrics/api'
 import { aggsByKind, intervals, type Agg, type Interval, type ObsMetricWidgetQuery } from '@/features/obs/metrics/metricQuery'
+import { dashboardView } from '@/messages/dashboardView'
 import { dashEdit } from '@/messages/dashEdit'
 import { en } from '@/messages/en'
 import { obsMetrics } from '@/messages/obsMetrics'
 
 import type { DashboardWidget } from '../api'
+import { isKpiMetric } from '../layout'
 import {
   allMetrics, defaultConfig, defaultSize, dimensions, kindRules, kindsFor, periods, trafficMetrics, validateDraft,
   type Kind, type Metric,
@@ -65,6 +67,8 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
   const [errors, setErrors] = useState<string[]>([])
   const rule = kindRules[draft.kind]
   const config = draft.config ?? {}
+  const kpi = draft.kind === 'kpi_strip'
+  const hasPageMetrics = kpi && config.metrics?.some((metric) => !isKpiMetric(metric))
   const setConfig = (patch: NonNullable<DashboardWidget['config']>) => setDraft({ ...draft, config: { ...config, ...patch } })
   const dimensionChoice = config.dimension?.startsWith('prop:') ? property : (config.dimension ?? 'page')
 
@@ -127,14 +131,16 @@ export function WidgetDialog({ siteId, siteKind, mode, widget, onSubmit, onClose
             {rule.metrics ? (
               <FieldSet>
                 <FieldLegend variant="label">{t.metricsLabel(...rule.metrics)}</FieldLegend>
+                {hasPageMetrics ? <FieldDescription>{en.dashView.kpiPageMetrics}</FieldDescription> : null}
                 <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                   {allMetrics.map((metric) => {
                     const checked = config.metrics?.includes(metric) ?? false
+                    if (kpi && !checked && !isKpiMetric(metric)) return null
                     const full = !checked && (config.metrics?.length ?? 0) >= rule.metrics![1]
                     return (
                       <Field className="max-sm:min-h-11" key={metric} orientation="horizontal">
                         <Checkbox checked={checked} disabled={full} id={`widget-metric-${metric}`} onCheckedChange={(value) => toggleMetric(metric, value === true)} />
-                        <FieldLabel htmlFor={`widget-metric-${metric}`}>{humanize(metric)}</FieldLabel>
+                        <FieldLabel htmlFor={`widget-metric-${metric}`}>{kpi ? dashboardView.kpi.labels[metric] : humanize(metric)}</FieldLabel>
                       </Field>
                     )
                   })}
