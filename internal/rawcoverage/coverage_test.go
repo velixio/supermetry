@@ -45,6 +45,15 @@ func TestSeedAfterUnrecordedExpiry(t *testing.T) {
 	}
 	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	check(november)
+	// An app can have releases and no issue.
+	if _, err := f.Pool.Exec(ctx, `create table kept as select * from app_issue_daily;
+		delete from app_issue_daily; update instance_settings set settings='{}'`); err != nil {
+		t.Fatal(err)
+	}
+	check(november)
+	if _, err := f.Pool.Exec(ctx, "insert into app_issue_daily select * from kept"); err != nil {
+		t.Fatal(err)
+	}
 	event.ID, event.Occ = "late", 1
 	f.Insert(t, event)
 	roll()

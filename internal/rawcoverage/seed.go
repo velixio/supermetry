@@ -18,6 +18,7 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) error {
 		{"metric_points", "metric_hourly", "hour"},
 		{"events", "app_active_day", "day"},
 		{"app_events", "app_issue_daily", "day"},
+		{"app_events", "app_release_daily", "day"}, // an app without issues
 		{"app_sessions", "app_session_daily", "day"},
 	} {
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
