@@ -43,7 +43,7 @@ func TestSeedAfterUnrecordedExpiry(t *testing.T) {
 	if err := db.EnsureAppEventPartitions(ctx, f.Pool, d, d.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Add(-25 * time.Hour)
 	check(november)
 	// An app can have releases and no issue.
 	if _, err := f.Pool.Exec(ctx, `create table kept as select * from app_issue_daily;

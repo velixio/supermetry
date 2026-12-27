@@ -13,13 +13,16 @@ import (
 // Seed recovers expiry boundaries left unrecorded by earlier versions.
 func Seed(ctx context.Context, pool *pgxpool.Pool) error {
 	var errs []error
-	for _, t := range []struct{ raw, totals, column string }{
-		{"spans", "span_hourly", "local_hour"},
-		{"metric_points", "metric_hourly", "hour"},
-		{"events", "app_active_day", "day"},
-		{"app_events", "app_issue_daily", "day"},
-		{"app_events", "app_release_daily", "day"}, // an app without issues
-		{"app_sessions", "app_session_daily", "day"},
+	for _, t := range []struct {
+		raw, totals, column string
+		span                time.Duration // how long before the first raw rows a total can begin that has them
+	}{
+		{"spans", "span_hourly", "local_hour", time.Hour},
+		{"metric_points", "metric_hourly", "hour", time.Hour},
+		{"events", "app_active_day", "day", 0}, // expired days can still get higher numbers
+		{"app_events", "app_issue_daily", "day", 25 * time.Hour},
+		{"app_events", "app_release_daily", "day", 25 * time.Hour}, // an app without issues
+		{"app_sessions", "app_session_daily", "day", 25 * time.Hour},
 	} {
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			// Skip even the partition probes for unused products.
@@ -41,6 +44,10 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) error {
 					return err
 				}
 				bound = newest.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1)
+				// The totals of the last days still change.
+				if last := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2); bound.After(last) {
+					bound = last
+				}
 			} else {
 				// A local date or wall hour can precede the first UTC partition.
 				var older bool
@@ -48,11 +55,9 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) error {
 				if err := tx.QueryRow(ctx, q, bound.AddDate(0, 0, -1)).Scan(&older); err != nil || !older {
 					return err
 				}
-			}
-			// Leave out the last days: their totals still change, and after a quiet
-			// time the first raw rows look like the end of an expiry.
-			if last := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2); bound.After(last) {
-				bound = last
+				// A total of local time can begin before the partition and still have
+				// all its raw rows: after a quiet time nothing older has expired.
+				bound = bound.Add(-t.span)
 			}
 			return Expire(ctx, tx, t.raw, bound)
 		})
