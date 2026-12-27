@@ -2,11 +2,12 @@
 
 Kotlin library `com.supermetry:supermetry-android:0.1.0` for sending events to
 [Supermetry](../../README.md) (self-hosted web analytics) from Android apps. minSdk 21, no
-third-party dependencies (`HttpURLConnection`, a single background thread, no coroutines).
+third-party dependencies (`HttpURLConnection`, separate queue and upload threads, no coroutines).
 
 - Screen views (`pageview` events for `appUrl/<screen>`), custom events with props and revenue,
   identify / reset.
-- Events are persisted to a small file queue (`noBackupFilesDir/supermetry/`) and retried with
+- The SDK timestamps events when you call it and saves them to a small file queue
+  (`noBackupFilesDir/supermetry/`) even during an upload. It retries events with
   the same `id`/`ts` on network errors, 408, 429 and 5xx (exponential backoff, honours
   `Retry-After`); other 4xx are dropped.
 - Flushes when the app goes to the background (last activity stopped). `optOut()` / `optIn()`
@@ -80,7 +81,18 @@ screenWidth = null, maxQueueSize = 500, retryBaseDelayMs = 2000, maxRetryDelayMs
 flushOnBackground = true, connectTimeoutMs = 10000, readTimeoutMs = 10000, onError = null)`.
 
 `onError` receives `SupermetryError.InvalidEvent`, `Rejected(status)`, `Retrying(status, cause)`
-or `InvalidConfiguration` on the worker thread. Tracking never throws.
+or `InvalidConfiguration`. Delivery errors run on the queue thread. Configuration and
+profile ID validation errors can run on the calling thread.
+
+You can read `client.queuedCount()`, `client.profileId` and `client.isOptedOut` inside
+`onError` and `flush` callbacks. Keep callbacks short and avoid `flushBlocking()` there.
+A `flush` callback runs once, even if the client shuts down during delivery. A disabled
+or stopped client calls it immediately on the calling thread.
+
+Calling `Supermetry.init` again for the same site and storage directory lets the new
+client resume the saved queue in order. The previous client starts no more uploads.
+A request already in flight may finish, but its response cannot change the saved queue.
+The new client may resend that event with its original ID and timestamp.
 
 ## Notes
 

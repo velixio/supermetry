@@ -447,7 +447,8 @@ final class Client
         return $this->lastError;
     }
 
-    private function report(SupermetryException $error): void
+    /** @internal Also used by the Laravel queue dispatcher. */
+    public function report(SupermetryException $error): void
     {
         $this->lastError = $error;
         if ($this->onError !== null) {

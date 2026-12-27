@@ -9,6 +9,8 @@ use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Http\Request;
 use Supermetry\Client;
 use Supermetry\Laravel\Jobs\SendEvent;
+use Supermetry\SupermetryException;
+use Throwable;
 
 /**
  * Request-aware wrapper around {@see Client}, resolved by the `Supermetry` facade.
@@ -206,7 +208,11 @@ class Tracker
             if (is_string($queueName) && $queueName !== '') {
                 $job->onQueue($queueName);
             }
-            $this->bus->dispatch($job);
+            try {
+                $this->bus->dispatch($job);
+            } catch (Throwable $error) {
+                $this->client->report(new SupermetryException('supermetry queue dispatch failed', null, $payload, $error));
+            }
             return;
         }
         $this->client->send($payload, $context);
