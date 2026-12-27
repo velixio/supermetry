@@ -35,10 +35,10 @@ type TrackerSettings struct {
 // fields, non-boolean values and trailing data are errors. Empty input gives
 // the zero input, which resolves to the defaults.
 func ParseTrackerSettings(raw []byte) (TrackerSettingsInput, error) {
-	var in TrackerSettingsInput
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return in, nil
+	if len(bytes.TrimSpace(raw)) == 0 || string(raw) == "{}" {
+		return TrackerSettingsInput{}, nil
 	}
+	var in TrackerSettingsInput
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&in); err != nil {
