@@ -9,13 +9,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 ### Changed
 
 - Crash-free session and user alerts no longer count abnormal sessions as crashes. Existing alerts may fire less often.
-
 - Servers with many projects use less memory while idle, especially when projects share a time zone.
 
 ### Fixed
 
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
-
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.
 - Release charts show only sessions from the selected environment.
@@ -28,7 +26,6 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Live reports now use the deepest scroll on each pageview, so hiding and reopening a tab no longer changes the average when the day closes.
 - Timed funnels now work with event property filters.
 - Revenue filters now apply to the breakdown, its CSV export and the customer list.
-
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)
