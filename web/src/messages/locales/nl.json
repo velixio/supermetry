@@ -31,7 +31,7 @@
   "main.auth.verify": "Verifiëren",
   "main.auth.verifying": "Verifiëren…",
   "main.auth.signInHeading": "Inloggen bij Supermetry",
-  "main.auth.signInDescription": "Open je dashboard.",
+  "main.auth.signInDescription": "Statistieken voor je websites en apps.",
   "main.auth.totpDescription": "Zescijferige code uit je authenticator-app, of een van je herstelcodes.",
   "main.auth.genericError": "Inloggen mislukt. Controleer je gegevens.",
   "main.auth.invalidCredentials": "E-mailadres, wachtwoord of verificatiecode klopt niet.",

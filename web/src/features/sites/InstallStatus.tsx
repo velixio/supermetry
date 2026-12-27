@@ -21,10 +21,12 @@ export function relativeTime(value: string, now: Date): string {
 }
 
 export function InstallStatusView({
+  inline = false,
   status,
   lastSeenAt,
   now = new Date(),
 }: {
+  inline?: boolean
   status?: InstallStatus
   lastSeenAt?: string | null
   now?: Date
@@ -35,9 +37,12 @@ export function InstallStatusView({
     : pagesSiteSites.installStatus.noEvent
   return (
     <div className="flex flex-wrap items-center gap-2" role="status">
-      <Badge variant={resolved === 'receiving' ? 'default' : resolved === 'quiet' ? 'secondary' : 'outline'}>
+      {inline ? <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <span aria-hidden="true" className={`size-1.5 rounded-full ${resolved === 'receiving' ? 'bg-success' : resolved === 'waiting' ? 'bg-warning' : 'bg-muted-foreground'}`} />
         {pagesSiteSites.installStatus.labels[resolved]}
-      </Badge>
+      </span> : <Badge variant={resolved === 'receiving' ? 'default' : resolved === 'quiet' ? 'secondary' : 'outline'}>
+        {pagesSiteSites.installStatus.labels[resolved]}
+      </Badge>}
       <span className="text-xs text-muted-foreground">{detail}</span>
     </div>
   )

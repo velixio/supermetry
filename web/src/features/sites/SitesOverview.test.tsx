@@ -160,6 +160,27 @@ describe('sites overview', () => {
     expect(screen.getByText('Receiving')).toBeVisible()
   })
 
+  it.each([
+    [20, '+20% vs previous period', 'text-success'],
+    [-5.8, '-5.8% vs previous period', 'text-destructive'],
+    [0, '0% vs previous period', 'text-muted-foreground'],
+    [null, 'No previous-period comparison', 'text-muted-foreground'],
+  ] as const)('groups a %s comparison with visitors before the chart and status', async (change_percent, label, tone) => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, change_percent }] })
+    await renderOverview().loaded()
+
+    const card = await screen.findByTestId('site-overview-card')
+    expect(card).not.toHaveTextContent(/owner|created/i)
+    const change = screen.getByText(label)
+    expect(change).toHaveClass(tone)
+    expect(screen.getByText('120').nextElementSibling).toBe(change)
+    const chart = screen.getByRole('img', { name: 'Traffic for Docs' })
+    expect(change.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const status = screen.getByText('Receiving')
+    expect(chart.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(status.querySelector('[aria-hidden="true"]')).toHaveClass('bg-success')
+  })
+
   it('shows the typed highlights as one muted line and in the card name, with quiet as a warning', async () => {
     const highlights = [
       { kind: 'quiet', hours: 26 },

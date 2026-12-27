@@ -31,7 +31,7 @@
   "main.auth.verify": "Подтвердить",
   "main.auth.verifying": "Проверка…",
   "main.auth.signInHeading": "Вход в Supermetry",
-  "main.auth.signInDescription": "Откройте свой дашборд.",
+  "main.auth.signInDescription": "Аналитика для ваших сайтов и приложений.",
   "main.auth.totpDescription": "Шестизначный код из приложения-аутентификатора или один из кодов восстановления.",
   "main.auth.genericError": "Не удалось войти. Проверьте введённые данные.",
   "main.auth.invalidCredentials": "Неверная почта, пароль или код аутентификации.",

@@ -3,7 +3,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { EllipsisIcon, LayoutGridIcon, ListIcon, PlusIcon } from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon, EllipsisIcon, LayoutGridIcon, ListIcon, PlusIcon } from 'lucide-react'
 
 import { ErrorState } from '@/components/ErrorState'
 import { SiteIcon } from '@/components/SiteIcon'
@@ -71,7 +71,7 @@ function lastEvent(site: OverviewSite): string {
   return new Intl.DateTimeFormat(activeLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone: knownZone(site.timezone) }).format(new Date(site.last_event_at))
 }
 
-function Sparkline({ site }: { site: OverviewSite }) {
+function Sparkline({ site, card = false }: { site: OverviewSite; card?: boolean }) {
   const descriptionId = useId()
   const values = site.sparkline.map((point) => point.visitors)
   const high = Math.max(1, ...values)
@@ -84,8 +84,17 @@ function Sparkline({ site }: { site: OverviewSite }) {
   }).join(' ')
   const summary = pagesSiteSites.overview.sparklineSummary(low, peak, values.length)
   return (
-    <div className="h-9 w-full" role="img" aria-label={pagesSiteSites.overview.trafficFor(site.name)} aria-describedby={descriptionId}>
+    <div className={card ? 'h-[clamp(4rem,18cqw,12rem)] w-full' : 'h-9 w-full'} role="img" aria-label={pagesSiteSites.overview.trafficFor(site.name)} aria-describedby={descriptionId}>
       <svg aria-hidden="true" className="size-full" preserveAspectRatio="none" viewBox="0 0 100 32">
+        {card && values.length > 1 ? <>
+          <defs>
+            <linearGradient id={`${descriptionId}-fill`} x2="0" y2="1">
+              <stop stopColor="var(--chart-1)" stopOpacity="0.16" />
+              <stop offset="1" stopColor="var(--chart-1)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <polygon points={`0,32 ${points} 100,32`} fill={`url(#${descriptionId}-fill)`} />
+        </> : null}
         <polyline fill="none" points={points} stroke="var(--chart-1)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
       <span className="sr-only" id={descriptionId}>{summary}</span>
@@ -124,6 +133,20 @@ function SiteActions({ site, onDelete }: { site: OverviewSite; onDelete(site: Ov
   )
 }
 
+const projectGrid = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] gap-4'
+
+function VisitorChange({ site }: { site: OverviewSite }) {
+  const change = site.change_percent ?? 0
+  const Arrow = change > 0 ? ArrowUpIcon : ArrowDownIcon
+  const tone = !change ? 'text-muted-foreground' : change > 0 ? 'text-success' : 'text-destructive'
+  return (
+    <span className={`inline-flex items-center gap-1 text-xs font-medium tabular-nums ${tone}`}>
+      {change ? <Arrow aria-hidden="true" className="size-3 shrink-0" /> : null}
+      {changeLabel(site)}
+    </span>
+  )
+}
+
 function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSite; multipleOrganizations: boolean; onDelete(site: OverviewSite): void }) {
   const highlights = highlightsSummary(site)
   const t = pagesSiteSites.overview
@@ -131,26 +154,35 @@ function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSit
     ? t.cardNameWithHighlights(site.name, site.visitors, site.live_visitors, changeLabel(site), highlights)
     : t.cardName(site.name, site.visitors, site.live_visitors, changeLabel(site))
   return (
-    <Card data-testid="site-overview-card" className="min-h-80 content-auto [contain-intrinsic-size:320px]">
-      <CardHeader className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
+    <Card data-testid="site-overview-card" className="@container min-w-0 content-auto [contain-intrinsic-block-size:18rem]">
+      <CardHeader className="grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-1 items-center gap-3">
         <SiteIcon iconUrl={site.icon_url} name={site.name} size={40} />
         <div className="min-w-0">
-          <CardTitle className="text-base"><Link aria-label={accessibleName} className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{site.name}</Link></CardTitle>
+          <CardTitle className="text-base font-semibold [overflow-wrap:anywhere]"><Link aria-label={accessibleName} className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{site.name}</Link></CardTitle>
           <p className="truncate text-sm text-muted-foreground">{site.domain}</p>
-          {multipleOrganizations ? <p className="truncate text-xs text-muted-foreground">{site.organization.name} · {site.role}</p> : <p className="text-xs capitalize text-muted-foreground">{site.role}</p>}
-          <p className="text-xs text-muted-foreground">{t.created(fmt.date(site.created_at, site.timezone))}</p>
-          <ProjectHighlights className="mt-1" site={site} />
+          {multipleOrganizations ? <p className="truncate text-xs text-muted-foreground">{site.organization.name}</p> : null}
         </div>
         <SiteActions site={site} onDelete={onDelete} />
       </CardHeader>
-      <CardContent className="grid grid-cols-2 gap-4">
-        <div><p className="text-xs text-muted-foreground">{t.visitors}</p><p className="text-2xl font-semibold tabular-nums">{fmt.number(site.visitors)}</p></div>
-        <div><p className="text-xs text-muted-foreground">{t.live}</p><p className="text-2xl font-semibold tabular-nums">{fmt.number(site.live_visitors)}</p></div>
-        <div className="col-span-2"><Sparkline site={site} /></div>
+      <CardContent className="grid gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">{t.visitors}</p>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="text-2xl font-semibold tabular-nums">{fmt.number(site.visitors)}</span>
+              <VisitorChange site={site} />
+            </div>
+          </div>
+          <div className="text-end">
+            <p className="text-xs font-medium text-muted-foreground">{t.live}</p>
+            <p className="text-2xl font-semibold tabular-nums">{fmt.number(site.live_visitors)}</p>
+          </div>
+        </div>
+        <Sparkline site={site} card />
       </CardContent>
-      <CardFooter className="mt-auto flex-wrap justify-between gap-2">
-        <ChangeBadge site={site} />
-        <InstallStatusView status={site.install_status} lastSeenAt={site.last_event_at} />
+      <CardFooter className="mt-auto flex-col items-start gap-2">
+        <ProjectHighlights className="[overflow-wrap:anywhere]" site={site} />
+        <InstallStatusView inline status={site.install_status} lastSeenAt={site.last_event_at} />
       </CardFooter>
     </Card>
   )
@@ -243,11 +275,11 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
         <ToggleGroup aria-label={t.viewLabel} type="single" value={view} onValueChange={(value) => { if (value) viewPreference.mutate(value as SitesOverviewView) }}><ToggleGroupItem value="cards" aria-label={t.cardView}><LayoutGridIcon /></ToggleGroupItem><ToggleGroupItem value="table" aria-label={t.tableView}><ListIcon /></ToggleGroupItem></ToggleGroup>
       </div>
       {overview.isError && overview.data ? <div className="flex flex-wrap items-center gap-3" role="status"><p className="text-sm text-muted-foreground">{t.refreshFailed}</p><Button type="button" size="sm" variant="outline" onClick={() => void overview.refetch()}>{shell.errorState.retry}</Button></div> : null}
-      {!enabled || overview.isPending ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label={t.loading}>{Array.from({ length: 6 }, (_, index) => <Skeleton className="h-80 rounded-lg" key={index} />)}</div>
+      {!enabled || overview.isPending ? <div className={projectGrid} role="status" aria-label={t.loading}>{Array.from({ length: 6 }, (_, index) => <Skeleton className="h-80 rounded-lg" key={index} />)}</div>
         : overview.isError && !overview.data ? <ErrorState level="page" detail={overview.error.message} onRetry={() => void overview.refetch()} />
           : (overview.data?.data.length ?? 0) === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.emptyTitle}</EmptyTitle><EmptyDescription>{t.emptyDescription}</EmptyDescription></EmptyHeader>{canAdd && addOrg ? <Button asChild><Link to="/app/$org/sites/new" params={{ org: addOrg.slug }}>{t.addFirstProject}</Link></Button> : null}</Empty>
             : filtered.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{t.noMatchTitle}</EmptyTitle><EmptyDescription>{t.noMatchDescription}</EmptyDescription></EmptyHeader><Button variant="outline" onClick={onClearFilters ?? (() => onSearchChange(''))}>{t.clearFilters}</Button></Empty>
-              : view === 'cards' ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filtered.map((site) => <SiteCard key={site.id} site={site} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />)}</div>
+              : view === 'cards' ? <div className={projectGrid}>{filtered.map((site) => <SiteCard key={site.id} site={site} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />)}</div>
                 : <SitesTable sites={filtered} multipleOrganizations={multipleOrganizations} onDelete={setPendingDelete} />}
       <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open) setPendingDelete(undefined) }}><DialogContent role="alertdialog"><DialogHeader><DialogTitle>{t.deleteTitle(pendingDelete?.name ?? '')}</DialogTitle><DialogDescription>{pendingDelete?.is_demo ? pagesSiteSites.list.deleteDemoDescription : t.deleteDescription}</DialogDescription></DialogHeader><DialogFooter><DialogClose asChild><Button variant="outline">{t.cancel}</Button></DialogClose><Button variant="destructive" disabled={deletion.isPending} onClick={() => { if (pendingDelete) deletion.mutate(pendingDelete) }}>{t.deleteProject}</Button></DialogFooter></DialogContent></Dialog>
       {reauthDialog}
