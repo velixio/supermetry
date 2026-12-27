@@ -34,7 +34,7 @@ test('journeys page renders the API flow without errors across viewports and the
   await page.setViewportSize({ width: 1440, height: 1000 })
   await owner.login(page, url)
   await expect(page.getByRole('heading', { level: 1, name: 'User journeys' })).toBeVisible()
-  const diagram = page.getByRole('img', { name: 'User journey path flow' })
+  const diagram = page.getByRole('group', { name: 'User journey path flow' })
   await expect(diagram).toBeVisible()
   await page.screenshot({ path: `${shots}/1440-light.png`, fullPage: true })
 

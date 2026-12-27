@@ -26,7 +26,7 @@ describe('JourneyFlow', () => {
       />,
     )
 
-    expect(screen.getByRole('img', { name: 'User journey path flow' })).toBeVisible()
+    expect(screen.getByRole('group', { name: 'User journey path flow' })).toBeVisible()
     const table = screen.getByRole('table', { name: 'Journey links' })
     expect(table).toHaveTextContent('/ → /pricing')
     expect(table).toHaveTextContent('/ → Other')
