@@ -43,7 +43,7 @@ with daily as (
   select local_day, source_id, sum(revenue_micros) / 1000000.0 as amount, count(*) as orders
   from events where site_id=$1 and kind=1 and revenue_micros>0 group by local_day, source_id
 )
-select coalesce(d.value,'(direct)'), sum(amount),
+select coalesce(d.value,''), sum(amount),
   coalesce(sum(amount) filter(where local_day between '2026-10-01' and '2026-10-02' and orders=1),0)
 from daily left join dict d on d.kind=$2 and d.id=source_id group by d.value`
 
