@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -1372,4 +1373,20 @@ func TestStatsTimeseriesPreviousYearHours(t *testing.T) {
 	if !strings.Contains(got, "2024-02-29T09:00:00,0,\r\n") || !strings.Contains(got, "2024-03-01T09:00:00,0,6\r\n") {
 		t.Fatalf("hour CSV %q", got)
 	}
+}
+
+func TestSummaryComparisonGuide(t *testing.T) {
+	guide, err := os.ReadFile("../../docs/api.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(guide), "\n") {
+		if strings.Contains(line, "`/stats/summary?") {
+			if !strings.Contains(line, "compare=previous_period") || !strings.Contains(line, "/stats/timeseries") || !strings.Contains(line, "compare=previous_year") {
+				t.Fatalf("summary comparison guidance: %s", line)
+			}
+			return
+		}
+	}
+	t.Fatal("summary endpoint missing from guide")
 }

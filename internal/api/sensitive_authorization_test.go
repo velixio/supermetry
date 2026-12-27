@@ -134,3 +134,18 @@ func TestProfileRetentionRequiresProfileRead(t *testing.T) {
 		}
 	}
 }
+
+func TestDeclinedCSVUsesJSON(t *testing.T) {
+	for _, scopes := range [][]string{{"stats:read"}, {"stats:read", "data:export"}} {
+		router := identifiedRouter(api.Deps{Query: queryStub{}, PublicAuth: principalAuth{api.Principal{OrgID: 7, Scopes: scopes}}, Sites: orgSites{1: {ID: 1, OrgID: 7}}, RateLimiter: ingest.NewTokenBuckets(0, 30)})
+		for _, accept := range []string{"application/json, text/csv;q=0", "text/csv; charset=utf-8; Q=0.000, application/json"} {
+			request := httptest.NewRequest("GET", "/api/public/v1/stats/summary?site_id=1&period=7d", nil)
+			request.Header.Set("Accept", accept)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != 200 || !strings.HasPrefix(response.Header().Get("Content-Type"), "application/json") {
+				t.Fatalf("%v %s: status %d type %s", scopes, accept, response.Code, response.Header().Get("Content-Type"))
+			}
+		}
+	}
+}

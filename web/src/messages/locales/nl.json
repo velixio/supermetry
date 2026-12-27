@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Gebeurtenissen",
   "appsCore.debugFiles.lastSeen": "Laatst gezien",
   "appsCore.debugFiles.proguardMapping": "ProGuard-mapping",
+  "appsCore.debugFiles.storage": "Verwijder alle kopieën van ongebruikte debugbestanden om ruimte vrij te maken. Als je een release verwijdert, komt er geen ruimte vrij voor uploads.",
   "appsCore.debugFiles.title": "Debugbestanden",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Geüpload met",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

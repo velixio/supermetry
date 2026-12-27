@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "الأحداث",
   "appsCore.debugFiles.lastSeen": "آخر ظهور",
   "appsCore.debugFiles.proguardMapping": "تعيين ProGuard",
+  "appsCore.debugFiles.storage": "لإخلاء مساحة تخزين، احذف جميع نسخ ملفات تصحيح الأخطاء غير المستخدمة. حذف إصدار لا يوفّر مساحة لرفع الملفات.",
   "appsCore.debugFiles.title": "ملفات التصحيح",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "تُرفع باستخدام",
   "appsCore.debugFiles.uploadedWith.betweenCommands": "،",

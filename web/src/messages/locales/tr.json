@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Olaylar",
   "appsCore.debugFiles.lastSeen": "Son görülme",
   "appsCore.debugFiles.proguardMapping": "ProGuard eşlemesi",
+  "appsCore.debugFiles.storage": "Depolama alanı açmak için kullanılmayan hata ayıklama dosyalarının tüm kopyalarını silin. Bir sürümü silmek yüklemeler için yer açmaz.",
   "appsCore.debugFiles.title": "Hata ayıklama dosyaları",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Şunlarla yüklenir:",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

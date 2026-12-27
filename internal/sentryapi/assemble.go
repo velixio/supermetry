@@ -68,7 +68,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	ctx := r.Context()
-	if h.knownBundle(w, r, c, req.Checksum, siteIDs) {
+	if h.knownBundle(w, r, c, req, siteIDs) {
 		return
 	}
 	missing := []string{}
@@ -123,7 +123,7 @@ func (h *Handler) assemble(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	if errors.Is(err, pgx.ErrNoRows) { // lost a race with an identical request
-		if !h.knownBundle(w, r, c, req.Checksum, siteIDs) {
+		if !h.knownBundle(w, r, c, req, siteIDs) {
 			serverError(w, r, errors.New("the bundle was removed during the request"))
 		}
 		return
@@ -179,8 +179,8 @@ func contains(values []string, want string) bool {
 
 // knownBundle answers the call if the organization has the bundle already, and
 // reports whether it has.
-func (h *Handler) knownBundle(w http.ResponseWriter, r *http.Request, c *call, checksum string, siteIDs []int32) bool {
-	state, detail, allowed, err := h.bundleState(r.Context(), c, checksum, siteIDs)
+func (h *Handler) knownBundle(w http.ResponseWriter, r *http.Request, c *call, req assembleRequest, siteIDs []int32) bool {
+	state, detail, allowed, err := h.bundleState(r.Context(), c, req, siteIDs)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return false
@@ -199,7 +199,7 @@ func (h *Handler) knownBundle(w http.ResponseWriter, r *http.Request, c *call, c
 // there is no bundle, or one to assemble again: nobody uses it any more, or it failed. To
 // add a project, the key must be allowed to use the whole bundle; if not, allowed is false
 // and nothing changes.
-func (h *Handler) bundleState(ctx context.Context, c *call, checksum string, siteIDs []int32) (state string, detail *string, allowed bool, err error) {
+func (h *Handler) bundleState(ctx context.Context, c *call, req assembleRequest, siteIDs []int32) (state string, detail *string, allowed bool, err error) {
 	tx, err := h.deps.Pool.Begin(ctx)
 	if err != nil {
 		return "", nil, false, err
@@ -207,10 +207,11 @@ func (h *Handler) bundleState(ctx context.Context, c *call, checksum string, sit
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var id int64
 	var bundleSites []int32
+	var release, dist string
 	var unused, failed bool
 	// Under the lock, saveBundle has written the files, to be copied here, or it reads
 	// the projects later, with the new ones.
-	if err := tx.QueryRow(ctx, `select id, state, detail, site_ids, `+unusedBundle+`, `+failedBundle+` from app_artifact_bundles b where org_id=$1 and checksum=$2 for update`, c.orgID, checksum).Scan(&id, &state, &detail, &bundleSites, &unused, &failed); err != nil {
+	if err := tx.QueryRow(ctx, `select id, state, detail, site_ids, release, dist, `+unusedBundle+`, `+failedBundle+` from app_artifact_bundles b where org_id=$1 and checksum=$2 for update`, c.orgID, req.Checksum).Scan(&id, &state, &detail, &bundleSites, &release, &dist, &unused, &failed); err != nil {
 		return "", nil, false, err
 	}
 	if unused {
@@ -225,6 +226,17 @@ func (h *Handler) bundleState(ctx context.Context, c *call, checksum string, sit
 	if err := extendBundle(ctx, tx, id, bundleSites, siteIDs); err != nil {
 		return "", nil, false, err
 	}
+	if req.Version == "" {
+		req.Version = release
+	}
+	if req.Dist == "" && req.Version == release {
+		req.Dist = dist
+	}
+	if state == "ok" && (req.Version != release || req.Dist != dist) {
+		if err := registerRelease(ctx, tx, id, req, siteIDs); err != nil {
+			return "", nil, false, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", nil, false, err
 	}
@@ -232,6 +244,20 @@ func (h *Handler) bundleState(ctx context.Context, c *call, checksum string, sit
 		detail = nil
 	}
 	return state, detail, true, nil
+}
+
+// Register another release without storing the bundle again. Copy only
+// the original file rows, under the same lock as project extension.
+func registerRelease(ctx context.Context, tx pgx.Tx, id int64, req assembleRequest, sites []int32) error {
+	_, err := tx.Exec(ctx, `
+		insert into app_artifact_files(bundle_id, org_id, site_id, debug_id, release, dist, url, type, blob_key, sourcemap_ref, size)
+		select f.bundle_id, f.org_id, s.site_id, f.debug_id, $2, $3, f.url, f.type, f.blob_key, f.sourcemap_ref, f.size
+		from app_artifact_bundles b join app_artifact_files f on f.bundle_id=b.id and f.release=b.release and f.dist=b.dist
+		cross join unnest(coalesce($4::int[], array[null::int])) s(site_id)
+		where b.id=$1 and (f.site_id=s.site_id or f.site_id is null)
+			and not exists (select 1 from app_artifact_files a where a.bundle_id=b.id and a.release=$2
+				and a.dist=$3 and (a.site_id=s.site_id or a.site_id is null))`, id, req.Version, req.Dist, sites)
+	return err
 }
 
 // coversSites reports whether a bundle has all of the named projects already.
@@ -252,8 +278,10 @@ func extendBundle(ctx context.Context, tx pgx.Tx, id int64, bundleSites, siteIDs
 		return nil // all projects
 	}
 	const columns = `org_id, debug_id, release, dist, url, type, blob_key, sourcemap_ref, size`
+	// Additional release associations belong only to the projects that requested them.
+	const original = `bundle_id=$1 and (release,dist)=(select release,dist from app_artifact_bundles where id=$1)`
 	if siteIDs == nil {
-		if _, err := tx.Exec(ctx, `with old as (delete from app_artifact_files where bundle_id=$1 returning *)
+		if _, err := tx.Exec(ctx, `with old as (delete from app_artifact_files where `+original+` returning *)
 			insert into app_artifact_files(bundle_id, `+columns+`) select distinct $1::bigint, `+columns+` from old`, id); err != nil {
 			return err
 		}
@@ -273,7 +301,7 @@ func extendBundle(ctx context.Context, tx pgx.Tx, id int64, bundleSites, siteIDs
 		return err
 	}
 	if _, err := tx.Exec(ctx, `insert into app_artifact_files(bundle_id, site_id, `+columns+`)
-		select $1::bigint, s.site_id, f.* from (select distinct `+columns+` from app_artifact_files where bundle_id=$1) f, unnest($2::int[]) s(site_id)`, id, added); err != nil {
+		select $1::bigint, s.site_id, f.* from (select distinct `+columns+` from app_artifact_files where `+original+`) f, unnest($2::int[]) s(site_id)`, id, added); err != nil {
 		return err
 	}
 	return setBundleSites(ctx, tx, id, slices.Concat(bundleSites, added))
@@ -347,7 +375,7 @@ func (h *Handler) assembleBundle(ctx context.Context, id int64) {
 		return
 	}
 	if used+size > h.deps.OrgCapBytes {
-		h.fail(ctx, id, fmt.Sprintf("organization source map storage limit reached: %d of %d bytes used, this bundle needs %d more; delete old releases or raise SUPERMETRY_SENTRY_ORG_CAP", used, h.deps.OrgCapBytes, size))
+		h.fail(ctx, id, fmt.Sprintf("organization source map storage limit reached: %d of %d bytes used, this bundle needs %d more; delete all copies of unused debug files in Settings > Symbols or raise SUPERMETRY_SENTRY_ORG_CAP", used, h.deps.OrgCapBytes, size))
 		return
 	}
 	bundle, err := sourcemap.ParseBundle(tmp, size, h.deps.Caps)

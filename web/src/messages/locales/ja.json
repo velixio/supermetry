@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "イベント",
   "appsCore.debugFiles.lastSeen": "最終確認",
   "appsCore.debugFiles.proguardMapping": "ProGuardマッピング",
+  "appsCore.debugFiles.storage": "空き容量を増やすには、不要なデバッグファイルのコピーをすべて削除してください。リリースを削除してもアップロード用の空き容量は増えません。",
   "appsCore.debugFiles.title": "デバッグファイル",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "アップロード方法：",
   "appsCore.debugFiles.uploadedWith.betweenCommands": "、",

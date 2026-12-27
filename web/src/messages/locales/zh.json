@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "事件",
   "appsCore.debugFiles.lastSeen": "最近出现",
   "appsCore.debugFiles.proguardMapping": "ProGuard 映射",
+  "appsCore.debugFiles.storage": "要释放存储空间，请删除不再使用的调试文件的所有副本。删除版本不会释放上传空间。",
   "appsCore.debugFiles.title": "调试文件",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "通过",
   "appsCore.debugFiles.uploadedWith.betweenCommands": "、",

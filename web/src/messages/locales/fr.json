@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Événements",
   "appsCore.debugFiles.lastSeen": "Dernière occurrence",
   "appsCore.debugFiles.proguardMapping": "Mapping ProGuard",
+  "appsCore.debugFiles.storage": "Pour libérer de l’espace, supprimez toutes les copies des fichiers de débogage inutilisés. Supprimer une version ne libère pas d’espace pour les envois.",
   "appsCore.debugFiles.title": "Fichiers de débogage",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Envoyés avec",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

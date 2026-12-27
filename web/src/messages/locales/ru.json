@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "События",
   "appsCore.debugFiles.lastSeen": "Последнее появление",
   "appsCore.debugFiles.proguardMapping": "Маппинг ProGuard",
+  "appsCore.debugFiles.storage": "Чтобы освободить место, удалите все копии ненужных отладочных файлов. Удаление релиза не освобождает место для загрузок.",
   "appsCore.debugFiles.title": "Файлы отладки",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Загружаются с помощью",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

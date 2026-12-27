@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Zdarzenia",
   "appsCore.debugFiles.lastSeen": "Ostatnio widziano",
   "appsCore.debugFiles.proguardMapping": "Mapowanie ProGuard",
+  "appsCore.debugFiles.storage": "Aby zwolnić miejsce, usuń wszystkie kopie nieużywanych plików debugowania. Usunięcie wydania nie zwalnia miejsca na przesyłane pliki.",
   "appsCore.debugFiles.title": "Pliki debugowania",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Przesyłane przez",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

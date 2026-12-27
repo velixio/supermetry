@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Events",
   "appsCore.debugFiles.lastSeen": "Last seen",
   "appsCore.debugFiles.proguardMapping": "ProGuard mapping",
+  "appsCore.debugFiles.storage": "To free storage, delete all copies of unused debug files. Deleting a release does not free upload space.",
   "appsCore.debugFiles.title": "Debug files",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Uploaded with",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

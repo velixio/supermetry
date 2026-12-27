@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Peristiwa",
   "appsCore.debugFiles.lastSeen": "Terakhir terlihat",
   "appsCore.debugFiles.proguardMapping": "Pemetaan ProGuard",
+  "appsCore.debugFiles.storage": "Untuk mengosongkan ruang, hapus semua salinan file debug yang tidak digunakan. Menghapus rilis tidak mengosongkan ruang untuk unggahan.",
   "appsCore.debugFiles.title": "File debug",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Diunggah dengan",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

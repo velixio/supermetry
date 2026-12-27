@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "इवेंट",
   "appsCore.debugFiles.lastSeen": "आखिरी बार देखा गया",
   "appsCore.debugFiles.proguardMapping": "ProGuard मैपिंग",
+  "appsCore.debugFiles.storage": "जगह खाली करने के लिए उन डीबग फ़ाइलों की सभी प्रतियाँ हटाएँ जिनका उपयोग नहीं होता। रिलीज़ हटाने से अपलोड के लिए जगह खाली नहीं होती।",
   "appsCore.debugFiles.title": "डीबग फ़ाइलें",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "इनसे अपलोड की जाती हैं:",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

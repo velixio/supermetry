@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Ereignisse",
   "appsCore.debugFiles.lastSeen": "Zuletzt gesehen",
   "appsCore.debugFiles.proguardMapping": "ProGuard-Mapping",
+  "appsCore.debugFiles.storage": "Um Speicherplatz freizugeben, lösche alle Kopien nicht mehr benötigter Debug-Dateien. Das Löschen eines Releases gibt keinen Speicherplatz für Uploads frei.",
   "appsCore.debugFiles.title": "Debug-Dateien",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Hochgeladen mit",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

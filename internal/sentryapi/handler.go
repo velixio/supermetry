@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -89,6 +90,7 @@ type Handler struct {
 	// difQueue feeds the single debug file worker, so only one file is held
 	// and converted at a time.
 	difQueue chan int64
+	difSend  sync.Mutex
 	done     chan struct{}
 	stop     context.CancelFunc
 	ctx      context.Context
