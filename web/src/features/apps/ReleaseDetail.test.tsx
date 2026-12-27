@@ -5,15 +5,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
+vi.mock('@/features/settings/routeContext', () => ({ useSite: () => ({ site: { kind: 'app', id: 7 } }) }))
+const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: () => (options: object) => ({
+    options,
+    useParams: () => ({ org: 'acme', site: 'desk', release: '1.1.0' }),
+    useSearch: () => ({ period: '7d', environment: 'production', platform: 'linux', release: 'old' }),
+    useNavigate: () => navigate,
+  }),
   Link: ({ children, to, params, search }: { children: React.ReactNode; to: string; params: Record<string, string>; search?: Record<string, string> }) => (
     <a href={Object.entries(params).reduce((href, [key, value]) => href.replace('$' + key, value), to) + (search ? `?${new URLSearchParams(search)}` : '')}>{children}</a>
   ),
 }))
 
+import { Route } from '@/routes/app.$org.$site.releases_.$release'
+
 import { ReleaseCompare } from './ReleaseCompare'
 import { ReleaseDetail } from './ReleaseDetail'
-import { renderWithQuery } from './testing'
+import { choose, renderWithQuery } from './testing'
 
 const health = (over = {}) => ({
   release: '1.1.0', first_seen: '2026-11-10T00:00:00Z', last_seen: '2026-11-14T00:00:00Z', installs: 10, crash_free_users: 0.97, crash_free_sessions: 0.95, sessions: 2500, users: 700,
@@ -32,6 +42,22 @@ const props = { org: 'acme', site: 'desk', siteId: 7, timezone: 'UTC', search: {
 describe('ReleaseDetail', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(cleanup)
+
+  it.each(['2.0.0', 'All releases'])('navigates from the current release to %s with the same filters', async (choice) => {
+    privateRequest.mockImplementation((_method: string, path: string) => Promise.resolve(path.includes('/releases/') ? detail({ rollout: [] }) : { releases: [{ release: '2.0.0' }] }))
+    const Page = Route.options.component!
+    renderWithQuery(<Page />)
+    const menu = screen.getByRole('combobox', { name: 'Release' })
+    expect(menu).toHaveTextContent('1.1.0')
+    expect(screen.getByRole('link', { name: 'All releases' })).toHaveAttribute('href', '/app/acme/desk/releases?period=7d&environment=production&platform=linux')
+    expect(detailPath()).not.toContain('release=')
+    await choose('Release', choice)
+    const search = { period: '7d', environment: 'production', platform: 'linux' }
+    const params = { org: 'acme', site: 'desk' }
+    expect(navigate).toHaveBeenCalledWith(choice === 'All releases'
+      ? { to: '/app/$org/$site/releases', params, search }
+      : { to: '/app/$org/$site/releases/$release', params: { ...params, release: choice }, search })
+  })
 
   it('shows the rollout chart, deploys, issue lists and commit count', async () => {
     respond(detail())

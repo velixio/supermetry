@@ -14,7 +14,7 @@ import (
 func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 
 // ReleaseRow is one release of the releases table. FirstSeen and LastSeen span
-// the whole retention window; the other numbers follow the range and filters.
+// the whole retention window; issue counts span the issue history.
 // Events without a release are left out.
 type ReleaseRow struct {
 	Release           string    `json:"release"`
@@ -39,8 +39,7 @@ type ReleaseRow struct {
 
 // Releases lists the releases with events in the range, newest first
 // (apprelease ordering). New issues are the site's issues whose first release
-// is this one; regressed issues are regressed issues whose last release is this
-// one.
+// is this one; regressions count each issue once where it reopened.
 func (q *Querier) Releases(ctx context.Context, scope Scope, f Filter) ([]ReleaseRow, error) {
 	w, err := q.window(scope, f)
 	if err != nil {
@@ -101,27 +100,7 @@ func (q *Querier) Releases(ctx context.Context, scope Scope, f Filter) ([]Releas
 			r.FirstSeen, r.LastSeen = span[0], span[1]
 		}
 	}
-	counts, err := q.db.Query(ctx, `
-select release, count(*) filter (where is_first), count(*) filter (where is_last and status = 'regressed') from (
-  select first_release as release, true as is_first, false as is_last, status from app_issues where site_id = $1 and merged_into is null and first_release = any($2)
-  union all
-  select last_release, false, true, status from app_issues where site_id = $1 and merged_into is null and last_release = any($2)
-) t group by release`, scope.SiteID, names)
-	if err != nil {
-		return nil, fmt.Errorf("count release issues: %w", err)
-	}
-	defer counts.Close()
-	for counts.Next() {
-		var name string
-		var newIssues, regressed int64
-		if err := counts.Scan(&name, &newIssues, &regressed); err != nil {
-			return nil, err
-		}
-		if r := byName[name]; r != nil {
-			r.NewIssues, r.RegressedIssues = newIssues, regressed
-		}
-	}
-	if err := counts.Err(); err != nil {
+	if err := q.releaseIssueCounts(ctx, scope.SiteID, names, byName); err != nil {
 		return nil, err
 	}
 	order := apprelease.SortNewestFirst(names, firstSeen)
@@ -130,6 +109,33 @@ select release, count(*) filter (where is_first), count(*) filter (where is_last
 		sorted = append(sorted, *byName[name])
 	}
 	return sorted, nil
+}
+
+func (q *Querier) releaseIssueCounts(ctx context.Context, siteID int32, names []string, byName map[string]*ReleaseRow) error {
+	counts, err := q.db.Query(ctx, `
+select release, count(*) filter (where is_first), count(*) filter (where not is_first) from (
+  select first_release as release, true as is_first, id from app_issues
+  where site_id = $1 and merged_into is null and first_release = any($2)
+  union all
+  select distinct a.data->>'release', false, i.id
+  from app_issue_activity a join app_issues i on i.id = a.issue_id and i.site_id = a.site_id
+  where a.site_id = $1 and a.kind = 'regressed' and a.data->>'release' = any($2) and i.merged_into is null
+) t group by release`, siteID, names)
+	if err != nil {
+		return fmt.Errorf("count release issues: %w", err)
+	}
+	defer counts.Close()
+	for counts.Next() {
+		var name string
+		var newIssues, regressed int64
+		if err := counts.Scan(&name, &newIssues, &regressed); err != nil {
+			return err
+		}
+		if r := byName[name]; r != nil {
+			r.NewIssues, r.RegressedIssues = newIssues, regressed
+		}
+	}
+	return counts.Err()
 }
 
 // releaseSpans returns the first and last event time per release inside the

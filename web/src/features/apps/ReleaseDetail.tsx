@@ -15,7 +15,7 @@ import { AvailableFrom } from './AvailableFrom'
 import { useAppRelease, type AppReleaseDetailData } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
 import { formatDay, formatRate, tooltipStyles } from './format'
-import type { AppSearch } from './search'
+import { appSearchInput, type AppSearch } from './search'
 
 export function ReleaseIssueList({ org, site, title, description, issues, empty }: {
   org: string; site: string; title: string; description: string; issues: AppReleaseDetailData['new_issues']; empty: string
@@ -74,7 +74,7 @@ export function ReleaseDetail({ org, site, siteId, timezone, search, release, on
   org: string; site: string; siteId: number; timezone: string; search: AppSearch; release: string; onSearch: (next: AppSearch) => void
 }) {
   const detail = useAppRelease(siteId, release, search, timezone)
-  const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={{ period: search.period }}>{t.common.allReleases}</Link>
+  const back = <Link className="text-sm underline" to="/app/$org/$site/releases" params={{ org, site }} search={appSearchInput({ ...search, release: undefined })}>{t.common.allReleases}</Link>
   // At the same place in every state: after a filter that fails, the filters are the way out.
   const actions = <>{back}<AppFilters siteId={siteId} timezone={timezone} search={search} onSearch={onSearch} /></>
   if (detail.isPending) return <PageContainer><PageHeader titleIsData title={release} actions={actions} /><AvailableFrom /><p role="status" className="text-sm text-muted-foreground">{t.detail.loading}</p></PageContainer>

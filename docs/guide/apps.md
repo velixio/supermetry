@@ -821,6 +821,9 @@ A project's pages, its export and the suspect commits always use one release for
 In the dashboard:
 
 - **Releases** lists every release with adoption and crash-free rates. Click a release for its page: adoption and crash-free sessions per day, its deploys, the issues first seen in it and the issues that regressed in it, and its commit count. Tick two releases and choose **Compare selected** to see them side by side with the change in crash-free sessions and users (in percentage points) and the issues that appear only in the second.
+- On a release page, choose another release to open it or **All releases** to return to the list. Both choices keep the period and other filters.
+- **Regressed issues** counts an issue once per release where the activity history records that it reopened. Later events from another release and resolving the issue again leave that history in place.
+- With an environment selected, the rollout chart only shows days with sessions for that release in that environment. Clear the environment filter to include older daily totals that combine all environments.
 - **Deploy markers** appear as dashed lines on the overview chart and on a release's rollout chart, placed on the day of the deploy in the project's time zone. A deploy that names no project applies to the projects of its release.
 - An issue's page shows the release it was **introduced in** and, when that release has commits, up to three **suspect commits** that changed a file on the stack.
 
