@@ -88,7 +88,9 @@ To check the setup, set `SUPERMETRY_INGEST_DIAG=1` (below) and look at `peer_tru
 | `SUPERMETRY_NEUTRAL_PATHS` | Per-site scripts loaded straight from `SUPERMETRY_BASE_URL` send events and replay to the site's own `/e/<site>` paths (see below). `false` keeps the classic paths. The `/e/` routes are served either way. | `true` | `false` |
 | `SUPERMETRY_TRACKING_MODE` | `identified` collects real page paths, referrers and campaigns, and new projects start with profiles on. `anonymous` is the strictest mode. See [Tracking and privacy](../tracking-privacy.md). Changing it needs a restart. | `identified` | `anonymous` |
 
-Ad blockers match on well-known names such as `script.js` or `/events`. Changing both paths to neutral values avoids those filters. The tracking snippet shown in the dashboard is built from `SUPERMETRY_BASE_URL` plus these paths, so reinstall the snippet on your sites after changing them. Whether the old paths keep working after a change: see source (`internal/api/router.go`). If a proxy routes only specific paths to Supermetry, update it to match.
+Ad blockers match well-known names such as `script.js` or `/events`. You can change either path independently. For example, `SUPERMETRY_TRACKER_PATH=/a/t.js` serves the shared scripts at `/a/t.js` and `/a/t.full.js` and each project script at `/a/<site>.js`. With `/tracker.js`, the project script is `/<site>.js`. Setting `SUPERMETRY_EVENT_PATH=/a/e` moves the classic event endpoint to `/a/e`.
+
+After a change, copy the updated examples from **Settings → Installation** and update any proxy rules. Supermetry does not keep aliases for the previous paths. Browser packages use `src` for a custom script and `api` for a custom event URL. Node.js, Express and React Native use `endpoint` for the event URL.
 
 ### Neutral per-site paths
 
@@ -102,7 +104,7 @@ Each site also has its own intake paths under `/e/<site public ID>`. None of the
 | `POST /api/replay/chunk?s=<site>` | `POST /e/<site>/c?s=<site>` |
 | `PUT /api/replay/css/<hash>?s=<site>` | `PUT /e/<site>/k/<hash>?s=<site>` |
 
-A site's script (`/js/<site>.js`) uses the neutral paths when it is loaded straight from `SUPERMETRY_BASE_URL`. When it is loaded from any other origin, such as a first-party proxy that forwards only the classic paths, it keeps the classic paths, so existing proxies keep working. The script names its lazily loaded modules by short code (`?m=v,h,r`), so its URL never contains `replay` or `heatmap`. The server rejects a request whose body or `?s=` names a site other than the one in the path. The classic paths stay available.
+A site's script (`/js/<site>.js` by default) uses the neutral paths when loaded straight from `SUPERMETRY_BASE_URL` with `SUPERMETRY_NEUTRAL_PATHS=true`. An explicit `data-api` or SDK `api` takes precedence. When it is loaded from any other origin, such as a first-party proxy that forwards only the classic paths, it keeps the classic paths, so existing proxies keep working. The script names its lazily loaded modules by short code (`?m=v,h,r`), so its URL never contains `replay` or `heatmap`. The server rejects a request whose body or `?s=` names a site other than the one in the path. The classic paths stay available.
 
 Neutral paths do not help when a filter list blocks the Supermetry host itself. A first-party proxy on your own domain, or server-side events, avoids that: see [Ad blockers](ad-blockers.md).
 

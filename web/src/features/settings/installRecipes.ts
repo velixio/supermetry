@@ -2,9 +2,18 @@
 // site's real tracker URL so nothing has to be edited by hand. Frameworks with an
 // official @supermetry package use it with the site id and host filled in.
 
+import type { operations } from '@/lib/api.gen'
 import { dataInstallRecipes } from '@/messages/dataInstallRecipes'
 
+export type SiteSnippet = operations['getSiteSnippet']['responses'][200]['content']['application/json']
+export type TrackingPaths = Partial<Pick<SiteSnippet, 'tracker_path' | 'event_path'>>
+
+const defaultTrackerPath = '/js/script.js'
+const defaultEventPath = '/api/public/v1/events'
+
 export type RecipeInput = {
+  trackerPath?: string
+  eventPath?: string
   publicId: string
   /** Absolute tracker URL, e.g. https://stats.supermetry.com/js/script.js */
   scriptUrl: string
@@ -34,12 +43,14 @@ export type Recipe = {
 }
 
 /** Pulls the tracker URL and site id out of the server-generated script tag. */
-export function parseSnippet(snippet: string | undefined, fallbackPublicId: string, fallbackOrigin: string): RecipeInput {
+export function parseSnippet(snippet: string | undefined, fallbackPublicId: string, fallbackOrigin: string, paths: TrackingPaths = {}): RecipeInput {
   const src = snippet?.match(/\bsrc="([^"]+)"/)?.[1]
   const site = snippet?.match(/\bdata-site="([^"]+)"/)?.[1]
   return {
+    trackerPath: paths.tracker_path,
+    eventPath: paths.event_path,
     publicId: site ?? fallbackPublicId,
-    scriptUrl: src ? new URL(src, fallbackOrigin).toString() : `${fallbackOrigin}/js/script.js`,
+    scriptUrl: src ? new URL(src, fallbackOrigin).toString() : `${fallbackOrigin}${paths.tracker_path || defaultTrackerPath}`,
   }
 }
 
@@ -48,8 +59,8 @@ export function trackerHost(scriptUrl: string): string {
   return new URL(scriptUrl).origin
 }
 
-export function eventsUrl(scriptUrl: string): string {
-  return `${trackerHost(scriptUrl)}/api/public/v1/events`
+export function eventsUrl(scriptUrl: string, eventPath = defaultEventPath): string {
+  return `${trackerHost(scriptUrl)}${eventPath || defaultEventPath}`
 }
 
 const q = (value: string) => JSON.stringify(value)
@@ -58,13 +69,26 @@ const q = (value: string) => JSON.stringify(value)
 // expression container; ordinary ids and URLs keep the familiar quoted form.
 const jsxAttr = (name: string, value: string) => (/^[A-Za-z0-9._:/?=&%#~+-]+$/.test(value) ? `${name}="${value}"` : `${name}={${q(value)}}`)
 
-export function buildRecipes({ publicId, scriptUrl, allowedHosts }: RecipeInput): Recipe[] {
+function sdkOptions({ scriptUrl, trackerPath, eventPath }: RecipeInput) {
+  const customScript = trackerPath ? trackerPath !== defaultTrackerPath : scriptDir(scriptUrl) !== '/js'
+  const events = eventsUrl(scriptUrl, eventPath)
+  const browser: Record<string, string> = {}
+  if (customScript) browser.src = scriptUrl
+  if (eventPath && eventPath !== defaultEventPath) browser.api = events
+  const server = browser.api ? `, endpoint: ${q(events)}` : ''
+  return { browser, server, events }
+}
+
+export function buildRecipes(input: RecipeInput): Recipe[] {
+  const { publicId, scriptUrl, allowedHosts } = input
   const page = `https://${exampleHost(allowedHosts)}`
   const tag = `<script defer data-site="${publicId}" src="${scriptUrl}"></script>`
-  const events = eventsUrl(scriptUrl)
+  const { browser, server, events } = sdkOptions(input)
   const host = trackerHost(scriptUrl)
-  const props = `${jsxAttr('site', publicId)} ${jsxAttr('host', host)}`
-  const options = `site: ${q(publicId)}, host: ${q(host)}`
+  const props = Object.entries({ site: publicId, host, ...browser }).map(([key, value]) => jsxAttr(key, value)).join(' ')
+  const base = `site: ${q(publicId)}, host: ${q(host)}`
+  const options = base + Object.entries(browser).map(([key, value]) => `, ${key}: ${q(value)}`).join('')
+  const serverOptions = base + server
   const { where, notes } = dataInstallRecipes
   const headNote = notes.head
   return [
@@ -144,7 +168,7 @@ import Supermetry from '@supermetry/astro'
 
 <html lang="en">
   <head>
-    <Supermetry site=${q(publicId)} host=${q(host)} />
+    <Supermetry ${props} />
   </head>
   <body><slot /></body>
 </html>`,
@@ -200,7 +224,7 @@ export default function App() {
       code: `import { createServer } from 'node:http'
 import { Supermetry } from '@supermetry/node'
 
-const supermetry = new Supermetry({ ${options} })
+const supermetry = new Supermetry({ ${serverOptions} })
 
 createServer((req, res) => {
   supermetry.track('Signup', {
@@ -223,7 +247,7 @@ import { supermetry } from '@supermetry/express'
 const app = express()
 // Only reverse proxies on this host or a private network may name the visitor.
 app.set('trust proxy', 'loopback, linklocal, uniquelocal')
-app.use(supermetry({ ${options}, trackPageviews: true }))
+app.use(supermetry({ ${serverOptions}, trackPageviews: true }))
 
 app.post('/api/signup', (req, res) => {
   req.supermetry.track('Signup', { props: { plan: 'pro' } })
@@ -304,7 +328,7 @@ import { NavigationContainer, useNavigationContainerRef } from '@react-navigatio
 import { SupermetryProvider, createSupermetry, trackNavigation } from '@supermetry/react-native'
 
 const supermetry = createSupermetry({
-  ${options},
+  ${serverOptions},
   appUrl: ${q(page)},
   storage: AsyncStorage,
 })
@@ -324,7 +348,11 @@ export default function App() {
 }
 
 /** A prompt to paste into an AI coding assistant, with this site's real values. */
-export function aiInstallPrompt({ publicId, scriptUrl }: RecipeInput): string {
+export function aiInstallPrompt(input: RecipeInput): string {
+  const { publicId, scriptUrl } = input
+  const { browser, server, events } = sdkOptions(input)
+  const attrs = Object.entries(browser).map(([key, value]) => ` ${jsxAttr(key, value)}`).join('')
+  const overrides = Object.entries(browser).map(([key, value]) => `, ${key}: ${q(value)}`).join('')
   const host = trackerHost(scriptUrl)
   return `Add Supermetry analytics to this project.
 
@@ -332,18 +360,18 @@ Project ID: ${publicId}
 Host: ${host}
 
 1. Detect the framework and use its official package, passing site and host:
-   - React: @supermetry/react (<SupermetryProvider site host> around the app)
-   - Next.js App Router: @supermetry/nextjs (<Supermetry site host /> in app/layout.tsx)
-   - Vue 3: @supermetry/vue (app.use(Supermetry, { site, host, router }))
-   - Astro: @supermetry/astro (<Supermetry site host /> in the layout <head>)
-   - Remix / React Router 7: @supermetry/remix (<Supermetry site host /> in app/root.tsx)
-   - Other browser JavaScript: @supermetry/tracker (init({ site, host }))
-   - Node.js server: @supermetry/node; Express: @supermetry/express
-   - React Native: @supermetry/react-native
+   - React: @supermetry/react (<SupermetryProvider site host${attrs}> around the app)
+   - Next.js App Router: @supermetry/nextjs (<Supermetry site host${attrs} /> in app/layout.tsx)
+   - Vue 3: @supermetry/vue (app.use(Supermetry, { site, host${overrides}, router }))
+   - Astro: @supermetry/astro (<Supermetry site host${attrs} /> in the layout <head>)
+   - Remix / React Router 7: @supermetry/remix (<Supermetry site host${attrs} /> in app/root.tsx)
+   - Other browser JavaScript: @supermetry/tracker (init({ site, host${overrides} }))
+   - Node.js server: @supermetry/node${server}; Express: @supermetry/express${server}
+   - React Native: @supermetry/react-native${server}
    Install it with the project's package manager.
 2. If no package fits (plain HTML, WordPress, Shopify, other stacks), add this tag to every page's <head>:
    <script defer data-site="${publicId}" src="${scriptUrl}"></script>
-3. Server-side events: POST JSON to ${host}/api/public/v1/events and forward the visitor's User-Agent and X-Forwarded-For.
+3. Server-side events: POST JSON to ${events} and forward the visitor's User-Agent and X-Forwarded-For.
 4. Load the tracker once, on every page, so pageviews are not counted twice.
 5. Package docs: https://github.com/velixio/supermetry/tree/main/sdk
 
@@ -359,7 +387,6 @@ When done, tell me which files you changed.`
 
 export const PROXY_PREFIX = '/sm'
 
-/** The snippet to use once the proxy is live: the script from the site's own domain. */
 /**
  * The directory per-site scripts are served from, taken from the real script
  * URL: "/js" by default, or the directory of SUPERMETRY_TRACKER_PATH.
@@ -367,7 +394,7 @@ export const PROXY_PREFIX = '/sm'
 function scriptDir(scriptUrl: string): string {
   const pathname = new URL(scriptUrl).pathname
   const dir = pathname.slice(0, pathname.lastIndexOf('/'))
-  return dir || '/js'
+  return dir
 }
 
 export function firstPartySnippet({ publicId, scriptUrl }: RecipeInput): string {
@@ -378,8 +405,20 @@ export function buildProxyRecipes(input: RecipeInput, { managed }: { managed: bo
   const host = trackerHost(input.scriptUrl)
   const hostname = new URL(host).host
   const p = PROXY_PREFIX
-  // Script directory without its leading slash, as a path segment ("js/").
-  const scripts = `${scriptDir(input.scriptUrl).slice(1)}/`
+  const dir = scriptDir(input.scriptUrl)
+  const prefixes = ['px/', 'api/public/', 'api/replay/']
+  const files = ['replay.js']
+  if (dir) prefixes.unshift(dir.slice(1) + '/')
+  else files.push(input.publicId + '.js')
+  const proxyOptions = []
+  if (input.trackerPath && input.trackerPath !== defaultTrackerPath) proxyOptions.push(`trackerPath: ${q(input.trackerPath)}`)
+  if (input.eventPath && input.eventPath !== defaultEventPath) {
+    files.push(input.eventPath.slice(1))
+    proxyOptions.push(`eventPath: ${q(input.eventPath)}`)
+  }
+  const escapeRegex = (path: string) => path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const matches = [...prefixes.map(escapeRegex), ...files.map(file => escapeRegex(file) + '$')]
+  const paths = [...prefixes.map(prefix => prefix + '*'), ...files]
   const { labels, where, notes } = dataInstallRecipes
   const note = managed ? notes.proxyKey : notes.trustedProxies
 
@@ -390,7 +429,7 @@ export function buildProxyRecipes(input: RecipeInput, { managed }: { managed: bo
 set $sm_key "smpk_REPLACE_WITH_YOUR_KEY";
 
 ` : ''}# Forward only the tracking paths, never the whole app.
-location ~ ^${p}/(${scripts}|px/|api/public/|replay\\.js$|api/replay/) {
+location ~ ^${p}/(${matches.join('|')}) {
     rewrite ^${p}/(.*)$ /$1 break;
     proxy_pass ${host};
     proxy_ssl_server_name on;
@@ -404,7 +443,7 @@ ${nginxKey}    proxy_set_header X-Forwarded-For $remote_addr;
 			header_up X-Supermetry-Client-IP {client_ip}
 ` : ''
   const caddy = `your-site.example {
-	@supermetry path ${p}/${scripts}* ${p}/px/* ${p}/api/public/* ${p}/replay.js ${p}/api/replay/*
+	@supermetry path ${paths.map(path => `${p}/${path}`).join(' ')}
 	handle @supermetry {
 		uri strip_prefix ${p}
 		reverse_proxy ${host} {
@@ -424,8 +463,8 @@ if (visitor) {
 if (visitor) headers.set('X-Forwarded-For', visitor)`
   const worker = `// Route: your-site.example${p}/*${managed ? `
 // Secret: wrangler secret put SUPERMETRY_PROXY_KEY` : ''}
-const prefixes = [${[scripts, 'px/', 'api/public/', 'api/replay/'].map((path) => q(`${p}/${path}`)).join(', ')}]
-const files = [${q(`${p}/replay.js`)}]
+const prefixes = [${prefixes.map((path) => q(`${p}/${path}`)).join(', ')}]
+const files = [${files.map(path => q(`${p}/${path}`)).join(', ')}]
 
 export default {
   async fetch(request, env) {
@@ -446,7 +485,7 @@ ${workerKey.replace(/^/gm, '    ')}
 import { createSupermetryProxy } from '@supermetry/nextjs/proxy'
 
 export const proxy = createSupermetryProxy({
-  host: ${q(host)},${managed ? `
+  host: ${q(host)},${proxyOptions.map(option => `\n  ${option},`).join('')}${managed ? `
   proxyKey: process.env.SUPERMETRY_PROXY_KEY,
   // The visitor address from a header your platform sets and browsers cannot
   // (x-real-ip on Vercel; adjust for your host).

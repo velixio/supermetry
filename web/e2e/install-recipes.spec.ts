@@ -61,3 +61,19 @@ test('install recipes show real snippets, switch platforms and verify the instal
   await noHorizontalOverflow(page)
   await page.screenshot({ path: `${screenshotDir}/390.png`, fullPage: true })
 })
+
+test('installation uses custom paths for framework and server recipes', async ({ page, owner }) => {
+  const src = `https://stats.example/a/${owner.sitePublicID}.js`
+  const snippet = `<script defer src="${src}"></script>`
+  await page.route('**/api/private/sites/*/snippet*', route => route.fulfill({
+    json: { snippet, full_snippet: snippet, tracker_path: '/a/t.js', event_path: '/a/e' },
+  }))
+  await owner.login(page, `/app/${owner.orgSlug}/${owner.siteSlug}/settings/installation`)
+  await expect(page.getByLabel('HTML snippet')).toContainText(src)
+  await page.getByRole('tab', { name: 'React', exact: true }).click()
+  await expect(page.getByLabel('React snippet')).toContainText(`src="${src}"`)
+  await expect(page.getByLabel('React snippet')).toContainText('api="https://stats.example/a/e"')
+  await page.getByRole('tab', { name: 'Node.js', exact: true }).click()
+  await expect(page.getByLabel('Node.js snippet')).toContainText('endpoint: "https://stats.example/a/e"')
+  await noHorizontalOverflow(page)
+})

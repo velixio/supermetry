@@ -12,6 +12,8 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- Supermetry now starts with a tracker at the site root, such as `/tracker.js`, and serves project scripts there.
+- Installation examples now use your custom tracker and event paths for frameworks, server-side events and first-party proxies.
 - Manual pageviews, consent choices and custom events now reach the tracker even while the script loads its full version.
 - The script tag and JavaScript SDK now track downloads, outbound links and form submissions when you enable them individually.
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.

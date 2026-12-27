@@ -411,5 +411,13 @@ func validPublicID(publicID string) bool {
 // SitePath derives the per-site generated tracker path from the configured
 // static tracker path.
 func SitePath(trackerPath, publicID string) string {
-	return path.Dir(trackerPath) + "/" + publicID + ".js"
+	return path.Join(path.Dir("/"+strings.TrimLeft(trackerPath, "/")), publicID+".js")
+}
+
+// IsRootSitePath limits the root fallback to project filenames so the dashboard
+// and its assets keep their normal routes and security headers.
+func IsRootSitePath(requestPath string) bool {
+	name, ok := strings.CutPrefix(requestPath, "/")
+	id, js := strings.CutSuffix(name, ".js")
+	return ok && js && validPublicID(id)
 }
