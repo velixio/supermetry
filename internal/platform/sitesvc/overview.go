@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -303,7 +304,10 @@ func loadHourlyFigures(ctx context.Context, db querylimit.DB, ids []int32, value
 		starts[i] = values[id].points[0].Start
 	}
 	// Credit a visitor to their first visit in each local day and comparison
-	// window, so that the hours add up even when a visitor returns.
+	// window, so that the hours add up even when a visitor returns. The range of
+	// all projects keeps the planner from opening every stored day.
+	from := slices.MinFunc(starts, time.Time.Compare).Add(-24 * time.Hour)
+	to := slices.MaxFunc(starts, time.Time.Compare).Add(24 * time.Hour)
 	rows, err := db.Query(ctx, `
 select w.site_id, floor(extract(epoch from v.first_visit - w.since) / 3600)::int as bucket, count(*)
 from unnest($1::int[], $2::timestamptz[]) as w(site_id, since)
@@ -311,9 +315,10 @@ cross join lateral (
   select min(s.start) as first_visit
   from sessions s
   where s.site_id=w.site_id and s.start >= w.since - interval '24 hours' and s.start < w.since + interval '24 hours'
+    and s.start >= $3 and s.start < $4
   group by s.local_day, s.visitor_id, (s.start >= w.since)
 ) v
-group by w.site_id, bucket`, ids, starts)
+group by w.site_id, bucket`, ids, starts, from, to)
 	if err != nil {
 		return fmt.Errorf("query hourly overview: %w", err)
 	}
@@ -349,11 +354,13 @@ select w.site_id, w.bucket, coalesce(r.visitors,
   case when dc.site_id is not null then 0 else (
     select count(distinct s.visitor_id) from sessions s
     where s.site_id=w.site_id and s.start >= w.since and s.start < w.until_at and s.local_day=w.day
+      and s.start >= $6 and s.start < $7
   ) end)
 from unnest($1::int[], $2::int[], $3::date[], $4::timestamptz[], $5::timestamptz[])
   as w(site_id, bucket, day, since, until_at)
 left join rollup_day r on r.site_id=w.site_id and r.day=w.day
-left join day_close dc on dc.site_id=w.site_id and dc.day=w.day and dc.status='done'`, sites, buckets, days, starts, ends)
+left join day_close dc on dc.site_id=w.site_id and dc.day=w.day and dc.status='done'`, sites, buckets, days, starts, ends,
+		slices.MinFunc(starts, time.Time.Compare), slices.MaxFunc(ends, time.Time.Compare))
 	if err != nil {
 		return fmt.Errorf("query daily overview: %w", err)
 	}
