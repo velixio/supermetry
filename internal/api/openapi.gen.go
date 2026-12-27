@@ -4782,6 +4782,16 @@ type AppSettings struct {
 	// PerformanceEnabled Accept transactions and spans. Omitted or null means on.
 	PerformanceEnabled *bool `json:"performance_enabled,omitempty"`
 
+	// SentryOmissions Counts for today and the six preceding project-local days on GET. Server counts are items or attachments omitted from envelopes acknowledged with HTTP 200. SDK counts are quantities reported in discarded_events. Zero counts are omitted.
+	SentryOmissions *struct {
+		AttachmentContent       *int64 `json:"attachment_content,omitempty"`
+		AttachmentLimit         *int64 `json:"attachment_limit,omitempty"`
+		AttachmentNoEvent       *int64 `json:"attachment_no_event,omitempty"`
+		AttachmentSymbolication *int64 `json:"attachment_symbolication,omitempty"`
+		SdkDiscarded            *int64 `json:"sdk_discarded,omitempty"`
+		UnsupportedItem         *int64 `json:"unsupported_item,omitempty"`
+	} `json:"sentry_omissions,omitempty"`
+
 	// SpanRetentionDays Raw span retention in days. 0 means the default of 14.
 	SpanRetentionDays *int      `json:"span_retention_days,omitempty"`
 	TagAllowlist      *[]string `json:"tag_allowlist,omitempty"`
@@ -9884,7 +9894,7 @@ type ServerInterface interface {
 	// UpdateAppLink Link a web site to an app project in the same organization, or unlink it with null
 	// (PUT /api/private/sites/{site}/app-link)
 	UpdateAppLink(w http.ResponseWriter, r *http.Request, site int32)
-	// GetAppSettings Read an app project's tag allowlist, report age limit and environments
+	// GetAppSettings Read app settings and recent Sentry omissions
 	// (GET /api/private/sites/{site}/app-settings)
 	GetAppSettings(w http.ResponseWriter, r *http.Request, site int32)
 	// UpdateAppSettings Replace an app project's settings; lists are lower-cased, deduped and sorted
