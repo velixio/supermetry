@@ -33,7 +33,7 @@ event contract, described in [SPEC.md](SPEC.md).
 
 Self-hosting? Load the script from your own Supermetry URL instead. The npm packages default to Supermetry Cloud (`https://app.supermetry.com`); pass `host` to point them at your instance.
 
-Then, anywhere on the page:
+After the script tag loads, you can call the tracker:
 
 ```js
 supermetry.track("Signup", { plan: "pro" });
@@ -43,8 +43,10 @@ supermetry.identify("customer-42", { plan: "pro" });
 
 Options are `data-` attributes on the tag: `data-api`, `data-manual`, `data-hash`,
 `data-consent="required"`, `data-forms`, `data-outbound`, `data-downloads`,
-`data-allow-localhost`. Manual mode, consent and `beforeSend` load the full build
-(`script.full.js`) automatically.
+`data-profiles`, `data-before-send` (the name of a function on `window`) and
+`data-allow-localhost`. Manual mode, required consent, a filter or
+any automatic event option set to `"true"` loads the full build. Calls wait
+during the upgrade. Proxies must forward and cache `?full=1` separately.
 
 ## REST API
 

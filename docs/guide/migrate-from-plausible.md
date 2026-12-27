@@ -32,10 +32,14 @@ Copy the snippet from **Project settings → Installation**. It replaces the Pla
 <script defer data-domain="example.com" src="https://plausible.io/js/script.js"></script>
 
 <!-- After -->
-<script defer data-site="YOUR_SITE_ID" src="https://YOUR_SUPERMETRY_HOST/js/script.js"></script>
+<script defer src="https://YOUR_SUPERMETRY_HOST/js/YOUR_SITE_ID.js"></script>
 ```
 
-Plausible's script variants (`script.outbound-links.js`, `script.file-downloads.js`, `script.hash.js`, `script.tagged-events.js` and so on) become switches in **Project settings → Tracking**. Supermetry builds one script with the options you turn on, so the URL never changes.
+Plausible's script variants (`script.outbound-links.js`, `script.file-downloads.js`, `script.hash.js`, `script.tagged-events.js` and so on) become switches in **Project settings → Tracking**. The site script uses those settings at the same URL. A tag cannot turn on automatic events that the project has disabled.
+
+If you use the generic `/js/script.js` instead, set `data-site="YOUR_SITE_ID"` and, for a separate analytics host, `data-api="https://YOUR_SUPERMETRY_HOST/api/public/v1/events"`. The generic script does not read project switches. Set `data-downloads`, `data-outbound` or `data-forms` to `"true"` to load the full tracker. The full tracker enables downloads, outbound links and forms by default. Set unwanted ones to `"false"`.
+
+Both URLs support `data-manual="true"`, `data-consent="required"` and `data-before-send="myFilter"` (a function on `window`). Call `supermetry` after the initial tag loads. Calls wait while the full tracker loads. With required consent, call `supermetry.consent(true)` to send waiting events or `supermetry.consent(false)` to discard them. If you proxy the script, forward the query string and include it in the cache key so `?full=1` gets the full tracker.
 
 | Plausible | Supermetry |
 |---|---|

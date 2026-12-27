@@ -27,8 +27,8 @@ supermetry.identify(null);
 
 `site` is required. Events go to Supermetry Cloud (`https://app.supermetry.com`) unless you set `host` or `src`:
 
-- `host` is your Supermetry origin when self-hosting. It derives `src` (`{host}/js/script.js`, or `script.full.js` when `manual`, `consent` or `beforeSend` is set) and `api` (`{host}/api/public/v1/events`). Use `host: ""` for a first-party proxy on your own origin.
-- `src` and `api` set the script URL and events endpoint explicitly.
+- `host` is your Supermetry origin when self-hosting. It derives `src` (`{host}/js/script.js`, or `script.full.js` when you enable `manual`, `consent`, `forms`, `outbound`, `downloads` or provide `beforeSend`) and `api` (`{host}/api/public/v1/events`). Use `host: ""` for a first-party proxy on your own origin.
+- `src` and `api` set the script URL and events endpoint explicitly. A site script (`/js/YOUR_SITE_ID.js`) respects project restrictions. If a script needs to load the full build, it keeps the same path and adds `full=1` to the query string.
 
 The optional `manual`, `hash`, `consent`, `forms`, `outbound`, `downloads`, `profiles`, and `allowLocalhost` settings configure the corresponding tracker data attributes.
 

@@ -56,7 +56,15 @@ var replayScript []byte
 
 // Handler returns the immutable embedded tracker asset handler.
 func Handler() http.Handler {
-	return handler(script)
+	core, full := handler(script), FullHandler()
+	// Cached core scripts request their upgrade at the original URL.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("full") == "1" {
+			full.ServeHTTP(w, r)
+			return
+		}
+		core.ServeHTTP(w, r)
+	})
 }
 
 // FullHandler returns the core tracker plus automatic event extensions.

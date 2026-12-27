@@ -2,18 +2,28 @@
   var script = document.currentScript;
   var data = script.dataset;
   if (!data.site || navigator.webdriver ||
-      !script.hasAttribute("data-allow-localhost") &&
+      data.allowLocalhost == null && // data-allow-localhost may be empty
       /(^|\.)localhost$|^127\.|^\[::1\]$/.test(location.hostname)) {
     return;
   }
 
+  var supermetry = window.supermetry ||= {};
   /*@core*/
-  if (data.consent == "required" || data.manual == "true" || data.beforeSend) {
+  if (data.consent == "required" || data.beforeSend || supermetry.beforeSend ||
+      [data.manual, data.forms, data.outbound, data.downloads].includes("true")) {
     try {
-      var replacement = script.cloneNode();
-      replacement.src = script.src + (script.src.includes("?") ? "&" : "?") + "full=1";
+      supermetry._q = [];
+      for (let method of ["pageview", "track", "identify", "consent", "optIn", "optOut"]) {
+        supermetry[method] = (...args) => supermetry._q.push(() => supermetry[method](...args));
+      }
+      // A clone of the executing script inherits its already-started flag.
+      let replacement = document.createElement("script");
+      Object.assign(replacement.dataset, data);
+      replacement.nonce = script.nonce;
+      // Put full first even when the original URL already has a query or fragment.
+      replacement.src = script.src.replace(/\?|(?=#|$)/, "?full=1&");
       document.head.appendChild(replacement);
-    } catch (error) {}
+    } catch (_) {}
     return;
   }
   /*@end*/
@@ -22,35 +32,17 @@
   var manual = data.manual == "true";
   var viewStarted = !manual;
   /*@end*/
-  var lastLocation = location.href;
-  var endpoint = data.api || "/api/public/v1/events";
+  var lastLocation;
   var ignored;
   try { ignored = localStorage.supermetry_ignore; } catch (_) {}
-  var pageURL = location.href;
-  var active = 0;
-  var started = /*@full*/ manual ? 0 : /*@end*/ document.hidden ? 0 : Date.now();
-  var maxScroll = 0;
-  var pending = /*@full*/ !manual && /*@end*/ true;
+  /*@full*/ var pageURL; /*@end*/
+  // A hidden page starts at zero. Only null means engagement was already sent.
+  var started, maxScroll;
   var profileID;
 
   function permitted() {
     return !ignored && !navigator.globalPrivacyControl && navigator.doNotTrack != "1" && window.doNotTrack != "1" /*@full*/ && !denied && !paused /*@end*/;
   }
-  function post(payload) {
-    if (!permitted()) return;
-    payload = JSON.stringify(payload);
-    // fetch(keepalive) survives page exit like sendBeacon, but blockers file
-    // it as a regular request instead of a "ping", which lists block
-    // wholesale. no-cors with a string body keeps it a simple request (no
-    // preflight) that follows redirects without CORS headers, as beacons do.
-    fetch(endpoint, {
-      method: "POST",
-      body: payload,
-      keepalive: true,
-      mode: "no-cors"
-    }).catch(() => 0);
-  }
-
   function key(url) {
     return data.hash == "true" ? url : url.split("#")[0];
   }
@@ -102,40 +94,42 @@
       id: (crypto.randomUUID?.() || Math.random().toString(16)).replace(/\W/g, ""),
       site: data.site,
       name: name,
-      url: pageURL,
+      url: /*@full*/ pageURL || /*@end*/ lastLocation,
       referrer: document.referrer,
       screen_width: screen.width,
       props: props || {},
       engagement_ms: engagement || 0,
       scroll_pct: scroll || 0,
+      revenue: revenue,
+      profile_id: profileID,
       traits: traits
     };
-    if (revenue) {
-      payload.revenue = revenue;
-    }
-    if (profileID) {
-      payload.profile_id = profileID;
-    }
     /*@full*/
     emit(payload);
-    return;
+  }
+  function post(payload) {
     /*@end*/
-    post(payload);
+    // fetch(keepalive) survives page exit like sendBeacon, but blockers file
+    // it as a regular request instead of a "ping", which lists block
+    // wholesale. no-cors with a string body keeps it a simple request (no
+    // preflight) that follows redirects without CORS headers, as beacons do.
+    if (permitted()) fetch(data.api || "/api/public/v1/events", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      keepalive: true,
+      mode: "no-cors"
+    }).catch(() => 0);
   }
 
   function flushEngagement() {
     /*@full*/
     if (!viewStarted) return;
     /*@end*/
-    if (started) {
-      active += Date.now() - started;
-      started = 0;
-    }
-    updateScroll();
-    if (pending) {
-      send("engagement", {}, Math.round(active), maxScroll);
-      active = maxScroll = 0;
-      pending = false;
+    if (started != null) {
+      updateScroll();
+      send("engagement", 0, started && Date.now() - started, maxScroll);
+      started = null;
+      maxScroll = 0;
     }
   }
 
@@ -150,10 +144,9 @@
   function startPage(url, props) {
     /*@full*/ viewStarted = true; /*@end*/
     lastLocation = location.href;
-    pageURL = url || location.href;
-    active = maxScroll = 0;
+    /*@full*/ pageURL = url; /*@end*/
+    maxScroll = 0;
     started = document.hidden ? 0 : Date.now();
-    pending = true;
     send("pageview", props);
   }
 
@@ -180,14 +173,13 @@
   addEventListener("scroll", () => {
     /*@full*/ if (!viewStarted) return; /*@end*/
     updateScroll();
-    pending = true;
-  }, {passive: true});
+    started ??= 0;
+  });
   document.addEventListener("visibilitychange", () =>
     /*@full*/ !viewStarted ? 0 : /*@end*/ document.hidden ?
-    flushEngagement() : (started = Date.now(), pending = true));
+    flushEngagement() : (started = Date.now()));
   addEventListener("pagehide", flushEngagement);
 
-  var supermetry = window.supermetry = window.supermetry || {};
   /*@full*/
   supermetry._nav = [];
   supermetry._post = post;
@@ -197,7 +189,7 @@
   var opt = (value) => () => {
     ignored = value;
     /*@full*/
-    if (value) { profileID = 0; if (paused) paused = []; supermetry._clearHeatmap?.(); }
+    if (value) { profileID = undefined; if (paused) paused = []; supermetry._clearHeatmap?.(); }
     /*@end*/
     try { value ? localStorage.supermetry_ignore = 1 : delete localStorage.supermetry_ignore; } catch (_) {}
     /*@full*/
@@ -222,7 +214,7 @@
   };
   supermetry.consent = (granted) => {
     denied = !granted;
-    if (!granted) { profileID = 0; supermetry._clearHeatmap?.(); }
+    if (!granted) { profileID = undefined; supermetry._clearHeatmap?.(); }
     supermetry._privacyState = !!granted;
     if (gated) {
       var queued = paused;
@@ -238,21 +230,26 @@
   supermetry.identify = (id, traits = {}) => {
     if (data.profiles == "false" || !permitted()) return;
     if (id === null) {
-      return profileID = 0;
+      return profileID = undefined;
     }
-    if (id !== String(id) || !id || id.length > 128 ||
-        !traits || typeof traits !== "object" || Array.isArray(traits)) {
+    if (typeof id != "string" || !id || id.length > 128 ||
+        !traits || typeof traits != "object" || Array.isArray(traits)) {
       return;
     }
-    var count = 0;
-    for (var key in traits) {
-      if (++count > 20 || !key.length || key.length > 64 ||
-          typeof traits[key] !== "string" || traits[key].length > 256) {
+    let count = 0;
+    for (let key in traits) {
+      if (++count > 20 || !key || key.length > 64 ||
+          typeof traits[key] != "string" || traits[key].length > 256) {
         return;
       }
     }
     profileID = id;
-    send("identify", 0, 0, 0, 0, traits);
+    send("identify", 0, 0, 0, undefined, traits);
   };
-  /*@full*/ if (!manual) /*@end*/ send("pageview");
+  /*@full*/ if (manual) pageURL = location.href; else /*@end*/ startPage();
+  /*@full*/
+  supermetry._q?.forEach(call => call());
+  // For a page that kept one of the waiting functions.
+  supermetry._q = {push: call => call()};
+  /*@end*/
 })();
