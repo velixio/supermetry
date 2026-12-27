@@ -65,7 +65,7 @@ func TestSeedAfterUnrecordedExpiry(t *testing.T) {
 	if _, err := f.Pool.Exec(ctx, "update app_issue_daily set day = $1", today.AddDate(0, 0, 1)); err != nil {
 		t.Fatal(err)
 	}
-	check(today)
+	check(today.AddDate(0, 0, -2)) // The totals of the last days can still change.
 }
 
 // An SDK can send only summaries of sessions. They are in app_events, so an empty

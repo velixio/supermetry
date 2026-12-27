@@ -41,9 +41,6 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) error {
 					return err
 				}
 				bound = newest.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1)
-				if today := time.Now().UTC().Truncate(24 * time.Hour); bound.After(today) {
-					bound = today
-				}
 			} else {
 				// A local date or wall hour can precede the first UTC partition.
 				var older bool
@@ -51,6 +48,11 @@ func Seed(ctx context.Context, pool *pgxpool.Pool) error {
 				if err := tx.QueryRow(ctx, q, bound.AddDate(0, 0, -1)).Scan(&older); err != nil || !older {
 					return err
 				}
+			}
+			// Leave out the last days: their totals still change, and after a quiet
+			// time the first raw rows look like the end of an expiry.
+			if last := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2); bound.After(last) {
+				bound = last
 			}
 			return Expire(ctx, tx, t.raw, bound)
 		})
