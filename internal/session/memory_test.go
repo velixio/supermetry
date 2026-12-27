@@ -521,3 +521,19 @@ func TestLateFirstPageAfterCustomEvent(t *testing.T) {
 		t.Fatalf("visit: %+v", got)
 	}
 }
+
+func TestRestoreQueuesOlderVisitWithoutReplacingNewerVisit(t *testing.T) {
+	m := session.NewMemory(2, realClock{})
+	start := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	now := start.Add(time.Minute)
+	m.Restore([]session.Snapshot{
+		{SiteID: 1, SessionID: 2, VisitorID: 8, Start: now, Last: now, LocalDay: start, Pageviews: 1},
+		{SiteID: 1, SessionID: 1, VisitorID: 8, Start: start, Last: start, LocalDay: start, Events: 1, NeedsFlush: true},
+	})
+	if got := m.Dirty(10); len(got) != 1 || got[0].SessionID != 1 || got[0].Events != 1 || !got[0].Last.Equal(start) {
+		t.Fatalf("pending visits: %+v", got)
+	}
+	if got := m.Join(session.Hit{SiteID: 1, VisitorID: 8, TS: now}); got.SessionID != 2 {
+		t.Fatalf("active visit: %+v", got)
+	}
+}

@@ -174,11 +174,11 @@ where day=$1 and site_id=$2 and session_id=any($3)`, day, siteID, sessionIDs)
 		args      []any
 	}{
 		{"trim closed sessions", trimClosedSessionsSQL, []any{day, from, to, siteID, sessionIDs, profileID}},
-		// CloseDay keeps no session without a pageview or custom event either.
+		// CloseDay keeps no session without a pageview or counted custom event either.
 		{"drop empty closed sessions", `delete from sessions_closed c
 where c.day=$1 and c.site_id=$4 and c.session_id=any($5) and not exists (
   select 1 from events e where e.site_id=$4 and e.session_id=c.session_id
-    and e.ts >= $2 and e.ts < $3 and e.kind in (0,1))`, []any{day, from, to, siteID, sessionIDs}},
+    and e.ts >= $2 and e.ts < $3 and e.kind in (0,1) and ` + session.VisitEventSQL + `)`, []any{day, from, to, siteID, sessionIDs}},
 		{"clear custom events", `delete from custom_closed where day=$1 and site_id=$2 and session_id=any($3)`,
 			[]any{day, siteID, sessionIDs}},
 		{"rebuild custom events", closeCustomRowsSQL + ` and e.session_id = any($5)` + closeCustomOrderSQL,

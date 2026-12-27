@@ -1055,3 +1055,39 @@ func TestSharedVisitRebuildIgnoresWebVitals(t *testing.T) {
 		t.Fatalf("visit rebuilt correctly: raw=%v closed=%v", raw, closed)
 	}
 }
+
+func TestWorkerDropsVisitWithOnlyWebVitalsAfterErasure(t *testing.T) {
+	fixture := newWorkerFixture(t)
+	ctx := t.Context()
+	day := fixture.now.Truncate(24*time.Hour).AddDate(0, 0, -1)
+	start := day.Add(9 * time.Hour)
+	other := addProfile(t, fixture, fixture.siteID, "customer-2")
+	insertClosedVisit(t, fixture, fixture.siteID, closedVisit{session: 500, visitor: 50, start: start, profile: fixture.profileID, paths: []int32{1}})
+	if _, err := fixture.pool.Exec(ctx, `insert into dict(kind,id,value) values(7,45,'Web Vitals')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.pool.Exec(ctx, `
+		insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,path_id,name_id,profile_id)
+		values ($1,30,$2,$3,50,500,1,1,45,$4)`, fixture.siteID, day, start.Add(time.Minute), other); err != nil {
+		t.Fatal(err)
+	}
+	check := func(stage string, want int) {
+		t.Helper()
+		var visits, vitals int
+		if err := fixture.pool.QueryRow(ctx, `select
+			(select count(*) from sessions_closed where site_id=$1 and session_id=500 and day=$2),
+			(select count(*) from events where site_id=$1 and session_id=500 and profile_id=$3 and name_id=45)`,
+			fixture.siteID, day, other).Scan(&visits, &vitals); err != nil {
+			t.Fatal(err)
+		}
+		if visits != want || vitals != 1 {
+			t.Errorf("%s: got %d closed visits and %d raw Web Vitals, want %d and 1", stage, visits, vitals, want)
+		}
+	}
+	closeFixtureDays(t, fixture, []int32{fixture.siteID}, day)
+	check("initial close", 1)
+	finishErasure(t, fixture, NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now}))
+	check("after erasure", 0)
+	closeFixtureDays(t, fixture, []int32{fixture.siteID}, day)
+	check("after closing again", 0)
+}
