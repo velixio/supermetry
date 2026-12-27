@@ -31,7 +31,7 @@
   "main.auth.verify": "Verifica",
   "main.auth.verifying": "Verifica in corso…",
   "main.auth.signInHeading": "Accedi a Supermetry",
-  "main.auth.signInDescription": "Apri la tua dashboard.",
+  "main.auth.signInDescription": "Statistiche per i tuoi siti web e le tue app.",
   "main.auth.totpDescription": "Codice a sei cifre della tua app di autenticazione o uno dei tuoi codici di recupero.",
   "main.auth.genericError": "Accesso non riuscito. Controlla i tuoi dati.",
   "main.auth.invalidCredentials": "L'e-mail, la password o il codice di autenticazione non è corretto.",

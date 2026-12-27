@@ -31,7 +31,7 @@
   "main.auth.verify": "تحقق",
   "main.auth.verifying": "جارٍ التحقق…",
   "main.auth.signInHeading": "تسجيل الدخول إلى Supermetry",
-  "main.auth.signInDescription": "افتح لوحة المعلومات.",
+  "main.auth.signInDescription": "تحليلات لمواقعك الإلكترونية وتطبيقاتك.",
   "main.auth.totpDescription": "الرمز المكوّن من ستة أرقام من تطبيق المصادقة، أو أحد رموز الاسترداد.",
   "main.auth.genericError": "فشل تسجيل الدخول. تحقق من بياناتك.",
   "main.auth.invalidCredentials": "البريد الإلكتروني أو كلمة المرور أو رمز المصادقة غير صحيح.",

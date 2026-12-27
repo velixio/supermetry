@@ -31,7 +31,7 @@
   "main.auth.verify": "Bestätigen",
   "main.auth.verifying": "Wird bestätigt…",
   "main.auth.signInHeading": "Bei Supermetry anmelden",
-  "main.auth.signInDescription": "Dashboard öffnen.",
+  "main.auth.signInDescription": "Analysen für Ihre Websites und Apps.",
   "main.auth.totpDescription": "Sechsstelliger Code aus Ihrer Authenticator-App oder einer Ihrer Wiederherstellungscodes.",
   "main.auth.genericError": "Anmeldung fehlgeschlagen. Eingaben prüfen.",
   "main.auth.invalidCredentials": "E-Mail, Passwort oder Authentifizierungscode ist falsch.",

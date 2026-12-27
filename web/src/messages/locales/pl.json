@@ -31,7 +31,7 @@
   "main.auth.verify": "Zweryfikuj",
   "main.auth.verifying": "Weryfikowanie…",
   "main.auth.signInHeading": "Zaloguj się do Supermetry",
-  "main.auth.signInDescription": "Otwórz swój pulpit.",
+  "main.auth.signInDescription": "Statystyki Twoich stron i aplikacji.",
   "main.auth.totpDescription": "Sześciocyfrowy kod z aplikacji uwierzytelniającej lub jeden z kodów odzyskiwania.",
   "main.auth.genericError": "Logowanie nie powiodło się. Sprawdź swoje dane.",
   "main.auth.invalidCredentials": "E-mail, hasło lub kod uwierzytelniający jest nieprawidłowy.",
