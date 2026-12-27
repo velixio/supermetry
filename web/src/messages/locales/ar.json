@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "مشاهدات الصفحات",
   "importWizard.preview.events": "الأحداث",
   "importWizard.preview.noRange": "لا توجد صفوف مؤرخة",
+  "importWizard.preview.matomoPageviews": "عندما لا يعرض تقرير Matomo التفصيلي عدد مشاهدات الصفحات، نستخدم عدد الإجراءات بدلاً منه. وقد يشمل ذلك التنزيلات ويتجاوز عدد مشاهدات الصفحات اليومية.",
   "importWizard.preview.foundHeading": "ما تم العثور عليه",
   "importWizard.preview.breakdowns.page": "الصفحات",
   "importWizard.preview.breakdowns.entry_page": "صفحات الدخول",

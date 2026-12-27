@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Sayfa görüntülemeleri",
   "importWizard.preview.events": "Olaylar",
   "importWizard.preview.noRange": "Tarihli satır yok",
+  "importWizard.preview.matomoPageviews": "Matomo dökümünde sayfa görüntüleme sayısı yoksa bunun yerine işlem sayısını kullanırız. Bu sayı indirmeleri de içerebilir ve günlük toplam sayfa görüntüleme sayısını aşabilir.",
   "importWizard.preview.foundHeading": "Bulunanlar",
   "importWizard.preview.breakdowns.page": "Sayfalar",
   "importWizard.preview.breakdowns.entry_page": "Giriş sayfaları",

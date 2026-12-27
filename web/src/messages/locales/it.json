@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Visualizzazioni di pagina",
   "importWizard.preview.events": "Eventi",
   "importWizard.preview.noRange": "Nessuna riga con data",
+  "importWizard.preview.matomoPageviews": "Se un report dettagliato di Matomo non indica le visualizzazioni di pagina, usiamo il numero di azioni. Questo può includere i download e superare il totale giornaliero delle visualizzazioni di pagina.",
   "importWizard.preview.foundHeading": "Cosa è stato trovato",
   "importWizard.preview.breakdowns.page": "Pagine",
   "importWizard.preview.breakdowns.entry_page": "Pagine di ingresso",

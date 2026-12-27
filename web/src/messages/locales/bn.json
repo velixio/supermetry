@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "পেজভিউ",
   "importWizard.preview.events": "ইভেন্ট",
   "importWizard.preview.noRange": "তারিখযুক্ত কোনো সারি নেই",
+  "importWizard.preview.matomoPageviews": "Matomo-এর বিস্তারিত প্রতিবেদনে পৃষ্ঠা দেখার সংখ্যা না থাকলে আমরা তার বদলে অ্যাকশনের সংখ্যা ব্যবহার করি। এতে ডাউনলোডও গণনা করা হতে পারে, তাই এই সংখ্যা দৈনিক পৃষ্ঠা দেখার সংখ্যার চেয়ে বেশি হতে পারে।",
   "importWizard.preview.foundHeading": "যা পাওয়া গেছে",
   "importWizard.preview.breakdowns.page": "পেজ",
   "importWizard.preview.breakdowns.entry_page": "প্রবেশ পেজ",

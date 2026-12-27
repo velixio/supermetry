@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Paginaweergaven",
   "importWizard.preview.events": "Gebeurtenissen",
   "importWizard.preview.noRange": "Geen rijen met datum",
+  "importWizard.preview.matomoPageviews": "Als een uitsplitsing van Matomo geen paginaweergaven vermeldt, gebruiken we het aantal acties. Daar kunnen downloads bij zitten, waardoor het aantal hoger kan zijn dan het dagelijkse totaal aan paginaweergaven.",
   "importWizard.preview.foundHeading": "Wat is gevonden",
   "importWizard.preview.breakdowns.page": "Pagina’s",
   "importWizard.preview.breakdowns.entry_page": "Instappagina’s",

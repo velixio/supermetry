@@ -3,9 +3,13 @@ package imports
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/db"
+	"supermetry/internal/rawclass"
 )
 
 // Totals are the headline sums a dry run reports.
@@ -127,17 +131,21 @@ func (s *Store) Preview(ctx context.Context, siteID int32, fileHash [32]byte, ag
 	for day := range days {
 		list = append(list, day)
 	}
-	if err := s.pool.QueryRow(ctx, `
-		select count(*) from (
-			select d.day from imported_day d join imports i on i.id=d.import_id
-			where d.site_id=$1 and i.status='completed' and d.day=any($2)
-			union
-			select d.day from imported_day_dim d join imports i on i.id=d.import_id
-			where d.site_id=$1 and i.status='completed' and d.day=any($2)
-		) covered`, siteID, list).Scan(&result.ImportedDays); err != nil {
+	var retention db.RetentionClass
+	if err := s.pool.QueryRow(ctx, `select retention_class from sites where id=$1`, siteID).Scan(&retention); err != nil {
 		return result, err
 	}
-	err := s.pool.QueryRow(ctx, `
-		select count(distinct day) from rollup_day where site_id=$1 and day=any($2)`, siteID, list).Scan(&result.LiveDays)
+	classes, err := rawclass.For(s.pool).Classes(ctx, siteID, retention)
+	if err != nil {
+		return result, err
+	}
+	from, to := slices.MinFunc(list, time.Time.Compare), slices.MaxFunc(list, time.Time.Compare)
+	daysSQL := ChosenDaysSQL("$1", "$2", "$3", "s.retention_class=any($5)", "e.retention_class=any($5)")
+	err = s.pool.QueryRow(ctx, daysSQL+`
+		select (select count(distinct d.day) from covered_import_days d
+		        join imports i on i.id=d.import_id and i.site_id=d.site_id
+		        where i.status='completed' and d.day=any($4)),
+		       (select count(*) from native_days where day=any($4))`,
+		siteID, from, to, list, classes).Scan(&result.ImportedDays, &result.LiveDays)
 	return result, err
 }

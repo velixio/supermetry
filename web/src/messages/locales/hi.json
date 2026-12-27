@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "पेजव्यू",
   "importWizard.preview.events": "इवेंट",
   "importWizard.preview.noRange": "तारीख़ वाली कोई पंक्ति नहीं",
+  "importWizard.preview.matomoPageviews": "जब Matomo की विस्तृत रिपोर्ट में पेज व्यू की संख्या नहीं होती, तो हम उसकी जगह कार्रवाइयों की संख्या इस्तेमाल करते हैं। इसमें डाउनलोड भी शामिल हो सकते हैं, इसलिए यह संख्या रोज़ के कुल पेज व्यू से ज़्यादा हो सकती है।",
   "importWizard.preview.foundHeading": "क्या मिला",
   "importWizard.preview.breakdowns.page": "पेज",
   "importWizard.preview.breakdowns.entry_page": "एंट्री पेज",

@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Wyświetlenia stron",
   "importWizard.preview.events": "Zdarzenia",
   "importWizard.preview.noRange": "Brak wierszy z datą",
+  "importWizard.preview.matomoPageviews": "Jeśli w zestawieniu Matomo brakuje liczby odsłon, używamy liczby działań. Może ona obejmować pobrania i przekraczać dzienną liczbę odsłon.",
   "importWizard.preview.foundHeading": "Co znaleziono",
   "importWizard.preview.breakdowns.page": "Strony",
   "importWizard.preview.breakdowns.entry_page": "Strony wejścia",

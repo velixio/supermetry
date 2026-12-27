@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Vistas de página",
   "importWizard.preview.events": "Eventos",
   "importWizard.preview.noRange": "Sin filas con fecha",
+  "importWizard.preview.matomoPageviews": "Si un desglose de Matomo no incluye las páginas vistas, usamos el número de acciones. Esta cifra puede incluir descargas y superar el total diario de páginas vistas.",
   "importWizard.preview.foundHeading": "Qué se encontró",
   "importWizard.preview.breakdowns.page": "Páginas",
   "importWizard.preview.breakdowns.entry_page": "Páginas de entrada",

@@ -25,6 +25,11 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Changing one notification switch no longer undoes a previous change on a slow connection.
 - Today’s reports use the new project time zone as soon as you save it.
 - If copying an emailed invitation fails, you can select and copy the link manually.
+- Incremental exports now wait for a day’s data to be ready before moving past it.
+- The Umami migration guide now sends events to the correct host when Supermetry runs on another domain.
+- Matomo breakdowns now use pageviews when available, and the preview explains when action counts are used.
+- Scheduled exports now include older imports containing only custom events.
+- Import previews now flag days with collected traffic even before the day ends.
 - Crash-free session alerts now include session totals reported by server SDKs such as Node.js and Python.
 - The live visitor count in the dashboard header now keeps the newer count when a live update and a summary arrive together.
 - App Monitoring keeps regressions on the release where the issue reopened, even after later events or another resolution.

@@ -52,8 +52,10 @@ Copy the snippet from **Project settings → Installation**. It replaces the Uma
 <script defer src="https://cloud.umami.is/script.js" data-website-id="UMAMI_WEBSITE_ID"></script>
 
 <!-- After -->
-<script defer data-site="YOUR_SITE_ID" src="https://YOUR_SUPERMETRY_HOST/js/script.js"></script>
+<script defer src="https://YOUR_SUPERMETRY_HOST/js/YOUR_SITE_ID.js"></script>
 ```
+
+If you use the generic `/js/script.js`, set `data-site="YOUR_SITE_ID"`. When Supermetry runs on another host, also set `data-api="https://YOUR_SUPERMETRY_HOST/api/public/v1/events"` so events reach that host.
 
 | Umami | Supermetry |
 |---|---|

@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Pageviews",
   "importWizard.preview.events": "Events",
   "importWizard.preview.noRange": "No dated rows",
+  "importWizard.preview.matomoPageviews": "When a Matomo breakdown lacks pageviews, we use action counts instead. These can include downloads and exceed daily pageviews.",
   "importWizard.preview.foundHeading": "What was found",
   "importWizard.preview.breakdowns.page": "Pages",
   "importWizard.preview.breakdowns.entry_page": "Entry pages",

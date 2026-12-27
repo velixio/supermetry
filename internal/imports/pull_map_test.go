@@ -216,6 +216,14 @@ func TestMatomoMappingMatchesHandComputedTotals(t *testing.T) {
 			t.Fatalf("request URL carries a query string: %q", query)
 		}
 	}
+	for index, method := range fake.methods {
+		switch method {
+		case "Referrers.getAll", "UserCountry.getCountry", "DevicesDetection.getType", "DevicesDetection.getBrowsers", "DevicesDetection.getOsFamilies":
+			if !strings.Contains(fake.formSeen[index], "nb_pageviews") {
+				t.Fatalf("%s did not request pageviews", method)
+			}
+		}
+	}
 	if fake.methodCount("Goals.getGoals") != 1 || fake.methodCount("VisitsSummary.get") != 1 {
 		t.Fatalf("one request per report and chunk expected: %v", fake.methods)
 	}
@@ -309,5 +317,25 @@ func TestGA4BacksOffOnQuotaErrors(t *testing.T) {
 	wantDay(t, agg, "2026-03-01", Metrics{Visitors: 10, Visits: 12, Pageviews: 30, Bounces: 6, VisitDurationS: 246})
 	if len(*sleeps) != 2 {
 		t.Fatalf("sleeps = %v", *sleeps)
+	}
+}
+
+func TestMatomoBreakdownPageviews(t *testing.T) {
+	day := date(t, "2026-02-01")
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{`{"label":"Chrome","nb_actions":40,"nb_pageviews":"30"}`, 30},
+		{`{"label":"Chrome","nb_actions":10,"nb_pageviews":0}`, 0},
+		{`{"label":"Chrome","nb_actions":40}`, 40},
+	} {
+		row, ok, err := matomoRowOf([]byte(tc.raw))
+		if err != nil || !ok {
+			t.Fatalf("row: %v, %v", ok, err)
+		}
+		agg := newAggregate()
+		(&matomoPuller{}).addRow(matomoTable{dim: DimBrowser}, day, row, agg)
+		wantDim(t, agg, "2026-02-01", DimBrowser, "Chrome", Metrics{Pageviews: tc.want})
 	}
 }

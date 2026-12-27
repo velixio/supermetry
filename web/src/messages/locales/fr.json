@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Pages vues",
   "importWizard.preview.events": "Événements",
   "importWizard.preview.noRange": "Aucune ligne datée",
+  "importWizard.preview.matomoPageviews": "Si une ventilation Matomo ne fournit pas le nombre de pages vues, nous utilisons le nombre d’actions. Celui-ci peut inclure des téléchargements et dépasser le total quotidien des pages vues.",
   "importWizard.preview.foundHeading": "Ce qui a été trouvé",
   "importWizard.preview.breakdowns.page": "Pages",
   "importWizard.preview.breakdowns.entry_page": "Pages d’entrée",
