@@ -81,6 +81,8 @@ tests PostgreSQL before it writes files or creates a user or service.
 Until an account exists, Supermetry prints a one-time setup link in its log, and
 the sign-in page shows how to find it. Print the link, open it, create the admin
 account, then sign in. Only the newest link works: every restart prints a new one.
+If the page cannot check whether setup is available, choose **Try again** on
+the same page once the server is reachable.
 If the link starts with `http://localhost:8787` and Supermetry is on a remote
 server, run `ssh -L 8787:127.0.0.1:8787 user@server` on your computer and keep it
 open while you use the link.
@@ -548,6 +550,10 @@ When everything works and you need nothing more from the updated database, delet
 A Docker install in `/opt/supermetry` can be updated under **Instance administration → System
 update**. The installer writes the image by the digest in the signed release manifest,
 and the updater replaces only that `image:` line. It makes a database backup first.
+
+If the connection drops when you start an update, leave **System update** open.
+The dashboard checks the status again and shows the running job when the server
+responds. You do not need to start the update again.
 
 - **Installed with 0.1.39 or older:** run the installer once, as in step 3 above. From
   then on, dashboard updates work. Your settings and data stay.

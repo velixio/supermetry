@@ -1,3 +1,4 @@
+import { resolveSite } from "@/lib/matchSite";
 import { useMe } from "@/routes/app.$org";
 
 export function useOrganization(orgSlug: string) {
@@ -9,11 +10,6 @@ export function useOrganization(orgSlug: string) {
 
 export function useSite(orgSlug: string, siteSlug: string) {
   const membership = useOrganization(orgSlug);
-  const site = membership?.sites.find(
-    (candidate) =>
-      candidate.slug === siteSlug ||
-      candidate.public_id === siteSlug ||
-      String(candidate.id) === siteSlug,
-  );
+  const site = resolveSite(membership?.sites, siteSlug);
   return { membership, site };
 }

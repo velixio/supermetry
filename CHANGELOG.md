@@ -12,6 +12,12 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 
 ### Fixed
 
+- A numeric project URL name now opens the right dashboard, settings and installation snippet even when it matches another project’s ID.
+- New projects keep the retention period you select while the instance settings load, as long as the instance allows it.
+- If the connection drops as you start an update, the dashboard checks for the running update automatically.
+- The System and System update pages now tell you when they cannot compare your build with the latest release.
+- If the setup check fails, you can retry with the same link.
+
 - API and saved dashboards: revenue together with other metrics, for example visitors and pageviews, now comes with all visitors and pageviews. Before, it counted only the visitors who bought something, and no pageviews. The revenue was right, and queries for only one of the two were right too.
 
 ## v0.2.2 (2026-12-26)

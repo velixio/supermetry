@@ -30,6 +30,13 @@ describe('AdminSystemPage', () => {
     expect(screen.queryByRole('region', { name: 'Stored names' })).toBeNull()
   })
 
+  it('does not call a development build up to date in the system summary', () => {
+    system = { ...older, version: 'dev', update: { ...older.update!, current_version: 'dev' } }
+    render(<AdminSystemPage />)
+    expect(screen.queryByText('Up to date')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('This build cannot be compared with the latest release.')
+  })
+
   it('shows the stored names', () => {
     system = { ...older, stored_names: [{ kind: 'city', fill: 0.5 }] }
     render(<AdminSystemPage />)

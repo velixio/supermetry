@@ -80,7 +80,9 @@ export function SiteForm({
 }) {
   const policy = retention ?? { ...retentionPolicy(undefined), forever: false }
   // Only a retention the user picked is sent; otherwise the server applies the instance default.
-  const [retentionChosen, setRetentionChosen] = useState(false)
+  const [chosenDays, setChosenDays] = useState<RetentionDays>()
+  const options = retentionOptions(policy)
+  const selectedDays = chosenDays !== undefined && options.includes(chosenDays) ? chosenDays : undefined
   const [error, setError] = useState<{ field: FieldName; message: string } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -117,7 +119,7 @@ export function SiteForm({
         name: nameFromDomain(hosts[0] ?? ''),
         hosts,
         timezone: String(data.get('timezone') ?? 'UTC').trim(),
-        ...(retentionChosen ? { retention_days: Number(data.get('retention')) as RetentionDays } : {}),
+        ...(selectedDays !== undefined ? { retention_days: selectedDays } : {}),
         ...(currency ? { revenue_currency: currency } : {}),
       })
     } catch (cause) {
@@ -190,14 +192,13 @@ export function SiteForm({
               <select
                 id="site-retention"
                 name="retention"
-                key={`${policy.defaultDays}:${policy.forever}`}
-                defaultValue={String(policy.defaultDays)}
-                onChange={() => setRetentionChosen(true)}
+                value={selectedDays ?? policy.defaultDays}
+                onChange={(event) => setChosenDays(Number(event.currentTarget.value) as RetentionDays)}
                 className={nativeSelectClass}
                 aria-invalid={Boolean(retentionError) || undefined}
                 aria-describedby={retentionError ? 'site-retention-hint site-retention-error' : 'site-retention-hint'}
               >
-                {retentionOptions(policy).map((days) => (
+                {options.map((days) => (
                   <option key={days} value={days}>{retentionLabel(days)}</option>
                 ))}
               </select>

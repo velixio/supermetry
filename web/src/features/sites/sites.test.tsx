@@ -96,6 +96,17 @@ describe('SiteForm', () => {
     })))
   })
 
+  it('keeps and submits a permitted choice made before retention settings arrive', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = render(<SiteForm submitLabel="Add project" onSubmit={onSubmit} />)
+    fireEvent.change(screen.getByLabelText('Domain'), { target: { value: 'shop.example.com' } })
+    fireEvent.change(screen.getByLabelText('Raw data retention'), { target: { value: '7' } })
+    rerender(<SiteForm submitLabel="Add project" onSubmit={onSubmit} retention={{ defaultDays: 90, forever: false }} />)
+    expect(screen.getByLabelText('Raw data retention')).toHaveValue('7')
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ retention_days: 7 })))
+  })
+
   it('shows the loaded default and hides keep forever until the settings allow it', () => {
     const onSubmit = vi.fn()
     const { rerender } = render(<SiteForm submitLabel="Add project" onSubmit={onSubmit} />)

@@ -23,13 +23,13 @@ let requested: string[] = []
 type Config = { setup_required: boolean; signup?: 'open' | 'invite'; managed?: boolean }
 
 /** `config: null` makes the config request fail. */
-function open(path: string, config: Config | null) {
+function open(path: string, config: Config | null, status = () => 200) {
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const pathname = new URL(input instanceof Request ? input.url : String(input), window.location.origin).pathname
     requested.push(pathname)
     if (pathname === '/api/private/auth/config') return config ? json({ signup: 'invite', homepage_url: '/', ...config }) : json({}, 503)
-    if (pathname === '/api/private/setup/status') return json({ available: true })
+    if (pathname === '/api/private/setup/status') return json({ available: true }, status())
     if (pathname === '/api/private/setup') return json({ title: 'Bad request', detail: 'setup is invalid or has already completed' }, 400)
     return json({}, 401)
   }))
@@ -60,6 +60,17 @@ const unchanged: [string, Config | null][] = [
   ['the instance is managed', { setup_required: true, managed: true }],
   ['the config request fails', null],
 ]
+
+it('retries the same setup link after a temporary outage without calling it invalid', async () => {
+  let status = 503
+  open('/setup?token=example', null, () => status)
+  expect(await screen.findByRole('alert')).toHaveTextContent('We could not check whether setup is available.')
+  expect(screen.queryByText(en.auth.invalidToken)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /complete setup/i })).not.toBeInTheDocument()
+  status = 200
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('button', { name: /complete setup/i })).toBeVisible()
+})
 
 describe('setup help on the login page', () => {
   it('replaces the form with both commands when the server has no account', async () => {
