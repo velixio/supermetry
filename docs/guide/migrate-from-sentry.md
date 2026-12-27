@@ -18,7 +18,7 @@ older SDK version needs something else, the step says so.
 |---|---|
 | Errors and messages, breadcrumbs, tags, release, environment | Works. Some values are removed for privacy, see [What is removed](#what-is-removed-for-privacy) |
 | Custom context (`setContext`) and extra data (`setExtra`) | **Not stored** |
-| Sessions, crash-free users and sessions | Works when a release is set |
+| Sessions, crash-free users and sessions | Set a release and check that your SDK sends sessions. User counts need an ID |
 | Source maps, releases, commits, deploys | Works with `sentry-cli` and the bundler plugins |
 | ProGuard, dSYM and ELF files | Works, see [Native and mobile symbols](apps.md#native-and-mobile-symbols) |
 | Crash dumps from Electron | Works, see [Electron apps and native crashes](apps.md#electron-apps-and-native-crashes) |
@@ -26,8 +26,8 @@ older SDK version needs something else, the step says so.
 | Logs | Works |
 | Cron monitors | Works |
 | User feedback (widget and `captureFeedback`) | Works. The older dialog, `Sentry.showReportDialog()`, does not open. See [User feedback](apps.md#user-feedback) |
-| Attachments | Images (PNG, JPEG, WebP), text and JSON are stored. Other files keep their name and size only |
-| CSP reports (`/api/<project id>/security/`) | Works |
+| Attachments | PNG, JPEG, WebP, scrubbed text and JSON. Other files keep metadata only |
+| CSP reports (`/api/<project id>/security/?sentry_key=<public key>`) | Up to 20 per request |
 | Session replay and profiles from the Sentry SDK | Not supported |
 | Metrics from the Sentry SDK (`Sentry.metrics`) | Not supported. Send [OpenTelemetry metrics](observability.md) instead |
 | Old events and issues | Not imported |
@@ -37,7 +37,7 @@ older SDK version needs something else, the step says so.
 
 1. Choose **Add project** in the sidebar, then **App**.
 2. Open the project's settings and choose **Installation**. **Your DSN** is at the top.
-   If there is none yet, create one under **DSN keys** on the same page.
+   If there is none yet, choose **Create DSN**.
 
 The DSN looks like a Sentry DSN: `https://<public key>@<your host>/<project id>`.
 
@@ -48,13 +48,12 @@ apps stay apart.
 
 Replace the DSN in the place where your app starts the SDK. Set `release` to the
 version of your app, for example `my-app@1.0.0`. **Without a release you get errors,
-but no crash-free rates by session**, because the SDKs send no sessions.
+but no crash-free rates by session.** With a release, check that your SDK sends sessions.
 
-Keep the release name within 200 characters (fewer with accents or non-Latin letters,
-because the limit is 200 bytes) and the environment within 32. Longer names are cut,
-and then they no longer match the release you upload source maps for.
+Keep releases within 200 bytes and event environments within 32 bytes. Events cut
+longer values. The release API refuses longer names.
 
-Up to version 0.1.39 Supermetry cut release names at 64. Names stored before the update
+Up to version 0.1.39 Supermetry cut release names at 64 bytes. Names stored before the update
 stay cut, so a build with a longer name appears twice: its old numbers under the cut
 name, new ones under the full name. An old build does not reopen a resolved issue only
 because its full name is new. If several builds have the same first 64 bytes, a newer
@@ -125,12 +124,12 @@ export SENTRY_ENVIRONMENT="production"
 ```
 
 The **Installation** page also has snippets for React, Electron, PHP,
-Java, .NET, Ruby, Android and Cocoa.
+Java, .NET, Ruby, Android and Cocoa (iOS, macOS).
 
 **Browser apps: allowed origins.** The DSN is public, because it is part of your
-JavaScript. Under **DSN keys** you can create a key with **Allowed origins**, for
-example `https://app.example.com`. A browser on any other site is then refused. Leave
-the list empty for apps and servers. You can edit it later or revoke the key.
+JavaScript. Under **DSN keys** you can create a key with **Allowed origins (optional)**, for
+example `https://app.example.com`. Other origins are refused. Requests without an
+`Origin` header still work. You can edit the list or revoke the key.
 
 ## 3. Check that it works
 
@@ -167,7 +166,7 @@ means that the SDK has nothing left to send. If the issue does not appear, see
 
 ## 4. Upload source maps
 
-Create an upload token under **Installation**, **Upload source maps**. Supermetry may
+Under **Installation**, **Upload source maps**, choose **Create upload token**. Supermetry may
 ask for your password first, and shows the token only once. It holds the
 address of your server and your organization, so you set only two variables:
 
@@ -207,10 +206,10 @@ Version 4 of `sentry-cli` prints a warning that these are the names of version 3
 still work. The new names are `release create`, `release set-commits`,
 `release finalize` and `release deploy my-app@1.0.0 production`.
 
-Supermetry reads commits from your checkout, not from GitHub. `--local` takes the newest
-20 commits by default. `--auto` works too: `sentry-cli` 4 looks for a repository
-integration first, prints a warning, and then reads the local commits. A CI job that
-fetches only one commit can send only one. See [Releases and
+`sentry-cli` reads your checkout. Supermetry stores commit messages, author names
+and emails. For the first release, `--local` takes up to 20 commits by default.
+`--auto` in version 4 warns and falls back to local commits. A CI job that fetches only
+one commit can send only one. See [Releases and
 deploys](apps.md#releases-and-deploys).
 
 ## 6. Performance, logs and cron monitors
@@ -231,7 +230,7 @@ Sentry.init({
 In Python the option is `traces_sample_rate=0.2`. In Go, set `EnableTracing: true` and
 `TracesSampleRate: 0.2`. See [Performance](apps.md#performance).
 
-**Logs.** With current SDKs you only call the logger:
+**Logs.** With JavaScript 11 and Python 3, call the logger (up to 1,000 records and 4 MiB per log item):
 
 ```js
 Sentry.logger.info("Order created", { plan: "pro" });
@@ -275,7 +274,7 @@ def nightly_export():
 ```
 
 Monitors are listed in the project settings under **Cron monitors**. The name may hold
-only letters, digits, `-` and `_`, at most 64 characters. Capital letters become small.
+only `a-z`, digits, `-` and `_`, at most 64 characters. Capital letters become small.
 The margin and the maximum runtime are at most 1,440 minutes (one day). A project can
 have 200 monitors, and each environment counts as its own monitor. To get a message
 when a job is missed, add an [alert rule](apps.md#alerts).
@@ -283,77 +282,75 @@ when a job is missed, add an [alert rule](apps.md#alerts).
 ## What is removed for privacy
 
 Supermetry removes personal data before it stores an event. You cannot turn this off.
+It does not look into images.
 
 | Data | What happens |
 |---|---|
 | User email, username, name | Removed |
-| IP address | Used to find the country, then thrown away |
-| User ID | Stored as a keyed hash. You can search for an ID that you know, but you cannot read the stored one. If your app sets none, the .NET and Android SDKs send a random ID of the installation, which then counts as one affected user |
+| IP address | The request IP can give the country. The user IP in the event is ignored |
+| User ID | Stored as a keyed hash of its first 128 bytes. You can search for an ID that you know, but you cannot read the stored one. If your app sets none, the .NET and Android SDKs send a random ID of the installation, which then counts as one affected user |
 | Custom context and extra data | Removed. Only the standard contexts stay, such as device, system, browser and runtime |
 | Cookies, most request headers, query strings, request bodies | Removed. The path, the method and four harmless headers stay |
-| Local variables in stack frames | Removed. The lines of source code that the SDK sends are kept |
+| Local variables in stack frames | Removed. Source lines are scrubbed and limited |
 | Text in messages, error values, breadcrumbs and tags | Emails, tokens, IP addresses, card numbers, UUIDs and home folders are replaced, for example by `[email]` or `[uuid]` |
-| Six or more digits in a row in such text | Replaced by `[num]` |
+| Six or more digits in a row in such text | Usually `[num]`. The `error_code` tag can keep up to 10 digits |
 
 What this means for your daily work:
 
 - To find the errors of one customer, search for the user ID your app sets, for example
   `user:4821`. This needs the permission to read profiles, and it is off in anonymous
   tracking mode. You cannot search by email, unless your app uses it as the user ID.
-- You can search tags with `tag:plan:enterprise`, but not by an order number. A tag
+- You can search tags with `tag:plan:enterprise`, but not by a masked order number. A tag
   `order_id` with `20261222001` is stored as `[num]`, and a UUID as `[uuid]`. A short
   value such as `48211` or `enterprise` stays. See
   [search terms](apps.md#searching-issues-saved-views-and-bulk-actions).
 - If you need data from `setContext` or `setExtra`, send it as a tag or as a log
-  attribute. The same replacements apply there, but `plan: "pro"` arrives unchanged.
-- Tag values are cut to 200 characters. An event keeps at most 50 tags, and its issue
-  statistics use the first 20 in alphabetical order.
+  attribute, for example `plan: "pro"`. The same replacements apply there, and log
+  attributes with sensitive names are dropped.
+- Event details keep up to 50 tags. Values are cut to 200 bytes, URL paths to
+  512. Search and issue counts use up to the first 20 alphabetically, subject to project limits.
 - Do not put secrets or personal data in tags or messages. The replacement works by
   pattern and cannot know every kind of secret.
 
 **Check what your SDK sends.** The JavaScript SDK 11 and the Python SDK 3 collect more
 by default than the versions before them: user data, cookies, headers and bodies. The
-old options `sendDefaultPii` and `send_default_pii` no longer exist. Supermetry removes
-this data on arrival, but it still travels over the network. The options that replace
-them are `dataCollection` and `data_collection`.
+old options `sendDefaultPii` and `send_default_pii` no longer exist. The data travels
+over the network before Supermetry scrubs it. The replacement options are
+`dataCollection` and `data_collection`.
 
-To delete what is stored about one user, see
-[Erasing a user's data](apps.md#erasing-a-users-data).
+Session starts with a device ID also count as app opens under a stable hash.
+To erase them, enter the device ID as **Install ID** too. See [Erasing a user's data](apps.md#erasing-a-users-data).
 
 ## Limits
 
-These are the defaults. The person who runs the server can change those with a variable;
-see [App Monitoring intake](configuration.md#app-monitoring-intake).
+See [App Monitoring intake](configuration.md#app-monitoring-intake).
 
 | Limit | Default | What happens above it | Variable |
 |---|---|---|---|
-| Requests from one IP address | 600 a minute, at most 120 at once | 429 `rate limited` | `SUPERMETRY_SENTRY_IP_PER_MIN` |
-| Errors and feedback for one project | 600 a minute | 429 `spike protection` | `SUPERMETRY_APP_SPIKE_PER_MIN` |
-| Errors and session updates for one DSN key | 600 a minute | 429 `rate limited`, or 200 when a part of the request was accepted | Rises with `SUPERMETRY_APP_SPIKE_PER_MIN`, never below 600 |
+| Requests from one IP address | 600 a minute, burst of 120 | 429 `rate limited` | `SUPERMETRY_SENTRY_IP_PER_MIN` |
+| Errors, CSP reports and feedback per project | 600 a minute | 429 `spike protection` | `SUPERMETRY_APP_SPIKE_PER_MIN` |
+| Errors, CSP reports and session updates per DSN key | 600 a minute | 429 `rate limited`, or 200 when a part of the request was accepted | Rises with `SUPERMETRY_APP_SPIKE_PER_MIN`, never below 600 |
 | Spans for one project | 60,000 a minute | 429, or 200 when a part was accepted | `SUPERMETRY_SPANS_PER_MIN` |
 | Log records for one project | 5,000,000 a day (UTC) | 200, and the rest is dropped | Project settings, **App** |
-| Size of a request, unpacked | 20 MiB | 413 `envelope too large` | none |
+| Envelope bodies read at once | 32, plus 32 with the key only inside | 503 `too many requests in flight` | `SUPERMETRY_SENTRY_MAX_INFLIGHT` |
+| Envelope | 20 MiB packed and unpacked. With the key only inside, 2 MiB on the wire and 64 KiB for the header | 413 `envelope too large` | none |
 | Size of one event | 1 MiB | 200, and the event is dropped | none |
-| Size of an attachment | 1 MiB, 5 MiB for one event | Only the name and size are kept | none |
+| First 32 attachments per event | 1 MiB each, 5 MiB total. While waiting for symbols, 128 KiB total | Metadata only | none |
 | Age of an event | 7 days | 200, and the event is dropped | Project settings, **App** |
 
-**Data health** counts what goes over the limits for requests per IP address, for errors, for
-spans and for the size of a request.
-
-After a 429 the SDK sends no errors for 60 seconds. **Errors from that time are lost.**
-The SDK does not send them later.
+Envelopes over 500 items get 400. After a 429, check `X-Sentry-Rate-Limits`.
+A span limit pauses transactions and spans for 60 seconds. Other 429s pause errors for 60 seconds.
+**Events skipped during the pause are lost.**
 
 Many app servers behind one public IP address share the limit for that address. The same
 happens when all browsers seem to come from your proxy: then set up
 [trusted proxies](configuration.md#how-supermetry_trusted_proxies-works).
 
-Every successful reply also tells the SDK not to send profiles, replays and Sentry
-metrics. The header is
+A successful envelope reply tells the SDK to skip profiles, replays and Sentry metrics:
 `X-Sentry-Rate-Limits: 3600:profile;profile_chunk;replay;trace_metric:project:not_supported`.
-That is normal and not an error. If performance is turned off for the project,
-`transaction` and `span` are in the list too.
+With performance off, `transaction` and `span` are in the list too.
 
-**How long data is kept:** the details of an event 30 days, spans 14 days, logs 7 days
+**How long data is kept:** the details of an event 30 days, spans up to 14 days, logs 7 days
 (you can choose 1 to 30). Issues and their counts stay longer.
 
 ## Run both side by side
@@ -392,10 +389,10 @@ uncaught error as crashed, also when SDK 11 reports it as `unhandled`.
 ## Finish the move
 
 1. Set up [alert rules](apps.md#alerts) and [notification channels](notifications.md).
-   Without a rule, only the person an issue is assigned to gets an email.
+   Assignee emails and weekly digests work without a rule.
 2. Invite your team. Viewers can read issues but not change them.
 3. Change the DSN in production and watch **Issues** and **Data health** for a day.
-4. Remove the old `SENTRY_*` variables from CI.
+4. Keep the new `SENTRY_AUTH_TOKEN` and `SENTRY_PROJECT` in CI.
 5. Keep the old Sentry project for as long as you need its history. Supermetry does not
    import it.
 
@@ -408,24 +405,21 @@ reply and in the `X-Sentry-Error` header.
 
 | What you see | Reason | What to do |
 |---|---|---|
-| 401 `invalid DSN key` | The key is wrong or revoked, or it belongs to another project | Copy the whole DSN again. The key and the project ID belong together |
+| 401 `invalid DSN key` | The key is wrong, expired or revoked, or it belongs to another project | Copy the whole DSN again. The key and the project ID belong together |
 | 401 `missing DSN key` | A proxy or tunnel removed the key | Pass on the query string and the `X-Sentry-Auth` header |
 | 403 `origin not allowed` | The page is not in the key's allowed origins | Add the origin with **Edit origins** |
 | 429 `rate limited` or `spike protection` | A [limit](#limits) was reached | Wait a minute. If it happens often, send less or raise the limit |
-| 413 `envelope too large` | The request is over 20 MiB | Send smaller attachments |
+| 413 `envelope too large` | The [envelope or header](#limits) is too large | Reduce the request or send the key in a header |
 | 200, but no issue | The event was filtered, is too old, or is over 1 MiB | See below |
-| No crash-free sessions | No release is set | Set `release` |
+| No crash-free sessions | No sessions received | Check `release` and session tracking |
 | Stack trace is minified | The map is missing, or was uploaded after the event | Upload it and send a new error |
 | The cron monitor does not appear | No schedule was sent, or the name has a space or a dot | See [Cron monitors](#6-performance-logs-and-cron-monitors) |
 | Python `logging` errors make no issues since version 3 | Version 3 no longer does this by default | Add `LoggingIntegration(event_level=logging.ERROR)` |
 
-**200, but no issue.** Crawlers and browser extensions are filtered by default. An
-event with the User-Agent of a search engine or another bot also gets `200` and disappears.
-The switches are in the project settings under **App**,
-**Inbound filters**. **Data health** counts events that were filtered, too old, invalid or
-over a project or key limit, and also refused keys and origins, requests over the IP limit,
-requests that were too large or came while the server was busy, and check-ins that were not
-accepted. See [Checking delivery](apps.md#checking-delivery).
+**200, but no issue.** Crawlers and browser extensions are filtered by default.
+Check **Settings**, **App**, **Inbound filters**. **Data health** counts filtered,
+old and invalid events, refused keys and origins, invalid check-ins and requests
+over the limits. See [Checking delivery](apps.md#checking-delivery).
 
 **`sentry-cli`.** These are the messages of version 4. Versions 2 and 3 use the address
 and the organization from the upload token and print a warning.
