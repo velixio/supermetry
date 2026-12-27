@@ -58,6 +58,7 @@ function loadTracker({full = false, dataset = {}, withExtensions = false, prelud
     scriptAttributes.push({name: "data-site", value: "site-1"});
   }
   const currentScript = {
+    nonce: "test", crossOrigin: "anonymous",
     src: "https://analytics.example/js/site-1.js?cache=1",
     dataset: {...(includeSite ? {site: "site-1"} : {}), ...dataset},
     attributes: scriptAttributes,
@@ -67,7 +68,7 @@ function loadTracker({full = false, dataset = {}, withExtensions = false, prelud
     cloneNode() {
       const attributes = this.attributes.map((attribute) => ({...attribute}));
       return {
-        src: this.src,
+        alreadyStarted: true, src: this.src,
         dataset: {...this.dataset},
         attributes,
         hasAttribute(name) {
@@ -113,6 +114,7 @@ function loadTracker({full = false, dataset = {}, withExtensions = false, prelud
     head: {
       appendChild(child) {
         if (injectionError) throw new Error("script injection blocked");
+        if (child.alreadyStarted) return;
         loadedScripts.push(child);
       },
     },
@@ -944,3 +946,14 @@ for (const [name, build] of Object.entries({
     });
   }
 }
+
+if (process.env.MODULE_LOADER) test("generated modules execute with the site settings", () => {
+  const {context, loadedScripts} = loadTracker({full: true, dataset: {api: "/collect"}});
+  vm.runInNewContext(process.env.MODULE_LOADER, context);
+  assert.equal(loadedScripts.length, 1);
+  const [script] = loadedScripts;
+  assert.deepEqual(script.dataset, context.document.currentScript.dataset);
+  assert.equal(script.nonce, "test");
+  assert.equal(script.crossOrigin, "anonymous");
+  assert.equal(String(script.src), "https://analytics.example/js/site-1.js?cache=1&m=v%2Ch");
+});

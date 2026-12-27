@@ -94,7 +94,7 @@ func moduleLoader(names string) []byte {
 	for index, name := range codes {
 		codes[index] = moduleCodes[name]
 	}
-	return []byte(`(()=>{var s=document.currentScript.cloneNode(),u=new URL(s.src);u.searchParams.set("m",` + strconv.Quote(strings.Join(codes, ",")) + `);s.src=u;document.head.appendChild(s)})()`)
+	return []byte(`(()=>{var a=document.currentScript,s=document.createElement("script"),u=new URL(a.src);Object.assign(s.dataset,a.dataset);s.nonce=a.nonce;s.crossOrigin=a.crossOrigin;u.searchParams.set("m",` + strconv.Quote(strings.Join(codes, ",")) + `);s.src=u;document.head.appendChild(s)})()`)
 }
 
 // moduleNames turns ?m= codes back into module names; ok is false for an
