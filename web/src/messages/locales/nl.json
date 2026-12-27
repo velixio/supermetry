@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "Deze pagina kan niet op een doel filteren. Verwijder het filter om de cijfers te zien.",
   "dataErrors.goalFilter.needsEvent": "Omzet kan alleen worden gefilterd op een doel dat door een gebeurtenis wordt bereikt, niet op een doel voor een pagina. Verwijder het filter om de cijfers te zien.",
   "dataErrors.goalFilter.segment": "Filtert op een doel, en dat kan deze pagina niet",
+  "dataErrors.cohortFilter.unsupported": "Dit rapport kan niet op cohort filteren. Verwijder het cohortfilter om het rapport te bekijken.",
+  "dataErrors.cohortFilter.segment": "Dit rapport ondersteunt het cohortfilter van dit segment niet.",
   "dataErrors.replay.empty": "Het opnameantwoord was leeg.",
   "dataErrors.replay.invalidEvent": "Ongeldige opnamegebeurtenis op regel {line}",
   "dataErrors.segments.load": "Segmenten konden niet worden geladen.",

@@ -12,6 +12,12 @@ import { pagesReportFunnels } from '@/messages/pagesReportFunnels'
 const blankStep = (): FunnelStep => ({ type: 'page', match: 'exact', value: '' })
 const defaultSteps = [blankStep()]
 
+function editableStep(step: FunnelStep): FunnelStep {
+  const { type, match, value, prop_key, prop_value } = step
+  if (type === 'event' && prop_key != null && prop_value != null) return step
+  return { type, match, value }
+}
+
 type FunnelBuilderProps = {
   initialSteps?: FunnelStep[]
   onSubmit: (steps: FunnelStep[]) => void | Promise<void>
@@ -33,14 +39,14 @@ export function FunnelBuilder({
   const [error, setError] = useState('')
 
   useEffect(() => {
-    setSteps(initialSteps.map((step) => ({ ...step })))
+    setSteps(initialSteps.map(editableStep))
     setError('')
   }, [initialSteps])
 
   const update = (index: number, patch: Partial<FunnelStep>) => {
     setSteps((current) =>
       current.map((step, stepIndex) =>
-        stepIndex === index ? { ...step, ...patch } : step,
+        stepIndex === index ? editableStep({ ...step, ...patch }) : step,
       ),
     )
   }

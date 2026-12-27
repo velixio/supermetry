@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "Diese Seite kann nicht nach einem Ziel filtern. Entfernen Sie den Filter, um ihre Zahlen zu sehen.",
   "dataErrors.goalFilter.needsEvent": "Umsatz lässt sich nur nach einem Ziel filtern, das durch ein Ereignis erreicht wird, nicht nach einem für eine Seite. Entfernen Sie den Filter, um die Zahlen zu sehen.",
   "dataErrors.goalFilter.segment": "Filtert nach einem Ziel, was diese Seite nicht kann",
+  "dataErrors.cohortFilter.unsupported": "Dieser Bericht lässt sich nicht nach Kohorte filtern. Entfernen Sie den Kohortenfilter, um den Bericht zu sehen.",
+  "dataErrors.cohortFilter.segment": "Dieser Bericht unterstützt den Kohortenfilter dieses Segments nicht.",
   "dataErrors.replay.empty": "Die Wiedergabe-Antwort war leer.",
   "dataErrors.replay.invalidEvent": "Ungültiges Wiedergabe-Ereignis in Zeile {line}",
   "dataErrors.segments.load": "Die Segmente konnten nicht geladen werden.",

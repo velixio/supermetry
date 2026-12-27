@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type { components } from '@/lib/api.gen'
@@ -45,6 +45,13 @@ export function useGoals(siteId: number, enabled = true) {
   })
 }
 
+async function invalidateGoals(client: QueryClient, siteId: number) {
+  await Promise.all([
+    client.invalidateQueries({ queryKey: goalKeys.all(siteId) }),
+    client.invalidateQueries({ queryKey: ['stats', siteId] }),
+  ])
+}
+
 export function useSaveGoal(siteId: number) {
   const client = useQueryClient()
   return useMutation<Goal, Problem, { id?: number; input: GoalInput }>({
@@ -62,9 +69,7 @@ export function useSaveGoal(siteId: number) {
       if (!result.data) throw new Error(dataErrors.goals.empty)
       return result.data
     },
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: goalKeys.all(siteId) })
-    },
+    onSuccess: () => invalidateGoals(client, siteId),
     onError: toastError,
   })
 }
@@ -76,9 +81,7 @@ export function useDeleteGoal(siteId: number) {
       const { error } = await goalApi.DELETE('/api/private/goals/{goal_id}', { params: { path: { goal_id: id } } })
       if (error) throw error
     },
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: goalKeys.all(siteId) })
-    },
+    onSuccess: () => invalidateGoals(client, siteId),
     onError: toastError,
   })
 }

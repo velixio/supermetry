@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "এই পাতায় লক্ষ্য দিয়ে ফিল্টার করা যায় না। সংখ্যা দেখতে ফিল্টারটি সরান।",
   "dataErrors.goalFilter.needsEvent": "আয় শুধু এমন লক্ষ্য দিয়ে ফিল্টার করা যায় যা কোনো ইভেন্টে পূরণ হয়, পাতার লক্ষ্য দিয়ে নয়। সংখ্যা দেখতে ফিল্টারটি সরান।",
   "dataErrors.goalFilter.segment": "লক্ষ্য দিয়ে ফিল্টার করে, যা এই পাতায় করা যায় না",
+  "dataErrors.cohortFilter.unsupported": "এই প্রতিবেদনে কোহর্ট অনুযায়ী ফিল্টার করা যায় না। প্রতিবেদন দেখতে কোহর্ট ফিল্টারটি সরান।",
+  "dataErrors.cohortFilter.segment": "এই সেগমেন্টের কোহর্ট ফিল্টারটি এই প্রতিবেদনে ব্যবহার করা যায় না।",
   "dataErrors.replay.empty": "রিপ্লের রেসপন্স খালি ছিল।",
   "dataErrors.replay.invalidEvent": "{line} নম্বর লাইনে অবৈধ রিপ্লে ইভেন্ট",
   "dataErrors.segments.load": "সেগমেন্ট লোড করা যায়নি।",

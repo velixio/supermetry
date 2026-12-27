@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "Esta página não pode filtrar por meta. Remova o filtro para ver os números.",
   "dataErrors.goalFilter.needsEvent": "A receita só pode ser filtrada por uma meta atingida por um evento, não por uma meta de página. Remova o filtro para ver os números.",
   "dataErrors.goalFilter.segment": "Filtra por meta, o que esta página não pode fazer",
+  "dataErrors.cohortFilter.unsupported": "Este relatório não permite filtrar por coorte. Remova o filtro de coorte para ver o relatório.",
+  "dataErrors.cohortFilter.segment": "Este relatório não aceita o filtro de coorte deste segmento.",
   "dataErrors.replay.empty": "A resposta do replay estava vazia.",
   "dataErrors.replay.invalidEvent": "Evento de replay inválido na linha {line}",
   "dataErrors.segments.load": "Não foi possível carregar os segmentos.",

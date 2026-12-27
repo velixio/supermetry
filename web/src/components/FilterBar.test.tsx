@@ -29,7 +29,7 @@ function response(data?: unknown, status = 200) {
   return { data, response: new Response(null, { status }) }
 }
 
-function renderBar({ canEdit = true, current = [] as Filter[], goals = undefined as boolean | undefined } = {}) {
+function renderBar({ cohorts = true, canEdit = true, current = [] as Filter[], goals = undefined as boolean | undefined } = {}) {
   const onApply = vi.fn()
   const onAdd = vi.fn()
   const client = new QueryClient({
@@ -43,6 +43,7 @@ function renderBar({ canEdit = true, current = [] as Filter[], goals = undefined
         siteId={7}
         filters={current}
         goals={goals}
+        cohorts={cohorts}
         dropped={[]}
         invalidNotice="Invalid filters"
         dateRange={{ from: '2026-10-01', to: '2026-10-08' }}
@@ -288,6 +289,16 @@ describe('saved segments', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply filter' }))
 
     expect(onAdd).toHaveBeenCalledWith({ dimension: 'prop:plan', operator: 'is', values: ['pro'] })
+  })
+
+  it('explains why a saved segment containing a cohort cannot be applied', async () => {
+    get.mockResolvedValue(response([{ ...saved, filters: [...filters, { dimension: 'cohort', operator: 'is', values: ['9'] }] }]))
+    const { onApply } = renderBar({ cohorts: false })
+    await openSegments()
+    const item = await screen.findByRole('menuitem', { name: /India traffic.*does not support the cohort filter/ })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(item)
+    expect(onApply).not.toHaveBeenCalled()
   })
 
   it.each([false, true])('offers a segment with a goal only where the page can filter by goals: %s', async (goals) => {

@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "لا يمكن لهذه الصفحة التصفية حسب هدف. أزِل عامل التصفية لترى أرقامها.",
   "dataErrors.goalFilter.needsEvent": "لا يمكن تصفية الإيرادات إلا حسب هدف يتحقق بحدث، لا حسب هدف لصفحة. أزِل عامل التصفية لترى الأرقام.",
   "dataErrors.goalFilter.segment": "يصفّي حسب هدف، وهو ما لا تستطيعه هذه الصفحة",
+  "dataErrors.cohortFilter.unsupported": "لا يدعم هذا التقرير التصفية حسب الفوج. أزل فلتر الفوج لعرض التقرير.",
+  "dataErrors.cohortFilter.segment": "لا يدعم هذا التقرير فلتر الفوج المستخدم في هذه الشريحة.",
   "dataErrors.replay.empty": "استجابة إعادة التشغيل فارغة.",
   "dataErrors.replay.invalidEvent": "حدث إعادة تشغيل غير صالح في السطر {line}",
   "dataErrors.segments.load": "تعذر تحميل الشرائح.",

@@ -8457,7 +8457,7 @@ export interface components {
              */
             match: "exact" | "prefix" | "wildcard";
             value: string;
-            /** @description Custom-event property key that must match for this step. */
+            /** @description Only event steps can have a property condition. Supply prop_key and prop_value together, including when saving or updating a funnel. */
             prop_key?: string;
             /** @description Exact custom-event property value required by prop_key. */
             prop_value?: string;

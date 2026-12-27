@@ -273,6 +273,56 @@ describe('MainChart', () => {
     expect(rows[2]).toHaveTextContent('Oct 2, 2026')
   })
 
+  it.each(['week', 'month'] as const)('groups notes in the final %s for pointer and keyboard access', async (interval) => {
+    mockSeries(interval === 'week'
+      ? [['2026-10-19', 5], ['2026-10-26', 7]]
+      : [['2026-09-01', 5], ['2026-10-01', 7]])
+    const edit = vi.fn()
+    const remove = vi.fn()
+    const annotations = ['2026-10-27', '2026-10-30'].map((day, id) => ({
+      day, id, site_id: 7, text: 'Note ' + id, created_at: day + 'T12:00:00Z',
+    }))
+    render(<MainChart
+      query={{ ...query, dateRange: { from: '2026-09-01', to: '2026-10-31' } }}
+      now={new Date('2026-11-01T12:00:00Z')}
+      metric="visitors"
+      interval={interval}
+      compare="off"
+      annotations={annotations}
+      canEditAnnotations
+      onEditAnnotation={edit}
+      onDeleteAnnotation={remove}
+    />)
+    const marker = screen.getByRole('button', { name: /2 annotations on Oct 27, 2026.*Oct 30, 2026/ })
+    expect(marker).toHaveStyle({ left: '100%' })
+    fireEvent.click(marker)
+    expect(screen.getByText('Note 0')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Note 0' }))
+    expect(edit).toHaveBeenCalledWith(annotations[0])
+    const action = screen.getByRole('button', { name: 'Delete Note 1' })
+    action.focus()
+    expect(action).toHaveFocus()
+    fireEvent.click(action)
+    expect(remove).toHaveBeenCalledWith(annotations[1])
+    fireEvent.keyDown(action, { key: 'Escape' })
+    expect(marker).toHaveFocus()
+    expect(marker).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('keeps notes of a month that begins before the range, and of days still to come', () => {
+    mockSeries([['2026-09-15', 5], ['2026-10-01', 7]])
+    render(<MainChart
+      query={{ ...query, dateRange: { from: '2026-09-15', to: '2026-10-31' } }}
+      now={new Date('2026-10-10T12:00:00Z')}
+      metric="visitors"
+      interval="month"
+      compare="off"
+      annotations={['2026-09-20', '2026-10-25'].map((day, id) => ({ day, id, site_id: 7, text: 'Note ' + id, created_at: day + 'T12:00:00Z' }))}
+    />)
+    expect(screen.getByRole('button', { name: /Sep 20, 2026/ })).toHaveStyle({ left: '0%' })
+    expect(screen.getByRole('button', { name: /Oct 25, 2026/ })).toHaveStyle({ left: '100%' })
+  })
+
   it('shows annotated days as flags with their texts and editor actions', async () => {
     mockSeries([
       ['2026-10-01', 5],

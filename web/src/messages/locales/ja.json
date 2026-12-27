@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "このページはゴールで絞り込めません。数値を見るにはフィルターを外してください。",
   "dataErrors.goalFilter.needsEvent": "収益を絞り込めるのは、イベントで達成されるゴールだけです。ページのゴールでは絞り込めません。数値を見るにはフィルターを外してください。",
   "dataErrors.goalFilter.segment": "ゴールで絞り込むため、このページでは使えません",
+  "dataErrors.cohortFilter.unsupported": "このレポートはコホートで絞り込めません。レポートを表示するにはコホートフィルターを削除してください。",
+  "dataErrors.cohortFilter.segment": "このセグメントのコホートフィルターはこのレポートでは使えません。",
   "dataErrors.replay.empty": "リプレイのレスポンスが空でした。",
   "dataErrors.replay.invalidEvent": "{line}行目のリプレイイベントが無効です",
   "dataErrors.segments.load": "セグメントを読み込めませんでした。",

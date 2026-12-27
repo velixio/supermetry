@@ -90,3 +90,15 @@ it('filters revenue only by a goal that an event reaches', async () => {
   await waitFor(() => expect(reports()).not.toEqual([]))
   expect(screen.queryByText(/Remove the filter to see/)).not.toBeInTheDocument()
 })
+
+it.each(['journeys', 'retention'])('keeps cohort filters out of %s and lets the user remove one from a link', async (page) => {
+  const router = await open(`/${page}?f=${encodeURIComponent('cohort:is:9')}`)
+  expect(await screen.findByText(/This report cannot filter by cohort/)).toBeVisible()
+  expect(reports()).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Remove cohort filter #9' }))
+  await waitFor(() => expect(JSON.stringify(router.state.location.search)).not.toContain('cohort'))
+  await waitFor(() => expect(reports()).not.toEqual([]))
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Segments' }), { button: 0, ctrlKey: false })
+  expect(await screen.findByRole('menu')).toBeVisible()
+  expect(screen.queryByText('Cohorts')).not.toBeInTheDocument()
+})

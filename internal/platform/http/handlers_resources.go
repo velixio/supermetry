@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 
+	"supermetry/internal/api"
 	"supermetry/internal/platform/audit"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/store"
@@ -32,17 +34,9 @@ type goalResponse struct {
 	goalInput
 }
 
-type funnelStep struct {
-	Type      string `json:"type"`
-	Match     string `json:"match"`
-	Value     string `json:"value"`
-	PropKey   string `json:"prop_key,omitempty"`
-	PropValue string `json:"prop_value,omitempty"`
-}
-
 type funnelInput struct {
-	Name  string       `json:"name"`
-	Steps []funnelStep `json:"steps"`
+	Name  string           `json:"name"`
+	Steps []api.FunnelStep `json:"steps"`
 }
 
 type funnelResponse struct {
@@ -306,9 +300,9 @@ func (h *handler) createFunnel(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	steps, ok := validFunnel(input)
-	if !ok {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "funnel fields are invalid")
+	steps, problem := validFunnel(input)
+	if problem != "" {
+		writeProblemCode(w, http.StatusBadRequest, "Bad request", problem, "funnel_invalid")
 		return
 	}
 	var created funnelResponse
@@ -338,9 +332,9 @@ func (h *handler) updateFunnel(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	steps, valid := validFunnel(input)
-	if !valid {
-		writeProblem(w, http.StatusBadRequest, "Bad request", "funnel fields are invalid")
+	steps, problem := validFunnel(input)
+	if problem != "" {
+		writeProblemCode(w, http.StatusBadRequest, "Bad request", problem, "funnel_invalid")
 		return
 	}
 	err := h.deps.Store.Tx(r.Context(), func(tx pgx.Tx) error {
@@ -395,18 +389,23 @@ func (h *handler) funnelPrincipal(w http.ResponseWriter, r *http.Request, action
 	return principal, funnel, ok
 }
 
-func validFunnel(input funnelInput) ([]byte, bool) {
+func validFunnel(input funnelInput) ([]byte, string) {
 	if strings.TrimSpace(input.Name) == "" || len(input.Steps) < 2 {
-		return nil, false
+		return nil, "funnel fields are invalid"
 	}
-	for _, step := range input.Steps {
-		if (step.Type != "page" && step.Type != "event") ||
-			(step.Match != "exact" && step.Match != "prefix" && step.Match != "wildcard") || strings.TrimSpace(step.Value) == "" {
-			return nil, false
+	for i, step := range input.Steps {
+		if !step.Type.Valid() || !step.Match.Valid() || strings.TrimSpace(step.Value) == "" {
+			return nil, "funnel fields are invalid"
+		}
+		if err := step.ValidateProperties(); err != nil {
+			return nil, fmt.Sprintf("funnel step %d: %s", i+1, err)
 		}
 	}
 	encoded, err := json.Marshal(input.Steps)
-	return encoded, err == nil
+	if err != nil {
+		return nil, "funnel fields are invalid"
+	}
+	return encoded, ""
 }
 
 func (h *handler) invalidateDefinitions() {

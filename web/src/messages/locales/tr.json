@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "Bu sayfa hedefe göre filtreleyemez. Sayılarını görmek için filtreyi kaldırın.",
   "dataErrors.goalFilter.needsEvent": "Gelir yalnızca bir olayla ulaşılan hedefe göre filtrelenebilir, sayfa hedefine göre filtrelenemez. Sayıları görmek için filtreyi kaldırın.",
   "dataErrors.goalFilter.segment": "Hedefe göre filtreler; bu sayfa bunu yapamaz",
+  "dataErrors.cohortFilter.unsupported": "Bu raporda kohorta göre filtreleme yapılamaz. Raporu görmek için kohort filtresini kaldırın.",
+  "dataErrors.cohortFilter.segment": "Bu rapor bu segmentteki kohort filtresini desteklemiyor.",
   "dataErrors.replay.empty": "Oturum tekrarı yanıtı boştu.",
   "dataErrors.replay.invalidEvent": "{line}. satırda geçersiz oturum tekrarı olayı",
   "dataErrors.segments.load": "Segmentler yüklenemedi.",

@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "이 페이지에서는 목표로 필터링할 수 없습니다. 수치를 보려면 필터를 제거하세요.",
   "dataErrors.goalFilter.needsEvent": "수익은 이벤트로 달성되는 목표로만 필터링할 수 있으며, 페이지 목표로는 할 수 없습니다. 수치를 보려면 필터를 제거하세요.",
   "dataErrors.goalFilter.segment": "목표로 필터링하므로 이 페이지에서 쓸 수 없습니다",
+  "dataErrors.cohortFilter.unsupported": "이 보고서에서는 코호트로 필터링할 수 없습니다. 보고서를 보려면 코호트 필터를 제거하세요.",
+  "dataErrors.cohortFilter.segment": "이 보고서는 이 세그먼트의 코호트 필터를 지원하지 않습니다.",
   "dataErrors.replay.empty": "리플레이 응답이 비어 있습니다.",
   "dataErrors.replay.invalidEvent": "{line}번째 줄의 리플레이 이벤트가 올바르지 않습니다",
   "dataErrors.segments.load": "세그먼트를 불러오지 못했습니다.",

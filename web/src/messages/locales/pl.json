@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "Ta strona nie może filtrować według celu. Usuń filtr, aby zobaczyć jej liczby.",
   "dataErrors.goalFilter.needsEvent": "Przychód można filtrować tylko według celu osiąganego przez zdarzenie, a nie celu dla strony. Usuń filtr, aby zobaczyć liczby.",
   "dataErrors.goalFilter.segment": "Filtruje według celu, czego ta strona nie potrafi",
+  "dataErrors.cohortFilter.unsupported": "Tego raportu nie można filtrować według kohorty. Usuń filtr kohorty, aby zobaczyć raport.",
+  "dataErrors.cohortFilter.segment": "Ten raport nie obsługuje filtra kohorty z tego segmentu.",
   "dataErrors.replay.empty": "Odpowiedź z nagraniem sesji była pusta.",
   "dataErrors.replay.invalidEvent": "Nieprawidłowe zdarzenie nagrania w wierszu {line}",
   "dataErrors.segments.load": "Nie udało się załadować segmentów.",

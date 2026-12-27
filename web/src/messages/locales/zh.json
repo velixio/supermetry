@@ -1355,6 +1355,8 @@
   "dataErrors.goalFilter.unsupported": "此页面无法按目标筛选。移除筛选条件即可查看其数据。",
   "dataErrors.goalFilter.needsEvent": "收入只能按由事件达成的目标筛选，不能按页面目标筛选。移除筛选条件即可查看数据。",
   "dataErrors.goalFilter.segment": "按目标筛选，此页面不支持",
+  "dataErrors.cohortFilter.unsupported": "此报告不支持按同期群筛选。请移除同期群筛选条件以查看报告。",
+  "dataErrors.cohortFilter.segment": "此报告不支持该细分中的同期群筛选条件。",
   "dataErrors.replay.empty": "回放响应为空。",
   "dataErrors.replay.invalidEvent": "第 {line} 行的回放事件无效",
   "dataErrors.segments.load": "无法加载分群。",

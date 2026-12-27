@@ -64,6 +64,7 @@ type FilterBarProps = {
   controlsOnly?: boolean
   /** False on a page whose reports take no filter by a goal: segments with one cannot be chosen there. */
   goals?: boolean
+  cohorts?: boolean
 }
 
 function sameFilters(left: Filter[], right: Filter[]): boolean {
@@ -168,6 +169,7 @@ export function FilterBar({
   onAdd,
   controlsOnly = false,
   goals = true,
+  cohorts = true,
 }: FilterBarProps) {
   const t = shellFilters.bar
   const segments = useSegments(siteId)
@@ -243,17 +245,21 @@ export function FilterBar({
         <DropdownMenuContent align="start" className="min-w-[min(14rem,var(--radix-dropdown-menu-content-available-width))]">
           <DropdownMenuLabel>{ui.segments.saved}</DropdownMenuLabel>
           <DropdownMenuGroup>
-            {segments.data?.map((segment) => goals || !segment.filters.some(isGoalFilter) ? (
-              <DropdownMenuItem key={segment.id} onSelect={() => onApply(segment.filters)}>
-                {segment.name}
-              </DropdownMenuItem>
-            ) : (
-              // Not `disabled`, which the keyboard skips: then a screen reader would never say why.
-              <DropdownMenuItem key={segment.id} aria-disabled className="flex-col items-start gap-0" onSelect={(event) => event.preventDefault()}>
-                <span className="text-muted-foreground">{segment.name}</span>
-                <span className="max-w-64 text-xs whitespace-normal text-muted-foreground">{dataErrors.goalFilter.segment}</span>
-              </DropdownMenuItem>
-            ))}
+            {segments.data?.map((segment) => {
+              const problem = !goals && segment.filters.some(isGoalFilter) ? dataErrors.goalFilter.segment
+                : !cohorts && segment.filters.some(isCohortFilter) ? dataErrors.cohortFilter.segment : undefined
+              return !problem ? (
+                <DropdownMenuItem key={segment.id} onSelect={() => onApply(segment.filters)}>
+                  {segment.name}
+                </DropdownMenuItem>
+              ) : (
+                // Not `disabled`, which the keyboard skips: then a screen reader would never say why.
+                <DropdownMenuItem key={segment.id} aria-disabled className="flex-col items-start gap-0" onSelect={(event) => event.preventDefault()}>
+                  <span className="text-muted-foreground">{segment.name}</span>
+                  <span className="max-w-64 text-xs whitespace-normal text-muted-foreground">{problem}</span>
+                </DropdownMenuItem>
+              )
+            })}
             {segments.isPending ? <DropdownMenuItem disabled>{ui.segments.loading}</DropdownMenuItem> : null}
             {segments.data?.length === 0 ? <DropdownMenuItem disabled>{ui.segments.none}</DropdownMenuItem> : null}
             {segments.isError ? (
@@ -283,7 +289,7 @@ export function FilterBar({
               </DropdownMenuGroup>
             </>
           ) : null}
-          {canReadProfiles ? <CohortMenuItems filters={filters} siteId={siteId} onApply={onApply} /> : null}
+          {cohorts && canReadProfiles ? <CohortMenuItems filters={filters} siteId={siteId} onApply={onApply} /> : null}
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem disabled={!canEdit || filters.length === 0} onSelect={() => openEditor()}>

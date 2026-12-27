@@ -39,10 +39,16 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
       return
     }
     setError('')
-    const normalized = { ...input, name: input.name.trim(), value: input.value.trim() }
+    const normalized: GoalInput = {
+      kind: input.kind,
+      match: input.match,
+      name: input.name.trim(),
+      value: input.value.trim(),
+      prop_key: input.prop_key,
+      prop_value: input.prop_value,
+    }
     if (input.kind === 'event' && input.currency) normalized.currency = input.currency
-    else delete normalized.currency
-    if (input.kind !== 'scroll') delete normalized.scroll_threshold
+    if (input.kind === 'scroll') normalized.scroll_threshold = input.scroll_threshold
     void onSave(normalized)
   }
 
@@ -58,7 +64,9 @@ export function GoalEditor({ goal, pending, onSave, onCancel, projectCurrency, c
           <FieldLabel htmlFor="goal-kind">{pagesReportGoals.editor.type}</FieldLabel>
           <select id="goal-kind" className="h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" value={input.kind} onChange={(event) => {
             const kind = event.target.value as GoalInput['kind']
-            setInput((current) => {
+            setInput((goal) => {
+              // The editor does not show a property condition, so one left from another type could not be removed.
+              const current = { ...goal, prop_key: undefined, prop_value: undefined }
               if (kind === 'event') return { ...current, kind, scroll_threshold: undefined }
               if (kind === 'scroll') return { ...current, kind, currency: undefined }
               return { ...current, kind, currency: undefined, scroll_threshold: undefined }
