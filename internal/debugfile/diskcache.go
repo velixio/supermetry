@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/sync/singleflight"
 )
@@ -83,6 +84,9 @@ func fileName(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// fillTimeout bounds one fetch into the cache.
+const fillTimeout = 30 * time.Second
+
 // Open returns the cached file for key, calling fetch to materialise it when
 // absent. The caller closes the file. An error from fetch is not cached.
 func (c *DiskCache) Open(ctx context.Context, key string, fetch func(context.Context) (io.ReadCloser, error)) (*os.File, int64, error) {
@@ -91,17 +95,36 @@ func (c *DiskCache) Open(ctx context.Context, key string, fetch func(context.Con
 		if f, size, ok := c.openExisting(name); ok {
 			return f, size, nil
 		}
-		_, err, _ := c.flight.Do(name, func() (any, error) {
-			if _, _, ok := c.peek(name); ok {
-				return nil, nil
-			}
-			return nil, c.materialise(ctx, name, fetch)
-		})
-		if err != nil {
+		if err := c.fill(ctx, name, fetch); err != nil {
 			return nil, 0, err
 		}
 	}
 	return nil, 0, fmt.Errorf("debugfile: cache entry %q kept disappearing", key)
+}
+
+// fill fetches the entry once for all callers that wait for it. A caller leaves when
+// its own context ends. The fetch goes on for the others, for at most fillTimeout.
+func (c *DiskCache) fill(ctx context.Context, name string, fetch func(context.Context) (io.ReadCloser, error)) error {
+	done := c.flight.DoChan(name, func() (_ any, err error) {
+		// This runs outside the caller's goroutine, where a panic would end the process.
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("debugfile: cache fill panicked: %v", r)
+			}
+		}()
+		if _, _, ok := c.peek(name); ok {
+			return nil, nil
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fillTimeout)
+		defer cancel()
+		return nil, c.materialise(ctx, name, fetch)
+	})
+	select {
+	case r := <-done:
+		return r.Err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (c *DiskCache) peek(name string) (*list.Element, int64, bool) {

@@ -113,10 +113,8 @@ func (p *Previewer) resolve(ctx context.Context, siteID int32, body json.RawMess
 	if !found {
 		return Preview{Outcome: "missing"}
 	}
-	// Intake can wait for the same cache fill, so a reader who leaves must not stop it.
-	fill, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*symbolicateTimeout)
-	defer stop()
-	f, size, err := p.disk.Open(fill, key, func(ctx context.Context) (io.ReadCloser, error) { return p.blobs.Open(ctx, key) })
+	// The fetch goes on when the reader leaves. Wait for it, to keep the slot until it stops.
+	f, size, err := p.disk.Open(context.WithoutCancel(ctx), key, func(ctx context.Context) (io.ReadCloser, error) { return p.blobs.Open(ctx, key) })
 	if err != nil {
 		return Preview{Outcome: "unavailable"}
 	}
