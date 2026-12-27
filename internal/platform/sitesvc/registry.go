@@ -14,9 +14,27 @@ import (
 )
 
 type registrySnapshot struct {
-	byPublic map[string]coresites.Site
-	byID     map[int32]coresites.Site
+	byPublic map[string]*coresites.Site
+	byID     map[int32]*coresites.Site
 	byDSN    map[string]int32 // DSN public key -> site id
+}
+
+func newRegistrySnapshot(size int) *registrySnapshot {
+	return &registrySnapshot{
+		byPublic: make(map[string]*coresites.Site, size),
+		byID:     make(map[int32]*coresites.Site, size),
+		byDSN:    make(map[string]int32),
+	}
+}
+
+func (s *registrySnapshot) add(site coresites.Site) {
+	s.byPublic[site.PublicID] = &site
+	s.byID[site.ID] = &site
+	if site.App != nil {
+		for _, key := range site.App.DSNKeys {
+			s.byDSN[key.PublicKey] = site.ID
+		}
+	}
 }
 
 // Registry is a periodically refreshed, DB-backed implementation of
@@ -33,15 +51,19 @@ type Registry struct {
 func NewRegistry(data *store.Store, refresh time.Duration) *Registry {
 	ctx, cancel := context.WithCancel(context.Background())
 	registry := &Registry{store: data, cancel: cancel, done: make(chan struct{})}
-	registry.value.Store(&registrySnapshot{byPublic: map[string]coresites.Site{}, byID: map[int32]coresites.Site{}, byDSN: map[string]int32{}})
+	registry.value.Store(newRegistrySnapshot(0))
 	registry.scheduledRefresh(ctx)
 	go registry.run(ctx, refresh)
 	return registry
 }
 
-func (r *Registry) ByPublicID(id string) (coresites.Site, bool) {
-	site, ok := r.value.Load().byPublic[id]
-	return cloneSite(site), ok
+func (r *Registry) ByPublicID(id string) (site coresites.Site, ok bool) {
+	source := r.value.Load().byPublic[id]
+	if source == nil {
+		return coresites.Site{}, false
+	}
+	cloneSite(&site, source)
+	return site, true
 }
 
 // ByDSNKey resolves a DSN public key to its app site and key. Revoked keys are
@@ -58,22 +80,30 @@ func (r *Registry) ByDSNKey(publicKey string) (coresites.Site, coresites.DSNKey,
 	}
 	for _, key := range site.App.DSNKeys {
 		if key.PublicKey == publicKey {
-			return cloneSite(site), key, true
+			var result coresites.Site
+			cloneSite(&result, site)
+			return result, key, true
 		}
 	}
 	return coresites.Site{}, coresites.DSNKey{}, false
 }
 
-func (r *Registry) Site(id int32) (coresites.Site, bool) {
-	site, ok := r.value.Load().byID[id]
-	return cloneSite(site), ok
+func (r *Registry) Site(id int32) (site coresites.Site, ok bool) {
+	source := r.value.Load().byID[id]
+	if source == nil {
+		return coresites.Site{}, false
+	}
+	cloneSite(&site, source)
+	return site, true
 }
 
 func (r *Registry) All() []coresites.Site {
 	snapshot := r.value.Load()
-	sites := make([]coresites.Site, 0, len(snapshot.byID))
+	sites := make([]coresites.Site, len(snapshot.byID))
+	i := 0
 	for _, site := range snapshot.byID {
-		sites = append(sites, cloneSite(site))
+		cloneSite(&sites[i], site)
+		i++
 	}
 	return sites
 }
@@ -177,13 +207,11 @@ func (r *Registry) refresh(ctx context.Context) error {
 		}
 		dsnBySite[key.SiteID] = append(dsnBySite[key.SiteID], entry)
 	}
-	next := &registrySnapshot{
-		byPublic: make(map[string]coresites.Site, len(stored)),
-		byID:     make(map[int32]coresites.Site, len(stored)),
-		byDSN:    make(map[string]int32),
-	}
+	next := newRegistrySnapshot(len(stored))
+	// Scope sharing to this refresh so changes to zone data take effect on the next one.
+	zones := make(map[string]*time.Location)
 	for _, row := range stored {
-		site, err := coreSite(row)
+		site, err := coreSiteWithZones(row, zones)
 		if err != nil {
 			return err
 		}
@@ -203,12 +231,8 @@ func (r *Registry) refresh(ctx context.Context) error {
 				LogDailyQuota: *parsed.LogDailyQuota, MetricDailyQuota: *parsed.MetricDailyQuota,
 			}
 			site.App.Rules = compileSiteRules(site.ID, ownership[site.ID], grouping[site.ID])
-			for _, key := range dsnBySite[site.ID] {
-				next.byDSN[key.PublicKey] = site.ID
-			}
 		}
-		next.byPublic[site.PublicID] = site
-		next.byID[site.ID] = site
+		next.add(site)
 	}
 	r.value.Store(next)
 	return nil
@@ -245,7 +269,8 @@ func (r *Registry) loadReplaySettings(ctx context.Context) (map[int32]coresites.
 	return result, nil
 }
 
-func cloneSite(site coresites.Site) coresites.Site {
+func cloneSite(site, source *coresites.Site) {
+	*site = *source
 	site.AllowedHosts = append([]string(nil), site.AllowedHosts...)
 	site.BlockedReferrers = append([]string(nil), site.BlockedReferrers...)
 	site.Exclusions = site.Exclusions.Clone()
@@ -262,7 +287,6 @@ func cloneSite(site coresites.Site) coresites.Site {
 		app.Environments = append([]string(nil), app.Environments...)
 		site.App = &app
 	}
-	return site
 }
 
 func cloneReplaySettings(settings coresites.ReplaySiteInput) coresites.ReplaySiteInput {

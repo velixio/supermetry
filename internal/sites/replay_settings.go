@@ -36,10 +36,10 @@ type ReplayTriggersInput struct {
 // ParseReplaySiteInput strictly decodes stored or submitted replay settings.
 // Empty input gives the zero input, which resolves to defaults.
 func ParseReplaySiteInput(raw []byte) (ReplaySiteInput, error) {
-	var in ReplaySiteInput
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return in, nil
+	if len(bytes.TrimSpace(raw)) == 0 || string(raw) == "{}" {
+		return ReplaySiteInput{}, nil
 	}
+	var in ReplaySiteInput
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&in); err != nil {
