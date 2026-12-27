@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "页面浏览量",
   "importWizard.preview.events": "事件",
   "importWizard.preview.noRange": "没有带日期的行",
+  "importWizard.preview.matomoPageviews": "如果 Matomo 的细分报告未提供页面浏览量，我们会改用操作次数。操作次数可能包含下载次数，因此可能高于当天的页面浏览总量。",
   "importWizard.preview.foundHeading": "已发现的内容",
   "importWizard.preview.breakdowns.page": "页面",
   "importWizard.preview.breakdowns.entry_page": "入口页面",

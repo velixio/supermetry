@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { previewSiteImport, privateRequest, uploadSiteImport } from '@/features/settings/privateApi'
 
 import { ImportWizard, type WizardSearch } from './ImportWizard'
+import { PreviewStep } from './PreviewStep'
 import { SwitchOverPanel } from './SwitchOverPanel'
 
 vi.mock('@/features/settings/privateApi', () => ({
@@ -426,4 +427,13 @@ describe('switch-over panel', () => {
     renderPanel()
     expect(await screen.findByText(/No day in this range has both imported and collected data/)).toBeVisible()
   })
+})
+
+it('explains the action count fallback only for Matomo previews', () => {
+  const props = { timezone: 'UTC', loading: false, starting: false, onRetry: vi.fn(), onStart: vi.fn(), onChangeRange: vi.fn() }
+  const { rerender } = render(<PreviewStep {...props} preview={{ ...preview, source: 'matomo' }} />)
+  expect(screen.getByText(/action counts/i)).toBeInTheDocument()
+  rerender(<PreviewStep {...props} preview={{ ...preview, source: 'plausible' }} />)
+  expect(screen.queryByText(/action counts/i)).not.toBeInTheDocument()
+  cleanup()
 })

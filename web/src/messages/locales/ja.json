@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "ページビュー",
   "importWizard.preview.events": "イベント",
   "importWizard.preview.noRange": "日付のある行がありません",
+  "importWizard.preview.matomoPageviews": "Matomo の内訳にページビュー数がない場合は、代わりにアクション数を使います。ダウンロードも含まれることがあるため、1 日の合計ページビュー数を超える場合があります。",
   "importWizard.preview.foundHeading": "見つかった内容",
   "importWizard.preview.breakdowns.page": "ページ",
   "importWizard.preview.breakdowns.entry_page": "入口ページ",

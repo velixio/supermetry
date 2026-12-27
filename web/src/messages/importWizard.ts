@@ -114,6 +114,7 @@ export const importWizard = {
     pageviews: 'Pageviews',
     events: 'Events',
     noRange: 'No dated rows',
+    matomoPageviews: 'When a Matomo breakdown lacks pageviews, we use action counts instead. These can include downloads and exceed daily pageviews.',
     foundHeading: 'What was found',
     breakdowns: {
       page: 'Pages',

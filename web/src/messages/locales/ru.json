@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Просмотры страниц",
   "importWizard.preview.events": "События",
   "importWizard.preview.noRange": "Нет строк с датой",
+  "importWizard.preview.matomoPageviews": "Если в разбивке Matomo нет числа просмотров страниц, мы используем число действий. Оно может включать скачивания и превышать общее число просмотров страниц за день.",
   "importWizard.preview.foundHeading": "Что найдено",
   "importWizard.preview.breakdowns.page": "Страницы",
   "importWizard.preview.breakdowns.entry_page": "Страницы входа",

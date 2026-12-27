@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Seitenaufrufe",
   "importWizard.preview.events": "Ereignisse",
   "importWizard.preview.noRange": "Keine Zeilen mit Datum",
+  "importWizard.preview.matomoPageviews": "Wenn eine Matomo-Aufschlüsselung keine Seitenaufrufe ausweist, verwenden wir die Anzahl der Aktionen. Diese kann Downloads enthalten und über der täglichen Zahl der Seitenaufrufe liegen.",
   "importWizard.preview.foundHeading": "Was gefunden wurde",
   "importWizard.preview.breakdowns.page": "Seiten",
   "importWizard.preview.breakdowns.entry_page": "Einstiegsseiten",

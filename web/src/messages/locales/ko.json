@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "페이지뷰",
   "importWizard.preview.events": "이벤트",
   "importWizard.preview.noRange": "날짜가 있는 행 없음",
+  "importWizard.preview.matomoPageviews": "Matomo 세부 보고서에 페이지 조회수가 없으면 대신 행동 수를 사용합니다. 다운로드도 포함될 수 있어 하루 전체 페이지 조회수보다 많을 수 있습니다.",
   "importWizard.preview.foundHeading": "확인된 항목",
   "importWizard.preview.breakdowns.page": "페이지",
   "importWizard.preview.breakdowns.entry_page": "진입 페이지",

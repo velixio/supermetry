@@ -359,7 +359,7 @@ GA4 input is a CSV from the Data API, a GA4 report export (lines starting with `
 
 - A file with only a date and metrics gives exact daily totals. With breakdown columns, only additive metrics reach the daily totals (views always; sessions only without a page column), because users and per-page sessions do not add up across rows.
 - Exact duplicate rows in one file are ignored and counted. Invalid rows are skipped with their line number. Limits: 512 MB per upload, 3,000,000 rows, 2,000,000 distinct day and value keys.
-- Overlap: per day, the newest completed import wins and live data always wins, so re-importing an overlapping range never double counts. Undo restores the previous source for those days.
+- Overlap: per day, the newest completed import wins and live data always wins, so re-importing an overlapping range never double counts. The preview counts each covered day with collected data once in `live_days`, including days with open sessions or events. Undo restores the previous source for those days.
 - Imported rows stay separate from live data and follow the existing `include_imported` query option.
 
 Mixpanel and Amplitude input is a raw event export, one event per row, uploaded as a plain `.json`, `.jsonl`, `.ndjson` or `.csv` file, a `.gz`, or a ZIP of such files (Amplitude exports a ZIP of hourly `.json.gz` files). CSV needs a header naming the event fields. JSON arrays are rejected: export JSON lines instead.
@@ -392,6 +392,7 @@ Pull body: `method` (`plausible_api`, `matomo_api` or `ga4_api`), `from` and `to
 - Background job: the range is fetched in chunks (31 days for Plausible and GA4, 14 for Matomo); each stored chunk advances a cursor, so a run interrupted by a restart continues after the last completed chunk. A removed (undone) import stops the run. Rate limits (`429`, `502`, `503`, `504`) are retried with exponential backoff and `Retry-After`.
 - Credentials: a Plausible key or Matomo token is stored sealed with the installation secret key only while the pull runs, and deleted when it ends. A GA4 refresh token is stored sealed and scoped to the organization until it is disconnected. Tokens are never logged or returned.
 - Data is visible to queries only after the import completes, and the same per-day overlap rules apply as for files. Matomo import keeps up to 1,000 rows per report and day, and no region or city breakdown.
+- Matomo daily totals use pageviews. For sources, countries, devices, browsers and operating systems, Supermetry requests `nb_pageviews`. If a report omits it, Supermetry uses `nb_actions` for that breakdown. Actions can include downloads and outbound clicks, so the breakdown can exceed the daily pageview total in reports and ZIP exports.
 
 ## Operations endpoints
 

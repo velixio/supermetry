@@ -1604,6 +1604,7 @@
   "importWizard.preview.pageviews": "Tayangan halaman",
   "importWizard.preview.events": "Peristiwa",
   "importWizard.preview.noRange": "Tidak ada baris bertanggal",
+  "importWizard.preview.matomoPageviews": "Jika rincian Matomo tidak mencantumkan tayangan halaman, kami menggunakan jumlah tindakan. Jumlah ini dapat mencakup unduhan dan melebihi total tayangan halaman harian.",
   "importWizard.preview.foundHeading": "Yang ditemukan",
   "importWizard.preview.breakdowns.page": "Halaman",
   "importWizard.preview.breakdowns.entry_page": "Halaman masuk",
