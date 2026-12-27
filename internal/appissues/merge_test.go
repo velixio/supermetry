@@ -611,8 +611,8 @@ func TestUnmergeExpiredSourceAndFeedbackWithoutBody(t *testing.T) {
 	}
 }
 
-func TestMergeKeepsTotalsAfterExpiredMonthIsRecreated(t *testing.T) {
-	f := newMergeFixture(t)
+func (f mergeFixture) recreateExpiredMonth(t *testing.T) {
+	t.Helper()
 	ctx := t.Context()
 	if err := pgx.BeginFunc(ctx, f.pool, func(tx pgx.Tx) error {
 		if err := rawcoverage.Expire(ctx, tx, "app_events", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)); err != nil {
@@ -626,12 +626,59 @@ func TestMergeKeepsTotalsAfterExpiredMonthIsRecreated(t *testing.T) {
 	if err := db.EnsureAppEventPartitions(ctx, f.pool, day1, day1.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (f mergeFixture) checkHour(t *testing.T, issue int64, ts time.Time, want int64) {
+	t.Helper()
+	var got int64
+	if err := f.pool.QueryRow(t.Context(), `select events from app_issue_hourly where site_id=7 and issue_id=$1 and hour=$2`, issue, ts.Truncate(time.Hour)).Scan(&got); err != nil || got != want {
+		t.Errorf("issue %d hour %v: got %d, want %d, %v", issue, ts, got, want, err)
+	}
+}
+
+func TestMergeKeepsTotalsAfterExpiredMonthIsRecreated(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := t.Context()
+	f.recreateExpiredMonth(t)
 	f.addEvent(t, f.b, "fp-b", day1, 1, "late")
 	if err := f.svc.Merge(ctx, 7, f.c, []int64{f.b}, f.actor); err != nil {
 		t.Fatal(err)
 	}
 	got := f.snap(t, f.c)
-	if got.daily["2026-11-10"][0] != 9 || got.daily["2026-11-12"][0] != 1 || len(got.hourly) != 3 {
+	if got.daily["2026-11-10"][0] != 9 || got.daily["2026-11-12"][0] != 1 || len(got.hourly) != 4 {
 		t.Fatalf("history after merge: %+v", got)
 	}
+	f.checkHour(t, f.c, day1, 1)
+	f.checkHour(t, f.c, day1.Add(time.Hour), 4)
+	f.checkHour(t, f.c, day1.Add(2*time.Hour), 5)
+	f.checkHour(t, f.c, day1.Add(48*time.Hour), 1)
+}
+
+func TestMergeAndUnmergeFillEmptyDaysAfterExpiry(t *testing.T) {
+	f := newMergeFixture(t)
+	ctx := t.Context()
+	f.recreateExpiredMonth(t)
+	late := day1.AddDate(0, 0, 3)
+	f.addEvent(t, f.b, "fp-b", late, 2, "late")
+	if err := f.svc.Merge(ctx, 7, f.c, []int64{f.b}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.snap(t, f.c); got.daily["2026-11-13"] != [3]int64{2, 1, 2} {
+		t.Errorf("history after merge: %+v", got)
+	}
+	f.checkHour(t, f.c, late, 2)
+
+	later := late.AddDate(0, 0, 1)
+	f.addEvent(t, f.c, "fp-b", later, 3, "later")
+	if _, err := f.svc.Unmerge(ctx, 7, f.c, [][]byte{hashOf("fp-b")}, f.actor); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.snap(t, f.b); got.daily["2026-11-14"] != [3]int64{3, 1, 3} || len(got.daily) != 1 || len(got.hourly) != 1 {
+		t.Errorf("source after unmerge: %+v", got)
+	}
+	f.checkHour(t, f.b, later, 3)
+	if got := f.snap(t, f.c); got.daily["2026-11-13"] != [3]int64{2, 1, 2} || len(got.daily) != 3 || len(got.hourly) != 4 {
+		t.Errorf("target after unmerge: %+v", got)
+	}
+	f.checkHour(t, f.c, late, 2)
 }
