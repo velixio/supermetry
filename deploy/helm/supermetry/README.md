@@ -165,8 +165,10 @@ extraEnv:
 
 ## Upgrade
 
+Run this from an older release. The explicit tag overrides any image tag saved by Helm.
+
 ```sh
-helm upgrade supermetry deploy/helm/supermetry -n supermetry --reuse-values --set image.tag=0.1.23
+helm upgrade supermetry deploy/helm/supermetry -n supermetry --reuse-values --set image.tag=0.2.2
 ```
 
 Database migrations run automatically at startup. The startup probe restarts a pod that needs

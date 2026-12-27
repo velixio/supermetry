@@ -55,6 +55,7 @@ func TestOverviewAroundADayWithoutMidnight(t *testing.T) {
 				if _, err := pool.Exec(ctx, `insert into visitors_per_minute(site_id,minute,visitors,pageviews,events) values($1,$2,$3,$3,0)`, site, at, n); err != nil {
 					t.Fatal(err)
 				}
+				insertOverviewVisits(t, pool, site, db.Ret30, at, n)
 				if back < 7 {
 					want += fmt.Sprintf(" %s:%d", at.Format("01-02"), n)
 					sum += n
