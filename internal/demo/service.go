@@ -39,7 +39,12 @@ type Deps struct {
 	Audit    func(context.Context, pgx.Tx, authz.Principal, int64, int32) error
 	Blobs    replay.BlobStore
 	Index    *replay.IndexWriter
-	Sessions session.Store
+	Sessions interface {
+		session.Store
+		session.AcceptedActivityStore
+		session.Joiner
+		FinishVisit(siteID int32, visitorID, sessionID int64)
+	}
 	Activity session.ActivityRecorder
 	Writer   *writer.Writer
 	Alerts   interface {

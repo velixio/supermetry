@@ -289,17 +289,17 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
               <ToggleGroupItem aria-label={pagesReportRealtime.chart.intervals.day} className="max-sm:h-11 px-3" value="day">{pagesReportRealtime.chart.intervals.day}</ToggleGroupItem>
             </ToggleGroup>
           </CardHeader>
-          <CardContent>
-            {chartPending ? <Skeleton aria-label={chartCopy.loading} className="h-44 w-full" /> : null}
+          <CardContent className="flex min-w-0 flex-1 flex-col">
+            {chartPending ? <Skeleton aria-label={chartCopy.loading} className="min-h-44 w-full flex-1" /> : null}
             {chartError ? <ErrorState detail={historical.error?.detail} error={historical.error} onRetry={() => void historical.refetch()} /> : null}
             {!chartPending && !chartError && chartPoints.every((point) => point.visitors === 0) ? (
-              <p className="flex h-44 w-full items-center justify-center rounded-md bg-muted/50 px-4 text-center text-sm text-muted-foreground" data-testid="realtime-empty">
+              <p className="flex min-h-44 w-full flex-1 items-center justify-center rounded-md bg-muted/50 px-4 text-center text-sm text-muted-foreground" data-testid="realtime-empty">
                 {en.uiFix.realtimeEmpty}
               </p>
             ) : null}
             {!chartPending && !chartError ? (
-              <div className={chartPoints.every((point) => point.visitors === 0) ? 'sr-only' : 'h-44 w-full'} role="img" aria-label={chartCopy.label}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <div className={chartPoints.every((point) => point.visitors === 0) ? 'sr-only' : 'relative min-h-44 w-full flex-1'} role="img" aria-label={chartCopy.label}>
+                <ResponsiveContainer className="absolute inset-0" width="100%" height="100%" minWidth={0}>
                   <BarChart data={chartPoints} accessibilityLayer>
                     <XAxis dataKey="label" axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={30} />
                     <Tooltip />
@@ -316,7 +316,7 @@ export function RealtimePage({ siteId, dateRange, timezone }: RealtimePageProps)
         <BreakdownCard className="xl:col-span-2" title={pagesReportRealtime.cards.topPages}><RankedList items={data.top_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
         <BreakdownCard title={pagesReportRealtime.cards.entryPages}><RankedList items={data.top_entry_pages.map((item) => ({ label: item.page, value: item.visitors }))} /></BreakdownCard>
         {/* Without sources the card would say "No activity yet" for ever. */}
-        {sourcesAreKept ? <BreakdownCard title={pagesReportRealtime.cards.sources}><RankedList items={data.top_sources.map((item) => ({ label: item.source, value: item.visitors }))} /></BreakdownCard> : null}
+        {sourcesAreKept ? <BreakdownCard title={pagesReportRealtime.cards.sources}><RankedList items={data.top_sources.map((item) => ({ label: item.source || pagesReportRealtime.activity.directSource, value: item.visitors }))} /></BreakdownCard> : null}
         <BreakdownCard title={pagesReportRealtime.cards.countries}><RankedList items={data.countries.map((item) => ({ label: countryName(item.country_code), countryCode: item.country_code, value: item.visitors }))} /></BreakdownCard>
         <BreakdownCard className={sourcesAreKept ? undefined : 'xl:col-span-2'} title={pagesReportRealtime.cards.locations}>
           <div className="grid gap-5 sm:grid-cols-2">

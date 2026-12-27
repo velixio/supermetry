@@ -9477,6 +9477,7 @@ export interface components {
             visitors: number;
         };
         TopSource: {
+            /** @description An empty string means a direct visit. */
             source: string;
             /** Format: int64 */
             visitors: number;
@@ -9550,6 +9551,7 @@ export interface components {
              */
             visitors_last_30m: number;
             top_pages: components["schemas"]["TopPage"][];
+            /** @description Empty for projects that do not collect sources. */
             top_sources: components["schemas"]["TopSource"][];
             visitors_per_minute: components["schemas"]["RealtimeMinute"][];
             /** Format: int64 */
@@ -9582,6 +9584,7 @@ export interface components {
             countries?: components["schemas"]["RealtimeCountry"][];
             visitors_per_minute?: components["schemas"]["RealtimeMinute"][];
             top_entry_pages?: components["schemas"]["TopPage"][];
+            /** @description Empty for projects that do not collect sources. */
             top_sources?: components["schemas"]["TopSource"][];
             regions?: components["schemas"]["RealtimeLocation"][];
             cities?: components["schemas"]["RealtimeLocation"][];
@@ -9610,6 +9613,7 @@ export interface components {
             /** @description Minutes to add or replace; keep the latest 30. */
             visitors_per_minute?: components["schemas"]["RealtimeMinute"][];
             top_entry_pages?: components["schemas"]["TopPage"][];
+            /** @description Empty for projects that do not collect sources. */
             top_sources?: components["schemas"]["TopSource"][];
             regions?: components["schemas"]["RealtimeLocation"][];
             cities?: components["schemas"]["RealtimeLocation"][];

@@ -38,6 +38,19 @@ describe('RevenueReport', () => {
   })
   afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+  it('shows direct revenue under the dashboard source and channel labels', () => {
+    useStats.mockImplementation(({ dimensions }) => {
+      const dimension = dimensions[0]
+      const data = response(dimension)
+      if (dimension !== 'source' && dimension !== 'channel') return { data }
+      return { data: { ...data, rows: [{ [dimension]: dimension === 'source' ? '' : 'Direct', total_revenue: 749, average_revenue: 749 }] } }
+    })
+    render(<RevenueReport {...base} />)
+    for (const label of ['Direct / none', 'Direct']) {
+      expect(screen.getByRole('rowheader', { name: label }).closest('tr')).toHaveTextContent('$749.00')
+    }
+  })
+
   it('leaves leap day unmatched and keeps March revenue on March 1', () => {
     useStats.mockImplementation(({ dimensions }) => {
       const data = response(dimensions?.[0])

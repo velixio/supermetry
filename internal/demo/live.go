@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
 
 	"supermetry/internal/closer"
 	"supermetry/internal/enrich"
+	"supermetry/internal/localday"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/realtime"
 	"supermetry/internal/replay"
@@ -198,33 +200,91 @@ func (s *Service) writeBusy(ctx context.Context, site sites.Site, model *synth.D
 		return nil
 	}
 	warm := !s.busyWatching[site.ID]
-	if err := s.writePending(ctx, site, nil, now, s.busyPending); err != nil {
+	// Do not resume an expired session as a new visit with the same identity.
+	s.busyPending[site.ID] = slices.DeleteFunc(s.busyPending[site.ID], func(p pendingVisit) bool {
+		if p.sessionID == 0 {
+			return false
+		}
+		hit := session.Hit{SiteID: site.ID, VisitorID: demoVisitorID(p.visit), TS: now}
+		return s.deps.Sessions.Join(hit).SessionID != p.sessionID
+	})
+	if err := s.writePending(ctx, site, nil, now, true); err != nil {
 		return err
 	}
-	active, _ := s.deps.Sessions.ActiveSince(site.ID, now.Add(-realtime.LiveWindow))
+	active := s.deps.Sessions.ActiveVisitorsSince(site.ID, now.Add(-realtime.LiveWindow), now)
+	// When the target falls, visitors age out of the live window as on a real site.
 	need := synth.BusyTarget(now.In(site.TZ)) - active
-	if need <= 0 {
-		s.busyWatching[site.ID] = true
+	visits := s.busyVisits(site.ID, model, now.In(site.TZ), warm, need)
+	s.busyWatching[site.ID] = true
+	if len(visits) == 0 {
 		return nil
 	}
-	visits := make([]synth.DemoVisit, 0, need)
-	for range need {
-		sequence := s.busySeq[site.ID]
-		s.busySeq[site.ID] = sequence + 1
-		visitKey := busyVisitKey(site.ID, sequence)
-		age := busyVisitAge(visitKey, warm)
+	return s.writePending(ctx, site, visits, now, true)
+}
+
+func (s *Service) busyVisits(siteID int32, model *synth.Demo, now time.Time, warm bool, need int) []synth.DemoVisit {
+	var visits []synth.DemoVisit
+	midnight := localMidnight(now, now.Location())
+	var recent []time.Time
+	if warm {
+		cutoff := now.Add(-realtime.LiveWindow)
+		for _, bucket := range realtime.RichSnapshot(s.deps.Sessions, siteID, now).VisitorsPerMinute {
+			if bucket.Visitors != 0 || bucket.Minute.Before(midnight) {
+				continue
+			}
+			if !bucket.Minute.Before(cutoff.Truncate(time.Minute)) {
+				// The first new visits start one minute apart, newest first.
+				if need >= -1 && int(now.Sub(bucket.Minute)/time.Minute) >= need {
+					recent = append(recent, bucket.Minute)
+				}
+				continue
+			}
+			key := busyVisitKey(siteID, 1<<63|uint64(bucket.Minute.Unix()/60))
+			start := bucket.Minute.Add(time.Duration(key%60) * time.Second)
+			visit := model.BusyVisit(start, key)
+			end := min(cutoff.Sub(start), time.Duration(4+key%7)*time.Minute)
+			n := sort.Search(len(visit.Hits), func(i int) bool { return visit.Hits[i].Offset >= end })
+			visit.Hits = visit.Hits[:n]
+			visit.Replay = false
+			visits = append(visits, visit)
+		}
+	}
+	for i := range need {
+		visitKey := s.nextBusyKey(siteID, now)
+		age := min(busyVisitAge(visitKey, warm, i), now.Sub(midnight))
 		visit := model.BusyVisit(now.Add(-age), visitKey)
-		lastActivity := visit.Hits[len(visit.Hits)-1].Offset
-		if warm && age > lastActivity+realtime.LiveWindow-time.Second {
-			visit.Start = now.Add(-(lastActivity + realtime.LiveWindow - time.Second))
+		// The last hit can be an engagement beacon, which doesn't count as live.
+		if duration := visit.Hits[len(visit.Hits)-1].Offset; age > duration {
+			visit.Start = now.Add(-duration)
 		}
 		visits = append(visits, visit)
 	}
-	if err := s.writePending(ctx, site, visits, now, s.busyPending); err != nil {
-		return err
+	if len(recent) > 0 {
+		// One visitor can cover every remaining gap without a burst in the live count.
+		visit := model.BusyVisit(recent[0], s.nextBusyKey(siteID, now))
+		pages := make([]synth.DemoHit, 0, len(recent))
+		for _, hit := range visit.Hits {
+			if hit.Kind == 0 {
+				pages = append(pages, hit)
+			}
+		}
+		visit.Hits = nil
+		visit.Replay = false
+		for i, minute := range recent {
+			page := pages[i%len(pages)]
+			page.Offset = minute.Sub(visit.Start)
+			visit.Hits = append(visit.Hits, page)
+		}
+		visits = append(visits, visit)
 	}
-	s.busyWatching[site.ID] = true
-	return nil
+	return visits
+}
+
+func (s *Service) nextBusyKey(siteID int32, now time.Time) uint64 {
+	sequence := s.busySeq[siteID]
+	s.busySeq[siteID]++
+	// Different watches may backdate visits to the same local midnight.
+	return busyVisitKey(siteID, sequence) ^ uint64(now.UnixNano())
 }
 
 func busyVisitKey(siteID int32, sequence uint64) uint64 {
@@ -234,8 +294,11 @@ func busyVisitKey(siteID int32, sequence uint64) uint64 {
 	return x ^ (x >> 31)
 }
 
-func busyVisitAge(key uint64, warm bool) time.Duration {
+func busyVisitAge(key uint64, warm bool, index int) time.Duration {
 	if warm {
+		if age := time.Duration(index) * time.Minute; age <= realtime.LiveWindow {
+			return age
+		}
 		return time.Minute + time.Duration(key%841)*time.Second
 	}
 	return time.Duration(key%16) * time.Second
@@ -250,10 +313,14 @@ func (s *Service) setDemoLiveThrough(ctx context.Context, siteID int32, at time.
 
 func (s *Service) writeLive(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time) error {
 	s.cursors[site.ID] = through
-	return s.writePending(ctx, site, visits, through, s.pending)
+	return s.writePending(ctx, site, visits, through, false)
 }
 
-func (s *Service) writePending(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time, pendingBySite map[int32][]pendingVisit) error {
+func (s *Service) writePending(ctx context.Context, site sites.Site, visits []synth.DemoVisit, through time.Time, busy bool) error {
+	pendingBySite := s.pending
+	if busy {
+		pendingBySite = s.busyPending
+	}
 	work := append([]pendingVisit(nil), pendingBySite[site.ID]...)
 	for _, visit := range visits {
 		work = append(work, pendingVisit{visit: visit})
@@ -297,13 +364,13 @@ func (s *Service) writePending(ctx context.Context, site sites.Site, visits []sy
 			return err
 		}
 		pending.next = item.hit + 1
-		if pending.next == len(pending.visit.Hits) {
-			s.deps.Sessions.Expire(pending.visit.Start.Add(session.IdleTimeout + time.Nanosecond))
-		}
 		if result.SessionID != 0 && pending.sessionID == 0 {
 			pending.sessionID = result.SessionID
 			pending.localDay = salts.LocalDay(item.at, site.TZ)
 			pending.pathID = dims.path[syntheticHit.Path]
+		}
+		if !busy && pending.next == len(pending.visit.Hits) {
+			s.deps.Sessions.FinishVisit(site.ID, demoVisitorID(pending.visit), pending.sessionID)
 		}
 		if pending.visit.Replay && pending.sessionID != 0 && !pending.replayWritten {
 			if err := s.writeLiveReplay(ctx, site.ID, pending); err != nil {
@@ -336,7 +403,7 @@ func (s *Service) enqueueLiveHit(
 	dims visitDimensions,
 	source, medium string,
 ) (session.Result, error) {
-	visitorID := int64(visit.VisitorKey &^ (uint64(1) << 63))
+	visitorID := demoVisitorID(visit)
 	nameID := int32(0)
 	if syntheticHit.Kind == 1 {
 		nameID = dims.name[syntheticHit.Name]
@@ -430,13 +497,11 @@ func (s *Service) writeLiveReplay(ctx context.Context, siteID int32, pending *pe
 }
 
 func (s *Service) closePastDays(ctx context.Context, site sites.Site, from, through time.Time) error {
-	day := localMidnight(from, site.TZ)
-	for next := day.AddDate(0, 0, 1); !next.After(through); next = next.AddDate(0, 0, 1) {
-		civilDay := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+	end := salts.LocalDay(through, site.TZ)
+	for civilDay := salts.LocalDay(from, site.TZ); civilDay.Before(end); civilDay = civilDay.AddDate(0, 0, 1) {
 		if _, err := closer.CloseDay(ctx, s.deps.Pool, []int32{site.ID}, civilDay); err != nil {
 			return fmt.Errorf("close demo day %s: %w", civilDay.Format(time.DateOnly), err)
 		}
-		day = next
 	}
 	return nil
 }
@@ -452,6 +517,5 @@ func localMidnight(at time.Time, location *time.Location) time.Time {
 	if location == nil {
 		location = time.UTC
 	}
-	local := at.In(location)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+	return localday.Start(at.In(location), location)
 }

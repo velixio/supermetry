@@ -262,7 +262,7 @@ func TestLiveVisitsUseVisitBoundariesForSessions(t *testing.T) {
 	site := f.create("UTC")
 	ctx := context.Background()
 	visits := []synth.DemoVisit{
-		{Start: start, VisitorKey: 77, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/"}}},
+		{Start: start, VisitorKey: 77, Replay: true, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/"}}},
 		{Start: start.Add(5 * time.Minute), VisitorKey: 77, Host: "www.demo.example", Hits: []synth.DemoHit{{Kind: 0, Path: "/pricing"}}},
 	}
 	before := eventCount(t, f, site.ID)
@@ -276,11 +276,19 @@ func TestLiveVisitsUseVisitBoundariesForSessions(t *testing.T) {
 		if err := f.data.Pool.QueryRow(ctx, `select count(distinct session_id) from events where site_id=$1 and ts >= $2`, site.ID, start).Scan(&sessions); err != nil {
 			t.Fatal(err)
 		}
-		if sessions == len(visits) {
+		var rows, replays int
+		if err := f.data.Pool.QueryRow(ctx, `
+			select count(distinct s.session_id), count(distinct r.session_id)
+			from events e join sessions s using(site_id, session_id)
+			left join replay_sessions r using(site_id, session_id)
+			where e.site_id=$1 and e.ts >= $2`, site.ID, start).Scan(&rows, &replays); err != nil {
+			t.Fatal(err)
+		}
+		if sessions == len(visits) && rows == len(visits) && replays == 1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("live sessions = %d, want %d", sessions, len(visits))
+			t.Fatalf("live sessions = %d, rows = %d, want %d of each and one replay, got %d replays", sessions, rows, len(visits), replays)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -305,6 +313,40 @@ func TestTickDropsPendingVisitsForDeletedSite(t *testing.T) {
 	}
 }
 
+func TestBusyVisitsFillRealtimeOnce(t *testing.T) {
+	now := time.Date(2026, 10, 11, 0, 2, 37, 0, time.UTC).In(time.FixedZone("project", -4*3600))
+	const siteID = 7
+	sessions := session.NewMemory(2, nil)
+	service := New(Deps{Sessions: sessions})
+	t.Cleanup(service.Close)
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, TZ: now.Location(), Anchor: now})
+	target := synth.BusyTarget(now)
+	visits := service.busyVisits(siteID, model, now, true, target)
+	for _, visit := range visits {
+		for _, hit := range visit.Hits {
+			at := visit.Start.Add(hit.Offset)
+			if !at.After(now) && hit.Name != "Web Vitals" {
+				sessions.RecordActivity(session.Activity{SiteID: siteID, Timestamp: at, VisitorID: int64(visit.VisitorKey), Kind: hit.Kind})
+			}
+		}
+	}
+	snapshot := realtime.RichSnapshot(sessions, siteID, now)
+	if snapshot.ActiveVisitors != target || snapshot.VisitorsLast30m != len(visits) || len(visits) <= target {
+		t.Fatalf("live = %d, last 30 minutes = %d, want %d live among %d distinct visits", snapshot.ActiveVisitors, snapshot.VisitorsLast30m, target, len(visits))
+	}
+	for _, bucket := range snapshot.VisitorsPerMinute {
+		if bucket.Visitors == 0 {
+			t.Errorf("no visitors at %v", bucket.Minute)
+		}
+	}
+	if got := service.busyVisits(siteID, model, now, true, 0); len(got) != 0 {
+		t.Fatalf("watching again added %d visits", len(got))
+	}
+	if got := service.busySeq[siteID]; got != uint64(target) {
+		t.Fatalf("history advanced live sequence to %d, want %d", got, target)
+	}
+}
+
 func TestTickBusyWhileWatched(t *testing.T) {
 	tz, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {
@@ -320,6 +362,17 @@ func TestTickBusyWhileWatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRealtimeRange(t, f, site.ID, now)
+	snapshot := realtime.RichSnapshot(f.sessions, site.ID, now)
+	stream := f.sessions.LiveSnapshots([]session.LiveQuery{{SiteID: site.ID, Details: true}}, realtime.LiveWindow, now)[0]
+	for name, devices := range map[string][]session.ActiveValue{"poll": snapshot.Devices, "stream": stream.Details.Devices} {
+		ranked := 0
+		for _, device := range devices {
+			ranked += device.Visitors
+		}
+		if ranked != snapshot.VisitorsLast30m || ranked <= snapshot.ActiveVisitors {
+			t.Fatalf("%s ranked %d visitors after history fill, want %d including earlier visits (%d live)", name, ranked, snapshot.VisitorsLast30m, snapshot.ActiveVisitors)
+		}
+	}
 	waitForRecentEvents(t, f, site.ID, now.Add(-5*time.Minute))
 
 	for tick := 1; tick <= 6; tick++ {
@@ -553,5 +606,153 @@ func TestLiveWebVitalsDoNotCountAsActivity(t *testing.T) {
 	got := f.sessions.RealtimeSnapshot(site.ID, start.Add(2*time.Minute))
 	if got.Pageviews != 1 || len(got.Events) != 0 {
 		t.Fatalf("live demo activity: %+v", got)
+	}
+}
+
+func TestTickPreservesUnrelatedSessions(t *testing.T) {
+	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
+	f := newLiveFixture(t, now)
+	site := f.create("UTC")
+	real := site.ID + 1
+	hit := session.Hit{SiteID: real, VisitorID: 77, PathID: 1, LocalDay: localMidnight(now, time.UTC), TS: now.Add(-20 * time.Minute)}
+	first := f.sessions.Touch(hit)
+	f.sessions.RecordActivity(session.Activity{SiteID: real, Timestamp: hit.TS, VisitorID: hit.VisitorID})
+	f.service.Heartbeat(site.ID)
+	if err := f.service.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := realtime.RichSnapshot(f.sessions, real, now).VisitorsLast30m; got != 1 {
+		t.Fatalf("real visitors after demo tick = %d, want 1", got)
+	}
+	hit.TS = now
+	if next := f.sessions.Touch(hit); next.SessionID != first.SessionID {
+		t.Fatalf("demo tick split session %d into %d", first.SessionID, next.SessionID)
+	}
+}
+
+func TestBusyVisitsStayInLocalDay(t *testing.T) {
+	tz := time.FixedZone("project", 5*3600+45*60)
+	midnight := time.Date(2026, 10, 11, 0, 0, 0, 0, tz)
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, TZ: tz, Anchor: midnight})
+	s := New(Deps{Sessions: session.NewMemory(2, nil)})
+	t.Cleanup(s.Close)
+	for _, elapsed := range []time.Duration{0, 3 * time.Second, 10 * time.Minute} {
+		now := midnight.Add(elapsed)
+		for _, warm := range []bool{true, false} {
+			visits := s.busyVisits(7, model, now, warm, synth.BusyTarget(now))
+			if len(visits) < synth.BusyTarget(now) {
+				t.Fatal("missing live visits")
+			}
+			for _, v := range visits {
+				if v.Start.Before(midnight) || v.Start.After(now) {
+					t.Fatalf("visit at %v outside [%v, %v]", v.Start, midnight, now)
+				}
+			}
+		}
+	}
+}
+
+func TestRenewedWatchFillsRecentMinutesWithinLimit(t *testing.T) {
+	now := time.Date(2026, 10, 11, 12, 0, 37, 0, time.UTC)
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, Anchor: now})
+	target := synth.BusyTarget(now)
+	for extra := 0; extra <= 2; extra++ {
+		sessions := session.NewMemory(2, nil)
+		s := New(Deps{Sessions: sessions})
+		t.Cleanup(s.Close)
+		for i := range target + extra {
+			sessions.RecordActivity(session.Activity{SiteID: 7, VisitorID: int64(i + 1), Timestamp: now.Add(-4 * time.Minute)})
+		}
+		for _, v := range s.busyVisits(7, model, now, true, -extra) {
+			for _, h := range v.Hits {
+				at := v.Start.Add(h.Offset)
+				if !at.After(now) && h.Name != "Web Vitals" {
+					sessions.RecordActivity(session.Activity{SiteID: 7, VisitorID: int64(v.VisitorKey), Kind: h.Kind, Timestamp: at})
+				}
+			}
+		}
+		snapshot := realtime.RichSnapshot(sessions, 7, now)
+		if snapshot.ActiveVisitors > target+2 {
+			t.Fatalf("live visitors = %d, target %d", snapshot.ActiveVisitors, target)
+		}
+		if extra < 2 {
+			for _, bucket := range snapshot.VisitorsPerMinute {
+				if bucket.Visitors == 0 {
+					t.Errorf("target + %d: missing minute %v", extra, bucket.Minute)
+				}
+			}
+		}
+	}
+}
+
+func TestBusyVisitorsAfterRestartAndRenewal(t *testing.T) {
+	now := time.Date(2026, 10, 11, 0, 0, 1, 0, time.UTC)
+	model := synth.NewDemo(synth.DemoConfig{Seed: 123, Anchor: now})
+	seen := make(map[uint64]bool)
+	for range 2 {
+		s := New(Deps{Sessions: session.NewMemory(2, nil)})
+		t.Cleanup(s.Close)
+		for range 2 {
+			visits := s.busyVisits(7, model, now, true, 10)
+			if len(visits) != 10 {
+				t.Fatalf("got %d visits at midnight, want 10", len(visits))
+			}
+			for _, visit := range visits {
+				if seen[visit.VisitorKey] {
+					t.Fatal("reused a live visitor after restarting or renewing the watch")
+				}
+				seen[visit.VisitorKey] = true
+			}
+			now = now.Add(time.Second)
+		}
+	}
+}
+
+func TestLocalMidnightAtClockChange(t *testing.T) {
+	for _, tc := range []struct {
+		zone  string
+		first time.Time
+	}{
+		{"America/Santiago", time.Date(2026, 9, 6, 4, 0, 0, 0, time.UTC)},
+		{"America/Havana", time.Date(2026, 11, 1, 4, 0, 0, 0, time.UTC)},
+	} {
+		t.Run(tc.zone, func(t *testing.T) {
+			loc, err := time.LoadLocation(tc.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, elapsed := range []time.Duration{10 * time.Minute, 70 * time.Minute} {
+				at := tc.first.Add(elapsed)
+				if got := localMidnight(at, loc); !got.Equal(tc.first) {
+					t.Fatalf("day of %v starts at %v, want %v", at.In(loc), got, tc.first.In(loc))
+				}
+			}
+		})
+	}
+}
+
+func TestFallingBusyTargetLetsVisitorsAgeOut(t *testing.T) {
+	now := time.Date(2026, 10, 11, 18, 0, 0, 0, time.UTC)
+	sessions := session.NewMemory(2, nil)
+	s := New(Deps{Sessions: sessions})
+	t.Cleanup(s.Close)
+	site := sites.Site{ID: 7, TZ: time.UTC}
+	s.watched[site.ID] = now
+	s.busyWatching[site.ID] = true
+	previous := synth.BusyTarget(now.Add(-time.Minute)) + 1
+	if previous <= synth.BusyTarget(now)+2 {
+		t.Fatal("expected a drop of more than two visitors")
+	}
+	for i := range previous {
+		sessions.RecordActivity(session.Activity{SiteID: site.ID, VisitorID: int64(i + 1), Timestamp: now.Add(-time.Minute)})
+	}
+	if err := s.writeBusy(context.Background(), site, synth.NewDemo(synth.DemoConfig{Anchor: now}), now); err != nil {
+		t.Fatal(err)
+	}
+	if got := realtime.RichSnapshot(sessions, site.ID, now).ActiveVisitors; got != previous {
+		t.Fatalf("live after target drop = %d, want %d", got, previous)
+	}
+	if got := realtime.RichSnapshot(sessions, site.ID, now.Add(realtime.LiveWindow)).ActiveVisitors; got != 0 {
+		t.Fatalf("still live after window = %d", got)
 	}
 }

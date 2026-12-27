@@ -61,7 +61,7 @@ describe('JourneysPage', () => {
 
     expect(screen.queryByRole('main')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'User journeys' })).toBeVisible()
-    expect(screen.getByRole('img', { name: 'User journey path flow' })).toBeVisible()
+    expect(screen.getByRole('group', { name: 'User journey path flow' })).toBeVisible()
     expect(document.querySelector('datalist option[value="/pricing"]')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Steps'), { target: { value: '5' } })
     expect(onControlsChange).toHaveBeenCalledWith({ direction: 'start', path: '/', steps: 5 })

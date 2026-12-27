@@ -74,6 +74,10 @@ type demoReplay struct {
 	pathID    int32
 }
 
+func demoVisitorID(visit synth.DemoVisit) int64 {
+	return int64(visit.VisitorKey &^ (uint64(1) << 63))
+}
+
 func (s *Service) enqueueVisits(
 	ctx context.Context,
 	site sites.Site,
@@ -90,7 +94,7 @@ func (s *Service) enqueueVisits(
 	}
 	defer retryTimer.Stop()
 	for visitIndex, visit := range visits {
-		visitorID := int64(visit.VisitorKey &^ (uint64(1) << 63))
+		visitorID := demoVisitorID(visit)
 		var replaySessionID int64
 		var replayDay time.Time
 		var replayPathID int32
@@ -165,7 +169,7 @@ func (s *Service) enqueueVisits(
 		}
 		// DemoVisit is the session boundary even when the deterministic model
 		// selects the same returning visitor twice within the idle timeout.
-		sessions.Expire(visit.Start.Add(session.IdleTimeout + time.Nanosecond))
+		sessions.FinishVisit(site.ID, visitorID, replaySessionID)
 		if s.deps.SeedVisit != nil {
 			s.deps.SeedVisit(visitIndex+1, len(visits))
 		}
@@ -230,7 +234,7 @@ func (s *Service) waitForReplayIndex(ctx context.Context, siteID int32, sessionI
 	}
 }
 
-func (s *Service) demoDimensions(ctx context.Context, siteID int32, visits []synth.DemoVisit, classifier *enrich.SourceClassifier) (visitDimensions, []string, []string, error) {
+func demoDimensionValues(visits []synth.DemoVisit, classifier *enrich.SourceClassifier) (map[dict.Kind][]string, []string, []string) {
 	values := make(map[dict.Kind][]string)
 	seen := make(map[dict.Kind]map[string]struct{})
 	add := func(kind dict.Kind, value string) {
@@ -250,9 +254,6 @@ func (s *Service) demoDimensions(ctx context.Context, siteID int32, visits []syn
 	mediums := make([]string, len(visits))
 	for i, visit := range visits {
 		sources[i], mediums[i] = classifier.Source(visit.Referrer, "https://"+visit.Host+"/", enrich.UTM{Source: visit.UTMSource, Medium: visit.UTMMedium})
-		if sources[i] == "" {
-			sources[i] = "(direct)"
-		}
 		for kind, value := range map[dict.Kind]string{
 			dict.Referrer: visit.Referrer, dict.Source: sources[i], dict.Medium: mediums[i],
 			dict.Campaign: visit.UTMCampaign, dict.UTMContent: visit.UTMContent, dict.UTMTerm: visit.UTMTerm,
@@ -270,6 +271,11 @@ func (s *Service) demoDimensions(ctx context.Context, siteID int32, visits []syn
 			}
 		}
 	}
+	return values, sources, mediums
+}
+
+func (s *Service) demoDimensions(ctx context.Context, siteID int32, visits []synth.DemoVisit, classifier *enrich.SourceClassifier) (visitDimensions, []string, []string, error) {
+	values, sources, mediums := demoDimensionValues(visits, classifier)
 	encoded := make(map[dict.Kind]map[string]int32, len(values))
 	for kind, stringsForKind := range values {
 		ids, err := s.deps.Dict.IDsForSite(ctx, siteID, kind, stringsForKind)

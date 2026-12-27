@@ -271,6 +271,9 @@ func TestBusyVisitShape(t *testing.T) {
 	start := time.Date(2026, 10, 11, 15, 4, 5, 0, tz)
 	model := NewDemo(DemoConfig{Seed: 17, TZ: tz, Visitors: 150, Anchor: start})
 	visit := model.BusyVisit(start, 77)
+	if model.BusyVisit(start.Add(time.Second), 77).VisitorKey == visit.VisitorKey {
+		t.Fatal("restarting the live sequence at a later time reused a visitor")
+	}
 	if got := model.BusyVisit(start, 77); !reflect.DeepEqual(got, visit) {
 		t.Fatal("BusyVisit is not deterministic for the same seed and key")
 	}
@@ -607,5 +610,21 @@ func TestDemoLiveIdentitiesAfterUpgrade(t *testing.T) {
 	}
 	if model.BusyVisit(anchor, 42).VisitorKey == key(1, 1004, 42, 1, 0)&((1<<62)-1)|(1<<62) {
 		t.Fatal("busy visitor reused an old ID")
+	}
+}
+
+func TestDemoVisitsStayOnDayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 9, 6, 1, 0, 0, 0, loc)
+	next := time.Date(2026, 9, 7, 0, 0, 0, 0, loc)
+	model := NewDemo(DemoConfig{TZ: loc, Anchor: first, Seed: 123, Visitors: 500})
+	if model.anchorDay != civilDay(first) {
+		t.Fatal("anchor moved to the previous date")
+	}
+	if got, want := len(model.Visits(first, next)), model.visitCount(civilDay(first)); got != want {
+		t.Fatalf("generated %d visits on the short day, want %d", got, want)
 	}
 }

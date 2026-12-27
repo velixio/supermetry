@@ -10795,6 +10795,7 @@ components:
       required: [source, visitors]
       properties:
         source:
+          description: An empty string means a direct visit.
           type: string
         visitors:
           type: integer
@@ -10867,6 +10868,7 @@ components:
           items:
             $ref: '#/components/schemas/TopPage'
         top_sources:
+          description: Empty for projects that do not collect sources.
           type: array
           items:
             $ref: '#/components/schemas/TopSource'
@@ -10933,7 +10935,7 @@ components:
         countries: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeCountry' } }
         visitors_per_minute: { type: array, minItems: 30, maxItems: 30, items: { $ref: '#/components/schemas/RealtimeMinute' } }
         top_entry_pages: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopPage' } }
-        top_sources: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopSource' } }
+        top_sources: { description: Empty for projects that do not collect sources., type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopSource' } }
         regions: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLocation' } }
         cities: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLocation' } }
         devices: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLabel' } }
@@ -10957,7 +10959,7 @@ components:
         countries: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeCountry' } }
         visitors_per_minute: { type: array, description: Minutes to add or replace; keep the latest 30., items: { $ref: '#/components/schemas/RealtimeMinute' } }
         top_entry_pages: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopPage' } }
-        top_sources: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopSource' } }
+        top_sources: { description: Empty for projects that do not collect sources., type: array, maxItems: 10, items: { $ref: '#/components/schemas/TopSource' } }
         regions: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLocation' } }
         cities: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLocation' } }
         devices: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/RealtimeLabel' } }

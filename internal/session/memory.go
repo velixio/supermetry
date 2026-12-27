@@ -89,6 +89,8 @@ type memoryShard struct {
 // Memory is a sharded in-memory Store. A session is owned by exactly one
 // shard at a time, including its dirty-queue and overflow-count state.
 type Memory struct {
+	sourcesKept func(int32) bool
+
 	shards   []memoryShard
 	clock    Clock
 	activity activityIndex
@@ -340,14 +342,12 @@ func (m *Memory) ActiveBreakdownsSince(siteID int32, since time.Time) (int, []Ac
 			if s.exit != 0 {
 				pathCounts[s.exit]++
 			}
-			if s.source != 0 {
-				sourceCounts[s.source]++
-			}
+			sourceCounts[s.source]++
 		}
 		sh.mu.Unlock()
 	}
 
-	return visitors, rankActiveValues(pathCounts), rankActiveValues(sourceCounts)
+	return visitors, rankActiveValues(pathCounts), m.rankSources(siteID, sourceCounts, len(sourceCounts))
 }
 
 func rankActiveValues(counts map[int32]int) []ActiveValue {
@@ -394,6 +394,17 @@ func (m *Memory) Restore(snapshots []Snapshot) {
 			m.markDirty(sh, s)
 		}
 		sh.mu.Unlock()
+	}
+}
+
+// FinishVisit ends one synthetic visit, leaving its dirty row for the writer.
+func (m *Memory) FinishVisit(siteID int32, visitorID, sessionID int64) {
+	sh := &m.shards[m.shardIndex(visitorID)]
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	key := sessionKey{siteID: siteID, visitorID: visitorID}
+	if s := sh.sessions[key]; s != nil && s.sessionID == sessionID {
+		m.deactivate(sh, key, s)
 	}
 }
 
