@@ -86,7 +86,7 @@ type Handler struct {
 	lim   *limits
 	mux   *http.ServeMux
 	queue chan int64
-	large *intakeshare.Shares // places for large release bodies
+	large *intakeshare.Shares // places for large uploads
 	// difQueue feeds the single debug file worker, so only one file is held
 	// and converted at a time.
 	difQueue chan int64
@@ -119,7 +119,9 @@ func (h *Handler) routes() {
 	m.HandleFunc("GET /api/0/organizations/{org}/chunk-upload/{$}", h.org(h.chunkOptions))
 	m.HandleFunc("POST /api/0/organizations/{org}/chunk-upload/{$}", h.org(h.chunkUpload))
 	m.HandleFunc("POST /api/0/organizations/{org}/artifactbundle/assemble/{$}", h.org(h.assemble))
-	m.HandleFunc("POST /api/0/projects/{org}/{project}/files/difs/assemble/{$}", h.org(h.difsAssemble))
+	m.HandleFunc("POST /api/0/projects/{org}/{project}/files/difs/assemble/{$}", h.difProject(h.difsAssemble))
+	m.HandleFunc("POST /api/0/projects/{org}/{project}/files/dsyms/{$}", h.difProject(h.dsyms))
+	m.HandleFunc("POST /api/0/projects/{org}/{project}/files/proguard-artifact-releases", h.difProject(h.mappingRelease))
 	m.HandleFunc("POST /api/0/organizations/{org}/releases/{$}", h.org(h.createRelease))
 	m.HandleFunc("GET /api/0/organizations/{org}/releases/{$}", h.org(h.listOrgReleases))
 	m.HandleFunc("GET /api/0/projects/{org}/{project}/releases/{$}", h.org(h.listProjectReleases))
