@@ -106,6 +106,10 @@ A site's script (`/js/<site>.js`) uses the neutral paths when it is loaded strai
 
 Neutral paths do not help when a filter list blocks the Supermetry host itself. A first-party proxy on your own domain, or server-side events, avoids that: see [Ad blockers](ad-blockers.md).
 
+### Visitors on the Projects page
+
+On **Projects**, each website visitor counts once per day in the project’s time zone, including today. The 7-day and 30-day totals add up the daily counts. In the 24-hour view, the chart counts a visitor in the hour of their first visit each day within the window. The preceding 24 hours are counted separately.
+
 ### Refused hosts
 
 A project counts only events from its allowed domains. When the server refuses events from another host, **Settings, Installation** and the page after creating a project show its name for 24 hours after the last refused event, with a button to allow it. Only people who may change the project see this.

@@ -14,7 +14,6 @@ import (
 	"supermetry/internal/localday"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/store"
-	"supermetry/internal/query"
 	"supermetry/internal/querylimit"
 	"supermetry/internal/realtime"
 	"supermetry/internal/session"
@@ -223,10 +222,7 @@ where m.user_id=$1 and (m.site_ids is null or s.id=any(m.site_ids))`
 }
 
 func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period OverviewPeriod, now time.Time) (map[int32]overviewFigures, error) {
-	ids := make([]int32, len(sites))
-	for index := range sites {
-		ids[index] = sites[index].ID
-	}
+	ids := overviewIDs(sites)
 	keyBytes, _ := json.Marshal(struct {
 		IDs    []int32
 		Period OverviewPeriod
@@ -253,11 +249,11 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 			points = 30
 		}
 		localNow := now.In(location)
-		start := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), localNow.Hour(), 0, 0, 0, location).Add(time.Duration(-(points - 1)) * time.Hour)
+		hour := localNow.Truncate(time.Minute).Add(-time.Duration(localNow.Minute()) * time.Minute)
 		today := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
 		figure := overviewFigures{points: make([]OverviewPoint, points)}
 		for i := range figure.points {
-			at := start.Add(time.Duration(i) * time.Hour)
+			at := hour.Add(time.Duration(i-(points-1)) * time.Hour)
 			if period != Overview24Hours {
 				at = localday.Start(today.AddDate(0, 0, i-(points-1)), location)
 			}
@@ -266,13 +262,12 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 		values[site.ID] = figure
 	}
 	if len(ids) != 0 {
-		zones := s.databaseZones(ctx, sites) // may need a connection of its own
 		err := s.read(ctx, func(db querylimit.DB) error {
 			var err error
 			if period == Overview24Hours {
-				err = loadHourlyFigures(ctx, db, sites, zones, values, now)
+				err = loadHourlyFigures(ctx, db, ids, values)
 			} else {
-				err = loadDailyFigures(ctx, db, sites, zones, values, now, period)
+				err = loadDailyFigures(ctx, db, ids, values)
 			}
 			if err != nil {
 				return err
@@ -302,112 +297,88 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 	return values, nil
 }
 
-func loadHourlyFigures(ctx context.Context, db querylimit.DB, sites []OverviewSite, zones []string, values map[int32]overviewFigures, now time.Time) error {
-	ids := overviewIDs(sites)
+func loadHourlyFigures(ctx context.Context, db querylimit.DB, ids []int32, values map[int32]overviewFigures) error {
+	starts := make([]time.Time, len(ids))
+	for i, id := range ids {
+		starts[i] = values[id].points[0].Start
+	}
+	// Credit a visitor to their first visit in each local day and comparison
+	// window, so that the hours add up even when a visitor returns.
 	rows, err := db.Query(ctx, `
-select v.site_id,
-       date_trunc('hour',v.minute at time zone st.timezone) at time zone st.timezone as bucket,
-       sum(v.visitors)::bigint
-from visitors_per_minute v join unnest($1::int[], $3::text[]) as st(id,timezone) on st.id=v.site_id
-where v.site_id=any($1) and v.minute >= $2::timestamptz - interval '48 hours' and v.minute < $2::timestamptz + interval '1 hour'
-group by v.site_id,bucket order by v.site_id,bucket`, ids, now, zones)
+select w.site_id, floor(extract(epoch from v.first_visit - w.since) / 3600)::int as bucket, count(*)
+from unnest($1::int[], $2::timestamptz[]) as w(site_id, since)
+cross join lateral (
+  select min(s.start) as first_visit
+  from sessions s
+  where s.site_id=w.site_id and s.start >= w.since - interval '24 hours' and s.start < w.since + interval '24 hours'
+  group by s.local_day, s.visitor_id, (s.start >= w.since)
+) v
+group by w.site_id, bucket`, ids, starts)
 	if err != nil {
 		return fmt.Errorf("query hourly overview: %w", err)
 	}
+	return scanOverviewFigures(rows, values)
+}
+
+func loadDailyFigures(ctx context.Context, db querylimit.DB, ids []int32, values map[int32]overviewFigures) error {
+	n := len(ids) * 2 * len(values[ids[0]].points)
+	sites := make([]int32, 0, n)
+	buckets := make([]int32, 0, n)
+	days := make([]time.Time, 0, n)
+	starts := make([]time.Time, 0, n)
+	ends := make([]time.Time, 0, n)
+	for _, id := range ids {
+		points := values[id].points
+		first := points[0].Start
+		day := time.Date(first.Year(), first.Month(), first.Day()-len(points), 0, 0, 0, 0, time.UTC)
+		from := localday.Start(day, first.Location())
+		for i := -len(points); i < len(points); i++ {
+			sites = append(sites, id)
+			buckets = append(buckets, int32(i))
+			days = append(days, day)
+			starts = append(starts, from)
+			day = day.AddDate(0, 0, 1)
+			from = localday.Start(day, first.Location())
+			ends = append(ends, from)
+		}
+	}
+	// A closed day with no rollup is empty. Only probe sessions for open
+	// days, using the (site_id, start) prefix of the primary key.
+	rows, err := db.Query(ctx, `
+select w.site_id, w.bucket, coalesce(r.visitors,
+  case when dc.site_id is not null then 0 else (
+    select count(distinct s.visitor_id) from sessions s
+    where s.site_id=w.site_id and s.start >= w.since and s.start < w.until_at and s.local_day=w.day
+  ) end)
+from unnest($1::int[], $2::int[], $3::date[], $4::timestamptz[], $5::timestamptz[])
+  as w(site_id, bucket, day, since, until_at)
+left join rollup_day r on r.site_id=w.site_id and r.day=w.day
+left join day_close dc on dc.site_id=w.site_id and dc.day=w.day and dc.status='done'`, sites, buckets, days, starts, ends)
+	if err != nil {
+		return fmt.Errorf("query daily overview: %w", err)
+	}
+	return scanOverviewFigures(rows, values)
+}
+
+// Negative buckets belong to the previous period.
+func scanOverviewFigures(rows pgx.Rows, values map[int32]overviewFigures) error {
 	defer rows.Close()
 	for rows.Next() {
-		var siteID int32
-		var bucket time.Time
+		var siteID, bucket int32
 		var visitors int64
 		if err := rows.Scan(&siteID, &bucket, &visitors); err != nil {
 			return err
 		}
 		figure := values[siteID]
-		if len(figure.points) == 0 {
-			continue
-		}
-		start := figure.points[0].Start
-		end := figure.points[len(figure.points)-1].Start.Add(time.Hour)
-		if !bucket.Before(start) && bucket.Before(end) {
-			index := int(bucket.Sub(start) / time.Hour)
-			figure.points[index].Visitors += visitors
-			figure.visitors += visitors
-		} else if !bucket.Before(start.Add(-24*time.Hour)) && bucket.Before(start) {
+		if bucket < 0 {
 			figure.previous += visitors
+		} else {
+			figure.points[bucket].Visitors = visitors
+			figure.visitors += visitors
 		}
 		values[siteID] = figure
 	}
 	return rows.Err()
-}
-
-func loadDailyFigures(ctx context.Context, db querylimit.DB, sites []OverviewSite, zones []string, values map[int32]overviewFigures, now time.Time, period OverviewPeriod) error {
-	ids := overviewIDs(sites)
-	rows, err := db.Query(ctx, `
-with daily as (
-  select r.site_id,r.day,r.visitors::bigint from rollup_day r where r.site_id=any($1) and r.day >= ($2::date - 61)
-  union all
-  select v.site_id,(v.minute at time zone st.timezone)::date,sum(v.visitors)::bigint
-  from visitors_per_minute v join unnest($1::int[], $3::text[]) as st(id,timezone) on st.id=v.site_id
-  where v.site_id=any($1) and v.minute >= $2::timestamptz - interval '61 days'
-    and not exists (select 1 from day_close dc where dc.site_id=v.site_id and dc.day=(v.minute at time zone st.timezone)::date and dc.status='done')
-  group by v.site_id,(v.minute at time zone st.timezone)::date
-)
-select site_id,day,sum(visitors)::bigint from daily group by site_id,day order by site_id,day`, ids, now, zones)
-	if err != nil {
-		return fmt.Errorf("query daily overview: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var siteID int32
-		var day time.Time
-		var visitors int64
-		if err := rows.Scan(&siteID, &day, &visitors); err != nil {
-			return err
-		}
-		figure := values[siteID]
-		if len(figure.points) == 0 {
-			continue
-		}
-		dayKey := day.Format(time.DateOnly)
-		matched := false
-		for index := range figure.points {
-			if figure.points[index].Start.Format(time.DateOnly) == dayKey {
-				figure.points[index].Visitors += visitors
-				figure.visitors += visitors
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			periodDays := 7
-			if period == Overview30Days {
-				periodDays = 30
-			}
-			// day is a date, which reads as midnight in UTC, so it is compared with a date.
-			first := figure.points[0].Start
-			start := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, time.UTC)
-			if day.Before(start) && !day.Before(start.AddDate(0, 0, -periodDays)) {
-				figure.previous += visitors
-			}
-		}
-		values[siteID] = figure
-	}
-	return rows.Err()
-}
-
-// databaseZones returns each site's time zone as a name the database accepts,
-// aligned with overviewIDs. Go resolves legacy aliases such as Asia/Calcutta
-// that a PostgreSQL build without them rejects, which would fail the query.
-func (s *Overview) databaseZones(ctx context.Context, sites []OverviewSite) []string {
-	zones := make([]string, len(sites))
-	for index := range sites {
-		location, err := time.LoadLocation(sites[index].Timezone)
-		if err != nil {
-			location = time.UTC
-		}
-		zones[index] = query.PostgresZoneName(ctx, s.store.Pool, location)
-	}
-	return zones
 }
 
 func overviewIDs(sites []OverviewSite) []int32 {

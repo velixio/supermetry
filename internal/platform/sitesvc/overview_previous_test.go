@@ -61,6 +61,7 @@ func TestOverviewComparesWithTheWholePeriodBefore(t *testing.T) {
 				if _, err := pool.Exec(ctx, `insert into visitors_per_minute(site_id,minute,visitors,pageviews,events) values($1,$2,$3,$3,0)`, site, at, visitors); err != nil {
 					t.Fatal(err)
 				}
+				insertOverviewVisits(t, pool, site, db.Ret90, at, visitors)
 			} else if _, err := pool.Exec(ctx, `insert into rollup_day(site_id,day,visitors,visits,pageviews,bounces,duration_ms,engagement_ms,scroll_sum,scroll_n) values($1,$2,$3,$3,$3,0,0,0,0,0)`, site, day, visitors); err != nil {
 				t.Fatal(err)
 			}

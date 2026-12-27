@@ -858,10 +858,13 @@ for example in `/opt/supermetry`, open a root shell with `sudo -i` and go to tha
 folder first, for the backup and for the restore:
 
 ```sh
-docker compose exec supermetry /supermetry backup --out /data/backup.tar.gz
-docker compose cp supermetry:/data/backup.tar.gz "./backup-$(date +%Y%m%d-%H%M%S).tar.gz" &&
-  docker compose exec supermetry rm /data/backup.tar.gz
+archive="backup-$(date +%Y%m%d-%H%M%S)-$$.tar.gz" &&
+  docker compose exec supermetry /supermetry backup --out "/data/$archive" &&
+  docker compose cp "supermetry:/data/$archive" "./$archive" &&
+  docker compose exec supermetry rm "/data/$archive"
 ```
+
+If the copy fails, the new archive stays in the container at `/data/$archive`. Retry the copy with the same filename before removing it.
 
 The archive contains the PostgreSQL dump and a manifest, but not GeoIP databases,
 replay files or `SUPERMETRY_SECRET_KEY`. Save the settings file (`supermetry.env` or
