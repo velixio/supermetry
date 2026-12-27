@@ -28,7 +28,7 @@ Read your analytics, manage sites and send server-side events over HTTP.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/stats/summary?site_id&period` | Headline metrics, optionally compared with the previous period or year (`compare=previous_period`) |
+| GET | `/stats/summary?site_id&period` | Headline metrics. Only `compare=previous_period` is supported. For `compare=previous_year`, use `GET /stats/timeseries`. |
 | GET | `/stats/timeseries?site_id&period&interval` | Metrics per `hour`, `day`, `week` or `month`, with gaps filled |
 | GET | `/stats/breakdown?site_id&period&dimension` | Top values of one dimension with chosen `metrics` |
 | POST | `/query` | The general query: up to 3 dimensions × any metrics × filters, ordered and paginated |

@@ -126,13 +126,18 @@ func (s *Store) Delete(ctx context.Context, orgID int64, siteID int32, id int64,
 	var cacheShared bool
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-delete from app_debug_files f where f.id = $1 and f.org_id = $2 and (f.site_id = $3 or ($4 and f.site_id is null))
-returning f.upload_id, f.cache_key`, id, orgID, siteID, allowOrgWide).Scan(&uploadID, &cacheKey)
+select f.upload_id, f.cache_key from app_debug_files f join app_dif_uploads u on u.id=f.upload_id
+where f.id = $1 and f.org_id = $2 and (f.site_id = $3 or ($4 and f.site_id is null)) for update of u`, id, orgID, siteID, allowOrgWide).Scan(&uploadID, &cacheKey)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if tag, err := tx.Exec(ctx, `delete from app_debug_files where id=$1`, id); err != nil {
+			return err
+		} else if tag.RowsAffected() == 0 {
+			return ErrNotFound
 		}
 		if err := tx.QueryRow(ctx, `select count(*) from app_debug_files where upload_id = $1`, uploadID).Scan(&otherRows); err != nil {
 			return err
@@ -145,7 +150,10 @@ returning f.upload_id, f.cache_key`, id, orgID, siteID, allowOrgWide).Scan(&uplo
 		if otherRows == 0 {
 			return tx.QueryRow(ctx, `delete from app_dif_uploads where id = $1 returning checksum`, uploadID).Scan(&checksum)
 		}
-		return nil
+		_, err = tx.Exec(ctx, `update app_dif_uploads set site_ids=array_remove(site_ids,$2)
+			where id=$1 and cardinality(site_ids)>1 and $2=any(site_ids)
+			and not exists (select 1 from app_debug_files where upload_id=$1 and site_id=$2)`, uploadID, siteID)
+		return err
 	})
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {

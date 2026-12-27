@@ -46,6 +46,14 @@ var (
 	proguardLineRE = regexp.MustCompile(`^[^\s:]+ -> [^\s:]+:$`)
 )
 
+// ProguardID returns the mapping UUID encoded in a Sentry upload name.
+func ProguardID(name string) string {
+	if m := proguardNameRE.FindStringSubmatch(name); m != nil {
+		return NormalizeDebugID(m[1])
+	}
+	return ""
+}
+
 // Detect identifies the debug objects in a file of the given size. It never
 // reads more than a few MiB regardless of what the headers claim, and returns
 // an error for a recognised-but-broken file or one with no usable object.
@@ -55,8 +63,8 @@ func Detect(r io.ReaderAt, size int64, uploadName string) ([]Object, error) {
 		return nil, fmt.Errorf("%w: negative size", ErrUnsupported)
 	}
 	name := clipName(uploadName)
-	if m := proguardNameRE.FindStringSubmatch(uploadName); m != nil {
-		return []Object{{Kind: "proguard", DebugID: NormalizeDebugID(m[1]), Name: name, Features: []string{"mapping"}}}, nil
+	if id := ProguardID(uploadName); id != "" {
+		return []Object{{Kind: "proguard", DebugID: id, Name: name, Features: []string{"mapping"}}}, nil
 	}
 	var magic [4]byte
 	n, _ := r.ReadAt(magic[:], 0)

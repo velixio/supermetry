@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "ইভেন্ট",
   "appsCore.debugFiles.lastSeen": "সর্বশেষ দেখা",
   "appsCore.debugFiles.proguardMapping": "ProGuard ম্যাপিং",
+  "appsCore.debugFiles.storage": "জায়গা খালি করতে অব্যবহৃত ডিবাগ ফাইলের সব কপি মুছুন। কোনো রিলিজ মুছলে আপলোডের জন্য জায়গা খালি হয় না।",
   "appsCore.debugFiles.title": "ডিবাগ ফাইল",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "আপলোডের উপায়:",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

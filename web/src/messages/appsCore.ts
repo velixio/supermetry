@@ -204,6 +204,7 @@ export const appsCore = {
       betweenCommands: ',',
       afterCommands: 'or the Gradle plugin and Xcode build phase.',
     },
+    storage: 'To free storage, delete all copies of unused debug files. Deleting a release does not free upload space.',
     noneUploaded: 'No debug files uploaded yet.',
     name: 'Name',
     state: 'State',

@@ -59,6 +59,7 @@ export function DebugFiles({ siteId, timezone, role }: { siteId: number; timezon
         <CardHeader>
           <CardTitle>{t.title}</CardTitle>
           <CardDescription>{t.uploadedWith.beforeCommands} <code>sentry-cli debug-files upload</code>{t.uploadedWith.betweenCommands} <code>sentry-cli upload-proguard</code> {t.uploadedWith.afterCommands}</CardDescription>
+          <CardDescription>{t.storage}</CardDescription>
         </CardHeader>
         <CardContent>
           {remove.isError ? <p role="alert" className="mb-2 text-sm text-destructive">{remove.error.message}</p> : null}

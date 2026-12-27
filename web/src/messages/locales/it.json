@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Eventi",
   "appsCore.debugFiles.lastSeen": "Ultima occorrenza",
   "appsCore.debugFiles.proguardMapping": "Mapping ProGuard",
+  "appsCore.debugFiles.storage": "Per liberare spazio, elimina tutte le copie dei file di debug inutilizzati. Eliminare una versione non libera spazio per i caricamenti.",
   "appsCore.debugFiles.title": "File di debug",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Caricati con",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",

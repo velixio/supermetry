@@ -529,6 +529,7 @@
   "appsCore.debugFiles.events": "Eventos",
   "appsCore.debugFiles.lastSeen": "Visto por último",
   "appsCore.debugFiles.proguardMapping": "Mapeamento ProGuard",
+  "appsCore.debugFiles.storage": "Para liberar espaço, exclua todas as cópias dos arquivos de depuração que não usa mais. Excluir uma versão não libera espaço para envios.",
   "appsCore.debugFiles.title": "Arquivos de depuração",
   "appsCore.debugFiles.uploadedWith.beforeCommands": "Enviados com",
   "appsCore.debugFiles.uploadedWith.betweenCommands": ",",
