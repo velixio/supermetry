@@ -121,3 +121,18 @@ func testDate(value string) time.Time {
 	}
 	return date
 }
+
+func TestHotScrollDepthUsesPageviewMaxima(t *testing.T) {
+	part := Part{Route: RouteHot, From: testDate("2026-10-09"), To: testDate("2026-10-09")}
+	for _, dimensions := range [][]string{nil, {"page"}} {
+		sql, _, err := buildHotSQL(Normalized{SiteID: 1, Dimensions: dimensions, Metrics: []api.Metric{api.ScrollDepth}}, part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fragment := range []string{"rows unbounded preceding", "max(scroll_pct)", "group by site_id, session_id, page"} {
+			if !strings.Contains(sql, fragment) {
+				t.Errorf("dimensions %v: missing %q", dimensions, fragment)
+			}
+		}
+	}
+}

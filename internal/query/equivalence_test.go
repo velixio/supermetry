@@ -175,6 +175,34 @@ func TestPageMetricsMatchHotClosedAndRollupTiers(t *testing.T) {
 	}
 }
 
+func TestScrollDepthPerPageviewAcrossStorageTiers(t *testing.T) {
+	_, engine := setupPageMetricFixture(t)
+	for _, tt := range []struct {
+		name       string
+		dimensions []string
+		filters    []api.Filter
+		want       float64
+	}{
+		{"one pageview", []string{"page"}, []api.Filter{filter("page", api.Is, "/b")}, 90},
+		{"two views of the same page", nil, []api.Filter{filter("page", api.Is, "/repeat")}, 65},
+		{"all pages", nil, nil, (75 + 50 + 80 + 40 + 90 + 90) / 6.0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := queryRequestRange("2026-10-09", "2026-10-09", tt.dimensions, tt.filters)
+			req.Metrics = []api.Metric{api.ScrollDepth}
+			for _, route := range []query.Route{query.RouteHot, query.RouteClosed} {
+				got := mustQuery(t, engine.WithForcedRoute(route), req)
+				if got.Totals["scroll_depth"] != tt.want {
+					t.Errorf("%s totals = %+v, want depth %v", route, got.Totals, tt.want)
+				}
+				if len(tt.dimensions) > 0 && (len(got.Rows) != 1 || got.Rows[0]["scroll_depth"] != tt.want) {
+					t.Errorf("%s rows = %+v, want depth %v", route, got.Rows, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestHotAndClosedAgreeForEventDerivedMetricsAndFiltersAcrossUTCMidnight(t *testing.T) {
 	_, engine := setupPageMetricFixture(t)
 	tests := []struct {
@@ -795,6 +823,63 @@ values
 	}
 }
 
+func TestFunnelEventPropertiesBeforeAndAfterClose(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		window        api.FunnelRequestWindow
+		before, after string
+		hot, closed   int64
+	}{
+		{"within one hour", api.FunnelWindow1h, "free", "pro", 1, 1},
+		{"wrong property", api.FunnelWindow1h, "free", "free", 0, 0},
+		// Closed properties have a session ID but no position in the sequence.
+		{"pro only before pricing", api.FunnelWindowSession, "pro", "free", 0, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pool, engine := setupFunnelMatching(t)
+			ctx := context.Background()
+			if _, err := pool.Exec(ctx, `
+insert into sessions
+  (site_id,retention_class,session_id,visitor_id,start,last,local_day,
+   entry_path,exit_path,pageviews,events,engagement_ms,bounce)
+values (1,30,99999,10401,'2026-10-09 10:00Z','2026-10-09 10:05Z','2026-10-09',2,2,1,2,0,false)`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `
+insert into events
+  (site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,path_id,props)
+values
+  (1,30,'2026-10-09','2026-10-09 10:00Z',10401,99999,1,20,2,jsonb_build_object('plan',$1::text)),
+  (1,30,'2026-10-09','2026-10-09 10:01Z',10401,99999,0,0,2,null),
+  (1,30,'2026-10-09','2026-10-09 10:05Z',10401,99999,1,20,2,jsonb_build_object('plan',$2::text))`, tt.before, tt.after); err != nil {
+				t.Fatal(err)
+			}
+			check := func(want int64) {
+				t.Helper()
+				got, err := engine.Funnel(ctx, api.FunnelRequest{
+					SiteId: 1, DateRange: dateRange("2026-10-09", "2026-10-09"), Window: &tt.window,
+					Steps: []api.FunnelStep{
+						{Type: api.Page, Match: api.FunnelStepMatchExact, Value: "/pricing"},
+						{Type: api.Event, Match: api.FunnelStepMatchExact, Value: "signup", PropKey: ptr("plan"), PropValue: ptr("pro")},
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if counts := stepCounts(got); !reflect.DeepEqual(counts, []int64{1, want}) {
+					t.Errorf("step counts = %v, want [1 %d]", counts, want)
+				}
+			}
+			check(tt.hot)
+			if _, err := closer.CloseDay(ctx, pool, []int32{1}, day("2026-10-09")); err != nil {
+				t.Fatal(err)
+			}
+			engine.InvalidateSite(1)
+			check(tt.closed)
+		})
+	}
+}
+
 func TestFunnelCountBySessionsAndVisitors(t *testing.T) {
 	pool, engine := setupFunnelMatching(t)
 	if _, err := pool.Exec(context.Background(), `
@@ -1170,6 +1255,8 @@ values
   (1,30,'2026-10-09','2026-10-09 10:02Z',11,1,2,0,101,'IN',20000,75,null),
   (1,30,'2026-10-09','2026-10-09 10:02:30Z',11,1,1,201,101,'IN',0,0,'{"plan":"pro"}'),
   (1,30,'2026-10-09','2026-10-09 10:03Z',11,1,0,0,102,'IN',0,0,null),
+  (1,30,'2026-10-09','2026-10-09 10:03:30Z',11,1,2,0,102,'IN',0,50,null),
+  (1,30,'2026-10-09','2026-10-09 10:03:45Z',11,1,2,0,102,'IN',0,90,null),
   (1,30,'2026-10-09','2026-10-09 10:04Z',11,1,2,0,102,'IN',0,0,null),
   (1,30,'2026-10-09','2026-10-09 11:00Z',12,2,0,0,101,'IN',0,0,null),
   (1,30,'2026-10-09','2026-10-09 11:01Z',12,2,2,0,101,'IN',30000,50,null),
@@ -1178,6 +1265,7 @@ values
   (1,30,'2026-10-09','2026-10-09 13:00Z',14,4,0,0,103,'CA',0,0,null),
   (1,30,'2026-10-09','2026-10-09 13:01Z',14,4,2,0,103,'CA',10000,40,null),
   (1,30,'2026-10-09','2026-10-09 13:02Z',14,4,0,0,103,'CA',0,0,null),
+  (1,30,'2026-10-09','2026-10-09 13:02:30Z',14,4,2,0,103,'CA',0,50,null),
   (1,30,'2026-10-09','2026-10-09 13:03Z',14,4,2,0,103,'CA',20000,90,null),
   (1,30,'2026-10-09','2026-10-09 23:59Z',15,5,0,0,101,'IN',0,0,null),
   (1,30,'2026-10-09','2026-10-10 00:00Z',15,5,1,201,101,'IN',0,0,'{"plan":"pro"}'),
