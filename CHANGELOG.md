@@ -4,6 +4,12 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## v0.3.2 (2026-12-28)
+
+### Fixed
+
+- The project switcher shows as many projects as the window has room for. Before, it showed nine, and with hidden scroll bars nothing said that there were more. Arrows at the top and bottom of the list now show when more projects are out of view, and scroll the list when clicked.
+
 ## v0.3.1 (2026-12-27)
 
 ### Changed
