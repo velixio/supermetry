@@ -454,9 +454,9 @@ func (s *sweep) tools(t *testing.T) (list []string) {
 		for _, arguments := range more {
 			arguments = `{"site":` + site + `,"period":"30d"` + arguments + `}`
 			switch tool.Name {
-			case "list_sites":
+			case "list_sites", "get_connection_info", "get_metric_definitions":
 				arguments = `{}`
-			case "list_goals", "get_realtime", "get_issue_timeline", "get_issue_impact", "get_trace", "get_trace_logs", "search_logs":
+			case "get_site_context", "list_goals", "get_realtime", "get_issue_timeline", "get_issue_impact", "get_trace", "get_trace_logs", "search_logs":
 				arguments = strings.Replace(arguments, `,"period":"30d"`, ``, 1)
 			}
 			list = append(list, toolCall(tool.Name, arguments))
