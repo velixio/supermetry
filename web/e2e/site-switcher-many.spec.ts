@@ -4,6 +4,10 @@ import { expect, test } from './fixtures'
 // organizations stay in view below it, and only the projects scroll.
 test('the site switcher shows more projects when the window has room, and keeps the actions in view', async ({ page, owner, request }) => {
   const created: number[] = []
+  // Other tests in the same run leave projects behind; count what is there.
+  const me = await request.get('/api/private/me', { headers: owner.apiHeaders })
+  const before = ((await me.json()) as { memberships: Array<{ org: { slug: string }; sites: unknown[] }> }).memberships
+    .find((membership) => membership.org.slug === owner.orgSlug)!.sites.length
   try {
     for (let i = 1; i <= 16; i += 1) {
       const response = await request.post('/api/private/sites', {
@@ -20,7 +24,7 @@ test('the site switcher shows more projects when the window has room, and keeps 
     await sidebar.locator('[data-slot="dropdown-menu-trigger"]').first().click()
     const menu = page.getByRole('menu')
     const projects = menu.getByTestId('switcher-projects')
-    await expect(projects.getByRole('menuitem')).toHaveCount(17)
+    await expect(projects.getByRole('menuitem')).toHaveCount(before + 16)
 
     // More than the nine rows that a fixed 18rem showed fit at this height.
     const box = (await projects.boundingBox())!
@@ -28,8 +32,8 @@ test('the site switcher shows more projects when the window has room, and keeps 
       items.filter((item) => item.getBoundingClientRect().bottom <= bottom + 1).length, box.y + box.height)
     expect(rows).toBeGreaterThan(9)
 
-    // Everything fits: no arrow.
-    await expect(menu.getByTestId('switcher-more-below')).toHaveCount(0)
+    // The arrow below shows only when some projects do not fit; nothing is above yet.
+    await expect(menu.getByTestId('switcher-more-below')).toHaveCount(rows < before + 16 ? 1 : 0)
     await expect(menu.getByTestId('switcher-more-above')).toHaveCount(0)
 
     // The actions after the list stay on screen.
@@ -61,7 +65,7 @@ test('the site switcher shows more projects when the window has room, and keeps 
       await page.waitForTimeout(400)
     }
     await expect(below).toHaveCount(0)
-    await expect(list.getByRole('menuitem', { name: /^Site 1/ })).toBeInViewport({ ratio: 0.9 })
+    await expect(list.getByRole('menuitem').last()).toBeInViewport({ ratio: 0.9 })
     await expect(menu.getByTestId('switcher-more-above')).toBeVisible()
   } finally {
     for (const id of created) {
