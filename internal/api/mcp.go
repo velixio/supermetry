@@ -643,7 +643,11 @@ func (h *mcpHandler) resource(ctx context.Context, source *http.Request, path st
 		return nil, errors.New("resource service is unavailable")
 	}
 	request := httptest.NewRequest(http.MethodGet, "http://supermetry.internal"+path, nil).WithContext(ctx)
-	request.Header = source.Header.Clone()
+	// Internal resource requests authenticate independently. Keep browser
+	// cookies, forwarding headers and unrelated client metadata out of them.
+	request.Header.Set("Authorization", source.Header.Get("Authorization"))
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("User-Agent", "Supermetry-MCP")
 	response := httptest.NewRecorder()
 	h.deps.Resources.ServeHTTP(response, request)
 	if response.Code < 200 || response.Code >= 300 {
@@ -710,12 +714,17 @@ func validMCPProtocolHeader(value string) bool {
 }
 
 func validMCPOrigin(r *http.Request) bool {
-	value := r.Header.Get("Origin")
-	if value == "" {
+	values := r.Header.Values("Origin")
+	if len(values) == 0 {
 		return true
 	}
-	origin, err := url.Parse(value)
-	return err == nil && origin.Host != "" && strings.EqualFold(origin.Host, r.Host)
+	if len(values) != 1 {
+		return false
+	}
+	origin, err := url.Parse(values[0])
+	return err == nil && (origin.Scheme == "https" || origin.Scheme == "http" && r.TLS == nil) &&
+		origin.Host != "" && strings.EqualFold(origin.Host, r.Host) &&
+		values[0] == origin.Scheme+"://"+origin.Host
 }
 
 func writeMCPResult(w http.ResponseWriter, id json.RawMessage, result any) {
@@ -741,6 +750,7 @@ func writeMCPAuthorizationError(w http.ResponseWriter, id json.RawMessage, scope
 
 func writeMCPResponse(w http.ResponseWriter, response mcpResponse) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(response)
 }
@@ -775,10 +785,12 @@ func mcpPeriodRange(period Period, location *time.Location, now time.Time) (time
 	}
 }
 
+var mcpBreakdownDimensions = []string{"browser", "browser_version", "channel", "city", "country", "device", "entry", "event", "exit", "goal", "hour", "hour_of_day", "hostname", "language", "os", "os_version", "page", "path", "region", "screen_size", "source", "time", "utm_campaign", "utm_content", "utm_medium", "utm_source", "utm_term", "weekday"}
+
 func mcpTools() []MCPTool {
 	period := map[string]any{"type": "string", "enum": []string{"today", "yesterday", "7d", "30d", "month", "last_month", "12mo", "year"}}
 	metrics := map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": []string{"visitors", "visits", "pageviews", "views_per_visit", "bounce_rate", "visit_duration", "engagement_time", "scroll_depth", "events", "conversions", "conversion_rate"}}}
-	breakdownDimension := map[string]any{"type": "string", "enum": []string{"browser", "browser_version", "channel", "city", "country", "device", "entry", "event", "exit", "goal", "hour", "hour_of_day", "hostname", "language", "os", "os_version", "page", "path", "region", "screen_size", "source", "time", "utm_campaign", "utm_content", "utm_medium", "utm_source", "utm_term", "weekday"}}
+	breakdownDimension := map[string]any{"type": "string", "enum": mcpBreakdownDimensions}
 	filters := map[string]any{"type": "array", "items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"dimension", "operator", "values"}, "properties": map[string]any{"dimension": map[string]any{"type": "string"}, "operator": map[string]any{"type": "string", "enum": []string{"is", "is_not", "contains", "starts_with"}}, "values": map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string"}}}}}
 	site := map[string]any{"type": "integer", "minimum": 1}
 	object := func(required []string, properties map[string]any) map[string]any {

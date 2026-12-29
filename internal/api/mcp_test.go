@@ -472,3 +472,54 @@ func TestMCPReportPinsYesterdayBeforeMidnight(t *testing.T) {
 		t.Fatal(rec.Body.String())
 	}
 }
+
+func TestMCPResourceHeaderIsolation(t *testing.T) {
+	called := false
+	resources := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		if r.Header.Get("Authorization") != "Bearer test" || r.Header.Get("Accept") != "application/json" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Forwarded-For") != "" {
+			t.Fatal("unexpected resource headers")
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"data": []any{}})
+	})
+	h := NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified, Resources: resources})
+	req := authorizedMCPRequest(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sites"}}`)
+	req.Header.Set("Authorization", "Bearer test")
+	req.Header.Set("Cookie", "session=private")
+	req.Header.Set("X-Forwarded-For", "192.0.2.1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !called || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(rec.Body.String())
+	}
+}
+
+func TestMCPOriginRequiresSingleHTTPOrigin(t *testing.T) {
+	for _, origins := range [][]string{{"https://supermetry.test/path"}, {"https://user@supermetry.test"}, {"ftp://supermetry.test"}, {"https://supermetry.test", "https://other.test"}, {""}} {
+		r := authorizedMCPRequest("{}")
+		r.Header["Origin"] = origins
+		if validMCPOrigin(r) {
+			t.Errorf("accepted %v", origins)
+		}
+	}
+	for _, origin := range []string{"https://supermetry.test", "http://supermetry.test"} {
+		r := authorizedMCPRequest("{}")
+		r.Header.Set("Origin", origin)
+		if !validMCPOrigin(r) {
+			t.Errorf("rejected %s", origin)
+		}
+	}
+}
+
+func TestMCPDedicatedDimensionPolicy(t *testing.T) {
+	for _, dim := range []string{"prop", "prop:private", "future_dimension", "goal_id", "cohort", "page"} {
+		dimensions := []string{dim}
+		filters := []Filter{{Dimension: dim}}
+		if (validateMCPDimensions(QueryRequest{Dimensions: &dimensions}) == nil) != (dim == "page") {
+			t.Errorf("unexpected breakdown access for %s", dim)
+		}
+		if (validateMCPDimensions(QueryRequest{Filters: &filters}) == nil) != (dim == "page" || dim == "goal_id" || dim == "cohort") {
+			t.Errorf("unexpected filter access for %s", dim)
+		}
+	}
+}

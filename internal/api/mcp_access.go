@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"supermetry/internal/privacy"
 )
@@ -88,23 +87,19 @@ func validateMCPDimensions(q QueryRequest) error {
 			return invalidMCPParams{detail: "choose a metric from get_metric_definitions"}
 		}
 	}
-	check := func(dim string) error {
-		if strings.HasPrefix(dim, "prop:") {
-			return invalidMCPParams{detail: "custom properties are unavailable to dedicated MCP keys"}
-		}
-		return nil
-	}
+	// New dimensions in the query engine must be reviewed before they
+	// become available to dedicated keys.
 	if q.Dimensions != nil {
 		for _, dim := range *q.Dimensions {
-			if err := check(dim); err != nil {
-				return err
+			if !slices.Contains(mcpBreakdownDimensions, dim) {
+				return invalidMCPParams{detail: "choose a dimension listed by get_breakdown"}
 			}
 		}
 	}
 	if q.Filters != nil {
-		for _, f := range *q.Filters {
-			if err := check(f.Dimension); err != nil {
-				return err
+		for _, filter := range *q.Filters {
+			if filter.Dimension != "goal_id" && filter.Dimension != "cohort" && !slices.Contains(mcpBreakdownDimensions, filter.Dimension) {
+				return invalidMCPParams{detail: "choose a listed breakdown dimension, goal_id or cohort for filters"}
 			}
 		}
 	}
