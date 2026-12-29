@@ -19,6 +19,7 @@ import { uiSettings } from '@/messages/uiSettings'
 
 import { privateRequest, type ListResponse } from '../privateApi'
 import { CreateKeyWizard } from './CreateKeyWizard'
+import { McpClientConfig } from './McpClientConfig'
 import { KeyDetailsSheet } from './KeyDetailsSheet'
 import { isUnused, keyStatus, relativeTime, statusVariant, type ApiKeyItem } from './keyStatus'
 import type { Purpose } from './presets'
@@ -80,7 +81,8 @@ function LastUsed({ apiKey }: { apiKey: ApiKeyItem }) {
   )
 }
 
-function KeysManager({ orgId, sites, createRequested, onCreateClosed, initialPurpose }: {
+export function KeysManager({ orgId, sites, createRequested, onCreateClosed, initialPurpose, mcpOnly = false }: {
+  mcpOnly?: boolean
   orgId: number; sites: SiteRef[]; createRequested: boolean; onCreateClosed?: () => void; initialPurpose?: Purpose
 }) {
   const t = uiSettings.keys
@@ -101,24 +103,25 @@ function KeysManager({ orgId, sites, createRequested, onCreateClosed, initialPur
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   })
   const now = Date.now()
-  const list = keys.data?.data ?? []
+  const all = keys.data?.data ?? []
+  const list = mcpOnly ? all.filter((key) => key.scopes.includes('mcp:only')) : all
 
   return (
     <PageContainer className="max-w-[1200px]">
       <PageHeader
-        title={t.title}
-        description={t.description}
+        title={mcpOnly ? uiSettings.mcp.title : t.title}
+        description={mcpOnly ? uiSettings.mcp.description : t.description}
         actions={
           <Button type="button" onClick={() => setCreateOpen(true)}>
             <KeyRoundIcon data-icon="inline-start" />
-            {t.create}
+            {mcpOnly ? uiSettings.mcp.createForThis : t.create}
           </Button>
         }
       />
       {keys.error ? <p role="alert" className="text-sm text-destructive">{keys.error instanceof Error ? keys.error.message : String(keys.error)}</p> : null}
       {revokeError ? <p role="alert" className="text-sm text-destructive">{revokeError}</p> : null}
       {keys.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> : null}
-      {keys.isSuccess && list.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p> : null}
+      {!mcpOnly && keys.isSuccess && list.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p> : null}
       {list.length > 0 ? (
         <TooltipProvider>
         <div className="rounded-lg bg-card text-card-foreground">
@@ -170,6 +173,7 @@ function KeysManager({ orgId, sites, createRequested, onCreateClosed, initialPur
         </TooltipProvider>
       ) : null}
 
+      {mcpOnly ? <McpClientConfig /> : null}
       <CreateKeyWizard
         open={createOpen}
         onOpenChange={(open) => { setCreateOpen(open); if (!open) onCreateClosed?.() }}

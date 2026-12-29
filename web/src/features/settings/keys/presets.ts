@@ -12,12 +12,12 @@ export const apiKeyScopes = [
   'keys:manage',
 ] as const
 
-export type ExpiryChoice = '30' | '90' | '180' | '365' | 'custom' | 'never'
+export type ExpiryChoice = '1' | '7' | '30' | '90' | '180' | '365' | 'custom' | 'never'
 
-/** What each purpose pre-selects. Everything stays editable on the next step. */
+/** What each purpose pre-selects. The base MCP scopes stay fixed. */
 export const purposePresets: Record<Purpose, { scopes: string[] }> = {
   stats: { scopes: ['stats:read'] },
-  mcp: { scopes: ['stats:read'] },
+  mcp: { scopes: ['stats:read', 'mcp:only'] },
   ci: { scopes: ['stats:read', 'data:export'] },
 }
 
@@ -42,10 +42,15 @@ export function mcpEndpoint(origin = window.location.origin): string {
   return `${origin}/api/public/v1/mcp`
 }
 
-export function mcpConfig(key: string, origin?: string): string {
-  return JSON.stringify(
-    { mcpServers: { supermetry: { type: 'http', url: mcpEndpoint(origin), headers: { Authorization: `Bearer ${key}` } } } },
-    null,
-    2,
-  )
+export type McpClient = 'claude' | 'cursor' | 'codex' | 'vscode' | 'generic'
+
+export function mcpConfig(client: McpClient, origin?: string): string {
+  const url = mcpEndpoint(origin)
+  if (client === 'codex') {
+    return ['[mcp_servers.supermetry]', 'url = "' + url + '"', 'bearer_token_env_var = "SUPERMETRY_MCP_KEY"'].join('\n')
+  }
+  const variable = client === 'claude' ? 'SUPERMETRY_MCP_KEY' : 'env:SUPERMETRY_MCP_KEY'
+  const token = client === 'generic' ? '<key>' : '$' + '{' + variable + '}'
+  const server = { type: 'http', url, headers: { Authorization: 'Bearer ' + token } }
+  return JSON.stringify({ [client === 'vscode' ? 'servers' : 'mcpServers']: { supermetry: server } }, null, 2)
 }

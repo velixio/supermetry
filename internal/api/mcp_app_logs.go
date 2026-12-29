@@ -11,6 +11,7 @@ import (
 
 	"supermetry/internal/obslogs"
 	"supermetry/internal/obslogs/search"
+	"supermetry/internal/scrub"
 	"supermetry/internal/sites"
 )
 
@@ -126,19 +127,49 @@ func (h *mcpHandler) runLogTool(ctx context.Context, r *http.Request, name strin
 	return map[string]any{"logs": out, "more": more}, nil
 }
 
-// scrubMCPLog masks anything address-shaped in a row's text. Intake scrubs
-// already; this is the tool-side backstop, like the issue timeline's.
+// Apply the intake scrubber again for historical logs. Work on decoded values
+// so masking a quoted value cannot break JSON and fall back to the original.
 func scrubMCPLog(row obslogs.LogRow) obslogs.LogRow {
-	row.Body = mcpEmailLike.ReplaceAllString(row.Body, "[email]")
-	if len(row.Attributes) > 0 {
-		if raw, err := json.Marshal(row.Attributes); err == nil {
-			var clean map[string]any
-			if json.Unmarshal([]byte(mcpEmailLike.ReplaceAllString(string(raw), "[email]")), &clean) == nil {
-				row.Attributes = clean
-			}
-		}
+	row.Body = mcpLogText(row.Body)
+	row.Service = mcpLogText(row.Service)
+	row.Environment = mcpLogText(row.Environment)
+	row.Release = mcpLogText(row.Release)
+	if row.Attributes != nil {
+		row.Attributes = scrubMCPAttributes(row.Attributes)
 	}
 	return row
+}
+
+func mcpLogText(value string) string {
+	return scrub.Text(mcpEmailLike.ReplaceAllString(value, "[email]"), scrub.Prose)
+}
+
+func scrubMCPAttributes(attrs map[string]any) map[string]any {
+	out := make(map[string]any, len(attrs))
+	for key, value := range attrs {
+		if scrub.SecretName(key) {
+			continue
+		}
+		out[mcpLogText(key)] = scrubMCPLogValue(value)
+	}
+	return out
+}
+
+func scrubMCPLogValue(value any) any {
+	switch v := value.(type) {
+	case string:
+		return mcpLogText(v)
+	case map[string]any:
+		return scrubMCPAttributes(v)
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = scrubMCPLogValue(item)
+		}
+		return out
+	default:
+		return value
+	}
 }
 
 func mcpLogError(err error) error {

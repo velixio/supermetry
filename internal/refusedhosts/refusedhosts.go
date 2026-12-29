@@ -24,9 +24,10 @@ const (
 
 	// The counters hold no names. Four rows of 512 keep the estimate of a name close to its
 	// real number while very many other names come in, and cost 4 KiB for a project.
-	rows    = 4
-	columns = 512
-	ageAt   = 60_000 // halve all counters before one overflows
+	rows       = 4
+	columnBits = 9
+	columns    = 1 << columnBits
+	ageAt      = 60_000 // halve all counters before one overflows
 )
 
 // Host is one refused name.
@@ -122,11 +123,13 @@ func rank(e *entry) int {
 
 // add counts the name and returns an estimate that is never too low.
 func (p *project) add(hash uint64) uint16 {
-	step := uint32(hash>>32) | 1
 	var cells [rows]*uint16
 	lowest := uint16(1<<16 - 1)
+	// Use a separate group of bits for each row. A shared starting
+	// column and stride made unrelated names share all four counters.
 	for row := range rows {
-		cells[row] = &p.counters[row][(uint32(hash)+uint32(row)*step)%columns]
+		cells[row] = &p.counters[row][hash%columns]
+		hash >>= columnBits
 		lowest = min(lowest, *cells[row])
 	}
 	for _, cell := range cells {

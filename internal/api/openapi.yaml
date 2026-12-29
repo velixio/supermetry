@@ -2158,7 +2158,10 @@ paths:
       summary: Call the Model Context Protocol endpoint
       description: >-
         JSON-only Streamable HTTP MCP endpoint. The API key must grant
-        stats:read; individual tools may require profiles:read, replay:read,
+        stats:read. Dedicated mcp:only keys require selected sites and expiry.
+        Their optional groups are mcp:app, mcp:logs and mcp:realtime.
+        Use get_connection_info and tools/list to discover current access.
+        Individual tools may require profiles:read, replay:read,
         or data:export. Invalid credentials, insufficient scopes, and other
         protocol-level failures are returned with HTTP 200 in the JSON-RPC
         response envelope. Invalid origin or protocol headers, rate limits,

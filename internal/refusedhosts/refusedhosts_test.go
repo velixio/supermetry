@@ -37,6 +37,22 @@ func TestKeepsTheMostFrequentNames(t *testing.T) {
 	}
 }
 
+func TestCounterRowsUseSeparateBits(t *testing.T) {
+	for active := range rows {
+		var p project
+		p.add(1 << (active * columnBits))
+		for row := range rows {
+			column := 0
+			if row == active {
+				column = 1
+			}
+			if got := p.counters[row][column]; got != 1 {
+				t.Fatalf("input row %d: counter[%d][%d] = %d, want 1", active, row, column, got)
+			}
+		}
+	}
+}
+
 func TestAFloodOfRandomNamesDoesNotHideAFrequentOne(t *testing.T) {
 	const flood = 200_000
 	t.Run("the frequent name comes first", func(t *testing.T) {

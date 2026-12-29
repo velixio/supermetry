@@ -280,7 +280,11 @@ func (h *Handler) authenticate(r *http.Request) (authz.Principal, bool, error) {
 	if key == "" {
 		return authz.Principal{}, false, nil
 	}
-	return h.deps.Keys.Verify(r.Context(), key)
+	p, ok, err := h.deps.Keys.Verify(r.Context(), key)
+	if ok && slices.Contains(p.Scopes, "mcp:only") {
+		return authz.Principal{}, false, nil
+	}
+	return p, ok, err
 }
 
 type projectError struct {

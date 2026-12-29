@@ -1044,6 +1044,11 @@ func authenticateRateLimited(auth Authenticator, registry sites.Registry, keyedL
 		if !allowKeyedAPIRequest(w, keyedLimiter, key, now) {
 			return
 		}
+		// MCP's internal resource reads call the platform handler directly.
+		if !mcp && principal.mcpOnly() {
+			writeProblem(w, forbidden("the credential does not grant the required scope"))
+			return
+		}
 		ctx := context.WithValue(r.Context(), principalContextKey{}, principal)
 		ctx = context.WithValue(ctx, registryContextKey{}, registry)
 		next.ServeHTTP(w, r.WithContext(ctx))
