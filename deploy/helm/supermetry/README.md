@@ -168,7 +168,7 @@ extraEnv:
 Run this from an older release. The explicit tag overrides any image tag saved by Helm.
 
 ```sh
-helm upgrade supermetry deploy/helm/supermetry -n supermetry --reuse-values --set image.tag=0.3.2
+helm upgrade supermetry deploy/helm/supermetry -n supermetry --reuse-values --set image.tag=0.3.3
 ```
 
 Database migrations run automatically at startup. The startup probe restarts a pod that needs
@@ -185,8 +185,8 @@ with `kubectl cp` and delete it from the volume.
 
 Before you go back to an older version, read
 [Go back to the previous version](../../README.md#go-back-to-the-previous-version). It says for each
-version whether you need the backup. From 0.3.2 to 0.3.1, and from 0.3.1 to 0.3.0, you do not: run the
-command above with `image.tag=0.3.1` or `image.tag=0.3.0`. If you need the backup, restore it into a new, empty database, never over the
+version whether you need the backup. From 0.3.3 to 0.3.2, from 0.3.2 to 0.3.1, and from 0.3.1 to 0.3.0, you
+do not: run the command above with the older version as `image.tag`. If you need the backup, restore it into a new, empty database, never over the
 updated one. We have not tried going back with Helm; the guide has the order and the commands for
 Docker and the binary install.
 

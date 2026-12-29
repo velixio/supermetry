@@ -4,6 +4,16 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## v0.3.3 (2026-12-29)
+
+### Changed
+
+- Reports for a period that ends today, such as the last 30 days, reuse the days that are already closed instead of reading them again on every request. Only today is read fresh. The cards at the top of the overview no longer compute the same totals twice.
+
+### Fixed
+
+- Erasing a person's data, purging data and deleting visits now update cached reports at once. Before, a report of closed days could still count removed visits until the next day closed.
+
 ## v0.3.2 (2026-12-28)
 
 ### Fixed
