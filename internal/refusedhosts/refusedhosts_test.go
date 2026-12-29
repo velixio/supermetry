@@ -38,10 +38,17 @@ func TestKeepsTheMostFrequentNames(t *testing.T) {
 }
 
 func TestCounterRowsUseSeparateBits(t *testing.T) {
-	var p project
-	for row := range rows {
-		if got := p.add(1 << (row * columnBits)); got != 1 {
-			t.Fatalf("row %d inherited another name's count: %d", row, got)
+	for active := range rows {
+		var p project
+		p.add(1 << (active * columnBits))
+		for row := range rows {
+			column := 0
+			if row == active {
+				column = 1
+			}
+			if got := p.counters[row][column]; got != 1 {
+				t.Fatalf("input row %d: counter[%d][%d] = %d, want 1", active, row, column, got)
+			}
 		}
 	}
 }
