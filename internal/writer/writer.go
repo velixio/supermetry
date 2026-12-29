@@ -102,6 +102,7 @@ type EventReservation struct {
 
 // Writer owns the bounded event queue and the database batch loops.
 type Writer struct {
+	invalidateSite func(int32)
 	// ch holds pointers: a buffer of 65,536 Events by value is 17.5 MiB that the
 	// garbage collector counts as live from the start, and that stays resident
 	// once traffic has used every place in the ring.
@@ -1014,7 +1015,7 @@ func (w *Writer) copyEvents(ctx context.Context, events []Event) error {
 	w.suppressRestrictedIdentity(events)
 	w.suppressTombstonedProfiles(events)
 	once := dbretry.Once{Pool: pool, What: "events", Asking: w.eventRows.asks}
-	return storeUndeleted(ctx, w.working(ctx), once, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting, end: w.endVisits, sample: storedEvent}, func(tx pgx.Tx, events []Event) error {
+	return storeUndeleted(ctx, w.working(ctx), once, w.dayCloseLockWait, events, lateRows[Event]{of: lateEvent, sharedBy: w.sharedByWaiting, invalidateSite: w.invalidateSite, end: w.endVisits, sample: storedEvent}, func(tx pgx.Tx, events []Event) error {
 		return w.writeEvents(ctx, tx, events)
 	})
 }
@@ -1448,7 +1449,7 @@ func (w *Writer) upsertSessions(ctx context.Context, snapshots []session.Snapsho
 		return errors.New("writer: database pool is nil")
 	}
 	// A visit has one row, so that it can be stored again when a commit got no answer.
-	return storeUndeleted(ctx, ctx, dbretry.Once{Pool: pool}, w.dayCloseLockWait, snapshots, lateRows[session.Snapshot]{of: lateVisit, wait: w.eventsFirst, end: w.endVisits}, func(tx pgx.Tx, snapshots []session.Snapshot) error {
+	return storeUndeleted(ctx, ctx, dbretry.Once{Pool: pool}, w.dayCloseLockWait, snapshots, lateRows[session.Snapshot]{of: lateVisit, wait: w.eventsFirst, invalidateSite: w.invalidateSite, end: w.endVisits}, func(tx pgx.Tx, snapshots []session.Snapshot) error {
 		// The database can have been away since these were taken.
 		for i := range snapshots {
 			if w.eventsFirst(&snapshots[i]) {

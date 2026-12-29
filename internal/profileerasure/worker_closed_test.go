@@ -951,8 +951,24 @@ func TestWorkerTrimsSharedSessionsOfEveryDay(t *testing.T) {
 	if _, err := fixture.store.Claim(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now}).eraseDatabaseRows(ctx, fixture.request); err != nil {
+	// Each day commits separately. A separate connection must see the
+	// first trim before the second day changes.
+	sawFirst := false
+	worker := NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now}, func(site int32) {
+		var trimmed int
+		if err := fixture.pool.QueryRow(ctx, `select count(*) from profile_erasure_sessions
+ where request_id=$1 and trimmed and session_id in (20,21)`, fixture.request.ID).Scan(&trimmed); err != nil {
+			t.Fatal(err)
+		}
+		if site == fixture.siteID && trimmed == 1 {
+			sawFirst = true
+		}
+	})
+	if err := worker.eraseDatabaseRows(ctx, fixture.request); err != nil {
 		t.Fatal(err)
+	}
+	if !sawFirst {
+		t.Error("no invalidation after the first committed trim")
 	}
 	var rows string
 	if err := fixture.pool.QueryRow(ctx, `

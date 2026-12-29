@@ -48,12 +48,13 @@ type Sessions interface {
 // Follower looks for visits that are being deleted. Each server runs its own,
 // not as a scheduled job, because a job runs on one server only.
 type Follower struct {
-	pool     *pgxpool.Pool
-	sessions Sessions
-	now      func() time.Time
-	lastLook time.Time
-	seen     map[request]time.Time // when the request had changed last
-	left     map[int32][]leftVisit // by site, ended visits whose rows are still to be deleted
+	invalidateSite func(int32)
+	pool           *pgxpool.Pool
+	sessions       Sessions
+	now            func() time.Time
+	lastLook       time.Time
+	seen           map[request]time.Time // when the request had changed last
+	left           map[int32][]leftVisit // by site, ended visits whose rows are still to be deleted
 }
 
 type leftVisit struct {
@@ -82,8 +83,8 @@ var requests = []struct {
 	{"profile deletion", "profile_erasure_requests", erasedVisits, Kept},
 }
 
-func New(pool *pgxpool.Pool, sessions Sessions) *Follower {
-	return &Follower{pool: pool, sessions: sessions, now: time.Now, seen: make(map[request]time.Time), left: make(map[int32][]leftVisit)}
+func New(pool *pgxpool.Pool, sessions Sessions, invalidateSite func(int32)) *Follower {
+	return &Follower{invalidateSite: invalidateSite, pool: pool, sessions: sessions, now: time.Now, seen: make(map[request]time.Time), left: make(map[int32][]leftVisit)}
 }
 
 // Run looks until ctx ends.
@@ -193,6 +194,9 @@ func (f *Follower) deleteLeft(ctx context.Context, started time.Time) error {
 			return nil // the lock is the same for all sites
 		} else if err != nil {
 			return fmt.Errorf("delete the rows of ended visits: %w", err)
+		}
+		if f.invalidateSite != nil {
+			f.invalidateSite(siteID)
 		}
 		waiting := left[:0]
 		for _, visit := range left {

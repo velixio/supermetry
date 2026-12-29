@@ -367,13 +367,20 @@ func (w *Worker) eraseInstallReports(ctx context.Context, request Request) error
 const foundAndChanged = `select (select count(*) from target),(select count(*) from changed)`
 
 // drain repeats a batch under the rollup lock and keeps the claim alive.
-func (w *Worker) drain(ctx context.Context, requestID int64, run db.Batch) error {
+func (w *Worker) drain(ctx context.Context, request Request, run db.Batch) error {
+	keepAlive := w.keepAlive(request.ID)
 	return db.DrainBatches(ctx, w.pool, w.lockTimeout, func(ctx context.Context, tx pgx.Tx) error {
 		if err := closer.LockRollupRefresh(ctx, tx); err != nil {
 			return fmt.Errorf("lock rollup refresh: %w", err)
 		}
 		return nil
-	}, run, w.keepAlive(requestID))
+	}, run, func(ctx context.Context, progress bool) error {
+		// A later batch may fail or wait for settling after this one commits.
+		if progress && w.invalidateSite != nil {
+			w.invalidateSite(request.SiteID)
+		}
+		return keepAlive(ctx, progress)
+	})
 }
 
 // keepAlive extends the claim after a batch.
@@ -575,7 +582,7 @@ func (w *Worker) eraseDatabaseRows(ctx context.Context, request Request) error {
 				return approllup.LockSite(ctx, tx, request.SiteID)
 			}, run, w.keepAlive(request.ID))
 		} else {
-			err = w.drain(ctx, request.ID, run)
+			err = w.drain(ctx, request, run)
 		}
 		if err != nil {
 			return fmt.Errorf("erase %s: %w", step.name, err)
@@ -612,6 +619,7 @@ func (w *Worker) trimSharedSessions(ctx context.Context, request Request) error 
 		return fmt.Errorf("find shared sessions: %w", err)
 	}
 	for _, shared := range days {
+		var changed bool
 		if err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 			if err := closer.LockRollupRefresh(ctx, tx); err != nil {
 				return fmt.Errorf("lock rollup refresh: %w", err)
@@ -620,6 +628,7 @@ func (w *Worker) trimSharedSessions(ctx context.Context, request Request) error 
 			if err != nil {
 				return fmt.Errorf("trim shared sessions: %w", err)
 			}
+			changed = len(trimmed) > 0
 			if _, err := tx.Exec(ctx, `update profile_erasure_sessions set trimmed=true
 				where request_id=$1 and session_id=any($2) and $3::date between local_day-1 and local_day`,
 				request.ID, trimmed, shared.day); err != nil {
@@ -628,6 +637,9 @@ func (w *Worker) trimSharedSessions(ctx context.Context, request Request) error 
 			return nil
 		}); err != nil {
 			return err
+		}
+		if changed && w.invalidateSite != nil {
+			w.invalidateSite(request.SiteID)
 		}
 		if err := w.store.Heartbeat(ctx, request.ID); err != nil {
 			return fmt.Errorf("heartbeat profile erasure: %w", err)
@@ -656,7 +668,7 @@ const unattributedCustomSQL = `c.session_id is null and exists (
 // moveReplayRows takes all recordings of the visits out of the index and lists their
 // files, whoever they name: none names anyone today, see coveredReplaySQL.
 func (w *Worker) moveReplayRows(ctx context.Context, request Request) error {
-	return w.drain(ctx, request.ID, func(ctx context.Context, tx pgx.Tx) (int64, int64, error) {
+	return w.drain(ctx, request, func(ctx context.Context, tx pgx.Tx) (int64, int64, error) {
 		rows, err := tx.Query(ctx, `
 			select started_at,session_id,blob_key
 			from replay_sessions r

@@ -329,6 +329,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	engine := query.NewEngine(pool, dictionary, registry)
 	engine.SetQueryTimeout(cfg.QueryTimeout)
 	engine.SetCache(query.NewCache(0))
+	w.SetQueryInvalidator(engine.InvalidateSite)
 	readPlaces := querylimit.NewPlaces(pool.Config().MaxConns)
 	engine.SetLimiter(readPlaces.Website(cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout))
 	appReads := readPlaces.App(cfg.QueryTimeout).Within(cfg.HTTPWriteTimeout)
@@ -898,7 +899,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	tombstones := work.start("profile tombstones", profileTombstones.Run)
 	deletedVisitsDone := make(chan struct{})
 	go func() {
-		deletedvisits.New(pool, sessions).Run(schedulerCtx)
+		deletedvisits.New(pool, sessions, engine.InvalidateSite).Run(schedulerCtx)
 		close(deletedVisitsDone)
 	}()
 	geoRefreshDone := startGeoIPRefresh(schedulerCtx, geo, func(err error) {

@@ -48,6 +48,9 @@ type lateRow struct {
 	country          string
 }
 
+// SetQueryInvalidator registers a callback for late deletions before the writer starts.
+func (w *Writer) SetQueryInvalidator(invalidate func(int32)) { w.invalidateSite = invalidate }
+
 // endVisits keeps the next hits of deleted visits from storing them again.
 func (w *Writer) endVisits(rows []deletedRow) {
 	memory, ok := w.sess.(deletedvisits.Sessions)
@@ -77,7 +80,8 @@ type deletedRow struct {
 
 // lateRows says how rows are compared with the deletions.
 type lateRows[T any] struct {
-	of func(*T) (lateRow, bool)
+	invalidateSite func(int32)
+	of             func(*T) (lateRow, bool)
 	// wait reports whether a late row cannot be compared yet; nil if all can.
 	wait func(*T) bool
 	// sharedBy finds the visits that are someone else's too because of rows that are not
@@ -167,6 +171,15 @@ func storeUndeleted[T any](ctx, work context.Context, once dbretry.Once, lockWai
 		}
 		if !errors.Is(err, errDeleted) {
 			if err == nil && len(deleted) > 0 {
+				if late.invalidateSite != nil {
+					seen := make(map[int32]bool)
+					for _, row := range deleted {
+						if !row.known && !seen[row.site] {
+							late.invalidateSite(row.site)
+							seen[row.site] = true
+						}
+					}
+				}
 				slog.Info("writer left out rows that a deletion covers", "count", len(deleted))
 			}
 			return err

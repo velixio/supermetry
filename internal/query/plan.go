@@ -191,10 +191,11 @@ type Engine struct {
 	now          func() time.Time
 	rawMemo      *rawCoverageMemo
 	limit        *querylimit.Limiter
-	allClasses   bool      // tests compare with a read of all retention classes
-	asRemoved    time.Time // see CompareReports
-	asRemovedOwn bool      // what the record of that day would have in own_day
-	storedNames  bool      // read the names of ids from the database, not from memory
+	allClasses   bool                   // tests compare with a read of all retention classes
+	asRemoved    time.Time              // see CompareReports
+	asRemovedOwn bool                   // what the record of that day would have in own_day
+	onPart       func(Normalized, Part) // counts reads in tests
+	storedNames  bool                   // read the names of ids from the database, not from memory
 }
 
 // NewEngine constructs a query engine.
@@ -335,7 +336,7 @@ func (e *Engine) queryNormalized(ctx context.Context, req api.QueryRequest, site
 	var cacheKey Key
 	cacheable := e.cache != nil && e.forcedRoute == nil && cacheEligible(normalized, site, now, metadata) && metadata.settled(parts)
 	if cacheable {
-		cacheKey = CacheKey(normalized.SiteID, fmt.Sprintf("tracking:%d:path-v%d:%s:%s", e.trackingMode, privacy.PathSanitizerVersion, e.pathPolicy.Fingerprint(), normalizedCacheQuery(normalized)), closedThrough, metadata.maxCloseVersion)
+		cacheKey = e.resultKey(normalized, metadata, closedThrough, "response")
 		if response, provisional, ok := e.cache.get(cacheKey); ok {
 			response.Meta.Cached = true
 			return response, provisional, nil
@@ -422,8 +423,8 @@ func (a *aggregates) includeRevenue(amounts aggregates) {
 	}
 }
 
-func (e *Engine) queryAggregates(ctx context.Context, normalized Normalized, parts []Part) (aggregates, error) {
-	rows, sources, err := e.queryParts(ctx, normalized, parts)
+func (e *Engine) queryAggregates(ctx context.Context, normalized Normalized, parts []Part, reads *partReads) (aggregates, error) {
+	rows, sources, err := e.queryParts(ctx, normalized, parts, reads)
 	if err != nil {
 		return aggregates{}, err
 	}
@@ -475,7 +476,7 @@ func (e *Engine) queryAggregates(ctx context.Context, normalized Normalized, par
 			// filtered session population rather than event-attributed sessions.
 			totalReq.EventAttribution = false
 		}
-		totalRows, _, queryErr := e.queryParts(ctx, totalReq, parts)
+		totalRows, _, queryErr := e.queryParts(ctx, totalReq, parts, reads)
 		if queryErr != nil {
 			return aggregates{}, queryErr
 		}
@@ -518,13 +519,14 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 	if split && e.forcedRoute == nil {
 		trafficParts = metadata.plan(traffic)
 	}
-	result, err := e.queryAggregates(ctx, traffic, trafficParts)
+	reads := partReads{metadata: metadata, checkNotice: normalized.EventAttribution}
+	result, err := e.queryAggregates(ctx, traffic, trafficParts, &reads)
 	if err != nil {
 		return api.QueryResponse{}, false, err
 	}
 	attribution := traffic
 	if split {
-		amounts, err := e.queryAggregates(ctx, revenue, parts)
+		amounts, err := e.queryAggregates(ctx, revenue, parts, &reads)
 		if err != nil {
 			return api.QueryResponse{}, false, err
 		}
@@ -596,6 +598,11 @@ func (e *Engine) executeNormalized(ctx context.Context, req api.QueryRequest, si
 	response.Meta.EventAttribution, provisional, err = e.eventAttributionMeta(ctx, attribution, parts)
 	if err != nil {
 		return api.QueryResponse{}, false, err
+	}
+	if !provisional && !comparisonProvisional {
+		for _, entry := range reads.pending {
+			e.cache.storePart(entry, metadata.generation)
+		}
 	}
 	return response, provisional || comparisonProvisional, nil
 }
@@ -807,8 +814,8 @@ func cacheEligible(req Normalized, site sites.Site, now time.Time, metadata clos
 	return to.Before(today) && metadata.settled(metadata.plan(comparison))
 }
 
-// settled says whether parts read only closed days. The raw rows of a closed day
-// change only together with its close version, so a part with a cut counts too.
+// A cut reconstructs visits from events up to a fixed instant. Whole raw
+// sessions can still grow after their starting day closes.
 func (m closeMetadata) settled(parts []Part) bool {
 	for _, part := range parts {
 		if part.Route != RouteHot {
@@ -823,6 +830,10 @@ func (m closeMetadata) settled(parts []Part) bool {
 
 func normalizedCacheQuery(req Normalized) string {
 	encoded, _ := json.Marshal(struct {
+		Classes            []int16
+		EventAttribution   bool
+		SQLZone            string
+		OwnRows            []string
 		CalendarSeries     bool
 		SkipDay            time.Time
 		From, To, Timezone string
@@ -838,6 +849,7 @@ func normalizedCacheQuery(req Normalized) string {
 		GoalDefinitions    any
 		RevenueCurrency    string
 	}{
+		Classes: req.classes, EventAttribution: req.EventAttribution, SQLZone: req.SQLZone(), OwnRows: req.ownRows,
 		CalendarSeries: req.calendarSeries, SkipDay: req.skipDay,
 		From: req.From.Format(time.DateOnly), To: req.To.Format(time.DateOnly), Timezone: req.Location.String(),
 		Cut:     req.cut,
@@ -873,12 +885,12 @@ func containsStringValue(values []string, want string) bool {
 	return false
 }
 
-func (e *Engine) queryParts(ctx context.Context, req Normalized, parts []Part) ([]resultRow, []string, error) {
+func (e *Engine) queryParts(ctx context.Context, req Normalized, parts []Part, reads *partReads) ([]resultRow, []string, error) {
 	var rows []resultRow
 	var sources []string
 	seen := make(map[string]bool)
 	for _, part := range parts {
-		partRows, err := e.queryPart(ctx, req, part)
+		partRows, err := e.cachedPart(ctx, req, part, reads)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -893,6 +905,9 @@ func (e *Engine) queryParts(ctx context.Context, req Normalized, parts []Part) (
 }
 
 func (e *Engine) queryPart(ctx context.Context, req Normalized, part Part) ([]resultRow, error) {
+	if e.onPart != nil {
+		e.onPart(req, part)
+	}
 	if part.Route == RouteDetailTotals {
 		return e.queryDetailTotals(ctx, req, part)
 	}
