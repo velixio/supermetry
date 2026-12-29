@@ -72,6 +72,7 @@ import { useGoTo } from '@/lib/shortcuts'
 import { NAV_CHORDS, SETTINGS_CHORD, chordLabel } from './sidebar/chords'
 import { useRovingNav } from './sidebar/roving'
 import { FILTER_SHORTCUT, filterGroups, flattenRows, NoMatches, SidebarFilterField } from './sidebar/filter'
+import { ScrollingProjects } from './sidebar/ScrollingProjects'
 import { MenuEntry, MenuGroup, optionId, rowClass, subRowClass, type MenuGroupData, type MenuRow } from './sidebar/menu'
 import { matchesSite, resolveSite, siteSlug } from '@/lib/matchSite'
 import { canCreateSites, type Me, type Membership, type Site } from '@/lib/me'
@@ -753,9 +754,10 @@ export function SupermetrySidebar({
               <ChevronsUpDownIcon aria-hidden="true" className="ms-auto size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-[min(16rem,var(--radix-dropdown-menu-content-available-width))] max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]">
+          <DropdownMenuContent align="start" className="flex flex-col w-(--radix-dropdown-menu-trigger-width) min-w-[min(16rem,var(--radix-dropdown-menu-content-available-width))] max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]">
             <DropdownMenuLabel className={switcherLabelClass}>{en.navigation.projects}</DropdownMenuLabel>
-            <DropdownMenuGroup className="max-h-72 overflow-y-auto">
+            {/* The projects take the height that the screen leaves, and only they scroll: adding one and the organizations stay in view. */}
+            <ScrollingProjects>
               {membership.sites.map((item) => {
                 const target = siteSwitchTarget(current, membership, item)
                 return (
@@ -770,7 +772,7 @@ export function SupermetrySidebar({
                   </DropdownMenuItem>
                 )
               })}
-            </DropdownMenuGroup>
+            </ScrollingProjects>
             {canCreateSites(membership.role) ? (
               <DropdownMenuGroup>
                 <DropdownMenuItem asChild className={switcherActionClass}>

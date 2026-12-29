@@ -456,7 +456,7 @@ jobs:
         working-directory: web
         env:
           SUPERMETRY_E2E_PORT: "18090"
-        run: bunx playwright test e2e/app-alert-rules.spec.ts e2e/app-performance.spec.ts e2e/install-recipes.spec.ts e2e/install-status.spec.ts e2e/left-storage.spec.ts e2e/obs-logs.spec.ts e2e/pixels.spec.ts e2e/replay-triage.spec.ts e2e/sites-overview.spec.ts e2e/site-switch.spec.ts --reporter=list --workers=1
+        run: bunx playwright test e2e/app-alert-rules.spec.ts e2e/app-performance.spec.ts e2e/install-recipes.spec.ts e2e/install-status.spec.ts e2e/left-storage.spec.ts e2e/obs-logs.spec.ts e2e/pixels.spec.ts e2e/replay-triage.spec.ts e2e/sites-overview.spec.ts e2e/site-switch.spec.ts e2e/site-switcher-many.spec.ts --reporter=list --workers=1
 
       - name: End-to-end imports, integrations and layout
         if: matrix.group == 'c'
