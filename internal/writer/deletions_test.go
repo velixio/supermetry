@@ -482,9 +482,14 @@ func TestALateEventRemovesTheClosedRowsOfItsVisit(t *testing.T) {
 	if _, err := pool.Exec(ctx, `insert into profile_erasure_requests(site_id,profile_id,external_hash,status,requested_by,completed_at) values (1,7,$1,'done','user:1',now()-interval '10 minutes')`, hash[:]); err != nil {
 		t.Fatal(err)
 	}
+	var invalidated int32
+	w.SetQueryInvalidator(func(site int32) { invalidated = site })
 	event.ProfileExternalID, event.received = "customer-1", time.Now().Add(-time.Hour)
 	if err := w.copyEvents(ctx, []Event{event}); err != nil {
 		t.Fatal(err)
+	}
+	if invalidated != 1 {
+		t.Fatalf("invalidated site %d", invalidated)
 	}
 	if _, err := closer.CloseDay(ctx, pool, []int32{1}, day); err != nil {
 		t.Fatal(err)

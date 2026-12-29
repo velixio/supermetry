@@ -139,6 +139,7 @@ func TestWorkerRebuildsClosedDayAndInvalidatesCachedQuery(t *testing.T) {
 	engine := query.NewEngine(fixture.pool, dictionary, reg)
 	engine.SetTrackingMode(privacy.Identified)
 	engine.SetCache(query.NewCache(16))
+	engine.SetClock(func() time.Time { return fixture.now.AddDate(0, 0, 1) })
 	dateRange := api.DateRange{
 		From: openapi_types.Date{Time: day},
 		To:   openapi_types.Date{Time: day},
@@ -159,10 +160,25 @@ func TestWorkerRebuildsClosedDayAndInvalidatesCachedQuery(t *testing.T) {
 		t.Fatalf("cached query = %+v, want cached pageview", cached)
 	}
 
+	// Events selects sessions_closed even before the rollups are rebuilt.
+	period := api.N30d
+	live := api.QueryRequest{SiteId: fixture.siteID, Period: &period, Metrics: []api.Metric{api.Events, api.Visits, api.Pageviews}}
+	checkLive := func(want float64) {
+		t.Helper()
+		got, err := engine.Query(ctx, live)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Totals["visits"] != want || got.Totals["pageviews"] != want {
+			t.Fatalf("live totals %v, want %v visits and pageviews", got.Totals, want)
+		}
+	}
+	checkLive(1)
 	worker := NewWorker(fixture.pool, fixture.store, fixture.blobs, fakeWorkerClock{now: fixture.now}, engine.InvalidateSite)
 	if err := worker.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
+	checkLive(0) // first pass committed, still settling
 	if _, err := fixture.pool.Exec(ctx, `update profile_erasure_requests set settle_after=now()-interval '1 second' where id=$1`, fixture.request.ID); err != nil {
 		t.Fatal(err)
 	}

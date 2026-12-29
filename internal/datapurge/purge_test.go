@@ -51,12 +51,16 @@ func TestWorkerDeletesMatchingSessionsOnly(t *testing.T) {
 	if _, err := Create(ctx, pool, Input{SiteID: siteID, From: day, To: day, Country: "US", RequestedBy: "user:1"}); !errors.Is(err, ErrBusy) {
 		t.Fatalf("second active purge error=%v, want ErrBusy", err)
 	}
-	worker := NewWorker(pool, nil)
+	var invalidated int32
+	worker := NewWorker(pool, func(site int32) { invalidated = site })
 	if err := worker.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if status := statusOf(t, pool, request.ID); status != statusSettle {
 		t.Fatalf("after first pass status=%q, want settling", status)
+	}
+	if invalidated != siteID {
+		t.Fatalf("invalidated site %d before settling", invalidated)
 	}
 	// A session that arrived after the first pass is picked up by the second.
 	insertSession(t, pool, siteID, 3, 30, day.Add(time.Hour), spamSource, "BR")

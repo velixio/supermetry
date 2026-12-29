@@ -439,8 +439,9 @@ func TestComparisonUntilIsCachedForItsCut(t *testing.T) {
 		site.engine.now = func() time.Time { return clock }
 		got := site.query(t, "2026-10-07", "2026-10-07", api.PreviousPeriod)
 		checkTotals(t, got.Comparison.Totals, site.want("2026-10-06", "2026-10-06", cut, everyone))
-		if n := len(site.engine.cache.entries); n != want {
-			t.Errorf("at %s: %d cached answers, want %d", clock.Format(time.TimeOnly), n, want)
+		// Each cut keeps its raw part and its finished response.
+		if n := len(site.engine.cache.entries); n != 2*want {
+			t.Errorf("at %s: %d cached answers, want %d", clock.Format(time.TimeOnly), n, 2*want)
 		}
 	}
 	cut := time.Date(2026, 10, 6, 13, 0, 0, 0, time.UTC)

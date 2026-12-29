@@ -45,6 +45,8 @@ type Key [sha256.Size]byte
 type cacheEntry struct {
 	key       Key
 	response  api.QueryResponse
+	rows      []resultRow
+	partSite  int32
 	bytes     int
 	expiresAt time.Time // of a provisional answer; zero for the others
 }
@@ -81,6 +83,7 @@ type closeMetadata struct {
 	// maxCloseVersion is a site-wide generation: per-day versions only
 	// increase, so their sum changes whenever any closed day is rewritten.
 	maxCloseVersion int64
+	generation      uint64
 }
 
 // NewCache returns an empty cache. A non-positive capacity selects the
@@ -163,6 +166,10 @@ func (c *Cache) put(key Key, response api.QueryResponse, provisional bool) {
 		entry = &cacheEntry{key: key, response: cloneResponse(response), bytes: size}
 	}
 
+	c.store(key, entry, provisional)
+}
+
+func (c *Cache) store(key Key, entry *cacheEntry, provisional bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -176,7 +183,7 @@ func (c *Cache) put(key Key, response api.QueryResponse, provisional bool) {
 		entry.expiresAt = c.now().Add(provisionalTTL)
 	}
 	c.entries[key] = c.recent.PushFront(entry)
-	c.bytes += size
+	c.bytes += entry.bytes
 	for c.recent.Len() > c.capacity || c.bytes > c.maxBytes {
 		c.remove(c.recent.Back())
 	}
@@ -190,9 +197,8 @@ func (c *Cache) remove(element *list.Element) {
 	c.bytes -= entry.bytes
 }
 
-// InvalidateSite expires close metadata immediately. Result entries do not
-// need a scan: the next metadata load observes a newer close version and thus
-// addresses them with a different key.
+// InvalidateSite drops the site's parts. The generation also keeps old reads
+// from supplying results after a reload with the same close version.
 func (c *Cache) InvalidateSite(siteID int32) {
 	if c == nil {
 		return
@@ -200,6 +206,13 @@ func (c *Cache) InvalidateSite(siteID int32) {
 	c.metadataMu.Lock()
 	c.generation[siteID]++
 	delete(c.metadata, siteID)
+	c.mu.Lock()
+	for _, element := range c.entries {
+		if entry := element.Value.(*cacheEntry); entry.partSite == siteID && entry.rows != nil {
+			c.remove(element)
+		}
+	}
+	c.mu.Unlock()
 	c.metadataMu.Unlock()
 	c.metadataSF.Forget(fmt.Sprint(siteID))
 }
@@ -232,6 +245,7 @@ func (c *Cache) closeMetadata(ctx context.Context, engine *Engine, siteID int32)
 		if loadErr != nil {
 			return closeMetadata{}, loadErr
 		}
+		loaded.generation = generation
 		c.metadataMu.Lock()
 		// Those of sites that nobody looks at any more go too.
 		now = time.Now()

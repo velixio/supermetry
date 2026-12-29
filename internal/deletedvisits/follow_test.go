@@ -86,7 +86,7 @@ func setup(t *testing.T) *fixture {
 		s.names.SetSessions(s.sessions)
 		s.writer.SetProfileTombstones(s.names)
 		s.writer.SetTrackingPolicy(privacy.Identified, registry{})
-		s.follower = deletedvisits.New(pool, s.sessions)
+		s.follower = deletedvisits.New(pool, s.sessions, nil)
 		ctx, stop := context.WithCancel(ctx)
 		done := make(chan error, 1)
 		go func() { done <- s.writer.Run(ctx) }()
@@ -328,7 +328,7 @@ func TestFollowerFindsFinishedDeletionsAfterAPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ended endedVisits
-	follower := deletedvisits.New(f.pool, &ended)
+	follower := deletedvisits.New(f.pool, &ended, nil)
 	for range 2 {
 		if err := follower.Look(ctx); err != nil {
 			t.Fatal(err)
@@ -568,6 +568,8 @@ func TestALookDoesNotWaitWhileADayIsClosed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := setup(t)
 			ctx := context.Background()
+			var invalidated int32
+			f.servers[1].follower = deletedvisits.New(f.pool, f.servers[1].sessions, func(site int32) { invalidated = site })
 			f.look(t)
 			deleted := f.hit(t, 1, 20, "US", person)
 			table, run := create(t, f)
@@ -604,11 +606,17 @@ func TestALookDoesNotWaitWhileADayIsClosed(t *testing.T) {
 			if events, _ := f.rows(t, deleted); events != 1 {
 				t.Errorf("%d events of the deleted visit while the day is closed, want 1", events)
 			}
+			if invalidated != 0 {
+				t.Fatal("invalidated while blocked")
+			}
 			if err := closing.Commit(ctx); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.servers[1].follower.Look(ctx); err != nil {
 				t.Fatal(err)
+			}
+			if invalidated != siteID {
+				t.Fatalf("invalidated site %d", invalidated)
 			}
 			f.want(t, "the deleted visit", deleted, 0)
 			f.want(t, "the visit after it", next, 1)

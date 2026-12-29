@@ -445,7 +445,10 @@ func (w *Worker) deleteRows(ctx context.Context, request claimed) error {
 				return closer.DeleteClosedSessions(ctx, tx, request.siteID, target.sql, request.siteID, request.id, batchSize)
 			}
 		}
-		if err := db.DrainBatches(ctx, w.pool, w.lockTimeout, closer.LockRollupRefresh, run, func(ctx context.Context, _ bool) error {
+		if err := db.DrainBatches(ctx, w.pool, w.lockTimeout, closer.LockRollupRefresh, run, func(ctx context.Context, progress bool) error {
+			if progress && w.invalidateSite != nil {
+				w.invalidateSite(request.siteID)
+			}
 			_, err := w.pool.Exec(ctx, `update data_purge_requests set updated_at=now() where id=$1`, request.id)
 			return err
 		}); err != nil {

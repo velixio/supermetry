@@ -33,7 +33,7 @@ func TestEngineCachesOnlyEntirelyClosedRanges(t *testing.T) {
 
 	openRequest := queryRequestRange("2026-10-07", "2026-10-08", nil, nil)
 	openFirst := mustQuery(t, engine, openRequest)
-	if _, err := pool.Exec(context.Background(), `update rollup_day set pageviews=pageviews+10 where site_id=1 and day='2026-10-07'`); err != nil {
+	if _, err := pool.Exec(context.Background(), `update sessions set pageviews=pageviews+10 where site_id=1 and local_day='2026-10-08'`); err != nil {
 		t.Fatal(err)
 	}
 	openSecond := mustQuery(t, engine, openRequest)
