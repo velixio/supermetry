@@ -51,7 +51,7 @@ Use **Organization settings → MCP** to create one expiring key per assistant. 
 | `mcp:app` | App analytics and diagnostics |
 | `mcp:logs` | Application log searches and trace logs |
 
-Log messages and diagnostic fields may contain sensitive content. Keep these groups disabled unless needed. Existing general-purpose keys retain their original permissions. To migrate, create a dedicated key, verify the assistant using [the connection checks](api.md#verify-a-connection), then revoke the previous key if no other integration needs it. Rotating a general key preserves its existing permissions.
+Log messages and diagnostic fields may contain sensitive content. Keep these groups disabled unless needed. Existing general-purpose keys retain their original permissions. To migrate, create a dedicated key, verify the assistant using [the connection checks](api.md#verify-a-connection), and run each existing task with the new key. Dedicated keys exclude custom property queries and profile searches that need `profiles:read`. Revoke the previous key only after confirming that all required tasks work and no other integration needs it. Rotating a general key preserves its existing permissions.
 
 Give each integration the smallest set it needs. A JSON analytics script needs only `stats:read`; CSV/ZIP export also needs `data:export`. Profile or recording access requires its own explicit scope.
 

@@ -26,15 +26,15 @@ async function checkServer(key: string, site: number, signal: AbortSignal) {
   const { structuredContent: info } = await rpc(3, 'tools/call', { name: 'get_connection_info', arguments: {} })
   if (info?.status !== 'connected' || !info.mcp_only || !info.read_only || info.site_access !== 'selected') throw new Error('get_connection_info')
   const { structuredContent: context } = await rpc(4, 'tools/call', { name: 'get_site_context', arguments: { site } })
-  if (context?.site !== site || typeof context.timezone !== 'string' || !context.timezone) throw new Error('get_site_context')
+  if (context?.site !== site || !context.last_complete_day || typeof context.timezone !== 'string' || !context.timezone) throw new Error('get_site_context')
   const available = (name: string) => tools.some(tool => tool.name === name)
   const sample = context.kind === 'app' ? 'get_app_overview' : 'get_summary'
   if (!available(sample)) {
     // A logs-only key should never read raw logs as a setup side effect.
-    if (context.kind === 'app' && available('search_logs')) return context.timezone + ' · mcp:logs'
+    if (context.kind === 'app') return context.timezone + (available('search_logs') ? ' · mcp:logs' : ' · get_site_context')
     throw new Error(sample)
   }
-  const { structuredContent: data } = await rpc(5, 'tools/call', { name: sample, arguments: { site, period: 'yesterday' } })
+  const { structuredContent: data } = await rpc(5, 'tools/call', { name: sample, arguments: { site, date_from: context.last_complete_day, date_to: context.last_complete_day } })
   if (sample === 'get_summary') {
     if (data?.report?.site !== site || data.report.timezone !== context.timezone || data.report.date_to !== context.last_complete_day) throw new Error(sample)
   } else if (typeof data?.events !== 'number') {

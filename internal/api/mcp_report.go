@@ -1,7 +1,6 @@
 package api
 
 import (
-	"net/http"
 	"time"
 )
 
@@ -22,33 +21,20 @@ type mcpReportMetadata struct {
 	Units     map[string]string `json:"units"`
 }
 
-func (h *mcpHandler) mcpReport(r *http.Request, q QueryRequest, result QueryResponse) mcpQueryResult {
+func mcpReport(q QueryRequest, result QueryResponse, zone *time.Location, now time.Time) mcpQueryResult {
 	out := mcpQueryResult{QueryResponse: result, Report: mcpReportMetadata{Site: q.SiteId, Truncated: result.NextCursor != nil, Units: map[string]string{}}}
 	for _, metric := range q.Metrics {
 		if unit := mcpMetricUnit(string(metric)); unit != "" {
 			out.Report.Units[string(metric)] = unit
 		}
 	}
-	site, err := mcpSite(r, q.SiteId)
-	if err != nil || site.TZ == nil {
+	if zone == nil || q.DateRange == nil {
 		return out
 	}
-	now := h.clock()
-	out.Report.Timezone = site.TZ.String()
-	var from, to time.Time
-	if q.DateRange != nil {
-		from, to = q.DateRange.From.Time, q.DateRange.To.Time
-	} else if q.Period != nil {
-		from, to, err = mcpPeriodRange(*q.Period, site.TZ, now)
-		if err != nil {
-			return out
-		}
-	} else {
-		return out
-	}
-	out.Report.From = from.Format(time.DateOnly)
-	out.Report.To = to.Format(time.DateOnly)
-	open := out.Report.To >= now.In(site.TZ).Format(time.DateOnly)
+	out.Report.Timezone = zone.String()
+	out.Report.From = q.DateRange.From.Time.Format(time.DateOnly)
+	out.Report.To = q.DateRange.To.Time.Format(time.DateOnly)
+	open := out.Report.To >= now.In(zone).Format(time.DateOnly)
 	out.Report.Open = &open
 	return out
 }

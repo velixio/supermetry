@@ -454,3 +454,21 @@ func TestMCPGroupIndependence(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPReportPinsYesterdayBeforeMidnight(t *testing.T) {
+	query := &mcpQueryStub{}
+	now := time.Date(2026, 10, 8, 23, 59, 59, 0, time.UTC)
+	h := NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified, Query: query, Now: func() time.Time {
+		instant := now
+		now = now.Add(time.Minute)
+		return instant
+	}})
+	rec := callAuthorizedMCP(t, h, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_summary","arguments":{"site":1,"period":"yesterday"}}}`)
+	if len(query.queries) != 1 {
+		t.Fatal(rec.Body.String())
+	}
+	q := query.queries[0]
+	if q.Period != nil || q.DateRange == nil || q.DateRange.From.Time.Format(time.DateOnly) != "2026-10-07" || !strings.Contains(rec.Body.String(), `"date_to":"2026-10-07"`) {
+		t.Fatal(rec.Body.String())
+	}
+}

@@ -78,7 +78,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
   const [customDate, setCustomDate] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [created, setCreated] = useState<Created | null>(null)
+  const [created, setCreated] = useState<(Created & { project?: number }) | null>(null)
   const { copied, copy } = useCopyStatus()
 
   function choosePurpose(next: Purpose) {
@@ -115,7 +115,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
     setBusy(true)
     try {
       const result = await withReauth(() => privateRequest<Created>('POST', `/api/private/orgs/${orgId}/api-keys`, { orgId, body }))
-      setCreated(result)
+      setCreated({ ...result, project: body.site_ids?.[0] })
       setStep(2)
       void queryClient.invalidateQueries({ queryKey: ['api-keys', orgId] })
     } catch (failure) {
@@ -273,7 +273,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
             {purpose === 'mcp' ? (
               <section className="flex flex-col gap-2" aria-label={t.mcpConfigTitle}>
                 <h3 className="text-sm font-medium">{t.mcpConfigTitle}</h3>
-                <McpClientConfig apiKey={secret} site={siteIds[0]} />
+                <McpClientConfig apiKey={secret} site={created.project} />
               </section>
             ) : (
               <section className="flex flex-col gap-2" aria-label={t.curlTitle}>

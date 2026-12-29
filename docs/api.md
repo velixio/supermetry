@@ -226,7 +226,7 @@ curl -X POST https://supermetry.com/api/public/v1/events \
 
 For Claude Code, Cursor, VS Code and Codex, set `SUPERMETRY_MCP_KEY` in the environment of the process that launches your client. Copy the client-specific snippet into the file shown in settings. Restart the client after rotating a key. The generic template uses a placeholder. Configure the Bearer header privately in your client.
 
-**Test connection** checks the server with the new key and the first selected project. It verifies initialization, tools, project access and a sample report for yesterday. For an app with only log access, it checks that log search is available without reading logs. Verify the external client separately by asking it to list the projects it can access.
+**Test connection** checks the server with the new key and the first selected project. It verifies initialization, tools, project access and a sample report for yesterday. For an app without the app analytics group, the check verifies project access and reports whether log search is available without reading logs. Verify the external client separately by asking it to list the projects it can access.
 
 ### Verify a connection
 

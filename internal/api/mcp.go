@@ -552,6 +552,18 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 			return nil, err
 		}
 	}
+	// Pin relative periods before the read so crossing local midnight cannot
+	// change the date labels on the returned data.
+	now := h.clock()
+	site, siteErr := mcpSite(r, request.SiteId)
+	if request.Period != nil && siteErr == nil && site.TZ != nil {
+		from, to, err := mcpPeriodRange(*request.Period, site.TZ, now)
+		if err != nil {
+			return nil, err
+		}
+		request.Period = nil
+		request.DateRange = &DateRange{From: openapi_types.Date{Time: from}, To: openapi_types.Date{Time: to}}
+	}
 	response, err := h.deps.Query.Query(ctx, request)
 	if err != nil {
 		if limitErr := queryLimitError(err); limitErr != nil {
@@ -568,7 +580,7 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 			return nil, err
 		}
 	}
-	return h.mcpReport(r, request, response), nil
+	return mcpReport(request, response, site.TZ, now), nil
 }
 
 func (h *mcpHandler) runFunnel(ctx context.Context, r *http.Request, input mcpFunnelInput) (any, error) {

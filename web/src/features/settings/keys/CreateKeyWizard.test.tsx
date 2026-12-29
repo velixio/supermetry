@@ -117,12 +117,30 @@ describe('CreateKeyWizard', () => {
       fireEvent.click(await within(dialog).findByRole('button', { name: 'Test connection' }))
       expect(await within(dialog).findByText(/Europe\/Berlin/)).toBeVisible()
       expect(send).toHaveBeenCalledTimes(6)
-      expect(JSON.parse(String(send.mock.calls[5][1]?.body)).params).toEqual({ name: 'get_summary', arguments: { site: 20, period: 'yesterday' } })
+      expect(JSON.parse(String(send.mock.calls[5][1]?.body)).params).toEqual({ name: 'get_summary', arguments: { site: 20, date_from: '2026-05-06', date_to: '2026-05-06' } })
       for (const [url, options] of send.mock.calls) {
         expect(url).toBe(window.location.origin + '/api/public/v1/mcp')
         expect(options).toMatchObject({ credentials: 'omit', redirect: 'error', headers: { Authorization: 'Bearer pnl_real_secret' } })
         expect(options?.body).not.toContain('pnl_real_secret')
       }
+    } finally { send.mockRestore() }
+  })
+
+  it('verifies an app connection without requesting optional analytics or logs', async () => {
+    const reply = (id: number, result: unknown) => Response.json({ id, jsonrpc: '2.0', result })
+    const send = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply(1, { protocolVersion: '2025-06-18', capabilities: { tools: {} } }))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(reply(2, { tools: [{ name: 'get_connection_info' }, { name: 'get_site_context' }] }))
+      .mockResolvedValueOnce(reply(3, { structuredContent: { status: 'connected', mcp_only: true, read_only: true, site_access: 'selected' } }))
+      .mockResolvedValueOnce(reply(4, { structuredContent: { site: 20, timezone: 'UTC', kind: 'app', last_complete_day: '2026-05-06' } }))
+    try {
+      const { dialog } = renderWizard('mcp')
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Docs' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create key' }))
+      fireEvent.click(await within(dialog).findByRole('button', { name: 'Test connection' }))
+      expect(await within(dialog).findByText(/Connection works.*get_site_context/)).toBeVisible()
+      expect(send).toHaveBeenCalledTimes(5)
     } finally { send.mockRestore() }
   })
 
