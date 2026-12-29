@@ -2,7 +2,10 @@
 // authorization policy.
 package authz
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 type Role string
 
@@ -16,6 +19,7 @@ const (
 )
 
 type Principal struct {
+	KeyExpiresAt *time.Time `json:"-"`
 	UserID       int64
 	OrgID        int64
 	KeyID        int64
@@ -265,6 +269,15 @@ func EffectiveCapabilities(p Principal) []string {
 // APIScopes projects the centralized capability policy into the analytics API.
 // It deliberately never returns a wildcard, including for session admins.
 func APIScopes(p Principal) []string {
+	// Preserve the restriction when projecting a key into the analytics API.
+	if p.Role == RoleKey && slices.Contains(p.Scopes, "mcp:only") {
+		if !ValidScopes(p.Scopes) || p.OrgID <= 0 || len(p.SiteIDs) == 0 {
+			return []string{}
+		}
+		result := slices.Clone(p.Scopes)
+		slices.Sort(result)
+		return slices.Compact(result)
+	}
 	result := make([]string, 0)
 	for action, scopes := range keyScopes {
 		siteID := int32(0)
@@ -295,6 +308,16 @@ func APIScopes(p Principal) []string {
 
 // ValidScopes rejects unknown and wildcard persisted API-key scopes.
 func ValidScopes(scopes []string) bool {
+	if slices.Contains(scopes, "mcp:only") {
+		for _, scope := range scopes {
+			switch scope {
+			case "stats:read", "mcp:only", "mcp:app", "mcp:logs", "mcp:realtime":
+			default:
+				return false
+			}
+		}
+		return slices.Contains(scopes, "stats:read")
+	}
 	for _, scope := range scopes {
 		known := false
 		for _, allowed := range keyScopes {

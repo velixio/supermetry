@@ -49,9 +49,11 @@ type MCPDeps struct {
 
 // MCPTool is the tools/list representation of one Supermetry operation.
 type MCPTool struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
+	Name         string          `json:"name"`
+	Description  string          `json:"description"`
+	InputSchema  map[string]any  `json:"inputSchema"`
+	OutputSchema map[string]any  `json:"outputSchema,omitempty"`
+	Annotations  map[string]bool `json:"annotations,omitempty"`
 }
 
 type mcpHandler struct {
@@ -80,6 +82,7 @@ type mcpResponse struct {
 }
 
 type mcpCallParams struct {
+	Meta      json.RawMessage `json:"_meta,omitempty"`
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
 }
@@ -90,8 +93,9 @@ type mcpTextContent struct {
 }
 
 type mcpCallResult struct {
-	Content []mcpTextContent `json:"content"`
-	IsError bool             `json:"isError,omitempty"`
+	StructuredContent json.RawMessage  `json:"structuredContent,omitempty"`
+	Content           []mcpTextContent `json:"content"`
+	IsError           bool             `json:"isError,omitempty"`
 }
 
 type invalidMCPParams struct{ detail string }
@@ -138,7 +142,7 @@ func NewMCPHandler(deps MCPDeps) http.Handler {
 	if deps.TrackingMode != privacy.Identified && deps.Query != nil {
 		deps.Query = anonymousQueries{queryService: deps.Query, paths: deps.TrackingPaths}
 	}
-	tools := mcpTools()
+	tools := append(mcpTools(), mcpDiscoveryTools()...)
 	if deps.AppHealth != nil {
 		tools = append(tools, mcpAppTools()...)
 		if _, ok := deps.AppHealth.(appPerformanceReader); ok {
@@ -153,6 +157,10 @@ func NewMCPHandler(deps MCPDeps) http.Handler {
 	}
 	if deps.AppProduct != nil {
 		tools = append(tools, mcpAppProductTools()...)
+	}
+	for i := range tools {
+		tools[i].OutputSchema = mcpOutputSchema(tools[i].Name)
+		tools[i].Annotations = map[string]bool{"readOnlyHint": true}
 	}
 	return &mcpHandler{deps: deps, tools: tools}
 }
@@ -197,7 +205,13 @@ func (h *mcpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		writeMCPResult(w, request.ID, map[string]any{})
 	case "tools/list":
-		writeMCPResult(w, request.ID, map[string]any{"tools": h.tools})
+		tools := h.visibleMCPTools(r)
+		if r.Header.Get("MCP-Protocol-Version") == mcpLegacyProtocolVersion {
+			for i := range tools {
+				tools[i].OutputSchema = nil
+			}
+		}
+		writeMCPResult(w, request.ID, map[string]any{"tools": tools})
 	case "tools/call":
 		h.callTool(w, r, request)
 	default:
@@ -207,18 +221,23 @@ func (h *mcpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *mcpHandler) initialize(w http.ResponseWriter, request mcpRequest) {
 	var params struct {
-		ProtocolVersion string `json:"protocolVersion"`
-		Capabilities    any    `json:"capabilities"`
-		ClientInfo      any    `json:"clientInfo"`
+		Meta            json.RawMessage `json:"_meta,omitempty"`
+		ProtocolVersion string          `json:"protocolVersion"`
+		Capabilities    any             `json:"capabilities"`
+		ClientInfo      any             `json:"clientInfo"`
 	}
 	if len(request.Params) == 0 || decodeMCPParams(request.Params, &params) != nil || params.ProtocolVersion == "" {
 		writeMCPError(w, request.ID, -32602, "Invalid params", "protocolVersion is required")
 		return
 	}
+	version := MCPProtocolVersion
+	if params.ProtocolVersion == mcpLegacyProtocolVersion {
+		version = mcpLegacyProtocolVersion
+	}
 	writeMCPResult(w, request.ID, map[string]any{
-		"protocolVersion": MCPProtocolVersion,
-		"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-		"serverInfo":      map[string]string{"name": "supermetry", "version": "1.0.0"},
+		"protocolVersion": version, "instructions": mcpInstructions,
+		"capabilities": map[string]any{"tools": map[string]any{"listChanged": false}},
+		"serverInfo":   map[string]string{"name": "supermetry", "version": "1.0.0"},
 	})
 }
 
@@ -226,6 +245,10 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 	var params mcpCallParams
 	if len(request.Params) == 0 || decodeMCPParams(request.Params, &params) != nil || params.Name == "" {
 		writeMCPError(w, request.ID, -32602, "Invalid params", "tool name and arguments are required")
+		return
+	}
+	if !mcpToolAllowed(r, params.Name) {
+		writeMCPError(w, request.ID, -32601, "Method not found", nil)
 		return
 	}
 	if len(params.Arguments) == 0 {
@@ -258,10 +281,17 @@ func (h *mcpHandler) callTool(w http.ResponseWriter, r *http.Request, request mc
 		return
 	}
 	content := []mcpTextContent{{Type: "text", Text: string(payload)}}
-	if response, ok := result.(QueryResponse); ok && response.NextCursor != nil {
+	if response, ok := result.(mcpQueryResult); ok && response.NextCursor != nil {
 		content = append(content, mcpTextContent{Type: "text", Text: "Additional rows omitted. Totals cover the full query."})
 	}
-	writeMCPResult(w, request.ID, mcpCallResult{Content: content})
+	reply := mcpCallResult{Content: content}
+	if r.Header.Get("MCP-Protocol-Version") != mcpLegacyProtocolVersion {
+		reply.StructuredContent = payload
+		if params.Name == "list_goals" {
+			reply.StructuredContent, _ = json.Marshal(map[string]json.RawMessage{"goals": payload})
+		}
+	}
+	writeMCPResult(w, request.ID, reply)
 }
 
 // queryCaller names the credential of r for the query limit, as the platform
@@ -295,6 +325,9 @@ func (e mcpInternal) Error() string { return e.message }
 func mcpInternalError(message string, cause error) error { return mcpInternal{message, cause} }
 
 func (h *mcpHandler) runTool(ctx context.Context, r *http.Request, name string, arguments json.RawMessage) (any, error) {
+	if mcpDiscoveryToolNames[name] {
+		return h.runDiscoveryTool(r, name, arguments)
+	}
 	if mcpIssueToolNames[name] && h.deps.AppIssues != nil {
 		return h.runIssueTool(ctx, r, name, arguments)
 	}
@@ -322,11 +355,21 @@ func (h *mcpHandler) runTool(ctx context.Context, r *http.Request, name string, 
 		if err := requireMCPScopes(r); err != nil {
 			return nil, err
 		}
-		var input struct{}
+		var input struct {
+			Cursor string `json:"cursor,omitempty"`
+		}
 		if err := decodeMCPParams(arguments, &input); err != nil {
 			return nil, invalidMCPParams{err.Error()}
 		}
-		return h.resource(ctx, r, "/api/public/v1/sites?limit=100")
+		path := "/api/public/v1/sites?limit=100"
+		if input.Cursor != "" {
+			path += "&cursor=" + url.QueryEscape(input.Cursor)
+		}
+		result, err := h.resource(ctx, r, path)
+		if p, _ := r.Context().Value(principalContextKey{}).(Principal); err == nil && p.mcpOnly() {
+			return mcpSiteList(result)
+		}
+		return result, err
 	case "get_summary":
 		var input mcpSummaryInput
 		if err := decodeMCPParams(arguments, &input); err != nil {
@@ -394,7 +437,27 @@ func (h *mcpHandler) runTool(ctx context.Context, r *http.Request, name string, 
 		if err := requireSite(r, input.Site); err != nil {
 			return nil, err
 		}
-		return h.resource(ctx, r, "/api/public/v1/sites/"+strconv.FormatInt(int64(input.Site), 10)+"/goals")
+		result, err := h.resource(ctx, r, "/api/public/v1/sites/"+strconv.FormatInt(int64(input.Site), 10)+"/goals")
+		if p, _ := r.Context().Value(principalContextKey{}).(Principal); err == nil && p.mcpOnly() {
+			goals, ok := result.([]any)
+			if !ok {
+				return nil, errors.New("invalid goal list")
+			}
+			for _, entry := range goals {
+				goal, ok := entry.(map[string]any)
+				if !ok {
+					return nil, errors.New("invalid goal")
+				}
+				for field := range goal {
+					switch field {
+					case "id", "site_id", "name", "kind":
+					default:
+						delete(goal, field)
+					}
+				}
+			}
+		}
+		return result, err
 	case "run_funnel":
 		var input mcpFunnelInput
 		if err := decodeMCPParams(arguments, &input); err != nil || input.Site < 1 || input.FunnelID < 1 {
@@ -476,6 +539,11 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 	if err := requireSite(r, request.SiteId); err != nil {
 		return nil, err
 	}
+	if p, _ := r.Context().Value(principalContextKey{}).(Principal); p.mcpOnly() {
+		if err := validateMCPDimensions(request); err != nil {
+			return nil, err
+		}
+	}
 	if h.deps.Query == nil {
 		return nil, errors.New("query service is unavailable")
 	}
@@ -495,9 +563,12 @@ func (h *mcpHandler) query(ctx context.Context, r *http.Request, request QueryRe
 		return nil, mcpInternalError("query failed", err)
 	}
 	if h.deps.TrackingMode != privacy.Identified {
-		return SanitizeAnonymousResponseWithPolicy(response, request, h.deps.TrackingPaths)
+		response, err = SanitizeAnonymousResponseWithPolicy(response, request, h.deps.TrackingPaths)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return response, nil
+	return h.mcpReport(r, request, response), nil
 }
 
 func (h *mcpHandler) runFunnel(ctx context.Context, r *http.Request, input mcpFunnelInput) (any, error) {
@@ -706,7 +777,7 @@ func mcpTools() []MCPTool {
 		return schema
 	}
 	return []MCPTool{
-		{Name: "list_sites", Description: "List sites accessible to this API key.", InputSchema: object(nil, map[string]any{})},
+		{Name: "list_sites", Description: "List up to 100 accessible sites. Pass next_cursor as cursor until absent.", InputSchema: object(nil, map[string]any{"cursor": map[string]any{"type": "string"}})},
 		{Name: "get_summary", Description: "Get summary metrics for a site and date range.", InputSchema: mergeMCPSchema(object([]string{"site"}, map[string]any{"site": site, "period": period, "date_from": map[string]any{"type": "string", "format": "date"}, "date_to": map[string]any{"type": "string", "format": "date"}, "filters": filters}), map[string]any{"oneOf": []any{map[string]any{"required": []string{"period"}}, map[string]any{"required": []string{"date_from", "date_to"}}}})},
 		{Name: "get_timeseries", Description: "Get site metrics grouped into daily time buckets.", InputSchema: object([]string{"site", "period", "interval", "metrics"}, map[string]any{"site": site, "period": period, "interval": map[string]any{"type": "string", "enum": []string{"day"}}, "metrics": metrics, "filters": filters})},
 		{Name: "get_breakdown", Description: "Break down metrics by an analytics dimension.", InputSchema: object([]string{"site", "dimension", "metrics", "period"}, map[string]any{"site": site, "dimension": breakdownDimension, "metrics": metrics, "period": period, "filters": filters, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000}})},

@@ -269,7 +269,7 @@ A second, smaller issue: `Resolve` skips private hops, so a client whose real ad
 | Per-credential rate limit 2/s, burst 30; anonymous failures also limited per IP | `internal/api/router.go:91,103,527-568` |
 | Query guard: 366-day range, 3 dimensions, 10 filters, 50 values, limit 1,000; `statement_timeout` hard-coded at 10 s for explore, funnel, retention, vitals and heatmap queries | `internal/query/guard.go:20-27,467-480`, `internal/query/sql_closed.go:21`, `internal/heatmap/query.go:51` |
 | Unknown sites return 404 before scope errors (no site enumeration) | `internal/api/router.go:614-618` |
-| MCP has read-only tools only: `list_sites`, `get_summary`, `get_timeseries`, `get_breakdown`, `get_realtime`, `list_goals`, `run_funnel` | `internal/api/mcp.go:619-625` |
+| MCP offers read-only tools. Dedicated keys require selected sites and expiry, restrict the endpoint and limit access to realtime, app diagnostics and logs by tool group. General API keys retain their previous access. | `internal/api/mcp.go`, `internal/api/mcp_access.go`, `internal/platform/keys/keys.go` |
 | Anonymous tracking mode substitutes non-public paths in query results | `internal/api/router.go:105-107` |
 
 ### `SUPERMETRY_ADMIN_API_KEY`

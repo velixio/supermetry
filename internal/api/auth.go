@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"supermetry/internal/sites"
 )
@@ -15,6 +16,7 @@ import (
 // site of that organization, never sites of other organizations. Only the
 // static administrator key sets AllSites.
 type Principal struct {
+	KeyExpiresAt *time.Time `json:"-"`
 	OrgID        int64
 	AllSites     bool
 	Scopes       []string

@@ -1,3 +1,5 @@
+import { en } from '@/messages/en'
+import { pagesSettingsSite } from '@/messages/pagesSettingsSite'
 import { pagesSettings } from '@/messages/pagesSettings'
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -49,9 +51,30 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
   const [purpose, setPurpose] = useState<Purpose>(initialPurpose ?? 'stats')
   const [name, setName] = useState(t.purposes[initialPurpose ?? 'stats'].name)
   const [scopes, setScopes] = useState<string[]>(purposePresets[initialPurpose ?? 'stats'].scopes)
-  const [siteMode, setSiteMode] = useState<'all' | 'selected'>('all')
+  const mcp = purpose === 'mcp'
+  const [siteMode, setSiteMode] = useState<'all' | 'selected'>(mcp ? 'selected' : 'all')
+  const labels = {
+    ...mainApiKeys.scopeLabels,
+    'mcp:app': en.pixels.app,
+    'mcp:logs': en.navigation.logs,
+    'mcp:realtime': en.navigation.realtime,
+  }
+  const descriptions = {
+    ...mainApiKeys.scopeDescriptions,
+    'mcp:app': [en.navigation.issues, en.navigation.performance, en.navigation.metrics, en.navigation.releases].join(' · '),
+    'mcp:logs': 'search_logs · get_trace_logs',
+    'mcp:realtime': 'get_realtime',
+  }
+  const options = mcp ? ['mcp:app', 'mcp:logs', 'mcp:realtime'] as const : apiKeyScopes
   const [siteIds, setSiteIds] = useState<number[]>([])
-  const [expiry, setExpiry] = useState<ExpiryChoice>(DEFAULT_EXPIRY)
+  const [expiry, setExpiry] = useState<ExpiryChoice>(mcp ? '30' : DEFAULT_EXPIRY)
+  const choices: ExpiryChoice[] = mcp ? ['1', '7', '30', '90', '180', '365', 'custom'] : expiryChoices
+  const expiryLabels = {
+    ...t.expiryOptions,
+    '1': uiSettings.roll.options['24'],
+    '7': uiSettings.roll.options['168'],
+    '90': mcp ? pagesSettingsSite.shares.expiryOptions['90'] : t.expiryOptions['90'],
+  }
   const [customDate, setCustomDate] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -60,6 +83,10 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
 
   function choosePurpose(next: Purpose) {
     setPurpose(next)
+    setSiteMode(next === 'mcp' ? 'selected' : 'all')
+    setSiteIds([])
+    setExpiry(next === 'mcp' ? '30' : DEFAULT_EXPIRY)
+    setError('')
     setScopes(purposePresets[next].scopes)
     setName(t.purposes[next].name)
   }
@@ -152,10 +179,10 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                 <Input id="wizard-key-name" value={name} placeholder={t.namePlaceholder} required onChange={(event) => setName(event.target.value)} />
               </Field>
               <FieldSet>
-                <FieldLegend>{t.whoCan}</FieldLegend>
-                <FieldDescription>{t.scopeHelp}</FieldDescription>
+                <FieldLegend>{mcp ? t.purposes.mcp.label : t.whoCan}</FieldLegend>
+                <FieldDescription>{mcp ? [pagesSettingsSite.shares.preview.readOnly, mainApiKeys.scopeLabels['stats:read'], 'mcp:only'].join(' · ') : t.scopeHelp}</FieldDescription>
                 <FieldGroup data-slot="checkbox-group" className="gap-3">
-                  {apiKeyScopes.map((scope) => (
+                  {options.map((scope) => (
                     <Field orientation="horizontal" key={scope}>
                       <Checkbox
                         id={`wizard-scope-${scope}`}
@@ -164,9 +191,9 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                       />
                       <FieldContent>
                         <FieldLabel className="flex-wrap" htmlFor={`wizard-scope-${scope}`}>
-                          {mainApiKeys.scopeLabels[scope]} <code className="min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground">{scope}</code>
+                          {labels[scope]} <code className="min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground">{scope}</code>
                         </FieldLabel>
-                        <FieldDescription>{mainApiKeys.scopeDescriptions[scope]}</FieldDescription>
+                        <FieldDescription>{descriptions[scope]}</FieldDescription>
                       </FieldContent>
                     </Field>
                   ))}
@@ -174,10 +201,10 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
               </FieldSet>
               <FieldSet>
                 <FieldLegend>{t.sitesLegend}</FieldLegend>
-                <RadioGroup value={siteMode} onValueChange={(value) => setSiteMode(value as 'all' | 'selected')} className="gap-2">
+                {mcp ? <FieldDescription>{t.onlySites}</FieldDescription> : <RadioGroup value={siteMode} onValueChange={(value) => setSiteMode(value as 'all' | 'selected')} className="gap-2">
                   <Field orientation="horizontal"><RadioGroupItem value="all" id="wizard-sites-all" /><FieldLabel htmlFor="wizard-sites-all">{t.allSites}</FieldLabel></Field>
                   <Field orientation="horizontal"><RadioGroupItem value="selected" id="wizard-sites-selected" /><FieldLabel htmlFor="wizard-sites-selected">{t.onlySites}</FieldLabel></Field>
-                </RadioGroup>
+                </RadioGroup>}
                 {siteMode === 'selected' ? (
                   <FieldGroup data-slot="checkbox-group" className="gap-2 ps-6">
                     {sites.map((site) => (
@@ -199,7 +226,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
                   <SelectTrigger id="wizard-expiry" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent position="popper">
                     <SelectGroup>
-                      {expiryChoices.map((choice) => <SelectItem key={choice} value={choice}>{t.expiryOptions[choice]}</SelectItem>)}
+                      {choices.map((choice) => <SelectItem key={choice} value={choice}>{expiryLabels[choice]}</SelectItem>)}
                     </SelectGroup>
                   </SelectContent>
                 </Select>
@@ -220,7 +247,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
             </FieldGroup>
             {error ? <FieldError>{error}</FieldError> : null}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setStep(0)}>{t.back}</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={initialPurpose ? close : () => setStep(0)}>{initialPurpose ? uiSettings.keys.cancel : t.back}</Button>
               <Button type="submit" disabled={busy || name.trim() === ''} aria-busy={busy}>{busy ? t.creating : t.createKey}</Button>
             </DialogFooter>
           </form>
@@ -246,7 +273,7 @@ function WizardBody({ orgId, sites, initialPurpose, onClose }: { orgId: number; 
             {purpose === 'mcp' ? (
               <section className="flex flex-col gap-2" aria-label={t.mcpConfigTitle}>
                 <h3 className="text-sm font-medium">{t.mcpConfigTitle}</h3>
-                <McpClientConfig apiKey={secret} />
+                <McpClientConfig apiKey={secret} site={siteIds[0]} />
               </section>
             ) : (
               <section className="flex flex-col gap-2" aria-label={t.curlTitle}>

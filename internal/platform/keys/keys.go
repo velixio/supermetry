@@ -121,7 +121,10 @@ func (k *Keys) create(ctx context.Context, principal authz.Principal, name strin
 		return "", KeyInfo{}, ErrForbidden
 	}
 	// No list means every project. An empty one would be a key for nothing.
-	if !authz.ValidScopes(scopes) || siteIDs != nil && len(siteIDs) == 0 {
+	if !validGrant(scopes, siteIDs, expires) || siteIDs != nil && len(siteIDs) == 0 {
+		return "", KeyInfo{}, ErrInvalid
+	}
+	if contains(scopes, "mcp:only") && (expires == nil || !expires.After(time.Now())) {
 		return "", KeyInfo{}, ErrInvalid
 	}
 	plain, prefix, err := newPlainKey(scopes)
@@ -287,7 +290,7 @@ func (k *Keys) verify(ctx context.Context, plain string, use store.APIKeyUse) (a
 		}
 		// Do not let historical, unrecognized persisted scopes become wildcard
 		// authority through the analytics principal adapter.
-		if !authz.ValidScopes(candidate.Scopes) {
+		if !validGrant(candidate.Scopes, candidate.SiteIDs, candidate.ExpiresAt) {
 			return authz.Principal{}, false, nil
 		}
 		if candidate.RevokedAt != nil || candidate.ExpiresAt != nil && !candidate.ExpiresAt.After(now) {
@@ -299,7 +302,7 @@ func (k *Keys) verify(ctx context.Context, plain string, use store.APIKeyUse) (a
 		default:
 		}
 		return authz.Principal{
-			OrgID: candidate.OrgID, KeyID: candidate.ID, Role: authz.RoleKey,
+			OrgID: candidate.OrgID, KeyID: candidate.ID, Role: authz.RoleKey, KeyExpiresAt: cloneTime(candidate.ExpiresAt),
 			SiteIDs: cloneSites(candidate.SiteIDs), Scopes: cloneStrings(candidate.Scopes),
 		}, true, nil
 	}
@@ -525,8 +528,15 @@ func cloneTime(value *time.Time) *time.Time {
 	return &cloned
 }
 
+func validGrant(scopes []string, siteIDs []int32, expires *time.Time) bool {
+	return authz.ValidScopes(scopes) && (!contains(scopes, "mcp:only") || len(siteIDs) > 0 && expires != nil)
+}
+
 func canIssue(issuer authz.Principal, scopes []string, siteIDs []int32) bool {
 	allowed := authz.APIScopes(issuer)
+	if contains(scopes, "mcp:only") {
+		return (issuer.Role == authz.RoleOwner || issuer.Role == authz.RoleAdmin) && authz.ValidScopes(scopes) && contains(allowed, "stats:read")
+	}
 	for _, scope := range scopes {
 		if !contains(allowed, scope) {
 			return false

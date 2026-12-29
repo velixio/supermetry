@@ -105,6 +105,7 @@ func TestMCPHandler_ProtocolMethods(t *testing.T) {
 		}
 		decodeMCPResponse(t, response, &envelope)
 		want := map[string][]string{
+			"get_connection_info": {}, "get_site_context": {"site"}, "get_metric_definitions": {},
 			"list_sites": {}, "get_summary": {"site"},
 			"get_timeseries": {"site", "period", "interval", "metrics"},
 			"get_breakdown":  {"site", "dimension", "metrics", "period"},
@@ -175,6 +176,17 @@ func TestMCPHandler_ToolsCall(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			body := `{"jsonrpc":"2.0","id":` + string(rune('1'+index)) + `,"method":"tools/call","params":{"name":"` + test.tool + `","arguments":` + test.arguments + `}}`
 			response := callAuthorizedMCP(t, handler, body)
+			var reply struct{ Result mcpCallResult }
+			decodeMCPResponse(t, response, &reply)
+			var data map[string]any
+			if err := json.Unmarshal(reply.Result.StructuredContent, &data); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range mcpOutputSchema(test.tool)["required"].([]string) {
+				if _, ok := data[key]; !ok {
+					t.Fatalf("%s missing %s: %s", test.tool, key, response.Body.String())
+				}
+			}
 			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), test.contains) || !strings.Contains(response.Body.String(), `"type":"text"`) {
 				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 			}
@@ -357,5 +369,88 @@ func TestMCPReportsOmittedRows(t *testing.T) {
 	response := callAuthorizedMCP(t, handler, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_breakdown","arguments":{"site":1,"period":"12mo","dimension":"page","metrics":["pageviews"],"limit":1}}}`)
 	if !strings.Contains(response.Body.String(), "rows omitted") || !strings.Contains(response.Body.String(), "next_cursor") {
 		t.Fatal(response.Body.String())
+	}
+}
+
+func TestMCPReportMetadata(t *testing.T) {
+	h := NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified, Query: &pagedMCPQuery{}, Now: func() time.Time { return time.Date(2026, 3, 9, 1, 30, 0, 0, time.UTC) }})
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"progressToken":1},"name":"get_breakdown","arguments":{"site":1,"period":"7d","metrics":["bounce_rate","visit_duration"],"dimension":"page"}}}`
+	request := authorizedMCPRequest(body)
+	tz, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := mcpRegistry{1: {ID: 1, OrgID: 7, TZ: tz}}
+	request = request.WithContext(context.WithValue(request.Context(), registryContextKey{}, sites.Registry(registry)))
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	var reply struct{ Result mcpCallResult }
+	decodeMCPResponse(t, response, &reply)
+	var out mcpQueryResult
+	if err := json.Unmarshal(reply.Result.StructuredContent, &out); err != nil {
+		t.Fatal(response.Body.String())
+	}
+	m := out.Report
+	if len(reply.Result.Content) != 2 || reply.Result.Content[0].Text != string(reply.Result.StructuredContent) || m.From != "2026-03-02" || m.To != "2026-03-08" || m.Timezone != tz.String() || m.Open == nil || !*m.Open || !m.Truncated || m.Units["bounce_rate"] != "percent" || m.Units["visit_duration"] != "seconds" {
+		t.Fatal(response.Body.String())
+	}
+}
+
+func TestMCPLegacyAndModernDiscovery(t *testing.T) {
+	h := NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified})
+	init := callAuthorizedMCP(t, h, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","_meta":{}}}`)
+	if !strings.Contains(init.Body.String(), `"protocolVersion":"2025-03-26"`) || !strings.Contains(init.Body.String(), `"instructions"`) {
+		t.Fatal(init.Body.String())
+	}
+	for _, version := range []string{mcpLegacyProtocolVersion, MCPProtocolVersion} {
+		for _, step := range []struct{ body, field string }{
+			{`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, `"outputSchema"`},
+			{`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_connection_info"}}`, `"structuredContent"`},
+		} {
+			req := authorizedMCPRequest(step.body)
+			req.Header.Set("MCP-Protocol-Version", version)
+			res := httptest.NewRecorder()
+			h.ServeHTTP(res, req)
+			if !strings.Contains(res.Body.String(), `"result"`) || strings.Contains(res.Body.String(), step.field) != (version == MCPProtocolVersion) {
+				t.Fatal(res.Body.String())
+			}
+		}
+	}
+}
+
+func TestMCPSitesOpaqueCursor(t *testing.T) {
+	called := false
+	resources := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		q := r.URL.Query()
+		if q.Get("cursor") != "a+b&limit=200" || len(q["limit"]) != 1 || q.Get("limit") != "100" {
+			t.Fatalf("query=%v", q)
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"data": []any{}})
+	})
+	h := NewMCPHandler(MCPDeps{TrackingMode: privacy.Identified, Resources: resources})
+	res := callAuthorizedMCP(t, h, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_sites","arguments":{"cursor":"a+b&limit=200"}}}`)
+	if !called || !strings.Contains(res.Body.String(), `"structuredContent"`) {
+		t.Fatal(res.Body.String())
+	}
+}
+
+func TestMCPGroupIndependence(t *testing.T) {
+	for scope, tool := range map[string]string{"mcp:app": "get_app_overview", "mcp:logs": "search_logs", "mcp:realtime": "get_realtime"} {
+		p := Principal{Scopes: []string{"stats:read", "mcp:only", scope}}
+		req := authorizedMCPRequest("{}")
+		req = req.WithContext(context.WithValue(req.Context(), principalContextKey{}, p))
+		for _, name := range []string{"get_app_overview", "search_logs", "get_realtime", "future_tool"} {
+			if mcpToolAllowed(req, name) != (name == tool) {
+				t.Fatalf("unexpected %s access to %s", scope, name)
+			}
+		}
+	}
+	dims := []string{"prop:contact"}
+	filters := []Filter{{Dimension: "prop:email"}}
+	for _, query := range []QueryRequest{{Dimensions: &dims}, {Filters: &filters}, {Metrics: []Metric{"total_revenue"}}} {
+		if validateMCPDimensions(query) == nil {
+			t.Fatalf("unexpected query grant: %+v", query)
+		}
 	}
 }

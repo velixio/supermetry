@@ -28,7 +28,7 @@ func seedMCPLogs(t *testing.T, env *testapi.Env, site testapi.Site) {
 		sev         int
 		attrs, hexT string
 	}{
-		{1, "2026-10-12T10:00:00Z", "charge failed for kim@corp.example", 17, `{"contact":"kim@corp.example","http.route":"/pay"}`, mcpTraceHex},
+		{1, "2026-10-12T10:00:00Z", "charge failed for kim@corp.example Bearer private-token-123456", 17, `{"contact":"kim@corp.example","http.route":"/pay","nested":[{"api_key":"private-value"}]}`, mcpTraceHex},
 		{2, "2026-10-12T10:00:05Z", "retrying charge", 13, `{}`, mcpTraceHex},
 		{3, "2026-10-12T09:00:00Z", "heartbeat", 9, `{}`, ""},
 		{4, "2026-10-06T09:00:00Z", "charge failed long ago", 17, `{}`, ""},
@@ -62,7 +62,7 @@ func TestMCPLogToolsAreScrubbedAndKeepBoundaries(t *testing.T) {
 		if strings.Contains(body, `"isError":true`) || !strings.Contains(body, "charge") {
 			t.Fatalf("%s failed: %s", tool, body)
 		}
-		for _, banned := range []string{"@", "kim", "corp.example", "user_hash", "abcdef0123"} {
+		for _, banned := range []string{"@", "kim", "corp.example", "user_hash", "abcdef0123", "private-token", "private-value"} {
 			if strings.Contains(strings.ToLower(body), banned) {
 				t.Fatalf("%s output contains %q: %s", tool, banned, body)
 			}

@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 const { del, get, post } = vi.hoisted(() => ({ del: vi.fn(), get: vi.fn(), post: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { DELETE: del, GET: get, POST: post } }))
 
+import { McpPage } from './McpPage'
 import { ApiKeysPage } from './ApiKeysPage'
 
 beforeAll(() => {
@@ -39,6 +40,17 @@ describe('ApiKeysPage', () => {
     del.mockResolvedValue({ data: undefined, response: { ok: true, status: 204 } })
   })
   afterEach(() => { vi.useRealTimers(); cleanup() })
+
+  it('shows only dedicated connections on the MCP page, regardless of last client', async () => {
+    const dedicated = { ...keys[0], id: 7, name: 'Daily report', scopes: ['stats:read', 'mcp:only'] }
+    get.mockResolvedValueOnce({ data: { data: [...keys, dedicated] }, response: { ok: true, status: 200 } })
+    render(<QueryClientProvider client={new QueryClient()}><McpPage orgId={3} role="owner" sites={sites} /></QueryClientProvider>)
+    const table = await screen.findByRole('table')
+    expect(table).toHaveTextContent('Daily report')
+    expect(table).not.toHaveTextContent('claude')
+    openMenu('Daily report')
+    expect(await screen.findByRole('menuitem', { name: 'Revoke' })).toBeVisible()
+  })
 
   it('shows only the slim columns, status chips and the unused flag', async () => {
     renderPage()

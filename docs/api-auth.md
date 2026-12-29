@@ -41,6 +41,18 @@ A key can do only what its scopes allow.
 | `segments:write` | Create, update and delete saved segments |
 | `keys:manage` | List, create and revoke keys within the caller's authority (see below). Only an owner or admin can grant it. |
 
+### Dedicated MCP keys
+
+Use **Organization settings → MCP** to create one expiring key per assistant. Choose specific sites. A dedicated key uses `stats:read` and `mcp:only`, which restricts it to the MCP endpoint. The server checks access on each call, even when a client has cached an older tool list.
+
+| Additional group | Grants |
+|---|---|
+| `mcp:realtime` | Live site activity |
+| `mcp:app` | App analytics and diagnostics |
+| `mcp:logs` | Application log searches and trace logs |
+
+Log messages and diagnostic fields may contain sensitive content. Keep these groups disabled unless needed. Existing general-purpose keys retain their original permissions. To migrate, create a dedicated key, verify the assistant using [the connection checks](api.md#verify-a-connection), then revoke the previous key if no other integration needs it. Rotating a general key preserves its existing permissions.
+
 Give each integration the smallest set it needs. A JSON analytics script needs only `stats:read`; CSV/ZIP export also needs `data:export`. Profile or recording access requires its own explicit scope.
 
 For `sentry-cli` 2.x, `POST /api/0/projects/{org}/{project}/files/dsyms/` takes a

@@ -137,6 +137,7 @@ func apiPrincipal(principal authz.Principal, scopes []string) api.Principal {
 		Scopes:       cloneStrings(scopes),
 		SiteIDs:      cloneSites(principal.SiteIDs),
 		CredentialID: credentialID,
+		KeyExpiresAt: principal.KeyExpiresAt,
 	}
 }
 
