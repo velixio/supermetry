@@ -3,9 +3,16 @@ import { Button } from '@/components/ui/button'
 import { useCopyStatus } from '@/features/settings/InstallRecipes'
 import { uiFlows } from '@/messages/uiFlows'
 
-export function InstallationValue({ label, value, copyLabel, purpose }: {
+type ValueProps = {
   label: string; value: string; copyLabel: string; purpose?: string
-}) {
+}
+
+export function InstallationValue(props: ValueProps) {
+  // A pending clipboard write belongs only to the value that started it.
+  return <ValueRow key={props.value} {...props} />
+}
+
+function ValueRow({ label, value, copyLabel, purpose }: ValueProps) {
   const { copied, copy } = useCopyStatus()
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2 md:grid-cols-[11rem_minmax(0,1fr)_auto]">
@@ -13,7 +20,8 @@ export function InstallationValue({ label, value, copyLabel, purpose }: {
         {label}
         {purpose && <span className="ms-2 text-xs font-normal text-muted-foreground md:ms-0 md:block">{purpose}</span>}
       </div>
-      <code dir="ltr" aria-label={label} className="col-span-2 min-w-0 break-all text-xs select-all md:text-[13px] md:col-span-1">{value}</code>
+      <textarea dir="ltr" aria-label={label} readOnly rows={1} value={value} onFocus={(event) => event.currentTarget.select()}
+        className="col-span-2 field-sizing-content min-w-0 resize-none bg-transparent font-mono text-xs break-all md:col-span-1 md:text-[13px]" />
       <Button type="button" variant="outline" size="sm" aria-label={copyLabel} title={copyLabel}
         className="col-start-2 row-start-1 min-w-20 max-sm:min-h-10 md:col-start-3" onClick={() => void copy(value)}>
         {copied === 'yes' ? <Check /> : <Copy />}

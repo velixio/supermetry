@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { PageHeader } from '@/components/PageHeader'
 import { subPageLabel } from '@/components/Sidebar'
@@ -98,26 +98,37 @@ const kits = [
   { value: 'http', label: 'HTTP', folder: '', install: '' },
 ] as const
 
-function Guide({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
+function Guide({ title, icon, children, lazy = false }: { title: string; icon: ReactNode; children: ReactNode; lazy?: boolean }) {
+  const [opened, setOpened] = useState(false)
   return (
-    <details className="group min-w-0">
+    <details className="group min-w-0" onToggle={(event) => { if (lazy && event.currentTarget.open) setOpened(true) }}>
       <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-medium hover:bg-muted/50 [&_svg]:size-4">
         {icon}{title}<ChevronDown className="ms-auto transition-transform group-open:rotate-180" />
       </summary>
-      <div className="flex min-w-0 flex-col gap-3 p-4 pt-1">{children}</div>
+      <div className="flex min-w-0 flex-col gap-3 p-4 pt-1">{!lazy || opened ? children : null}</div>
     </details>
   )
 }
 
 function CreateIngestKey({ orgId, siteId }: { orgId: number; siteId: number }) {
   const client = useQueryClient()
+  const button = useRef<HTMLButtonElement>(null)
+  // Keep focus on the pending button until the refreshed list replaces it.
+  useLayoutEffect(() => {
+    const trigger = button.current
+    const heading = document.getElementById('app-dsn-title')
+    return () => {
+      if (trigger && document.activeElement === trigger) heading?.focus()
+    }
+  }, [])
   const create = useMutation({
     mutationFn: () => privateRequest('POST', `/api/private/sites/${siteId}/ingest-keys?create_only=true`, { orgId }),
     onSettled: () => client.invalidateQueries({ queryKey: ['app-ingest-keys', siteId] }),
   })
   return (
     <>
-      <Button type="button" className="ms-auto" size="sm" variant="outline" disabled={create.isPending} onClick={() => create.mutate()}>
+      <Button ref={button} type="button" className="ms-auto" size="sm" variant="outline" aria-disabled={create.isPending}
+        onClick={() => { if (!create.isPending) create.mutate() }}>
         {pagesSettingsApp.ingestKeys.createKey}
       </Button>
       {create.isError && <span role="alert" className="text-destructive">{create.error.message}</span>}
@@ -147,7 +158,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
       <PageHeader title={subPageLabel('installation')} />
       <section aria-labelledby="app-dsn-title" className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="app-dsn-title" className="text-lg font-semibold">{t.connections}</h2>
+          <h2 id="app-dsn-title" tabIndex={-1} className="text-lg font-semibold">{t.connections}</h2>
           {dsnKeys.isSuccess && <DsnKeys key={siteId} orgId={orgId} siteId={siteId} timezone={timezone} keys={dsnKeys.data.keys} onCreated={(key) => setSelected(key.public_key)} />}
         </div>
         {dsnKeys.isPending && <p role="status">{t.dsn.loading}</p>}
@@ -250,7 +261,7 @@ export function AppInstallationPage({ org, site, orgId, siteId, publicId, timezo
             </Tabs>
           </Guide>
           {primary && (
-            <Guide title={t.checkTitle} icon={<CircleCheck />}>
+            <Guide lazy title={t.checkTitle} icon={<CircleCheck />}>
               <TestReportCheck key={siteId + dsn} appId={publicId} siteId={siteId} timezone={timezone} dsn={dsn} />
             </Guide>
           )}

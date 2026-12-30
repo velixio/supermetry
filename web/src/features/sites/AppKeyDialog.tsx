@@ -10,8 +10,12 @@ import { uiFlows } from '@/messages/uiFlows'
 export function PublicIngestKey({ value, prefix }: { value?: string; prefix: string }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <code dir="ltr" className="break-all select-all">{value ?? `smk_${prefix}…`}</code>
-      {value ? <CopyButton value={value} label={pagesSiteSites.appKey.copyKey} /> : null}
+      {value ? (
+        <textarea dir="ltr" aria-label={pagesSiteSites.appKey.ingestKey} readOnly rows={1} value={value}
+          className="field-sizing-content min-w-0 max-w-full resize-none bg-transparent font-mono break-all"
+          onFocus={(event) => event.currentTarget.select()} />
+      ) : <code dir="ltr" className="break-all select-all">{`smk_${prefix}…`}</code>}
+      {value ? <CopyButton key={value} value={value} label={pagesSiteSites.appKey.copyKey} /> : null}
     </div>
   )
 }

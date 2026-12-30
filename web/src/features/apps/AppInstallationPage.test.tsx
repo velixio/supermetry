@@ -86,22 +86,24 @@ describe('AppInstallationPage', () => {
       </QueryClientProvider>,
     )
     // The Sentry setup comes first: DSN with copy, snippets that set only dsn and release.
-    expect(await screen.findByLabelText('DSN')).toHaveTextContent(dsnKey.dsn)
+    expect(await screen.findByLabelText('DSN')).toHaveValue(dsnKey.dsn)
     expect(screen.getByRole('button', { name: 'Copy DSN' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Keys and endpoints' })).toContainElement(screen.getByLabelText('OTLP key'))
     expect(screen.getByText(/Without it, crash-free rates fall back to error events\./)).toBeInTheDocument()
     expect(screen.getByText(/Sentry SDKs count an app open per session when/)).toHaveTextContent('Use track() and screen() from the Supermetry kits for custom events and screens.')
     expect(screen.getByLabelText('JavaScript (browser) setup')).toHaveTextContent(`dsn: "${dsnKey.dsn}"`)
     expect(screen.getByLabelText('JavaScript (browser) setup')).toHaveTextContent('release:')
-    expect(screen.getByLabelText('App ID')).toHaveTextContent('6quqxuelthfz')
-    expect(screen.getByLabelText('Host')).toHaveTextContent(window.location.origin)
+    expect(screen.getByLabelText('App ID')).toHaveValue('6quqxuelthfz')
+    expect(screen.getByLabelText('Host')).toHaveValue(window.location.origin)
     expect(await screen.findByText('smk_abcd1234…')).toBeInTheDocument()
     // After a rotation the old key is listed with its end date.
     expect(screen.getByText('smk_old00000…')).toBeInTheDocument()
     expect(screen.getByText(/^valid until Nov 22, 2026, \d+:\d\d\s[AP]M$/)).toBeInTheDocument()
     expect(screen.getAllByText(/^valid until/)).toHaveLength(1)
     expect(screen.getByRole('link', { name: 'Rotate the key in App settings' })).toHaveAttribute('href', '/app/acme/desktop/settings/app')
-    expect(screen.getByText(`check for 6quqxuelthfz with ${dsnKey.dsn}`)).toBeInTheDocument()
+    expect(screen.queryByText(/check for 6quqxuelthfz/)).toBeNull()
+    fireEvent.click(screen.getByText('Check it works'))
+    expect(await screen.findByText(`check for 6quqxuelthfz with ${dsnKey.dsn}`)).toBeInTheDocument()
     // The old kits live in a collapsed section.
     const legacy = screen.getByText('Legacy kits', { selector: 'summary' }).closest('details')!
     expect(legacy).not.toHaveAttribute('open')
@@ -118,7 +120,7 @@ describe('AppInstallationPage', () => {
       </QueryClientProvider>,
     )
     expect(await screen.findByRole('button', { name: 'Create DSN' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Check it works' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Check it works')).not.toBeInTheDocument()
   })
 
   it('creates the first DSN in one click, says when that fails, and then shows the DSN', async () => {
@@ -140,7 +142,7 @@ describe('AppInstallationPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('you may not create keys')
     refuse = false
     fireEvent.click(screen.getByRole('button', { name: 'Create DSN' }))
-    expect(await screen.findByLabelText('DSN')).toHaveTextContent(dsnKey.dsn)
+    expect(await screen.findByLabelText('DSN')).toHaveValue(dsnKey.dsn)
     expect(request).toHaveBeenCalledWith('POST', '/api/private/sites/19/app/dsn-keys', { orgId: 1, body: { label: '', allowed_origins: [] } })
     expect(screen.queryByRole('button', { name: 'Create DSN' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Keys and endpoints' })).toHaveFocus())
@@ -167,7 +169,7 @@ describe('AppInstallationPage', () => {
     act(() => { button.click(); button.click() })
     await waitFor(() => expect(button).toBeDisabled())
     answer()
-    expect(await screen.findByLabelText('DSN')).toHaveTextContent(dsnKey.dsn)
+    expect(await screen.findByLabelText('DSN')).toHaveValue(dsnKey.dsn)
     expect(request.mock.calls.filter(([method]) => method === 'POST')).toHaveLength(1)
   })
 
@@ -181,9 +183,11 @@ describe('AppInstallationPage', () => {
     mounts.count = 0
     const { rerender } = render(page(19, 'appone000001'))
     rerender(page(19, 'appone000001'))
+    fireEvent.click(await screen.findByText('Check it works'))
     expect(await screen.findByText(/check for appone000001/)).toBeInTheDocument()
     expect(mounts.count).toBe(1)
     rerender(page(20, 'apptwo000002'))
+    fireEvent.click(await screen.findByText('Check it works'))
     expect(await screen.findByText(/check for apptwo000002/)).toBeInTheDocument()
     expect(mounts.count).toBe(2)
   })
@@ -240,8 +244,8 @@ describe('AppInstallationPage', () => {
         <AppInstallationPage org="acme" site="desktop" orgId={1} siteId={19} publicId="6quqxuelthfz" timezone="UTC" />
       </QueryClientProvider>,
     )
-    expect(await screen.findByLabelText('OTLP key')).toHaveTextContent(dsnKey.public_key)
-    expect(screen.getByLabelText('OTLP endpoint')).toHaveTextContent(`${window.location.origin}/api/19/otlp`)
+    expect(await screen.findByLabelText('OTLP key')).toHaveValue(dsnKey.public_key)
+    expect(screen.getByLabelText('OTLP endpoint')).toHaveValue(`${window.location.origin}/api/19/otlp`)
     expect(screen.getByRole('button', { name: 'Copy OTLP URL' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy OTLP key' })).toBeInTheDocument()
     expect(screen.getByText(/^OpenTelemetry: set/).parentElement).toHaveTextContent(

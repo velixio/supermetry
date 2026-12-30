@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { AppKeyDialog } from './AppKeyDialog'
+import { AppKeyDialog, PublicIngestKey } from './AppKeyDialog'
 
 afterEach(cleanup)
 
@@ -20,4 +20,12 @@ describe('AppKeyDialog', () => {
     expect(body?.className).toContain('overflow-y-auto')
     expect(body?.contains(screen.getByRole('button', { name: 'Copy key' }))).toBe(false)
   })
+})
+
+it('selects the full public key for keyboard copying in settings', () => {
+  render(<PublicIngestKey value="smk_example" prefix="example" />)
+  const field = screen.getByRole('textbox', { name: 'Ingest key' }) as HTMLTextAreaElement
+  field.focus()
+  expect(field.readOnly).toBe(true)
+  expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe('smk_example')
 })
