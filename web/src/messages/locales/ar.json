@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "تم إنشاء المفتاح",
   "uiSettings.wizard.doneDescription": "انسخه الآن.",
   "uiSettings.wizard.secretLabel": "مفتاح API الخاص بك",
+  "uiSettings.wizard.mcpKeyValue": "مفتاح MCP الخاص بك، من «إنشاء مفتاح لهذا»",
   "uiSettings.wizard.copyKey": "نسخ مفتاح API",
   "uiSettings.wizard.copied": "تم النسخ",
   "uiSettings.wizard.wontSeeAgain": "لن ترى هذا المفتاح مرة أخرى.",

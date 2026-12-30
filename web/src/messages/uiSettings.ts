@@ -95,6 +95,7 @@ export const uiSettings = {
     done: 'Key created',
     doneDescription: 'Copy it now.',
     secretLabel: 'Your API key',
+    mcpKeyValue: 'Your MCP key, from Create a key for this',
     copyKey: 'Copy API key',
     copied: 'Copied',
     wontSeeAgain: "You won't see this key again.",

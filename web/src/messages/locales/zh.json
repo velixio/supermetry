@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "密钥已创建",
   "uiSettings.wizard.doneDescription": "请立即复制。",
   "uiSettings.wizard.secretLabel": "你的 API 密钥",
+  "uiSettings.wizard.mcpKeyValue": "你的 MCP 密钥，来自“为此创建密钥”",
   "uiSettings.wizard.copyKey": "复制 API 密钥",
   "uiSettings.wizard.copied": "已复制",
   "uiSettings.wizard.wontSeeAgain": "你将无法再次看到此密钥。",

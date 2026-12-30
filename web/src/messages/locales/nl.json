@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "Sleutel gemaakt",
   "uiSettings.wizard.doneDescription": "Kopieer hem nu.",
   "uiSettings.wizard.secretLabel": "Je API-sleutel",
+  "uiSettings.wizard.mcpKeyValue": "Je MCP-sleutel, via ‘Maak hiervoor een sleutel’",
   "uiSettings.wizard.copyKey": "API-sleutel kopiëren",
   "uiSettings.wizard.copied": "Gekopieerd",
   "uiSettings.wizard.wontSeeAgain": "Je ziet deze sleutel niet meer terug.",

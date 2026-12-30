@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "Kunci dibuat",
   "uiSettings.wizard.doneDescription": "Salin sekarang.",
   "uiSettings.wizard.secretLabel": "Kunci API Anda",
+  "uiSettings.wizard.mcpKeyValue": "Kunci MCP Anda, dari “Buat kunci untuk ini”",
   "uiSettings.wizard.copyKey": "Salin kunci API",
   "uiSettings.wizard.copied": "Tersalin",
   "uiSettings.wizard.wontSeeAgain": "Anda tidak akan melihat kunci ini lagi.",

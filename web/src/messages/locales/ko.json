@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "키를 만들었습니다",
   "uiSettings.wizard.doneDescription": "지금 복사하세요.",
   "uiSettings.wizard.secretLabel": "API 키",
+  "uiSettings.wizard.mcpKeyValue": "MCP 키 ('이 용도로 키 만들기'에서)",
   "uiSettings.wizard.copyKey": "API 키 복사",
   "uiSettings.wizard.copied": "복사됨",
   "uiSettings.wizard.wontSeeAgain": "이 키는 다시 볼 수 없습니다.",
