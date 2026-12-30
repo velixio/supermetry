@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "Ключ создан",
   "uiSettings.wizard.doneDescription": "Скопируйте его сейчас.",
   "uiSettings.wizard.secretLabel": "Ваш ключ API",
+  "uiSettings.wizard.mcpKeyValue": "Ваш ключ MCP из «Создать ключ для этого»",
   "uiSettings.wizard.copyKey": "Скопировать ключ API",
   "uiSettings.wizard.copied": "Скопировано",
   "uiSettings.wizard.wontSeeAgain": "Этот ключ больше не будет показан.",

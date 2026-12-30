@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "キーを作成しました",
   "uiSettings.wizard.doneDescription": "今すぐコピーしてください。",
   "uiSettings.wizard.secretLabel": "APIキー",
+  "uiSettings.wizard.mcpKeyValue": "MCP キー（「このためのキーを作成」から）",
   "uiSettings.wizard.copyKey": "APIキーをコピー",
   "uiSettings.wizard.copied": "コピーしました",
   "uiSettings.wizard.wontSeeAgain": "このキーは二度と表示されません。",

@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "কী তৈরি হয়েছে",
   "uiSettings.wizard.doneDescription": "এখনই কপি করুন।",
   "uiSettings.wizard.secretLabel": "আপনার API কী",
+  "uiSettings.wizard.mcpKeyValue": "আপনার MCP কী, «এর জন্য একটি কী তৈরি করুন» থেকে",
   "uiSettings.wizard.copyKey": "API কী কপি করুন",
   "uiSettings.wizard.copied": "কপি হয়েছে",
   "uiSettings.wizard.wontSeeAgain": "এই কীটি আর দেখতে পাবেন না।",

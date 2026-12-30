@@ -21,7 +21,7 @@ export function McpClientConfig({ apiKey, site }: { apiKey?: string; site?: numb
       <div id={panelId} role="tabpanel" className="flex w-full min-w-0 flex-col gap-2">
         <p className="text-sm text-muted-foreground"><code>{files[client]}</code></p>
         <CopyBlock key={client} value={mcpConfig(client)} what={pagesSettings.keys.clientConfiguration(labels[client])} />
-        <p className="text-sm text-muted-foreground">{client === 'generic' ? <><code>{'<key>'}</code> = {uiSettings.wizard.secretLabel}</> : <><code dir="ltr">{'SUPERMETRY_MCP_KEY'}</code> = {uiSettings.wizard.secretLabel}</>}</p>
+        <p className="text-sm text-muted-foreground">{client === 'generic' ? <><code>{'<key>'}</code> = {uiSettings.wizard.mcpKeyValue}</> : <><code dir="ltr">{'SUPERMETRY_MCP_KEY'}</code> = {uiSettings.wizard.mcpKeyValue}</>}</p>
       </div>
       {apiKey && site ? <TestMcp apiKey={apiKey} site={site} /> : null}
     </div>

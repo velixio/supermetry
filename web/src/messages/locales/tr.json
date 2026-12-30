@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "Anahtar oluşturuldu",
   "uiSettings.wizard.doneDescription": "Şimdi kopyalayın.",
   "uiSettings.wizard.secretLabel": "API anahtarınız",
+  "uiSettings.wizard.mcpKeyValue": "MCP anahtarınız, “Bunun için bir anahtar oluşturun” düğmesinden",
   "uiSettings.wizard.copyKey": "API anahtarını kopyala",
   "uiSettings.wizard.copied": "Kopyalandı",
   "uiSettings.wizard.wontSeeAgain": "Bu anahtarı bir daha göremezsiniz.",

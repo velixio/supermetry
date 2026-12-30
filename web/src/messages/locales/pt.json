@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "Chave criada",
   "uiSettings.wizard.doneDescription": "Copie-a agora.",
   "uiSettings.wizard.secretLabel": "Sua chave de API",
+  "uiSettings.wizard.mcpKeyValue": "Sua chave de MCP, em “Criar uma chave para isto”",
   "uiSettings.wizard.copyKey": "Copiar chave de API",
   "uiSettings.wizard.copied": "Copiada",
   "uiSettings.wizard.wontSeeAgain": "Você não verá esta chave novamente.",

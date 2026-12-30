@@ -6017,6 +6017,7 @@
   "uiSettings.wizard.done": "कुंजी बन गई",
   "uiSettings.wizard.doneDescription": "इसे अभी कॉपी करें।",
   "uiSettings.wizard.secretLabel": "आपकी API कुंजी",
+  "uiSettings.wizard.mcpKeyValue": "आपकी MCP कुंजी, «इसके लिए कुंजी बनाएँ» से",
   "uiSettings.wizard.copyKey": "API कुंजी कॉपी करें",
   "uiSettings.wizard.copied": "कॉपी हो गई",
   "uiSettings.wizard.wontSeeAgain": "यह कुंजी आपको दोबारा नहीं दिखेगी।",
