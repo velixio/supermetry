@@ -428,6 +428,10 @@ change. They also:
 
 ### Go back to the previous version
 
+**From 0.3.4 to 0.3.3**, no database restore is needed. Version 0.3.3 does not recognize dedicated
+MCP keys. Assistants using them will lose access until you upgrade again. Use the commands below
+with `0.3.3` in place of `0.2.0`.
+
 **From 0.3.3 to 0.3.2 you need no backup** and there is nothing to do first. 0.3.3 does not change
 the structure of the database. Use the commands below with `0.3.2` in place of `0.2.0`.
 
@@ -441,7 +445,7 @@ projects can again be split in two while someone watches a demo project. Afterwa
 that are still open in a browser: until then, **Retention** shows an error. If the page for a new
 funnel is empty after that, open **Funnels** in the menu again. Use the commands below with `0.3.0` in place of `0.2.0`.
 
-**From 0.3.3, 0.3.2, 0.3.1 or 0.3.0 to 0.2.4 or older**, stop writes and changes to settings on every server.
+**From 0.3.4, 0.3.3, 0.3.2, 0.3.1 or 0.3.0 to 0.2.4 or older**, stop writes and changes to settings on every server.
 Use the new binary for these checks before starting any older server, even by hand.
 
 1. Run `supermetry detail-removal pause` and `supermetry detail-removal status`. The line
@@ -452,8 +456,8 @@ Use the new binary for these checks before starting any older server, even by ha
 2. If it names even one day that cannot be unmarked, the only way back is to restore a database backup
    from before the marks. **Everything recorded after that backup is then missing.** Restore it into a
    new, empty database and keep the present one, as described below under **For other versions**.
-   A backup made with 0.3.0, 0.3.1, 0.3.2 or 0.3.3 can only be restored with the program or image of one of
-   these four; start the older version on that database afterwards.
+   For a backup made with 0.3.0 through 0.3.4, use the version that made the backup to restore it.
+   Switch to the older version only after the restore succeeds.
    Supermetry backups never include recordings.
 3. Even without marks, finish any storage move and check **Replay storage**. Resolve outstanding
    deletions and make sure no copies still need cleanup in previous storages. Version 0.2.4 and
@@ -571,8 +575,9 @@ ls -l backup-DATE.tar.gz &&
     -c 'CREATE DATABASE supermetry'
 ```
 
-Put your copy of the previous `docker-compose.yml` back, or set the previous version in its
-`image:` line. Then restore. This runs only if the database is empty:
+Set the Supermetry `image:` in `docker-compose.yml` to the version that made the backup.
+For example, to restore a 0.3.4 backup before going back to 0.2.4, use
+`image: ghcr.io/velixio/supermetry:0.3.4` for this step. Restore only into an empty database.
 
 ```sh
 docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
@@ -587,27 +592,36 @@ docker compose run --rm -T --no-deps --entrypoint sh supermetry -c '
   fi' < backup-DATE.tar.gz
 ```
 
-Only if you see `Restore completed`, start it with `docker compose up -d supermetry`.
+Only after you see `Restore completed`, set `image:` to the version you want to run
+(for example, `ghcr.io/velixio/supermetry:0.2.4`) and run `docker compose up -d supermetry`.
 
 **Binary install.** Open a root shell with `sudo -i`. Replace `0.1.39` with your previous
-version (`ls /opt/supermetry/versions` lists them) and `/PATH/FILE` with your backup:
+version (`ls /opt/supermetry/versions` lists them) and `/PATH/FILE` with your backup.
+If the backup was made by a different version, replace `RESTORE=$OLD` with that version,
+for example `RESTORE=0.3.4`. Both binaries must be installed.
 
 ```sh
 BACKUP=/PATH/FILE
 OLD=0.1.39
-cd / && ls "$BACKUP" && "/opt/supermetry/versions/$OLD/supermetry" version &&
+RESTORE=$OLD
+cd / && "/opt/supermetry/versions/$RESTORE/supermetry" version && ls "$BACKUP" && "/opt/supermetry/versions/$OLD/supermetry" version &&
   systemctl stop supermetry &&
   sudo -u postgres psql -v ON_ERROR_STOP=1 -d postgres \
     -c 'ALTER DATABASE supermetry RENAME TO supermetry_before' \
     -c 'CREATE DATABASE supermetry OWNER supermetry' &&
-  ln -sfn "/opt/supermetry/versions/$OLD" /opt/supermetry/current &&
+  ln -sfn "/opt/supermetry/versions/$RESTORE" /opt/supermetry/current &&
   echo 'Ready to restore'
 ```
 
 Only if you see `Ready to restore`, run the block under "Restore the backup" in the
 [binary install steps](#binary-install-when-an-update-stops-after-changing-the-database),
 in the same shell. It restores only into an empty database. Only if you see
-`Restore completed`, run `systemctl start supermetry`.
+`Restore completed`, switch to the target version and start it in the same shell.
+
+```sh
+ln -sfn "/opt/supermetry/versions/$OLD" /opt/supermetry/current &&
+  systemctl start supermetry
+```
 
 **To update again later,** the first press of the update button on 0.1.39 can do nothing and
 show the result of the earlier update. Press it again, or run the installer. With Docker and
@@ -619,8 +633,8 @@ on with the step that failed. If `supermetry_before` was there before you began,
 another name first.
 
 **Helm, Coolify, Railway and others:** we have not tried these steps there. The order is
-the same: stop Supermetry, use a new, empty database, restore with the previous version,
-then start that version.
+the same: stop Supermetry, use a new, empty database, restore with the version that made
+the backup, then start the target version.
 
 **If you raised the retention period of the recordings after the backup,** the older, shorter
 one applies again. Check it before the first start, as described in
