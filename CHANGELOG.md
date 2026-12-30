@@ -4,6 +4,19 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## v0.3.4 (2026-12-30)
+
+### Added
+
+- In **Organization settings → MCP**, create, test, rotate and revoke dedicated keys for AI assistants. Select projects and an expiration date, then choose whether to allow app diagnostics, logs or realtime activity. Existing general-purpose keys keep their permissions.
+- Copy client configurations that reference an environment variable for Claude Code, Cursor, Codex and VS Code.
+- Assistants can check their access, look up metric definitions and read project timezones. Structured web reports include dates, units and flags for open periods and omitted rows. Text results remain available.
+
+### Fixed
+
+- Reports keep the correct dates when a query crosses midnight in the project's timezone.
+- A burst of unrelated hostnames is less likely to displace a frequently refused hostname from the list.
+
 ## v0.3.3 (2026-12-29)
 
 ### Changed
