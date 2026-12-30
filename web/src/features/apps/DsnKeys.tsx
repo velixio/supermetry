@@ -95,6 +95,7 @@ export function DsnKeys({ orgId, siteId, timezone, keys, onCreated }: { orgId: n
     onSuccess: refresh,
   })
   // The key goes with its button, so the focus goes to the title of the section.
+  const manage = useRef<HTMLButtonElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const revoked = useRef(false)
   const toSection = (event: Event) => {
@@ -107,8 +108,11 @@ export function DsnKeys({ orgId, siteId, timezone, keys, onCreated }: { orgId: n
     <div className="flex flex-wrap gap-2">
       {keys.length > 0 && (
         <Dialog>
-          <DialogTrigger asChild><Button type="button" variant="outline" size="sm"><Settings2 />{appsCore.install.manage}</Button></DialogTrigger>
-          <DialogContent className="sm:max-w-2xl">
+          <DialogTrigger asChild><Button ref={manage} type="button" variant="outline" size="sm"><Settings2 />{appsCore.install.manage}</Button></DialogTrigger>
+          <DialogContent className="sm:max-w-2xl" onCloseAutoFocus={(event) => {
+            // Revoking the last DSN also removes the dialog trigger.
+            if (!manage.current) focusInstead(event, document.getElementById('app-dsn-title'))
+          }}>
             <div ref={box} className="flex min-w-0 flex-col gap-4">
               <DialogHeader>
                 <DialogTitle>{t.listLabel}</DialogTitle>

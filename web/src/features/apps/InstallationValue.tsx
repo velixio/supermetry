@@ -14,6 +14,9 @@ export function InstallationValue(props: ValueProps) {
 
 function ValueRow({ label, value, copyLabel, purpose }: ValueProps) {
   const { copied, copy } = useCopyStatus()
+  const buttonText = copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copy
+  // Voice commands must match the visible text, even when translations use different verbs.
+  const accessibleName = copyLabel.includes(buttonText) ? copyLabel : `${buttonText} · ${label}`
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2 md:grid-cols-[11rem_minmax(0,1fr)_auto]">
       <div className="text-sm font-medium">
@@ -22,10 +25,10 @@ function ValueRow({ label, value, copyLabel, purpose }: ValueProps) {
       </div>
       <textarea dir="ltr" aria-label={label} readOnly rows={1} value={value} onFocus={(event) => event.currentTarget.select()}
         className="col-span-2 field-sizing-content min-w-0 resize-none bg-transparent font-mono text-xs break-all md:col-span-1 md:text-[13px]" />
-      <Button type="button" variant="outline" size="sm" aria-label={copyLabel} title={copyLabel}
+      <Button type="button" variant="outline" size="sm" aria-label={accessibleName} title={copyLabel}
         className="col-start-2 row-start-1 min-w-20 max-sm:min-h-10 md:col-start-3" onClick={() => void copy(value)}>
         {copied === 'yes' ? <Check /> : <Copy />}
-        {copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copy}
+        {buttonText}
       </Button>
       {copied && <span role="status" className={copied === 'yes' ? 'sr-only' : 'col-span-full text-sm'}>{copied === 'yes' ? uiFlows.common.copied : uiFlows.common.copyManual}</span>}
     </div>

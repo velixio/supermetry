@@ -55,7 +55,7 @@ test('the installation page of an app fits a 320 px window in every language', a
   expect(key.ok(), await key.text()).toBe(true)
   const path = `/app/${owner.orgSlug}/${app.slug}/settings/installation`
   await owner.login(page, path)
-  await inEveryLanguage(page, path, '#app-dsn-title ~ div code', async () => {
+  await inEveryLanguage(page, path, 'section[aria-labelledby="app-dsn-title"] textarea[readonly][dir="ltr"]:has-text("@")', async () => {
     // The closed part of the page too.
     await page.evaluate(() => { document.querySelectorAll('details').forEach((details) => { details.open = true }) })
     // Code reads left to right in every language.

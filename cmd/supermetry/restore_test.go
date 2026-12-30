@@ -704,7 +704,9 @@ insert into dirty_day(site_id,day,reason) values (7,'2026-11-12','late_event')`)
 drop function day_close_keep_totals(); drop function dirty_day_skip_final();
 alter table day_close drop column detail_removed_at; drop table detail_removal_counted, detail_removal_day_kept, detail_removal_day, detail_removal, detail_removal_state, server_signs, server_state;
 drop trigger sites_detail_removal_since on sites; drop function sites_detail_removal_since();
-alter table sites drop constraint sites_detail_retention_demo_check, drop column detail_retention, drop column detail_removal_since; delete from schema_migrations where version >= 355`)
+alter table sites drop constraint sites_detail_retention_demo_check, drop column detail_retention, drop column detail_removal_since;
+alter table app_ingest_keys drop column ingest_key;
+delete from schema_migrations where version >= 355`)
 	older := d.backup()
 	empty()
 	if err := db.Migrate(t.Context(), d.pool); err != nil {
