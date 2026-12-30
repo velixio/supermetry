@@ -7218,6 +7218,8 @@ export interface components {
             skipped: number[];
         };
         AppSavedView: {
+            /** @description Issue order (last_seen, first_seen, events or users with optional _asc suffix). */
+            sort?: string;
             /** Format: int64 */
             id: number;
             name: string;
@@ -7229,12 +7231,16 @@ export interface components {
             created_at: string;
         };
         AppSavedViewInput: {
+            /** @description Issue order (last_seen, first_seen, events or users with optional _asc suffix). */
+            sort?: string;
             name: string;
             query: string;
             /** @default false */
             shared: boolean;
         };
         AppSavedViewPatch: {
+            /** @description Issue order (last_seen, first_seen, events or users with optional _asc suffix). */
+            sort?: string;
             name?: string;
             query?: string;
             shared?: boolean;
@@ -10120,7 +10126,7 @@ export interface operations {
                 limit?: components["parameters"]["AdminLimit"];
                 /** @description Opaque next_cursor of the previous page. */
                 cursor?: components["parameters"]["AdminCursor"];
-                /** @description One of id, created_at, email, name. Ties break by id in the same direction. The cursor is bound to the sort and order it was issued for. */
+                /** @description One of id, created_at, last_login_at, email, name. Ties break by id in the same direction. The cursor is bound to the sort and order it was issued for. */
                 sort?: string;
                 /** @description asc (default) or desc. */
                 order?: components["parameters"]["AdminOrder"];
@@ -15864,7 +15870,7 @@ export interface operations {
                  *     A syntax error is a 400 whose `position` is the character offset of the problem.
                  */
                 query?: string;
-                /** @description last_seen (default), events or users. */
+                /** @description last_seen (default), first_seen, events or users. Append _asc for ascending order. Seen times cover the selected range, release, environment and platform. */
                 sort?: string;
                 limit?: number;
                 offset?: number;

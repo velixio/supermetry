@@ -706,6 +706,7 @@ alter table day_close drop column detail_removed_at; drop table detail_removal_c
 drop trigger sites_detail_removal_since on sites; drop function sites_detail_removal_since();
 alter table sites drop constraint sites_detail_retention_demo_check, drop column detail_retention, drop column detail_removal_since;
 alter table app_ingest_keys drop column ingest_key;
+alter table app_saved_views drop column sort;
 delete from schema_migrations where version >= 355`)
 	older := d.backup()
 	empty()

@@ -791,6 +791,10 @@ Through the private API, `GET` and `PUT /api/private/sites/{site}/app/rules` rea
 
 ## Searching issues, saved views and bulk actions
 
+Issues show the most recent activity first. Last seen and First seen use events in the selected date range, release, platform and environment. Open an issue for its lifetime dates. Hover over a time for the exact timestamp and project time zone.
+
+Select Last seen, First seen, Events or Users to sort. Select the same heading again to reverse the order. A saved view includes the search query and sort order. Links and saved views take precedence over the order remembered in this browser.
+
 The query bar above the issue list takes a search. Terms are separated by spaces and all must match.
 
 | Term | Matches |

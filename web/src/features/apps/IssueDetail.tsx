@@ -22,6 +22,7 @@ import { useAppIssue, useIssueBreakdowns, useSetIssueStatus, useUpdateIssue, typ
 import { IssueActions } from './IssueActions'
 import { IssueActivity } from './IssueActivity'
 import { IssueComments } from './IssueComments'
+import type { EventOrder } from './api'
 import { IssueEvents } from './IssueEvents'
 import { IssueFeedback } from './IssueFeedback'
 import { IssueMerge } from './IssueMerge'
@@ -80,7 +81,8 @@ function Breakdowns({ rows, loading, error, onRetry }: { rows?: AppIssueBreakdow
   )
 }
 
-export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSearch, canEdit }: {
+export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSearch, canEdit, eventOrder, onEventOrder }: {
+  eventOrder?: EventOrder; onEventOrder?: (order: EventOrder) => void
   org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch; onSearch: (next: AppSearch) => void; canEdit: boolean
 }) {
   const issue = useAppIssue(siteId, issueId, search, timezone)
@@ -188,7 +190,7 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
           </CardContent>
         </Card>
       ) : null}
-      <IssueEvents key={JSON.stringify(search)} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} search={search} />
+      <IssueEvents key={JSON.stringify([search, eventOrder])} eventOrder={eventOrder} onEventOrder={onEventOrder} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} search={search} />
       <IssueFeedback siteId={siteId} timezone={timezone} issueId={issueId} />
       <IssueMerge siteId={siteId} issueId={issueId} canEdit={canEdit} />
       <IssueComments siteId={siteId} timezone={timezone} issueId={issueId} canEdit={canEdit} />

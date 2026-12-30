@@ -12,11 +12,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmt } from '@/lib/format'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
+import { appsMoreReleases } from '@/messages/appsMoreReleases'
+import { mainIntegrations } from '@/messages/mainIntegrations'
 
 import { AppListEmpty } from './AppEmptyState'
 import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
 import { IssueBulkBar } from './IssueBulkBar'
+import { IssueSeen } from './IssueSeen'
 import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
 import { issueKindLabel, issueStatusLabel } from './labels'
@@ -36,8 +39,36 @@ export function StatusBadge({ status }: { status: string }) {
 /** Row checkboxes of the issues page: which ids are checked and how to change that. */
 export type IssueSelection = { selected: ReadonlySet<number>; onToggle: (id: number) => void; onToggleAll: (all: boolean) => void }
 
+type SortColumn = Exclude<IssueSort, `${string}_asc`>
+type Sorting = { sort: IssueSort; onSort: (sort: IssueSort) => void }
+
+function columnName(column: SortColumn) {
+  return column === 'first_seen' ? appsMoreReleases.table.firstSeen : t.table.sort[column]
+}
+
+function OrderHeading({ column, sorting }: { column: SortColumn; sorting?: Sorting }) {
+  const active = sorting?.sort === column || sorting?.sort === `${column}_asc`
+  const ascending = sorting?.sort === `${column}_asc`
+  return (
+    <TableHead scope="col" className={column === 'events' || column === 'users' ? 'text-end' : undefined}
+      aria-sort={active ? ascending ? 'ascending' : 'descending' : undefined}>
+      {sorting ? (
+        <button type="button" className="inline-flex min-h-9 items-center gap-1 hover:underline max-sm:min-h-11"
+          onClick={() => sorting.onSort(active && !ascending ? `${column}_asc` : column)}>
+          {columnName(column)}<span aria-hidden="true">{active ? ascending ? '↑' : '↓' : '↕'}</span>
+        </button>
+      ) : columnName(column)}
+    </TableHead>
+  )
+}
+
 /** Issue rows shared by the overview's top issues and the issues page. */
-export function IssueRowsTable({ org, site, timezone, issues, search, selection, setupHint = false }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection; setupHint?: boolean }) {
+export function IssueRowsTable({ org, site, timezone, issues, search, selection, sorting, setupHint = false }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection; sorting?: Sorting; setupHint?: boolean }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
   if (issues.length === 0) return <AppListEmpty text={t.table.empty} org={org} site={site} filtered={!setupHint} />
   return (
     <Table>
@@ -48,23 +79,24 @@ export function IssueRowsTable({ org, site, timezone, issues, search, selection,
               <Checkbox aria-label={t.table.selectAllOnPage} checked={issues.every((issue) => selection.selected.has(issue.id))} onCheckedChange={(checked) => selection.onToggleAll(checked === true)} />
             </TableHead>
           ) : null}
-          <TableHead>{t.table.trend}</TableHead><TableHead>{t.table.issue}</TableHead><TableHead>{t.table.firstLastSeen}</TableHead>
-          <TableHead>{t.table.releases}</TableHead><TableHead className="text-end">{t.table.events}</TableHead><TableHead className="text-end">{t.table.users}</TableHead>
+          <TableHead className="max-sm:hidden">{t.table.trend}</TableHead><TableHead>{t.table.issue}</TableHead><OrderHeading column="last_seen" sorting={sorting} /><OrderHeading column="first_seen" sorting={sorting} />
+          <TableHead>{t.table.releases}</TableHead><OrderHeading column="events" sorting={sorting} /><OrderHeading column="users" sorting={sorting} />
         </TableRow>
       </TableHeader>
       <TableBody>
         {issues.map((issue) => (
           <TableRow key={issue.id} data-state={selection?.selected.has(issue.id) ? 'selected' : undefined}>
             {selection ? <TableCell><Checkbox aria-label={t.table.select(issue.title)} checked={selection.selected.has(issue.id)} onCheckedChange={() => selection.onToggle(issue.id)} /></TableCell> : null}
-            <TableCell><Sparkline values={issue.sparkline} /></TableCell>
-            <TableCell className="max-w-md whitespace-normal">
+            <TableCell className="max-sm:hidden"><Sparkline values={issue.sparkline} /></TableCell>
+            <TableCell className="max-w-md whitespace-normal max-sm:min-w-36">
               <div className="flex flex-wrap items-center gap-2">
                 <Link className="font-medium underline-offset-2 hover:underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issue.id) }} search={{ period: search.period, release: search.release, environment: search.environment, platform: search.platform }}>{issue.title}</Link>
                 <StatusBadge status={issue.status} />
               </div>
               <div className="text-xs text-muted-foreground"><span>{issue.error_type}</span> · {issueKindLabel(issue.kind)}</div>
             </TableCell>
-            <TableCell className="text-xs text-muted-foreground">{fmt.date(issue.first_seen, timezone)} / {fmt.date(issue.last_seen, timezone)}</TableCell>
+            <TableCell><IssueSeen value={issue.last_seen} timezone={timezone} now={now} /></TableCell>
+            <TableCell className="text-muted-foreground"><IssueSeen value={issue.first_seen} timezone={timezone} now={now} /></TableCell>
             <TableCell className="text-xs">{issue.first_release === issue.last_release ? null : <><ReleaseName name={issue.first_release} /> → </>}<ReleaseName name={issue.last_release} /></TableCell>
             <TableCell className="text-end tabular-nums">{fmt.number(issue.events)}</TableCell>
             <TableCell className="text-end tabular-nums">{fmt.number(issue.users)}</TableCell>
@@ -86,7 +118,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
   const [allMatching, setAllMatching] = useState(false)
   const [bulkNote, setBulkNote] = useState('')
   // A different list (filters, search or page) starts with nothing checked.
-  const listKey = appQuery(search, timezone, { ...filters, offset: offset || undefined }).toString()
+  const listKey = appQuery(search, timezone, { ...filters, sort: search.sort, offset: offset || undefined }).toString()
   useEffect(() => { setSelected(new Set()); setAllMatching(false) }, [listKey])
   // A bulk action takes its bar away, so the focus goes to the line that says what happened.
   const note = useRef<HTMLParagraphElement>(null)
@@ -118,14 +150,24 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
           </Select>
           <Select value={search.sort} onValueChange={(value) => change({ sort: value as IssueSort })}>
             <SelectTrigger aria-label={t.table.sortBy} className="max-w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>{ISSUE_SORTS.map((sort) => <SelectItem key={sort} value={sort}>{t.table.sort[sort]}</SelectItem>)}</SelectContent>
+            <SelectContent>
+              {ISSUE_SORTS.map((sort) => {
+                const ascending = sort.endsWith('_asc')
+                return (
+                  <SelectItem key={sort} value={sort}>
+                    {columnName(sort.replace(/_asc$/, '') as SortColumn)} <span aria-hidden="true">{ascending ? '↑' : '↓'}</span>
+                    <span className="sr-only">{ascending ? mainIntegrations.ascending : mainIntegrations.descending}</span>
+                  </SelectItem>
+                )
+              })}
+            </SelectContent>
           </Select>
           <form role="search" className="max-w-full" onSubmit={(event) => { event.preventDefault(); change({ q: query.trim() || undefined }) }}>
             <Input aria-label={t.table.searchLabel} className="w-48 max-w-full" placeholder={t.table.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
           </form>
         </div>
       </div>
-      <IssueSearchBar siteId={siteId} value={search.query ?? ''} error={issues.error} onRetry={() => void issues.refetch()} canEdit={canEdit} canSearchUsers={canSearchUsers} onSubmit={(next) => change({ query: next || undefined })} />
+      <IssueSearchBar siteId={siteId} sort={search.sort} value={search.query ?? ''} error={issues.error} onRetry={() => void issues.refetch()} canEdit={canEdit} canSearchUsers={canSearchUsers} onSubmit={(next, sort = search.sort) => change({ query: next || undefined, sort })} />
       {selection && selected.size > 0 ? (
         <div ref={bulkBar} className="flex flex-col gap-2">
           <IssueBulkBar siteId={siteId} count={allMatching ? total : selected.size} matching={allMatching} target={allMatching ? matchTarget : { ids: [...selected] }} onDone={(summary) => { setBulkNote(summary); setSelected(new Set()); setAllMatching(false) }} />
@@ -140,7 +182,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       <AvailableFrom day={issues.data?.data_available_from} />
       {issues.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {issues.data?.issues.length ? <OtherZone timeZone={timezone} /> : null}
-      {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} setupHint={!filtered} /> : null}
+      {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} sorting={{ sort: search.sort, onSort: (sort) => change({ sort }) }} setupHint={!filtered} /> : null}
       {/* Also while a page loads, so that its button keeps the focus. */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>{!issues.data ? null : issues.data.total === 0 ? t.table.none : t.table.range(offset + 1, offset + issues.data.issues.length, fmt.number(issues.data.total))}</span>

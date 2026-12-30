@@ -249,7 +249,7 @@ export function useSavedViewMutations(siteId: number) {
   const client = useQueryClient()
   const refresh = () => client.invalidateQueries({ queryKey: ['app-views', siteId] })
   return {
-    create: useMutation({ mutationFn: (view: { name: string; query: string; shared: boolean }) => privateRequest<AppSavedView>('POST', `${base(siteId)}/views`, { body: view }), onSuccess: refresh }),
+    create: useMutation({ mutationFn: (view: { name: string; query: string; shared: boolean; sort: string }) => privateRequest<AppSavedView>('POST', `${base(siteId)}/views`, { body: view }), onSuccess: refresh }),
     remove: useMutation({ mutationFn: (id: number) => privateRequest<void>('DELETE', `${base(siteId)}/views/${id}`), onSuccess: refresh, onError: toastError }),
   }
 }

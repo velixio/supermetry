@@ -182,7 +182,8 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
   onImpersonated?: () => void
 }) {
   const [search, setSearch] = useAdminSearch(urlSearch, onSearch)
-  const [sort, setSort] = useAdminSort(urlSort, onSort)
+  const [chosen, setSort] = useAdminSort(urlSort, onSort)
+  const sort: AdminSort = chosen.sort ? chosen : { sort: 'last_login_at', order: 'desc' }
   const users = useAdminUsers(search, sort)
   const config = useInstanceConfig().data
   // The server refuses new accounts then: nobody could sign in to them.
@@ -215,7 +216,7 @@ export function AdminUsersPage({ currentUserId, adminTotpEnabled = false, search
           <table className={tableClass}>
             <caption className="sr-only">{mainAdmin.users}</caption>
             <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-              <tr><SortHeader field="email" label={pagesAdmin.users.columns.user} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.status}</th><SortHeader field="created_at" label={pagesAdmin.users.columns.created} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.lastSignIn}</th><th scope="col" className={cellClass}>{pagesAdmin.users.columns.actions}</th></tr>
+              <tr><SortHeader field="email" label={pagesAdmin.users.columns.user} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.status}</th><SortHeader field="created_at" label={pagesAdmin.users.columns.created} sort={sort} onSort={setSort} /><SortHeader field="last_login_at" label={pagesAdmin.users.columns.lastSignIn} sort={sort} onSort={setSort} /><th scope="col" className={cellClass}>{pagesAdmin.users.columns.actions}</th></tr>
             </thead>
             <tbody ref={list}>
               {users.data.data.map((user) => {

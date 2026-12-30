@@ -65,8 +65,10 @@ function CopyFrames({ frames }: { frames: string }) {
 }
 
 /** Every event of the issue in the period, a page at a time from the newest or the oldest end. */
-export function IssueEvents({ org, site, siteId, issueId, timezone, search }: { org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch }) {
-  const [order, setOrder] = useState<EventOrder>('newest')
+export function IssueEvents({ org, site, siteId, issueId, timezone, search, eventOrder, onEventOrder }: { eventOrder?: EventOrder; onEventOrder?: (order: EventOrder) => void;  org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch }) {
+  const [localOrder, setLocalOrder] = useState<EventOrder>('newest')
+  const order = eventOrder ?? localOrder
+  const setOrder = onEventOrder ?? setLocalOrder
   // The cursors of the pages gone through; the last one is the page shown.
   const [cursors, setCursors] = useState([''])
   const page = useIssueEvents(siteId, issueId, search, timezone, order, cursors[cursors.length - 1])

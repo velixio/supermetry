@@ -5159,6 +5159,9 @@ type AppSavedView struct {
 	OwnerName string    `json:"owner_name"`
 	Query     string    `json:"query"`
 	Shared    bool      `json:"shared"`
+
+	// Sort Issue order (last_seen, first_seen, events or users with optional _asc suffix).
+	Sort *string `json:"sort,omitempty"`
 }
 
 // AppSavedViewInput defines model for AppSavedViewInput.
@@ -5166,6 +5169,9 @@ type AppSavedViewInput struct {
 	Name   string `json:"name"`
 	Query  string `json:"query"`
 	Shared *bool  `json:"shared,omitempty"`
+
+	// Sort Issue order (last_seen, first_seen, events or users with optional _asc suffix).
+	Sort *string `json:"sort,omitempty"`
 }
 
 // AppSavedViewPatch defines model for AppSavedViewPatch.
@@ -5173,6 +5179,9 @@ type AppSavedViewPatch struct {
 	Name   *string `json:"name,omitempty"`
 	Query  *string `json:"query,omitempty"`
 	Shared *bool   `json:"shared,omitempty"`
+
+	// Sort Issue order (last_seen, first_seen, events or users with optional _asc suffix).
+	Sort *string `json:"sort,omitempty"`
 }
 
 // AppSettings defines model for AppSettings.
@@ -8621,7 +8630,7 @@ type AdminListUsersParams struct {
 	// Cursor Opaque next_cursor of the previous page.
 	Cursor *AdminCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Sort One of id, created_at, email, name. Ties break by id in the same direction. The cursor is bound to the sort and order it was issued for.
+	// Sort One of id, created_at, last_login_at, email, name. Ties break by id in the same direction. The cursor is bound to the sort and order it was issued for.
 	Sort *string `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// Order asc (default) or desc.
@@ -8901,7 +8910,7 @@ type ListAppIssuesParams struct {
 	// A syntax error is a 400 whose `position` is the character offset of the problem.
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 
-	// Sort last_seen (default), events or users.
+	// Sort last_seen (default), first_seen, events or users. Append _asc for ascending order. Seen times cover the selected range, release, environment and platform.
 	Sort   *string `form:"sort,omitempty" json:"sort,omitempty"`
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`

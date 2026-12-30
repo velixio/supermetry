@@ -22,7 +22,7 @@ function Harness({ initial = parseAppIssuesSearch({}), canEdit = true, canSearch
 }
 
 const views = [
-  { id: 1, name: 'Fatal crashes', query: 'level:fatal', shared: true, mine: false, owner_name: 'Ann', created_at: '2026-11-01T10:00:00Z' },
+  { id: 1, name: 'Fatal crashes', sort: 'events_asc', query: 'level:fatal', shared: true, mine: false, owner_name: 'Ann', created_at: '2026-11-01T10:00:00Z' },
   { id: 2, name: 'Mine', query: 'assigned:me', shared: false, mine: true, owner_name: 'Me', created_at: '2026-11-01T10:00:00Z' },
 ]
 
@@ -121,11 +121,12 @@ describe('issue search, saved views and bulk actions', () => {
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
     await choose('Saved views', 'Fatal crashes (shared)')
     await waitFor(() => expect(issueCalls().some((path) => path.includes('query=level%3Afatal'))).toBe(true))
+    expect(issueCalls().at(-1)).toContain('sort=events_asc')
     fireEvent.click(screen.getByRole('button', { name: 'Save view' }))
     fireEvent.change(screen.getByLabelText('View name'), { target: { value: 'Triage' } })
     fireEvent.click(screen.getByLabelText('Share with the project'))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/app/views', { body: { name: 'Triage', query: 'level:fatal', shared: true } }))
+    await waitFor(() => expect(privateRequest).toHaveBeenCalledWith('POST', '/api/private/sites/7/app/views', { body: { name: 'Triage', query: 'level:fatal', shared: true, sort: 'events_asc' } }))
   })
 
   it('keeps the focus on the menu after a view is chosen, and shows its query', async () => {

@@ -91,16 +91,9 @@ func (q *Querier) Issues(ctx context.Context, scope Scope, in IssueQuery) (Issue
 	if in.Status != "" && !issueStatuses[in.Status] {
 		return out, invalid("status must be open, resolved, ignored, regressed or archived")
 	}
-	var order string
-	switch in.Sort {
-	case "", "last_seen":
-		order = "i.last_seen desc, i.id desc"
-	case "events":
-		order = "a.events desc, i.last_seen desc, i.id desc"
-	case "users":
-		order = "a.users desc, i.last_seen desc, i.id desc"
-	default:
-		return out, invalid("sort must be last_seen, events or users")
+	order, ok := search.IssueOrder(in.Sort)
+	if !ok {
+		return out, invalid("invalid issue sort")
 	}
 	prefix := likeEscaper.Replace(in.Q) + "%"
 	args := append(w.evArgs(), in.Status, in.Kind, in.Q, prefix, limit, in.Offset)
@@ -121,12 +114,12 @@ func (q *Querier) Issues(ctx context.Context, scope Scope, in IssueQuery) (Issue
 	}
 	rows, err := q.db.Query(ctx, `
 with agg as (
-  select issue_id, sum(occurrences) as events, count(distinct install_hash) as users,
+  select issue_id, min(ts) as first_seen, max(ts) as last_seen, sum(occurrences) as events, count(distinct install_hash) as users,
          max(exit_reason) filter (where exit_reason in ('oom', 'watchdog_termination')) as term
   from app_events where `+eventWhere+` and issue_id is not null and kind <> 'session'`+match.issues+`
   group by issue_id
 )
-select i.id, i.title, `+displayKind+`, i.error_type, i.status, i.first_seen, i.last_seen, i.first_release, i.last_release,
+select i.id, i.title, `+displayKind+`, i.error_type, i.status, a.first_seen, a.last_seen, i.first_release, i.last_release,
        a.events, a.users, i.assignee_user_id, coalesce(u.name, ''), i.priority, count(*) over ()
 from app_issues i join agg a on a.issue_id = i.id left join users u on u.id = i.assignee_user_id
 where i.site_id = $1 and i.merged_into is null and ($7 = '' or i.status = $7) and ($8 = '' or i.kind = $8 or `+termKind+` = $8)

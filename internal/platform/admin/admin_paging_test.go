@@ -59,8 +59,11 @@ func TestListUsersPageKeysetNoDupesNoGapsAcrossSorts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := data.Pool.Exec(ctx, "update users set last_login_at = created_at where email like 'bulk0%'"); err != nil {
+		t.Fatal(err)
+	}
 	total := 122
-	for _, sort := range []string{"", "id", "created_at", "email", "name"} {
+	for _, sort := range []string{"", "id", "created_at", "last_login_at", "email", "name"} {
 		for _, order := range []string{"", "asc", "desc"} {
 			for _, limit := range []int{7, 50, 200} {
 				ids := walkUsers(t, s, ListParams{Sort: sort, Order: order, Limit: limit})

@@ -120,10 +120,11 @@ func (s *Service) ListUsers(ctx context.Context, search string, limit int) ([]Us
 }
 
 var userSorts = map[string]sortSpec{
-	"id":         {"u.id", "bigint"},
-	"created_at": {"u.created_at", "timestamptz"},
-	"email":      {"u.email", "text"},
-	"name":       {"u.name", "text"},
+	"last_login_at": {"coalesce(u.last_login_at, timestamptz '0001-01-01 00:00:00+00')", "timestamptz"},
+	"id":            {"u.id", "bigint"},
+	"created_at":    {"u.created_at", "timestamptz"},
+	"email":         {"u.email", "text"},
+	"name":          {"u.name", "text"},
 }
 
 // ListUsersPage lists visible (non-system) users with keyset paging.
