@@ -50,10 +50,10 @@ The Overview totals, daily chart and platform breakdown use tracked sessions for
 The Releases page shows adoption, crash-free sessions and users and session counts per release. Click a release to see its daily crash-free sessions, the session status split (healthy, errored, abnormal, crashed) and handled versus unhandled errors. Abnormal sessions (ANR, app hang) are not counted as crashes. Releases without tracked sessions are marked "from error events".
 
 The DSN public key is meant to ship inside client bundles, so it is shown in
-full. Under **DSN keys** you can create more keys (for example one per
-environment), give each a label, restrict a key to allowed origins (browser
-requests from other origins are refused), and revoke a key at once. A key
-belongs to one app project.
+full. In **Settings → Installation**, use **Create a DSN key** for each
+environment. Choose a label and any allowed browser origins. Selecting a DSN
+updates the OTLP key, SDK examples and test command together. **Manage DSNs**
+lets you edit origins or revoke a key. Each key belongs to one app project.
 
 An issue lists every stored event of the selected period, ten at a time, from
 the newest or the oldest. The newest event is open: it shows the stack trace with
@@ -116,12 +116,17 @@ web site can also be linked to an app project, so a client that already sends
 
 ## The app events endpoint
 
-Create an app project (**Add project**, **App**), then create an ingest key in
-**Settings, App**. A new app starts with a DSN, which is for the Sentry SDKs and
+Create an app project (**Add project**, **App**), then select **Create key**
+beside **Ingest key** in **Settings → Installation**. A new app starts with a DSN, which is for the Sentry SDKs and
 OpenTelemetry, not for this endpoint. The key looks like `smk_` followed by 39
-lowercase letters and digits. It is write-only and safe to ship inside an app. It is
-shown only once; if you lose it, rotate it in **Settings, App**. Rotating it keeps the
-old key valid for 7 days.
+lowercase letters and digits. It is write-only and safe to ship inside an app. Anyone with the app ID and key can submit reports, so treat incoming events as untrusted.
+
+Owners and admins can copy the current public ingest key from **Settings → App**
+or **Settings → Installation**. Older keys stored only as hashes still work.
+If only a prefix appears, copy the full value from your app’s existing
+`SUPERMETRY_INGEST_KEY` configuration. If you no longer have it, rotate the key
+in **Settings → App** and update your clients within 7 days. During that period
+the previous key still works and only its prefix is displayed.
 
 Every request needs both the app ID (the `site` field) and the key, and the key
 must belong to that app. **Settings, Installation** shows the app ID and host

@@ -76,12 +76,13 @@ for (const width of [320, 1280]) test(`the focus stays on the page when a row or
     const { prefix } = await post(`/api/private/sites/${app.id}/app/dsn-keys`, { label: 'focus', allowed_origins: [] })
     await page.goto(`${org}/${app.slug}/settings/installation`)
     await expect(page.locator('main h1')).toHaveCount(1)
+    await press(page, 'Manage DSNs')
     const revoke = page.getByRole('button', { name: new RegExp(`${prefix}`) }).filter({ hasText: 'Revoke' })
     await revoke.press('Enter')
     await confirm(page, /revoke/i)
     await expect(revoke).toHaveCount(0)
-    await expect(page.locator('#app-keys-title')).toBeFocused()
-    await expect(page.locator('#app-keys-title')).toBeInViewport()
+    await expect(page.locator('#app-dsn-title')).toBeFocused()
+    await expect(page.locator('#app-dsn-title')).toBeInViewport()
   })
 
   await test.step('app settings: a refused and a new key, then erased data', async () => {

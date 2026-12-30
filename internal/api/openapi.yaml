@@ -3588,16 +3588,19 @@ paths:
     get:
       operationId: listAppIngestKeys
       tags: [Sites]
-      summary: List an app project's current and grace-period ingest keys (prefixes only)
+      summary: List the current public app ingest key and grace-period prefixes
       responses:
         '200': { description: Ingest keys, content: { application/json: { schema: { $ref: '#/components/schemas/AppIngestKeyList' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
     post:
       operationId: rotateAppIngestKey
+      parameters:
+        - { name: create_only, in: query, description: Refuse to replace an existing key., schema: { type: boolean } }
       tags: [Sites]
       summary: Issue a new ingest key; the previous key keeps working for 7 days
       responses:
-        '201': { description: The new key, shown once, content: { application/json: { schema: { $ref: '#/components/schemas/AppIngestKeyIssued' } } } }
+        '409': { description: A current key already exists and create_only was requested. }
+        '201': { description: The new public ingest key, content: { application/json: { schema: { $ref: '#/components/schemas/AppIngestKeyIssued' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
   /api/private/sites/{site}/app/dsn-keys:
     parameters:
@@ -6460,7 +6463,7 @@ components:
       type: object
       required: [key, prefix, previous_expires_at]
       properties:
-        key: { type: string, description: Plaintext key; returned once and never stored. }
+        key: { type: string, description: Public write-only key for this app. }
         prefix: { type: string }
         previous_expires_at: { type: string, format: date-time, nullable: true, description: When the replaced key stops working; null when none was replaced. }
     AppIngestKeyList:
@@ -6473,6 +6476,7 @@ components:
             type: object
             required: [prefix, created_at, expires_at]
             properties:
+              key: { type: string, description: Current public ingest key. Omitted for older hash-only keys and replaced keys. }
               prefix: { type: string }
               created_at: { type: string, format: date-time }
               expires_at: { type: string, format: date-time, nullable: true }

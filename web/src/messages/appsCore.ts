@@ -28,6 +28,10 @@ export const appsCore = {
   },
   availableFrom: fmt('This period starts before the data that is still stored. The numbers are complete from {date}.', (date: string) => ({ date })),
   install: {
+    connections: 'Keys and endpoints',
+    manage: 'Manage DSNs',
+    privateToken: 'Private token',
+    guides: 'Setup guides',
     dsn: {
       title: 'Your DSN',
       intro: 'Point any Sentry SDK at Supermetry by changing its DSN. The DSN is public by design: it can only send reports, so it is safe to ship inside your app.',
@@ -94,7 +98,7 @@ export const appsCore = {
       noActiveKey: 'No active key.',
       createKey: 'Create one in App settings',
       lostKey: {
-        beforeLink: 'The full key is shown only once, when it is created. Lost it?',
+        beforeLink: 'Only the prefix was saved. Check your app configuration for the full key.',
         link: 'Rotate the key in App settings',
         afterLink: '. The old key keeps working for 7 days.',
       },

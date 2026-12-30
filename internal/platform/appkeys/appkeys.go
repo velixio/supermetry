@@ -21,7 +21,7 @@ const (
 var encoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // New returns a fresh key, its 8-character display prefix and its SHA-256 hash.
-// Only the hash is stored; the plaintext is shown once.
+// The registry authenticates with the hash. Settings can display the public key.
 func New() (plain, prefix string, hash [32]byte, err error) {
 	random := make([]byte, randomLen)
 	if _, err = rand.Read(random); err != nil {
