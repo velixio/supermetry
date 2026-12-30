@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "صالح حتى {date}",
   "appsCore.install.legacy.noActiveKey": "لا يوجد مفتاح نشط.",
   "appsCore.install.legacy.createKey": "أنشئ مفتاحًا في إعدادات التطبيق",
-  "appsCore.install.legacy.lostKey.beforeLink": "حُفظت البادئة فقط. ابحث عن المفتاح الكامل في إعدادات تطبيقك.",
+  "appsCore.install.legacy.lostKey.beforeLink": "سيظهر المفتاح كاملًا تلقائيًا بعد أن يرسل تطبيقك تقريره التالي.",
   "appsCore.install.legacy.lostKey.link": "دوّر المفتاح في إعدادات التطبيق",
   "appsCore.install.legacy.lostKey.afterLink": ". يستمر المفتاح القديم في العمل 7 أيام.",
   "appsCore.install.legacy.kitTitle": "أضف طقم العميل",

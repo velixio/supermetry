@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "geldig tot {date}",
   "appsCore.install.legacy.noActiveKey": "Geen actieve sleutel.",
   "appsCore.install.legacy.createKey": "Maak er een in de app-instellingen",
-  "appsCore.install.legacy.lostKey.beforeLink": "Alleen het voorvoegsel is opgeslagen. Zoek de volledige sleutel in de configuratie van je app.",
+  "appsCore.install.legacy.lostKey.beforeLink": "De volledige sleutel verschijnt automatisch zodra je app het volgende rapport verstuurt.",
   "appsCore.install.legacy.lostKey.link": "Roteer de sleutel in de app-instellingen",
   "appsCore.install.legacy.lostKey.afterLink": ". De oude sleutel blijft nog 7 dagen werken.",
   "appsCore.install.legacy.kitTitle": "De clientkit toevoegen",

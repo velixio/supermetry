@@ -191,7 +191,7 @@ func (r *Registry) refresh(ctx context.Context) error {
 	}
 	keysBySite := make(map[int32][]coresites.AppKey)
 	for _, key := range appKeys {
-		entry := coresites.AppKey{Hash: key.Hash}
+		entry := coresites.AppKey{Hash: key.Hash, Saved: key.Saved}
 		if key.ExpiresAt != nil {
 			entry.ExpiresAt = *key.ExpiresAt
 		}

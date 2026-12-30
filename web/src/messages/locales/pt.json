@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "válida até {date}",
   "appsCore.install.legacy.noActiveKey": "Nenhuma chave ativa.",
   "appsCore.install.legacy.createKey": "Crie uma nas configurações do app",
-  "appsCore.install.legacy.lostKey.beforeLink": "Apenas o prefixo foi salvo. Procure a chave completa na configuração do aplicativo.",
+  "appsCore.install.legacy.lostKey.beforeLink": "A chave completa aparecerá automaticamente assim que seu aplicativo enviar o próximo relatório.",
   "appsCore.install.legacy.lostKey.link": "Rotacione a chave nas configurações do app",
   "appsCore.install.legacy.lostKey.afterLink": ". A chave antiga continua funcionando por 7 dias.",
   "appsCore.install.legacy.kitTitle": "Adicione o kit cliente",

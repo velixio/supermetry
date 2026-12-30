@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/platform/appkeys"
 )
 
 // AppKeyGrace is how long a replaced ingest key keeps working.
@@ -15,6 +17,7 @@ const AppKeyGrace = 7 * 24 * time.Hour
 
 // AppKeyRow is an ingest key as stored; Hash and SiteID are set only by ActiveAppKeys.
 type AppKeyRow struct {
+	Saved     bool   // ActiveAppKeys reports presence without loading the full key.
 	PublicKey string // Only set by ListAppKeys for a current, recoverable smk key.
 	SiteID    int32
 	Prefix    string
@@ -64,6 +67,20 @@ func (s *Store) RotateAppKeyTx(ctx context.Context, tx pgx.Tx, siteID int32, cre
 	return nil, nil
 }
 
+// SaveAppKey fills a legacy key only if it is still current when the update runs.
+func (s *Store) SaveAppKey(ctx context.Context, siteID int32, hash [32]byte, plain string) (bool, error) {
+	if !appkeys.Valid(plain) || appkeys.Hash(plain) != hash {
+		return false, errors.New("invalid app ingest key or hash mismatch")
+	}
+	tag, err := s.Pool.Exec(ctx, `update app_ingest_keys set ingest_key = $3
+  where site_id = $1 and hash = $2 and kind = 'smk'
+  and expires_at is null and ingest_key is null`, siteID, hash[:], plain)
+	if err != nil {
+		return false, fmt.Errorf("save app ingest key: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // ListAppKeys returns a site's unexpired keys, newest first.
 func (s *Store) ListAppKeys(ctx context.Context, siteID int32) ([]AppKeyRow, error) {
 	rows, err := s.Pool.Query(ctx, `select prefix, created_at, expires_at, case when expires_at is null then coalesce(ingest_key, '') else '' end from app_ingest_keys
@@ -85,7 +102,7 @@ func (s *Store) ListAppKeys(ctx context.Context, siteID int32) ([]AppKeyRow, err
 
 // ActiveAppKeys returns every unexpired key of every site, for the registry.
 func (s *Store) ActiveAppKeys(ctx context.Context) ([]AppKeyRow, error) {
-	rows, err := s.Pool.Query(ctx, `select site_id, prefix, hash, created_at, expires_at from app_ingest_keys
+	rows, err := s.Pool.Query(ctx, `select site_id, prefix, hash, created_at, expires_at, ingest_key is not null from app_ingest_keys
 		where kind = 'smk' and (expires_at is null or expires_at > now())`)
 	if err != nil {
 		return nil, fmt.Errorf("load ingest keys: %w", err)
@@ -95,7 +112,7 @@ func (s *Store) ActiveAppKeys(ctx context.Context) ([]AppKeyRow, error) {
 	for rows.Next() {
 		var row AppKeyRow
 		var hash []byte
-		if err := rows.Scan(&row.SiteID, &row.Prefix, &hash, &row.CreatedAt, &row.ExpiresAt); err != nil {
+		if err := rows.Scan(&row.SiteID, &row.Prefix, &hash, &row.CreatedAt, &row.ExpiresAt, &row.Saved); err != nil {
 			return nil, fmt.Errorf("scan ingest key: %w", err)
 		}
 		copy(row.Hash[:], hash)

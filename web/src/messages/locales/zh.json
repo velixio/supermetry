@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "有效期至 {date}",
   "appsCore.install.legacy.noActiveKey": "没有有效密钥。",
   "appsCore.install.legacy.createKey": "在应用设置中创建",
-  "appsCore.install.legacy.lostKey.beforeLink": "仅保存了前缀。请在应用配置中查找完整密钥。",
+  "appsCore.install.legacy.lostKey.beforeLink": "应用发送下一份报告后，系统会自动显示完整密钥。",
   "appsCore.install.legacy.lostKey.link": "在应用设置中轮换密钥",
   "appsCore.install.legacy.lostKey.afterLink": "。旧密钥仍可使用 7 天。",
   "appsCore.install.legacy.kitTitle": "添加客户端工具包",

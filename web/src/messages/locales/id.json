@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "berlaku sampai {date}",
   "appsCore.install.legacy.noActiveKey": "Tidak ada kunci aktif.",
   "appsCore.install.legacy.createKey": "Buat kunci di pengaturan aplikasi",
-  "appsCore.install.legacy.lostKey.beforeLink": "Hanya awalan yang disimpan. Cari kunci lengkap di konfigurasi aplikasi Anda.",
+  "appsCore.install.legacy.lostKey.beforeLink": "Kunci lengkap akan muncul secara otomatis setelah aplikasi Anda mengirim laporan berikutnya.",
   "appsCore.install.legacy.lostKey.link": "Putar kunci di Pengaturan aplikasi",
   "appsCore.install.legacy.lostKey.afterLink": ". Kunci lama tetap berfungsi selama 7 hari.",
   "appsCore.install.legacy.kitTitle": "Tambahkan kit klien",

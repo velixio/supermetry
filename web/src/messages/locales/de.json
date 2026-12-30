@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "gültig bis {date}",
   "appsCore.install.legacy.noActiveKey": "Kein aktiver Schlüssel.",
   "appsCore.install.legacy.createKey": "Erstellen Sie einen in den App-Einstellungen",
-  "appsCore.install.legacy.lostKey.beforeLink": "Nur das Präfix wurde gespeichert. Suchen Sie in Ihrer App-Konfiguration nach dem vollständigen Schlüssel.",
+  "appsCore.install.legacy.lostKey.beforeLink": "Der vollständige Schlüssel wird automatisch angezeigt, sobald Ihre App den nächsten Bericht sendet.",
   "appsCore.install.legacy.lostKey.link": "Rotieren Sie den Schlüssel in den App-Einstellungen",
   "appsCore.install.legacy.lostKey.afterLink": ". Der alte Schlüssel funktioniert noch 7 Tage.",
   "appsCore.install.legacy.kitTitle": "Client-Kit hinzufügen",

@@ -664,6 +664,8 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	light.Pause = settings.every(light.Pause)
 	appIntake := appingest.NewIntake(appIntakeConfig(cfg, dropRecorder))
 	appProduct := appproduct.New(w, sessions, dictionary, dropRecorder, settings.clock.Now)
+	keySaver := appingest.NewKeySaver(platformStore.SaveAppKey, refreshRegistry)
+	appHandler := appingest.NewHandler(registry, appIntake, cfg.TrustedProxies, settings.clock.Now).WithProduct(appProduct).WithKeySaver(keySaver)
 	appWriter := appingest.NewWriter(pool, appIntake, appingest.WriterConfig{Stored: light.Stored, FlushEvery: settings.every(time.Second)})
 	countLost := countDrop(registry, appIntake)
 	appBodies := appingest.NewBodyWriter(pool, appingest.BodyWriterConfig{FlushEvery: settings.every(time.Second), Drop: countLost})
@@ -775,7 +777,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	}
 	router := api.NewRouter(api.Deps{
 		UI:     web.Handler(),
-		Config: cfg, Version: "v" + strings.TrimPrefix(version, "v"), SchemaVersion: int64(latestSchemaVersion), Query: engine, SessionExplore: engine, Revenue: engine, Cohorts: engine, Heatmaps: heatmaps, Ingest: intake, SentryAPI: sentryAPI, AppIngest: appingest.NewHandler(registry, appIntake, cfg.TrustedProxies, settings.clock.Now).WithProduct(appProduct), SentryIngest: sentryIngest, OTLPIngest: otlpIngest, Replay: replayHandler, ReplayCSS: replayCSSHandler, Sessions: sessions, MinuteSource: minutes.NewStore(pool), Sites: registry, AppQuery: appQuerier(pool, settings.clock.Now, engine).WithLimit(appReads), AppIssues: appissues.New(pool, settings.clock.Now).WithLimit(appReads), AppLogs: &obslogs.Reader{Pool: pool, Now: settings.clock.Now, Limit: appReads}, Dictionary: dictionary,
+		Config: cfg, Version: "v" + strings.TrimPrefix(version, "v"), SchemaVersion: int64(latestSchemaVersion), Query: engine, SessionExplore: engine, Revenue: engine, Cohorts: engine, Heatmaps: heatmaps, Ingest: intake, SentryAPI: sentryAPI, AppIngest: appHandler, SentryIngest: sentryIngest, OTLPIngest: otlpIngest, Replay: replayHandler, ReplayCSS: replayCSSHandler, Sessions: sessions, MinuteSource: minutes.NewStore(pool), Sites: registry, AppQuery: appQuerier(pool, settings.clock.Now, engine).WithLimit(appReads), AppIssues: appissues.New(pool, settings.clock.Now).WithLimit(appReads), AppLogs: &obslogs.Reader{Pool: pool, Now: settings.clock.Now, Limit: appReads}, Dictionary: dictionary,
 		PublicAuth: publicAuthenticator, PrivateAuth: apiAuthenticator, Platform: platformHandler, Links: linkHandler, Pixels: pixelHandler, GitHubWebhook: &ghstars.Handler{Service: starService},
 		StripeWebhook: &stripe.WebhookHandler{Service: stripeService, Limiter: ingest.NewTokenBuckets(20, 100), TrustedProxies: cfg.TrustedProxies},
 		StripeAttribution: &stripe.AttributionHandler{
@@ -822,6 +824,7 @@ func serve(ctx context.Context, cfg config.Config, options ...serveOption) error
 	feedback := work.start("app feedback", appFeedback.Run)
 	dropStats := work.start("drop statistics", dropRecorder.Run)
 	independent := []*backgroundPart{
+		work.start("app ingest keys", keySaver.Run),
 		work.start("app totals", light.Run),
 		work.start("link statistics", linkRecorder.Run),
 		work.start("pixel statistics", pixelRecorder.Run),

@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "действует до {date}",
   "appsCore.install.legacy.noActiveKey": "Нет активного ключа.",
   "appsCore.install.legacy.createKey": "Создайте его в настройках приложения",
-  "appsCore.install.legacy.lostKey.beforeLink": "Сохранён только префикс. Найдите полный ключ в конфигурации приложения.",
+  "appsCore.install.legacy.lostKey.beforeLink": "Полный ключ появится автоматически, когда приложение отправит следующий отчёт.",
   "appsCore.install.legacy.lostKey.link": "Замените ключ в настройках приложения",
   "appsCore.install.legacy.lostKey.afterLink": ". Старый ключ продолжит работать ещё 7 дней.",
   "appsCore.install.legacy.kitTitle": "Добавьте клиентский набор",

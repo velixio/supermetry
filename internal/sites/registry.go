@@ -19,6 +19,7 @@ const (
 // AppKey is an ingest key hash; a zero ExpiresAt means no expiry.
 type AppKey struct {
 	Hash      [32]byte
+	Saved     bool // Full key is available in settings.
 	ExpiresAt time.Time
 }
 
