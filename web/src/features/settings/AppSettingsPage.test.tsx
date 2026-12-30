@@ -292,6 +292,7 @@ describe('AppSettingsPage', () => {
   it('lists keys and rotates after confirmation', async () => {
     renderPage()
     expect(await screen.findByText('smk_abcd1234…')).toBeInTheDocument()
+    expect(screen.getByText(/The full key will appear automatically after your app sends its next report/)).toBeInTheDocument()
     expect(screen.getByText(/valid until/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Rotate key' }))
     expect(screen.getByText('The current key keeps working for 7 days.')).toBeInTheDocument()

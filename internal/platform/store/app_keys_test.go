@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"supermetry/internal/db"
+	"supermetry/internal/platform/appkeys"
 	"supermetry/internal/platform/store"
 	"supermetry/internal/testpg"
 )
 
-func TestRotateAppKeyGrace(t *testing.T) {
+func newAppKeyStore(t *testing.T) (*store.Store, int32) {
+	t.Helper()
 	pool, _ := testpg.New(t)
 	ctx := context.Background()
 	if err := db.Migrate(ctx, pool); err != nil {
@@ -25,7 +27,57 @@ func TestRotateAppKeyGrace(t *testing.T) {
 	if err := pool.QueryRow(ctx, `insert into sites(org_id,public_id,name,kind,timezone,allowed_hosts,retention_class) values ($1,'keyssite0001','K','app','UTC','{}',90) returning id`, orgID).Scan(&siteID); err != nil {
 		t.Fatal(err)
 	}
-	s := &store.Store{Pool: pool}
+	return &store.Store{Pool: pool}, siteID
+}
+
+func TestSaveAppKey(t *testing.T) {
+	s, siteID := newAppKeyStore(t)
+	ctx := t.Context()
+	rotate := func() (string, [32]byte) {
+		t.Helper()
+		plain, prefix, hash, err := appkeys.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.RotateAppKey(ctx, siteID, nil, prefix, hash, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		return plain, hash
+	}
+	old, oldHash := rotate()
+	plain, hash := rotate()
+	if saved, err := s.SaveAppKey(ctx, siteID, hash, old); err == nil || saved {
+		t.Fatal("accepted mismatched plaintext")
+	}
+	check := func(id int32, digest [32]byte, key string, want bool) {
+		t.Helper()
+		if saved, err := s.SaveAppKey(ctx, id, digest, key); err != nil || saved != want {
+			t.Fatalf("saved=%v, want %v, err=%v", saved, want, err)
+		}
+	}
+	check(siteID+1, hash, plain, false)
+	check(siteID, oldHash, old, false)
+	check(siteID, hash, plain, true)
+	check(siteID, hash, plain, false)
+	rows, err := s.ListAppKeys(ctx, siteID)
+	if err != nil || len(rows) != 2 || rows[0].PublicKey != plain || rows[1].PublicKey != "" {
+		t.Fatalf("unexpected public key listing: %v", err)
+	}
+	active, err := s.ActiveAppKeys(ctx)
+	if err != nil || len(active) != 2 {
+		t.Fatalf("active keys: %d, err=%v", len(active), err)
+	}
+	for _, row := range active {
+		if row.Saved != (row.Hash == hash) || row.PublicKey != "" {
+			t.Fatal("incorrect registry key metadata")
+		}
+	}
+}
+
+func TestRotateAppKeyGrace(t *testing.T) {
+	s, siteID := newAppKeyStore(t)
+	ctx := t.Context()
+	pool := s.Pool
 	h := func(b byte) [32]byte { var x [32]byte; x[0] = b; return x }
 	expiry := func(b byte) *time.Time {
 		var e *time.Time

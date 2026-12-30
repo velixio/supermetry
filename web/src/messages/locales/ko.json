@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "{date}까지 유효",
   "appsCore.install.legacy.noActiveKey": "활성 키가 없습니다.",
   "appsCore.install.legacy.createKey": "앱 설정에서 키 만들기",
-  "appsCore.install.legacy.lostKey.beforeLink": "접두사만 저장되었습니다. 앱 구성에서 전체 키를 확인하세요.",
+  "appsCore.install.legacy.lostKey.beforeLink": "앱에서 다음 보고서를 보내면 전체 키가 자동으로 표시됩니다.",
   "appsCore.install.legacy.lostKey.link": "앱 설정에서 키를 교체하세요",
   "appsCore.install.legacy.lostKey.afterLink": ". 이전 키는 7일 동안 계속 작동합니다.",
   "appsCore.install.legacy.kitTitle": "클라이언트 키트 추가",

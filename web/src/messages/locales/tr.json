@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "geçerlilik sonu: {date}",
   "appsCore.install.legacy.noActiveKey": "Etkin anahtar yok.",
   "appsCore.install.legacy.createKey": "Uygulama ayarlarında bir anahtar oluşturun",
-  "appsCore.install.legacy.lostKey.beforeLink": "Yalnızca ön ek kaydedildi. Tam anahtar için uygulama yapılandırmasını kontrol edin.",
+  "appsCore.install.legacy.lostKey.beforeLink": "Uygulamanız bir sonraki raporu gönderdiğinde anahtarın tamamı otomatik olarak görünecek.",
   "appsCore.install.legacy.lostKey.link": "Uygulama ayarlarında anahtarı yenileyin",
   "appsCore.install.legacy.lostKey.afterLink": ". Eski anahtar 7 gün daha çalışmaya devam eder.",
   "appsCore.install.legacy.kitTitle": "İstemci kitini ekleyin",

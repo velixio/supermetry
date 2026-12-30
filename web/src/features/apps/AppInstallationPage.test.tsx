@@ -96,6 +96,7 @@ describe('AppInstallationPage', () => {
     expect(screen.getByLabelText('App ID')).toHaveValue('6quqxuelthfz')
     expect(screen.getByLabelText('Host')).toHaveValue(window.location.origin)
     expect(await screen.findByText('smk_abcd1234…')).toBeInTheDocument()
+    expect(screen.getByText(/The full key will appear automatically after your app sends its next report/)).toBeInTheDocument()
     // After a rotation the old key is listed with its end date.
     expect(screen.getByText('smk_old00000…')).toBeInTheDocument()
     expect(screen.getByText(/^valid until Nov 22, 2026, \d+:\d\d\s[AP]M$/)).toBeInTheDocument()

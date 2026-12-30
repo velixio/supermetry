@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "有効期限：{date}",
   "appsCore.install.legacy.noActiveKey": "有効なキーがありません。",
   "appsCore.install.legacy.createKey": "アプリ設定で作成",
-  "appsCore.install.legacy.lostKey.beforeLink": "保存されたのは接頭辞のみです。完全なキーはアプリの構成を確認してください。",
+  "appsCore.install.legacy.lostKey.beforeLink": "アプリが次のレポートを送信すると、キー全体が自動的に表示されます。",
   "appsCore.install.legacy.lostKey.link": "アプリ設定でキーをローテーション",
   "appsCore.install.legacy.lostKey.afterLink": "してください。古いキーは7日間は引き続き使えます。",
   "appsCore.install.legacy.kitTitle": "クライアントキットを追加",

@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "valid until {date}",
   "appsCore.install.legacy.noActiveKey": "No active key.",
   "appsCore.install.legacy.createKey": "Create one in App settings",
-  "appsCore.install.legacy.lostKey.beforeLink": "Only the prefix was saved. Check your app configuration for the full key.",
+  "appsCore.install.legacy.lostKey.beforeLink": "The full key will appear automatically after your app sends its next report.",
   "appsCore.install.legacy.lostKey.link": "Rotate the key in App settings",
   "appsCore.install.legacy.lostKey.afterLink": ". The old key keeps working for 7 days.",
   "appsCore.install.legacy.kitTitle": "Add the client kit",

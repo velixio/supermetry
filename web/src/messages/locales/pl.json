@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "ważny do {date}",
   "appsCore.install.legacy.noActiveKey": "Brak aktywnego klucza.",
   "appsCore.install.legacy.createKey": "Utwórz go w ustawieniach aplikacji",
-  "appsCore.install.legacy.lostKey.beforeLink": "Zapisano tylko prefiks. Poszukaj pełnego klucza w konfiguracji aplikacji.",
+  "appsCore.install.legacy.lostKey.beforeLink": "Pełny klucz pojawi się automatycznie, gdy aplikacja wyśle następny raport.",
   "appsCore.install.legacy.lostKey.link": "Zmień klucz w ustawieniach aplikacji",
   "appsCore.install.legacy.lostKey.afterLink": ". Stary klucz działa jeszcze przez 7 dni.",
   "appsCore.install.legacy.kitTitle": "Dodaj zestaw kliencki",

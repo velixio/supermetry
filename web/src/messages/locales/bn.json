@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "{date} পর্যন্ত বৈধ",
   "appsCore.install.legacy.noActiveKey": "কোনো সক্রিয় কী নেই।",
   "appsCore.install.legacy.createKey": "অ্যাপ সেটিংসে একটি তৈরি করুন",
-  "appsCore.install.legacy.lostKey.beforeLink": "শুধু উপসর্গটি সংরক্ষিত হয়েছে। সম্পূর্ণ কী পেতে আপনার অ্যাপের কনফিগারেশন দেখুন।",
+  "appsCore.install.legacy.lostKey.beforeLink": "আপনার অ্যাপ পরবর্তী রিপোর্ট পাঠালে সম্পূর্ণ কীটি স্বয়ংক্রিয়ভাবে দেখা যাবে।",
   "appsCore.install.legacy.lostKey.link": "অ্যাপ সেটিংসে কী রোটেট করুন",
   "appsCore.install.legacy.lostKey.afterLink": "। পুরোনো কী আরও 7 দিন কাজ করবে।",
   "appsCore.install.legacy.kitTitle": "ক্লায়েন্ট কিট যোগ করুন",

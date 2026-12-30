@@ -450,7 +450,7 @@
   "appsCore.install.legacy.validUntil": "{date} तक मान्य",
   "appsCore.install.legacy.noActiveKey": "कोई सक्रिय कुंजी नहीं।",
   "appsCore.install.legacy.createKey": "ऐप सेटिंग्स में एक बनाएँ",
-  "appsCore.install.legacy.lostKey.beforeLink": "केवल उपसर्ग सहेजा गया था। पूरी कुंजी के लिए अपने ऐप का कॉन्फ़िगरेशन देखें।",
+  "appsCore.install.legacy.lostKey.beforeLink": "आपका ऐप अगली रिपोर्ट भेजते ही पूरी कुंजी अपने आप दिखाई देगी।",
   "appsCore.install.legacy.lostKey.link": "ऐप सेटिंग्स में कुंजी रोटेट करें",
   "appsCore.install.legacy.lostKey.afterLink": "। पुरानी कुंजी 7 दिन तक काम करती रहती है।",
   "appsCore.install.legacy.kitTitle": "क्लाइंट किट जोड़ें",

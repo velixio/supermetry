@@ -98,7 +98,7 @@ export const appsCore = {
       noActiveKey: 'No active key.',
       createKey: 'Create one in App settings',
       lostKey: {
-        beforeLink: 'Only the prefix was saved. Check your app configuration for the full key.',
+        beforeLink: 'The full key will appear automatically after your app sends its next report.',
         link: 'Rotate the key in App settings',
         afterLink: '. The old key keeps working for 7 days.',
       },

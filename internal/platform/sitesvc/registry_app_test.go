@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
+	"supermetry/internal/platform/appkeys"
 	coresites "supermetry/internal/sites"
 )
 
@@ -47,6 +49,37 @@ func TestRegistryLoadsAppHashSecret(t *testing.T) {
 	if loaded.App == nil || !bytes.Equal(loaded.App.HashSecret, secret) {
 		t.Fatalf("secret not loaded: %+v", loaded.App)
 	}
+}
+
+func TestRegistryRefreshAfterAppKeySave(t *testing.T) {
+	service, registry, principal, _ := newSites(t)
+	ctx := t.Context()
+	app, err := service.Create(ctx, principal, CreateInput{Name: "App", Kind: coresites.KindApp, Timezone: "UTC", RetentionDays: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, prefix, hash, err := appkeys.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.store.RotateAppKey(ctx, app.ID, nil, prefix, hash, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(saved bool) {
+		t.Helper()
+		if err := registry.Invalidate(); err != nil {
+			t.Fatal(err)
+		}
+		site, ok := registry.Site(app.ID)
+		if !ok || site.App == nil || len(site.App.Keys) != 1 || site.App.Keys[0] != (coresites.AppKey{Hash: hash, Saved: saved}) {
+			t.Fatalf("expected current key with Saved=%v", saved)
+		}
+	}
+	check(false)
+	if changed, err := registry.store.SaveAppKey(ctx, app.ID, hash, plain); err != nil || !changed {
+		t.Fatalf("save key: changed=%v err=%v", changed, err)
+	}
+	check(true)
 }
 
 func TestRegistryByDSNKey(t *testing.T) {

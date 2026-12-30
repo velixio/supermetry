@@ -122,9 +122,10 @@ OpenTelemetry, not for this endpoint. The key looks like `smk_` followed by 39
 lowercase letters and digits. It is write-only and safe to ship inside an app. Anyone with the app ID and key can submit reports, so treat incoming events as untrusted.
 
 Owners and admins can copy the current public ingest key from **Settings → App**
-or **Settings → Installation**. Older keys stored only as hashes still work.
-If only a prefix appears, copy the full value from your app’s existing
-`SUPERMETRY_INGEST_KEY` configuration. If you no longer have it, rotate the key
+or **Settings → Installation**. If only the prefix of an older key appears,
+Supermetry saves and displays the full key automatically after it accepts the
+next report sent with that key. Until then, you can copy the full value from
+your app’s `SUPERMETRY_INGEST_KEY` configuration. If you no longer have it, rotate the key
 in **Settings → App** and update your clients within 7 days. During that period
 the previous key still works and only its prefix is displayed.
 

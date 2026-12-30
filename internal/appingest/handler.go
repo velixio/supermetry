@@ -31,12 +31,13 @@ const (
 // signal, so there is no bot filter and no allowed-hosts check, and any origin
 // may send.
 type Handler struct {
-	sites   sites.Registry
-	intake  *Intake
-	product ProductSink
-	trusted []netip.Prefix
-	now     func() time.Time
-	ips     *budgetMap
+	sites    sites.Registry
+	intake   *Intake
+	product  ProductSink
+	keySaver *KeySaver
+	trusted  []netip.Prefix
+	now      func() time.Time
+	ips      *budgetMap
 }
 
 // ProductSink takes screen and custom-event reports. Without one, product
@@ -180,6 +181,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		out.Accepted++
+	}
+	if out.Accepted > 0 && h.keySaver != nil {
+		h.keySaver.enqueue(site, hash, plain)
 	}
 	encoded, err := json.Marshal(out)
 	if err != nil {

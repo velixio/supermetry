@@ -19,6 +19,8 @@ import (
 	"supermetry/internal/dropstats"
 	"supermetry/internal/obsmetrics"
 	"supermetry/internal/pixels"
+	"supermetry/internal/platform/appkeys"
+	"supermetry/internal/platform/store"
 	"supermetry/internal/replay"
 	"supermetry/internal/session"
 	"supermetry/internal/spans"
@@ -98,6 +100,14 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 	if _, err := pool.Exec(ctx, `insert into pixels(id,site_id,public_id,name) overriding system value values(1,42,'pabcdefghijk','Away')`); err != nil {
 		t.Fatal(err)
 	}
+	plain, prefix, hash, err := appkeys.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := &store.Store{Pool: pool}
+	if _, err := data.RotateAppKey(ctx, 42, nil, prefix, hash, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	line := newDatabaseLine(t, dsn.Host)
 	dsn.Host = line.addr
 	cfg := intakeConfig(t, "5000")
@@ -138,8 +148,9 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 			in.replays.Add(replay.IndexUpdate{SiteID: 42, SessionID: int64(i), Day: day, At: now, Bytes: 10, Page: true})
 		},
 		"open counters": func(in backgroundInput, _ int) { in.counters.View("some/key", today) },
-		// The app events above give it work.
-		"app totals": nil,
+		// The app events above exercise both workers.
+		"app ingest keys": nil,
+		"app totals":      nil,
 		// These read, or run jobs that report their own errors.
 		"pixel registry": nil, "scheduler": nil, "profile tombstones": nil, "imports": nil, "sign of this server": nil,
 		// This works in memory only and never uses the database.
@@ -184,16 +195,17 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 		t.Fatal("serve did not start within a minute")
 	}
 	logged := &serverLog{}
-	target := "http://" + <-address + "/api/42/envelope/?sentry_key=" + intakeTestKey
+	target := "http://" + <-address + "/api/public/v1/app-events"
 	sent := 0
 	appEvent = func() {
 		sent++
-		body := fmt.Sprintf("{}\n{\"type\":\"event\"}\n{\"event_id\":\"%032d\",\"message\":\"m\"}\n", sent)
+		body := fmt.Sprintf(`{"site":"appsite00042","events":[{"id":"%032d","kind":"error","ts":%d}]}`, sent, now.UnixMilli())
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
-		request.Header.Set("User-Agent", "sentry.go/0.30.0")
+		request.Header.Set("X-Supermetry-Key", plain)
+		request.Header.Set("Content-Type", "application/json")
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			select {
@@ -204,7 +216,7 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 			}
 		}
 		_ = response.Body.Close()
-		if response.StatusCode != http.StatusOK {
+		if response.StatusCode != http.StatusAccepted {
 			t.Fatalf("status %d", response.StatusCode)
 		}
 	}
@@ -261,8 +273,9 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 		"app event details": "select count(*) from app_event_bodies", "client reports": "select coalesce(sum(quantity),0) from app_client_reports",
 		"app feedback": "select count(*) from app_feedback", "drop statistics": "select coalesce(sum(count),0) from site_drop_daily",
 		"link statistics": "select coalesce(sum(clicks),0) from link_clicks_daily", "pixel statistics": "select coalesce(sum(views),0) from pixel_views_daily",
-		"app totals":   "select coalesce(sum(events),0) from app_issue_daily",
-		"replay index": "select count(*) from replay_sessions", "open counters": "select coalesce(sum(views),0) from open_counter_views_daily",
+		"app ingest keys": "select count(*) from app_ingest_keys where site_id=42 and kind='smk' and ingest_key is not null",
+		"app totals":      "select coalesce(sum(events),0) from app_issue_daily",
+		"replay index":    "select count(*) from replay_sessions", "open counters": "select coalesce(sum(views),0) from open_counter_views_daily",
 	}
 	for name, work := range feed {
 		if work != nil && rows[name] == "" {
@@ -282,6 +295,8 @@ func TestBackgroundPartsSurviveADatabaseOutage(t *testing.T) {
 	}
 	// On a busy machine the app is too slow for a second turn, so one turn is enough.
 	before["app totals"] = 0
+	// The key is saved once, possibly as soon as the connection returns.
+	before["app ingest keys"] = 0
 	deadline = time.Now().Add(20 * time.Second)
 	for i := rounds + 1; len(before) > 0 && time.Now().Before(deadline); i++ {
 		for _, work := range feed {
