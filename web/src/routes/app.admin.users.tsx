@@ -16,7 +16,7 @@ function UsersRoute() {
   const preferred = validateSearch({ sort: field, order: direction })
   const navigate = Route.useNavigate()
   const activeSort = sort ?? preferred.sort ?? 'last_login_at'
-  const activeOrder = sort ? order : preferred.order ?? 'desc'
+  const activeOrder = order ?? (sort ? 'asc' : preferred.order ?? 'desc')
   useEffect(() => {
     if (!sort) void navigate({ replace: true, search: (prev) => ({ ...prev, sort: activeSort, order: activeOrder }) })
   }, [navigate, sort, activeSort, activeOrder])

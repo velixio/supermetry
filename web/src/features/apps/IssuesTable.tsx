@@ -79,20 +79,20 @@ function OrderHeading({ column, sorting }: { column: SortColumn; sorting?: Sorti
 }
 
 /** Issue rows shared by the overview's top issues and the issues page. */
-export function IssueRowsTable({ org, site, timezone, issues, search, selection, sorting, setupHint = false }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection; sorting?: Sorting; setupHint?: boolean }) {
+export function IssueRowsTable({ org, site, timezone, issues, search, selection, sorting, pending = false, setupHint = false }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection; sorting?: Sorting; pending?: boolean; setupHint?: boolean }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
-  if (issues.length === 0) return <AppListEmpty text={t.table.empty} org={org} site={site} filtered={!setupHint} />
+  if (!pending && issues.length === 0) return <AppListEmpty text={t.table.empty} org={org} site={site} filtered={!setupHint} />
   return (
     <Table>
       <TableHeader>
         <TableRow>
           {selection ? (
             <TableHead className="w-8">
-              <Checkbox aria-label={t.table.selectAllOnPage} checked={issues.every((issue) => selection.selected.has(issue.id))} onCheckedChange={(checked) => selection.onToggleAll(checked === true)} />
+              <Checkbox aria-label={t.table.selectAllOnPage} disabled={pending} checked={!pending && issues.every((issue) => selection.selected.has(issue.id))} onCheckedChange={(checked) => selection.onToggleAll(checked === true)} />
             </TableHead>
           ) : null}
           <TableHead className="max-sm:hidden">{t.table.trend}</TableHead><TableHead>{t.table.issue}</TableHead><OrderHeading column="last_seen" sorting={sorting} /><OrderHeading column="first_seen" sorting={sorting} />
@@ -198,7 +198,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
       <AvailableFrom day={issues.data?.data_available_from} />
       {issues.isPending ? <p role="status" className="text-sm text-muted-foreground">{t.table.loading}</p> : null}
       {issues.data?.issues.length ? <OtherZone timeZone={timezone} /> : null}
-      {issues.data ? <IssueRowsTable timezone={timezone} org={org} site={site} issues={issues.data.issues} search={search} selection={selection} sorting={{ sort: search.sort, onSort: (sort) => change({ sort }) }} setupHint={!filtered} /> : null}
+      {issues.data || issues.isPending ? <IssueRowsTable pending={issues.isPending} timezone={timezone} org={org} site={site} issues={rows} search={search} selection={selection} sorting={{ sort: search.sort, onSort: (sort) => change({ sort }) }} setupHint={!filtered} /> : null}
       {/* Also while a page loads, so that its button keeps the focus. */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>{!issues.data ? null : issues.data.total === 0 ? t.table.none : t.table.range(offset + 1, offset + issues.data.issues.length, fmt.number(issues.data.total))}</span>

@@ -65,10 +65,36 @@ function CopyFrames({ frames }: { frames: string }) {
 }
 
 /** Every event of the issue in the period, a page at a time from the newest or the oldest end. */
-export function IssueEvents({ org, site, siteId, issueId, timezone, search, eventOrder, onEventOrder }: { eventOrder?: EventOrder; onEventOrder?: (order: EventOrder) => void;  org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch }) {
+type EventListProps = { org: string; site: string; siteId: number; issueId: number; timezone: string; search: AppSearch }
+
+export function IssueEvents({ eventOrder, onEventOrder, ...props }: EventListProps & {
+  eventOrder?: EventOrder
+  onEventOrder?: (order: EventOrder) => void
+}) {
   const [localOrder, setLocalOrder] = useState<EventOrder>('newest')
   const order = eventOrder ?? localOrder
   const setOrder = onEventOrder ?? setLocalOrder
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <CardTitle>{t.events.title} <InfoTip label={t.events.about}>{t.events.tip}</InfoTip></CardTitle>
+          <label className="flex items-center gap-2 text-sm">
+            <span className="text-muted-foreground">{t.events.order}</span>
+            <select className="h-9 rounded-lg border border-input bg-background px-2 text-sm" value={order} onChange={(event) => setOrder(event.target.value as EventOrder)}>
+              <option value="newest">{t.events.newest}</option>
+              <option value="oldest">{t.events.oldest}</option>
+            </select>
+          </label>
+        </div>
+      </CardHeader>
+      <EventList key={order} {...props} order={order} />
+    </Card>
+  )
+}
+
+// A new order starts with fresh cursors, including on Back, without replacing the focused select.
+function EventList({ org, site, siteId, issueId, timezone, search, order }: EventListProps & { order: EventOrder }) {
   // The cursors of the pages gone through; the last one is the page shown.
   const [cursors, setCursors] = useState([''])
   const page = useIssueEvents(siteId, issueId, search, timezone, order, cursors[cursors.length - 1])
@@ -77,39 +103,25 @@ export function IssueEvents({ org, site, siteId, issueId, timezone, search, even
   const paged = cursors.length > 1 || Boolean(next)
   const from = (cursors.length - 1) * EVENTS_PAGE + 1
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle>{t.events.title} <InfoTip label={t.events.about}>{t.events.tip}</InfoTip></CardTitle>
-          <label className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">{t.events.order}</span>
-            <select className="h-9 rounded-lg border border-input bg-background px-2 text-sm" value={order} onChange={(event) => { setOrder(event.target.value as EventOrder); setCursors(['']) }}>
-              <option value="newest">{t.events.newest}</option>
-              <option value="oldest">{t.events.oldest}</option>
-            </select>
-          </label>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {page.isError ? <p role="alert" className="text-sm text-destructive">{page.error.message}</p> : null}
-        {page.isSuccess && events.length === 0 ? <p className="text-sm text-muted-foreground">{t.detail.noEvents}</p> : null}
-        {events.length > 0 ? (
-          <ul aria-label={t.events.title} aria-busy={page.isPlaceholderData}>
-            {events.map((event, i) => <EventRow key={event.event_id + event.ts} event={event} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} initiallyOpen={i === 0 && cursors.length === 1 && order === 'newest'} />)}
-          </ul>
+    <CardContent>
+      {page.isError ? <p role="alert" className="text-sm text-destructive">{page.error.message}</p> : null}
+      {page.isSuccess && events.length === 0 ? <p className="text-sm text-muted-foreground">{t.detail.noEvents}</p> : null}
+      {events.length > 0 ? (
+        <ul aria-label={t.events.title} aria-busy={page.isPlaceholderData}>
+          {events.map((event, i) => <EventRow key={event.event_id + event.ts} event={event} org={org} site={site} siteId={siteId} issueId={issueId} timezone={timezone} initiallyOpen={i === 0 && cursors.length === 1 && order === 'newest'} />)}
+        </ul>
+      ) : null}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        {paged ? (
+          <nav aria-label={t.events.pages} className="flex gap-3">
+            <PageButton off={cursors.length === 1} onClick={() => setCursors(cursors.slice(0, -1))}>{t.table.previous}</PageButton>
+            <PageButton off={!next || page.isPlaceholderData} onClick={() => { if (next) setCursors([...cursors, next]) }}>{t.table.next}</PageButton>
+          </nav>
         ) : null}
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          {paged ? (
-            <nav aria-label={t.events.pages} className="flex gap-3">
-              <PageButton off={cursors.length === 1} onClick={() => setCursors(cursors.slice(0, -1))}>{t.table.previous}</PageButton>
-              <PageButton off={!next || page.isPlaceholderData} onClick={() => { if (next) setCursors([...cursors, next]) }}>{t.table.next}</PageButton>
-            </nav>
-          ) : null}
-          <p role="status" className="text-sm tabular-nums text-muted-foreground">
-            {page.isPending ? t.events.loading : paged && events.length > 0 && !page.isPlaceholderData ? t.events.range(from, from + events.length - 1) : null}
-          </p>
-        </div>
-      </CardContent>
-    </Card>
+        <p role="status" className="text-sm tabular-nums text-muted-foreground">
+          {page.isPending ? t.events.loading : paged && events.length > 0 && !page.isPlaceholderData ? t.events.range(from, from + events.length - 1) : null}
+        </p>
+      </div>
+    </CardContent>
   )
 }

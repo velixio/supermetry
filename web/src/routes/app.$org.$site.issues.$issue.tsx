@@ -31,7 +31,7 @@ function IssueDetailRoute() {
   return <IssueDetail key={issueId} org={org} site={slug} siteId={site.id} issueId={issueId} timezone={site.timezone ?? 'UTC'} search={search} eventOrder={eventOrder}
     onEventOrder={(order) => {
       rememberOrder(key, order)
-      void navigate({ search: { ...appSearchInput({ ...search }), eventOrder: order } })
+      void navigate({ resetScroll: false, search: { ...appSearchInput({ ...search }), eventOrder: order } })
     }}
     onSearch={(next) => void navigate({ search: { ...appSearchInput({ ...next }), eventOrder } })} canEdit={membership?.role !== 'viewer'} />
 }

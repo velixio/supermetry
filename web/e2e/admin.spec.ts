@@ -23,6 +23,11 @@ test('instance admin console lists users, organizations and sites and manages se
   await expect(page.getByText('Instance admin', { exact: true }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: `Disable ${owner.email}` })).toBeDisabled()
 
+  await page.goto('/app/admin/users?order=asc')
+  await expect(page).toHaveURL(/sort=last_login_at/)
+  await expect(page).toHaveURL(/order=asc/)
+  await page.goto('/app/admin/users')
+  await expect(page).toHaveURL(/order=desc/)
   await page.getByLabel('Search', { exact: true }).fill('nobody-matches-this')
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(page.getByText('Nothing matches this search.')).toBeVisible()
