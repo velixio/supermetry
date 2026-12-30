@@ -4,11 +4,15 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
-## Unreleased
+## v0.3.6 (2026-12-30)
 
 ### Changed
 
 - Older app ingest keys now appear in full in **Settings → App** and **Settings → Installation** after Supermetry accepts the next report using the current key.
+
+### Fixed
+
+- The assistant setup in **Organization settings → MCP** names the dedicated MCP key, not an API key, as the value of `SUPERMETRY_MCP_KEY`.
 
 ## v0.3.5 (2026-12-30)
 

@@ -168,7 +168,7 @@ extraEnv:
 Run this from an older release. The explicit tag overrides any image tag saved by Helm.
 
 ```sh
-helm upgrade supermetry deploy/helm/supermetry -n supermetry --reuse-values --set image.tag=0.3.5
+helm upgrade supermetry deploy/helm/supermetry -n supermetry --reuse-values --set image.tag=0.3.6
 ```
 
 Database migrations run automatically at startup. The startup probe restarts a pod that needs
@@ -185,7 +185,7 @@ with `kubectl cp` and delete it from the volume.
 
 Before you go back to an older version, read
 [Go back to the previous version](../../README.md#go-back-to-the-previous-version). It says for each
-version whether you need the backup. Version 0.3.4 ignores the optional column added by 0.3.5.
+version whether you need the backup. Rolling back from 0.3.6 to 0.3.5 needs no backup. Version 0.3.4 ignores the optional column added by 0.3.5.
 Reload open dashboards after the rollback. Keys issued on 0.3.4 will show only their prefix even
 after upgrading again. Rolling back to 0.3.3 from 0.3.4 needs no database restore, but dedicated MCP keys stop working. From 0.3.3 to 0.3.2, from 0.3.2 to 0.3.1, and from 0.3.1 to 0.3.0, you
 do not: run the command above with the older version as `image.tag`. If you need the backup, restore it into a new, empty database, never over the
