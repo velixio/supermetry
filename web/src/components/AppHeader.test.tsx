@@ -13,7 +13,10 @@ import { renderWithRouter } from '@/test/renderWithRouter'
 
 import { en } from '@/messages/en'
 import { switchLocale } from '@/lib/i18n'
+import { ShellPrefsContext } from './ShellPrefsContext'
 import { AppHeader } from './AppHeader'
+
+const toggleTheme = vi.fn()
 
 beforeEach(() => {
   useUpdateStatus.mockReturnValue({ data: undefined, isError: false })
@@ -33,7 +36,9 @@ function show(path: string, onOpenPalette = vi.fn(), locale: string = '', instan
     <QueryClientProvider client={client}>
     <TooltipProvider>
       <SidebarProvider>
-        <AppHeader instanceAdmin={instanceAdmin} onOpenHelp={vi.fn()} onOpenAbout={vi.fn()} onOpenPalette={onOpenPalette} {...extra} />
+        <ShellPrefsContext.Provider value={{ theme: 'light', toggleTheme }}>
+          <AppHeader instanceAdmin={instanceAdmin} onOpenHelp={vi.fn()} onOpenAbout={vi.fn()} onOpenPalette={onOpenPalette} {...extra} />
+        </ShellPrefsContext.Provider>
       </SidebarProvider>
     </TooltipProvider>
     </QueryClientProvider>,
@@ -164,7 +169,7 @@ describe('AppHeader update notice', () => {
 })
 
 describe('AppHeader controls', () => {
-  it('has one search field with the shortcut inside it, plus help, and no language or theme buttons', async () => {
+  it('has one search field with the shortcut inside it, plus help and a one-click theme switch', async () => {
     const onOpenPalette = vi.fn()
     const header = await show('/app/account/profile', onOpenPalette)
     const field = within(header).getByRole('button', { name: 'Search or jump to…' })
@@ -173,7 +178,8 @@ describe('AppHeader controls', () => {
     expect(field.parentElement?.querySelector('kbd')).not.toBeNull()
     expect(field.querySelector('kbd')).toBeNull()
     expect(within(header).queryByRole('button', { name: 'Language' })).toBeNull()
-    expect(within(header).queryByRole('button', { name: /theme/ })).toBeNull()
+    fireEvent.click(within(header).getByRole('button', { name: 'Switch to dark theme' }))
+    expect(toggleTheme).toHaveBeenCalledOnce()
     expect(within(header).queryByRole('button', { name: 'Open command palette' })).toBeNull()
     fireEvent.click(field)
     expect(onOpenPalette).toHaveBeenCalledOnce()

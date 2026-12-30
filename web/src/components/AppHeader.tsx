@@ -1,9 +1,10 @@
 import { useId, type ReactNode, type Ref } from 'react'
 import { Link } from '@tanstack/react-router'
-import { DownloadIcon, SearchIcon } from 'lucide-react'
+import { DownloadIcon, MoonIcon, SearchIcon, SunIcon } from 'lucide-react'
 
 import { Breadcrumbs } from './Breadcrumbs'
 import { ContextPanelToggle } from './context-panel'
+import { useShellPrefs } from './ShellPrefsContext'
 import { HelpMenu } from './HelpMenu'
 import { LiveBadge } from '@/components/LiveBadge'
 import { Badge } from '@/components/ui/badge'
@@ -74,9 +75,26 @@ function UpdateNotice({ instanceAdmin }: { instanceAdmin: boolean }) {
   )
 }
 
+function ThemeToggle() {
+  const prefs = useShellPrefs()
+  if (!prefs) return null
+  const dark = prefs.theme === 'dark'
+  const label = dark ? ui.menus.themeToLight : ui.menus.themeToDark
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" className="max-md:w-[min(2rem,10vw)]"
+          aria-label={label} onClick={prefs.toggleTheme}>
+          {dark ? <SunIcon aria-hidden="true" /> : <MoonIcon aria-hidden="true" />}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /**
- * The single 48px sticky bar above every page: sidebar trigger, breadcrumbs, search field (opens the command palette), live badge and help.
- * Language and theme live in the account menu.
+ * The single 48px sticky bar above every page: sidebar trigger, breadcrumbs, search field (opens the command palette), live badge, theme and help.
  * Outside an organization (no membership) there is no site, so no live badge.
  */
 export function AppHeader({
@@ -157,6 +175,7 @@ export function AppHeader({
             />
           </div>
         ) : null}
+        <ThemeToggle />
         <HelpMenu onOpenAbout={onOpenAbout} onOpenShortcuts={onOpenHelp} />
         <ContextPanelToggle />
       </div>
