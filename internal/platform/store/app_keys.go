@@ -15,6 +15,7 @@ const AppKeyGrace = 7 * 24 * time.Hour
 
 // AppKeyRow is an ingest key as stored; Hash and SiteID are set only by ActiveAppKeys.
 type AppKeyRow struct {
+	PublicKey string // Only set by ListAppKeys for a current, recoverable smk key.
 	SiteID    int32
 	Prefix    string
 	Hash      [32]byte
@@ -28,7 +29,7 @@ type AppKeyRow struct {
 func (s *Store) RotateAppKey(ctx context.Context, siteID int32, createdBy *int64, prefix string, hash [32]byte, now time.Time) (*time.Time, error) {
 	var previous *time.Time
 	err := s.Tx(ctx, func(tx pgx.Tx) (err error) {
-		previous, err = s.RotateAppKeyTx(ctx, tx, siteID, createdBy, prefix, hash, now)
+		previous, err = s.RotateAppKeyTx(ctx, tx, siteID, createdBy, prefix, hash, "", now)
 		return err
 	})
 	if err != nil {
@@ -39,7 +40,7 @@ func (s *Store) RotateAppKey(ctx context.Context, siteID int32, createdBy *int64
 
 // RotateAppKeyTx is RotateAppKey inside the caller's transaction, so the caller
 // can write an audit row atomically.
-func (s *Store) RotateAppKeyTx(ctx context.Context, tx pgx.Tx, siteID int32, createdBy *int64, prefix string, hash [32]byte, now time.Time) (*time.Time, error) {
+func (s *Store) RotateAppKeyTx(ctx context.Context, tx pgx.Tx, siteID int32, createdBy *int64, prefix string, hash [32]byte, publicKey string, now time.Time) (*time.Time, error) {
 	// Serialise rotations of one site so only one key stays current.
 	var locked int
 	if err := tx.QueryRow(ctx, `select 1 from sites where id = $1 for update`, siteID).Scan(&locked); err != nil {
@@ -49,12 +50,12 @@ func (s *Store) RotateAppKeyTx(ctx context.Context, tx pgx.Tx, siteID int32, cre
 		return nil, fmt.Errorf("delete expired ingest keys: %w", err)
 	}
 	grace := now.Add(AppKeyGrace)
-	tag, err := tx.Exec(ctx, `update app_ingest_keys set expires_at = $2 where site_id = $1 and kind = 'smk' and expires_at is null`, siteID, grace)
+	tag, err := tx.Exec(ctx, `update app_ingest_keys set expires_at = $2, ingest_key = null where site_id = $1 and kind = 'smk' and expires_at is null`, siteID, grace)
 	if err != nil {
 		return nil, fmt.Errorf("demote ingest key: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `insert into app_ingest_keys(site_id, prefix, hash, created_by, created_at) values ($1,$2,$3,$4,$5)`,
-		siteID, prefix, hash[:], createdBy, now); err != nil {
+	if _, err := tx.Exec(ctx, `insert into app_ingest_keys(site_id, prefix, hash, created_by, created_at, ingest_key) values ($1,$2,$3,$4,$5,nullif($6,''))`,
+		siteID, prefix, hash[:], createdBy, now, publicKey); err != nil {
 		return nil, fmt.Errorf("insert ingest key: %w", err)
 	}
 	if tag.RowsAffected() > 0 {
@@ -65,7 +66,7 @@ func (s *Store) RotateAppKeyTx(ctx context.Context, tx pgx.Tx, siteID int32, cre
 
 // ListAppKeys returns a site's unexpired keys, newest first.
 func (s *Store) ListAppKeys(ctx context.Context, siteID int32) ([]AppKeyRow, error) {
-	rows, err := s.Pool.Query(ctx, `select prefix, created_at, expires_at from app_ingest_keys
+	rows, err := s.Pool.Query(ctx, `select prefix, created_at, expires_at, case when expires_at is null then coalesce(ingest_key, '') else '' end from app_ingest_keys
 		where site_id = $1 and kind = 'smk' and (expires_at is null or expires_at > now()) order by created_at desc, id desc`, siteID)
 	if err != nil {
 		return nil, fmt.Errorf("list ingest keys: %w", err)
@@ -74,7 +75,7 @@ func (s *Store) ListAppKeys(ctx context.Context, siteID int32) ([]AppKeyRow, err
 	var out []AppKeyRow
 	for rows.Next() {
 		row := AppKeyRow{SiteID: siteID}
-		if err := rows.Scan(&row.Prefix, &row.CreatedAt, &row.ExpiresAt); err != nil {
+		if err := rows.Scan(&row.Prefix, &row.CreatedAt, &row.ExpiresAt, &row.PublicKey); err != nil {
 			return nil, fmt.Errorf("scan ingest key: %w", err)
 		}
 		out = append(out, row)

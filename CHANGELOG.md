@@ -4,6 +4,14 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Changed
+
+- App installation groups public keys and endpoints above expandable guides. Create a DSN for each environment and select it to update the setup examples.
+
+- Owners and admins can copy newly issued public app ingest keys from **Settings → App** and **Settings → Installation** without rotating them. Older keys still work and display their prefix.
+
 ## v0.3.4 (2026-12-30)
 
 ### Added

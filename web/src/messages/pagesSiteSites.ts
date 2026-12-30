@@ -89,7 +89,7 @@ export const pagesSiteSites = {
   },
   appKey: {
     title: "Your app's ingest key",
-    description: "Shown once. Store it in your app's build configuration.",
+    description: "This public key can only send reports. Copy it again from App settings.",
     ingestKey: 'Ingest key',
     copyKey: 'Copy key',
     copySnippet: 'Copy snippet',

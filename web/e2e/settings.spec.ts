@@ -56,7 +56,7 @@ test('copy buttons in a menu and a dialog work over plain http', async ({ page, 
   await expect(page.getByRole('menu')).toHaveCount(0)
   expect(await pasted()).toContain(`/js/${owner.sitePublicID}.js`)
 
-  // The key is shown once, so the request that creates it is the only one mocked.
+  // Use a fixed key to check the clipboard contents over plain HTTP.
   const response = await page.request.post('/api/private/sites', { headers: owner.apiHeaders, data: { name: 'Copy app', kind: 'app', timezone: 'UTC', retention_days: 30 } })
   expect(response.status(), await response.text()).toBe(201)
   const app = await response.json() as { slug: string }
@@ -72,4 +72,53 @@ test('copy buttons in a menu and a dialog work over plain http', async ({ page, 
   await expect(copySnippet).toBeFocused()
   await dialog.getByRole('button', { name: 'Copy key', exact: true }).click()
   expect(await pasted()).toBe('smk_copy_test')
+})
+
+test('an owner can retrieve the current public ingest key after a reload', async ({ page, owner }) => {
+  const response = await page.request.post('/api/private/sites', {
+    headers: owner.apiHeaders,
+    data: { name: 'Public key app', kind: 'app', timezone: 'UTC', retention_days: 30 },
+  })
+  expect(response.status(), await response.text()).toBe(201)
+  const app = await response.json() as { slug: string }
+  await owner.login(page, `/app/${owner.orgSlug}/${app.slug}/settings/app`)
+  await page.getByRole('button', { name: 'Create key', exact: true }).click()
+  const field = page.getByRole('dialog').locator('#app-ingest-key')
+  await expect(field).toHaveValue(/^smk_[a-z2-7]{39}$/)
+  const key = await field.inputValue()
+  await page.reload()
+  await expect(page.getByText(key, { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy key', exact: true })).toBeVisible()
+  await page.goto(`/app/${owner.orgSlug}/${app.slug}/settings/installation`)
+  await page.locator('summary').filter({ hasText: 'Legacy kits' }).click()
+  await expect(page.getByText(key, { exact: true })).toBeVisible()
+  await expect(page.getByLabel('TypeScript setup', { exact: true })).toContainText(key)
+})
+
+test('switching DSNs updates the OTLP key and SDK examples together', async ({ page, owner }) => {
+  const response = await page.request.post('/api/private/sites', {
+    headers: owner.apiHeaders,
+    data: { name: 'Client environments', kind: 'app', timezone: 'UTC', retention_days: 30 },
+  })
+  expect(response.status(), await response.text()).toBe(201)
+  const app = await response.json() as { slug: string }
+  await owner.login(page, `/app/${owner.orgSlug}/${app.slug}/settings/installation`)
+  await page.getByRole('button', { name: 'Create DSN', exact: true }).click()
+  const otlp = page.getByLabel('OTLP key', { exact: true })
+  await expect(otlp).toHaveText(/^[a-f0-9]{32}$/)
+  const original = await otlp.innerText()
+  await page.getByRole('button', { name: 'Create key', exact: true }).click()
+  await expect(page.getByLabel('Ingest key', { exact: true })).toHaveText(/^smk_[a-z2-7]{39}$/)
+  await page.getByRole('button', { name: 'Create a DSN key' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Label (optional)', { exact: true }).fill('Staging')
+  await dialog.getByRole('button', { name: 'Create key', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(otlp).not.toHaveText(original)
+  await page.locator('summary').filter({ hasText: 'Add your SDK' }).click()
+  const example = page.getByLabel('JavaScript (browser) setup', { exact: true })
+  await expect(example).toContainText(await otlp.innerText())
+  await page.getByRole('combobox', { name: 'DSN keys' }).selectOption(original)
+  await expect(otlp).toHaveText(original)
+  await expect(example).toContainText(original)
 })

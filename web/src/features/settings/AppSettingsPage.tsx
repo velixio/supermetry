@@ -1,3 +1,5 @@
+import { appsCore } from '@/messages/appsCore'
+import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { uiFlows } from '@/messages/uiFlows'
 import { pagesSettingsApp } from '@/messages/pagesSettingsApp'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -21,7 +23,7 @@ import { IssueWebhooks } from '@/features/settings/IssueWebhooks'
 import type { components } from '@/lib/api.gen'
 import { fmt } from '@/lib/format'
 import { focusInstead } from '@/lib/returnFocus'
-import { AppKeyDialog } from '@/features/sites/AppKeyDialog'
+import { AppKeyDialog, PublicIngestKey } from '@/features/sites/AppKeyDialog'
 import { rotateAppIngestKey } from '@/features/sites/api'
 import { ui } from '@/messages/ui'
 
@@ -78,7 +80,7 @@ type Erasure = {
   last_error: string | null
 }
 const ERASURE_POLL_MS = 2000
-type IngestKey = { prefix: string; created_at: string; expires_at: string | null }
+type IngestKey = components['schemas']['AppIngestKeyList']['keys'][number]
 
 const toList = (text: string) => [...new Set(text.split(/[,\n]/).map((item) => item.trim()).filter(Boolean))]
 
@@ -254,11 +256,16 @@ export function AppSettingsPage({ orgId, siteId, publicId, timezone, role }: { o
 
       <section className="flex flex-col gap-3 rounded-lg bg-card p-4" aria-label={m.ingestKeys.title}>
         <h2 className="text-sm font-medium">{m.ingestKeys.title}</h2>
+        {keys.data?.keys.some((key) => !key.expires_at) ? (
+          <p className="text-sm text-muted-foreground">
+            {keys.data.keys.some((key) => key.key) ? pagesSiteSites.appKey.description : appsCore.install.legacy.lostKey.beforeLink}
+          </p>
+        ) : null}
         {keys.data?.keys.length ? <OtherZone timeZone={timezone} /> : null}
         <ul className="text-sm">
           {(keys.data?.keys ?? []).map((key) => (
             <li key={key.prefix} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <code>{`smk_${key.prefix}…`}</code>
+              <PublicIngestKey value={key.key} prefix={key.prefix} />
               <span className="text-muted-foreground">
                 {key.expires_at ? m.ingestKeys.createdValidUntil(date(key.created_at), date(key.expires_at)) : m.ingestKeys.created(date(key.created_at))}
               </span>

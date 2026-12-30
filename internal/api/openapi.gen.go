@@ -4587,7 +4587,7 @@ type AppFeedbackList struct {
 
 // AppIngestKeyIssued defines model for AppIngestKeyIssued.
 type AppIngestKeyIssued struct {
-	// Key Plaintext key; returned once and never stored.
+	// Key Public write-only key for this app.
 	Key    string `json:"key"`
 	Prefix string `json:"prefix"`
 
@@ -4600,7 +4600,10 @@ type AppIngestKeyList struct {
 	Keys []struct {
 		CreatedAt time.Time `json:"created_at"`
 		ExpiresAt time.Time `json:"expires_at"`
-		Prefix    string    `json:"prefix"`
+
+		// Key Current public ingest key. Omitted for older hash-only keys and replaced keys.
+		Key    *string `json:"key,omitempty"`
+		Prefix string  `json:"prefix"`
 	} `json:"keys"`
 }
 
@@ -9163,6 +9166,12 @@ type GetAppTransactionParams struct {
 	Name        string          `form:"name" json:"name"`
 }
 
+// RotateAppIngestKeyParams defines parameters for RotateAppIngestKey.
+type RotateAppIngestKeyParams struct {
+	// CreateOnly Refuse to replace an existing key.
+	CreateOnly *bool `form:"create_only,omitempty" json:"create_only,omitempty"`
+}
+
 // ListNotificationHistoryParams defines parameters for ListNotificationHistory.
 type ListNotificationHistoryParams struct {
 	Status  *DeliveryStatus          `form:"status,omitempty" json:"status,omitempty"`
@@ -10938,12 +10947,12 @@ type ServerInterface interface {
 	// HeartbeatDemoProject Keep watched demo traffic active
 	// (POST /api/private/sites/{site}/demo/heartbeat)
 	HeartbeatDemoProject(w http.ResponseWriter, r *http.Request, site int32)
-	// ListAppIngestKeys List an app project's current and grace-period ingest keys (prefixes only)
+	// ListAppIngestKeys List the current public app ingest key and grace-period prefixes
 	// (GET /api/private/sites/{site}/ingest-keys)
 	ListAppIngestKeys(w http.ResponseWriter, r *http.Request, site int32)
 	// RotateAppIngestKey Issue a new ingest key; the previous key keeps working for 7 days
 	// (POST /api/private/sites/{site}/ingest-keys)
-	RotateAppIngestKey(w http.ResponseWriter, r *http.Request, site int32)
+	RotateAppIngestKey(w http.ResponseWriter, r *http.Request, site int32, params RotateAppIngestKeyParams)
 	// ListSiteIntegrations List the integration catalog of a site with each connection state
 	// (GET /api/private/sites/{site}/integrations)
 	ListSiteIntegrations(w http.ResponseWriter, r *http.Request, site int32)
@@ -19834,8 +19843,24 @@ func (siw *ServerInterfaceWrapper) RotateAppIngestKey(w http.ResponseWriter, r *
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RotateAppIngestKeyParams
+
+	// ------------- Optional query parameter "create_only" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "create_only", r.URL.Query(), &params.CreateOnly, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "create_only"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "create_only", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RotateAppIngestKey(w, r, site)
+		siw.Handler.RotateAppIngestKey(w, r, site, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

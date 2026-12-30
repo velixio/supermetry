@@ -2,12 +2,20 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { useCopyStatus } from '@/features/settings/InstallRecipes'
+import { CopyButton, useCopyStatus } from '@/features/settings/InstallRecipes'
 import { en } from '@/messages/en'
 import { pagesSiteSites } from '@/messages/pagesSiteSites'
 import { uiFlows } from '@/messages/uiFlows'
 
-/** Shows the key, which cannot be shown again, so only the button closes the dialog. */
+export function PublicIngestKey({ value, prefix }: { value?: string; prefix: string }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <code dir="ltr" className="break-all select-all">{value ?? `smk_${prefix}…`}</code>
+      {value ? <CopyButton value={value} label={pagesSiteSites.appKey.copyKey} /> : null}
+    </div>
+  )
+}
+
 export function AppKeyDialog({ appId, ingestKey, onClose }: { appId: string; ingestKey: string; onClose: () => void }) {
   const t = pagesSiteSites.appKey
   const { copied, copy } = useCopyStatus()

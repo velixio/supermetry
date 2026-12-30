@@ -31,7 +31,7 @@ func newAppKeyFixture(t *testing.T) linkFixture {
 func TestAppIngestKeyIssueAndList(t *testing.T) {
 	f := newAppKeyFixture(t)
 	path := fmt.Sprintf("/api/private/sites/%d/ingest-keys", f.siteID)
-	res := f.request(t, "owner", http.MethodPost, path, ``)
+	res := f.request(t, "owner", http.MethodPost, path+"?create_only=true", ``)
 	if res.Code != http.StatusCreated {
 		t.Fatalf("issue = %d %s", res.Code, res.Body)
 	}
@@ -50,13 +50,32 @@ func TestAppIngestKeyIssueAndList(t *testing.T) {
 	if !ok || !site.App.KeyValid(appkeys.Hash(issued.Key), f.now) {
 		t.Fatal("registry did not pick up the new key")
 	}
+	if conflict := f.request(t, "owner", http.MethodPost, path+"?create_only=true", ""); conflict.Code != http.StatusConflict {
+		t.Fatalf("duplicate creation = %d", conflict.Code)
+	}
 	list := f.request(t, "owner", http.MethodGet, path, ``)
-	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), issued.Key) || !strings.Contains(list.Body.String(), issued.Prefix) {
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"key":"`+issued.Key+`"`) || !strings.Contains(list.Body.String(), issued.Prefix) {
 		t.Fatalf("list = %d %s", list.Code, list.Body)
 	}
 	second := f.request(t, "owner", http.MethodPost, path, ``)
 	if second.Code != http.StatusCreated || !strings.Contains(second.Body.String(), `"previous_expires_at":"`) {
 		t.Fatalf("rotate = %d %s", second.Code, second.Body)
+	}
+	// The fixture clock can be months behind PostgreSQL's now().
+	if _, err := f.pool.Exec(context.Background(), "update app_ingest_keys set expires_at=now()+interval '1 day' where site_id=$1 and expires_at is not null", f.siteID); err != nil {
+		t.Fatal(err)
+	}
+	list = f.request(t, "owner", http.MethodGet, path, "")
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), issued.Prefix) || strings.Contains(list.Body.String(), issued.Key) || strings.Count(list.Body.String(), `"key":`) != 1 {
+		t.Fatalf("replaced key should have only a prefix: %s", list.Body)
+	}
+	// Simulate a current key created before the public value was retained.
+	if _, err := f.pool.Exec(context.Background(), "update app_ingest_keys set ingest_key=null where site_id=$1", f.siteID); err != nil {
+		t.Fatal(err)
+	}
+	list = f.request(t, "owner", http.MethodGet, path, "")
+	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), `"key":`) || !strings.Contains(list.Body.String(), `"prefix":`) {
+		t.Fatalf("legacy list = %s", list.Body)
 	}
 	var audits int
 	if err := f.pool.QueryRow(context.Background(), `select count(*) from audit_log where action='site.ingest_key_rotated'`).Scan(&audits); err != nil || audits != 2 {

@@ -2641,7 +2641,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** List an app project's current and grace-period ingest keys (prefixes only) */
+        /** List the current public app ingest key and grace-period prefixes */
         get: operations["listAppIngestKeys"];
         put?: never;
         /** Issue a new ingest key; the previous key keeps working for 7 days */
@@ -5444,7 +5444,7 @@ export interface components {
             keys: components["schemas"]["AppDSNKey"][];
         };
         AppIngestKeyIssued: {
-            /** @description Plaintext key; returned once and never stored. */
+            /** @description Public write-only key for this app. */
             key: string;
             prefix: string;
             /**
@@ -5455,6 +5455,8 @@ export interface components {
         };
         AppIngestKeyList: {
             keys: {
+                /** @description Current public ingest key. Omitted for older hash-only keys and replaced keys. */
+                key?: string;
                 prefix: string;
                 /** Format: date-time */
                 created_at: string;
@@ -15508,7 +15510,10 @@ export interface operations {
     };
     rotateAppIngestKey: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Refuse to replace an existing key. */
+                create_only?: boolean;
+            };
             header?: never;
             path: {
                 site: number;
@@ -15517,7 +15522,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The new key */
+            /** @description The new public ingest key */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -15527,6 +15532,13 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            /** @description A current key already exists and create_only was requested. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listAppDSNKeys: {
