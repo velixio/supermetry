@@ -267,7 +267,7 @@ When a query by hour starts before the [raw data still kept](#explore-raw-data),
 App projects have their own read-only tools. Dedicated keys need the app group for the following examples, in addition to `stats:read` and site access.
 
 - `get_app_overview`: crash-free users and sessions, events, crashes, new and regressed issues
-- `list_app_issues`: grouped errors and crashes, filtered by status (default `open`), kind, search text and release, sorted by `last_seen`, `events` or `users`, up to 100 per call
+- `list_app_issues`: grouped errors and crashes, filtered by status (default `open`), kind, search text and release, sorted by `last_seen` (default), `first_seen`, `events` or `users` in descending order (append `_asc` for ascending), up to 100 per call
 - `get_app_issue`: one issue with its daily series, breakdowns and up to 5 latest events
 - `get_app_compatibility`: crash and error rates by OS version, architecture and device class
 - `list_app_releases`: releases with installs, crash-free rates and new issues

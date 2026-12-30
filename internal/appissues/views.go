@@ -20,6 +20,7 @@ var ErrViewExists = errors.New("a view with this name already exists")
 // View is a saved search. Private views are visible to their owner only,
 // shared views to everyone who can open the project.
 type View struct {
+	Sort      string    `json:"sort"`
 	ID        int64     `json:"id"`
 	Name      string    `json:"name"`
 	Query     string    `json:"query"`
@@ -31,6 +32,7 @@ type View struct {
 
 // ViewChange is a partial update of a view.
 type ViewChange struct {
+	Sort   *string `json:"sort"`
 	Name   *string `json:"name"`
 	Query  *string `json:"query"`
 	Shared *bool   `json:"shared"`
@@ -38,7 +40,7 @@ type ViewChange struct {
 
 const (
 	maxViewName = 80
-	viewSelect  = `select v.id, v.name, v.query, v.shared, v.owner_user_id is not distinct from $2, coalesce(u.name, ''), v.created_at
+	viewSelect  = `select v.id, v.name, v.sort, v.query, v.shared, v.owner_user_id is not distinct from $2, coalesce(u.name, ''), v.created_at
 from app_saved_views v left join users u on u.id = v.owner_user_id`
 )
 
@@ -60,7 +62,7 @@ func checkView(name, query string) (string, string, error) {
 
 func scanView(row pgx.Row) (View, error) {
 	var v View
-	err := row.Scan(&v.ID, &v.Name, &v.Query, &v.Shared, &v.Mine, &v.OwnerName, &v.CreatedAt)
+	err := row.Scan(&v.ID, &v.Name, &v.Sort, &v.Query, &v.Shared, &v.Mine, &v.OwnerName, &v.CreatedAt)
 	return v, err
 }
 
@@ -90,13 +92,24 @@ func isUnique(err error) bool {
 
 // CreateView saves a search for the actor.
 func (s *Service) CreateView(ctx context.Context, siteID int32, actor Actor, name, query string, shared bool) (View, error) {
+	return s.CreateSortedView(ctx, siteID, actor, name, query, shared, "")
+}
+
+// CreateSortedView saves the search and the order chosen by its owner.
+func (s *Service) CreateSortedView(ctx context.Context, siteID int32, actor Actor, name, query string, shared bool, sort string) (View, error) {
+	if sort == "" {
+		sort = "last_seen"
+	}
+	if _, ok := search.IssueOrder(sort); !ok {
+		return View{}, invalid("invalid issue sort")
+	}
 	name, query, err := checkView(name, query)
 	if err != nil {
 		return View{}, err
 	}
 	var id int64
-	err = s.pool.QueryRow(ctx, `insert into app_saved_views (site_id, owner_user_id, name, query, shared, created_at)
-values ($1, $2, $3, $4, $5, $6) returning id`, siteID, actor.id(), name, query, shared, s.now()).Scan(&id)
+	err = s.pool.QueryRow(ctx, `insert into app_saved_views (site_id, owner_user_id, name, query, shared, created_at, sort)
+values ($1, $2, $3, $4, $5, $6, $7) returning id`, siteID, actor.id(), name, query, shared, s.now(), sort).Scan(&id)
 	if isUnique(err) {
 		return View{}, ErrViewExists
 	}
@@ -111,8 +124,8 @@ values ($1, $2, $3, $4, $5, $6) returning id`, siteID, actor.id(), name, query, 
 func (s *Service) loadOwned(ctx context.Context, tx pgx.Tx, siteID int32, id int64, actor Actor) (View, error) {
 	var owner *int64
 	v := View{ID: id}
-	err := tx.QueryRow(ctx, `select name, query, shared, owner_user_id from app_saved_views where id = $1 and site_id = $2 for update`, id, siteID).
-		Scan(&v.Name, &v.Query, &v.Shared, &owner)
+	err := tx.QueryRow(ctx, `select name, query, shared, sort, owner_user_id from app_saved_views where id = $1 and site_id = $2 for update`, id, siteID).
+		Scan(&v.Name, &v.Query, &v.Shared, &v.Sort, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, ErrNotFound
 	}
@@ -143,13 +156,19 @@ func (s *Service) UpdateView(ctx context.Context, siteID int32, id int64, actor 
 		if ch.Query != nil {
 			v.Query = *ch.Query
 		}
+		if ch.Sort != nil {
+			if _, ok := search.IssueOrder(*ch.Sort); !ok || *ch.Sort == "" {
+				return invalid("invalid issue sort")
+			}
+			v.Sort = *ch.Sort
+		}
 		if ch.Shared != nil {
 			v.Shared = *ch.Shared
 		}
 		if v.Name, v.Query, err = checkView(v.Name, v.Query); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `update app_saved_views set name = $2, query = $3, shared = $4 where id = $1`, id, v.Name, v.Query, v.Shared)
+		_, err = tx.Exec(ctx, `update app_saved_views set name = $2, query = $3, shared = $4, sort=$5 where id = $1`, id, v.Name, v.Query, v.Shared, v.Sort)
 		if isUnique(err) {
 			return ErrViewExists
 		}

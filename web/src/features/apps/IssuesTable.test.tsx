@@ -53,6 +53,16 @@ describe('IssuesTable', () => {
     expect(issueCalls().at(-1)).not.toContain('status=')
   })
 
+  it('reverses the active sort and resets pagination when changing columns', async () => {
+    renderWithQuery(<Harness initial={parseAppIssuesSearch({ offset: 50 })} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Last seen' }))
+    await waitFor(() => expect(issueCalls().at(-1)).toContain('sort=last_seen_asc'))
+    expect(issueCalls().at(-1)).not.toContain('offset=50')
+    expect(await screen.findByRole('columnheader', { name: 'Last seen' })).toHaveAttribute('aria-sort', 'ascending')
+    fireEvent.click(screen.getByRole('button', { name: 'First seen' }))
+    await waitFor(() => expect(issueCalls().at(-1)).toContain('sort=first_seen'))
+  })
+
   it('pages with the offset the API returns', async () => {
     renderWithQuery(<Harness />)
     await screen.findByRole('link', { name: 'Segfault in renderer' })

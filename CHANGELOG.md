@@ -4,6 +4,12 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Changed
+
+- Issues shows the latest matching event first, separates Last seen and First seen, and saves the sort order with each view. Admin Users opens with the most recent sign-ins first.
+
 ## v0.3.6 (2026-12-30)
 
 ### Changed

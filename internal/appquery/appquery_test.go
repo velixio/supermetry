@@ -273,8 +273,15 @@ func TestIssuesListFiltersSortAndPaging(t *testing.T) {
 	if out := q(func(in *appquery.IssueQuery) { in.Q = "%" }); len(out.Issues) != 0 {
 		t.Fatalf("a literal percent must not match everything: %v", titles(out.Issues))
 	}
-	if out := q(func(in *appquery.IssueQuery) { in.Release = "1.9.0" }); !reflect.DeepEqual(titles(out.Issues), []string{i1, i2}) || out.Issues[0].Events != 3 {
+	if out := q(func(in *appquery.IssueQuery) { in.Release = "1.9.0" }); !reflect.DeepEqual(titles(out.Issues), []string{i2, i1}) || out.Issues[1].Events != 3 || out.Issues[0].LastSeen.UTC().Format(time.RFC3339) != "2026-11-14T03:05:00Z" {
 		t.Fatalf("release filter = %+v", out.Issues)
+	}
+	for key, want := range map[string][]string{
+		"first_seen": {i3, i2, i1}, "first_seen_asc": {i1, i2, i3}, "last_seen_asc": {i3, i2, i1}, "events_asc": {i3, i1, i2}, "users_asc": {i1, i3, i2},
+	} {
+		if got := titles(q(func(in *appquery.IssueQuery) { in.Sort = key }).Issues); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v", key, got)
+		}
 	}
 	page1 := q(func(in *appquery.IssueQuery) { in.Limit = 2 })
 	if !reflect.DeepEqual(titles(page1.Issues), []string{i1, i2}) || page1.Total != 3 || page1.NextOffset == nil || *page1.NextOffset != 2 {

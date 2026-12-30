@@ -172,6 +172,7 @@ func (h *handler) bulkAppIssues(w http.ResponseWriter, r *http.Request) {
 }
 
 type appViewBody struct {
+	Sort   string `json:"sort"`
 	Name   string `json:"name"`
 	Query  string `json:"query"`
 	Shared bool   `json:"shared"`
@@ -211,7 +212,7 @@ func (h *handler) createAppView(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	v, err := h.appIssues().CreateView(r.Context(), site.ID, appIssueActor(principal), in.Name, in.Query, in.Shared)
+	v, err := h.appIssues().CreateSortedView(r.Context(), site.ID, appIssueActor(principal), in.Name, in.Query, in.Shared, in.Sort)
 	if err != nil {
 		viewError(w, r, err)
 		return

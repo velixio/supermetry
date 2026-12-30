@@ -8,7 +8,7 @@ export const APP_PLATFORMS = ['windows', 'macos', 'linux', 'ios', 'android', 'we
 /** Electron process types; the server normalises the SDK's value to one of these. */
 export const APP_PROCESSES = ['main', 'renderer', 'gpu', 'utility', 'other'] as const
 export const ISSUE_STATUSES = ['open', 'regressed', 'resolved', 'ignored', 'archived', 'all'] as const
-export const ISSUE_SORTS = ['last_seen', 'events', 'users'] as const
+export const ISSUE_SORTS = ['last_seen', 'first_seen', 'events', 'users', 'last_seen_asc', 'first_seen_asc', 'events_asc', 'users_asc'] as const
 export const ISSUE_KINDS = ['crash', 'error', 'hang', 'oom', 'watchdog', 'install_failed', 'install_stalled', 'incompatibility', 'operation_failed'] as const
 
 export type IssueStatusTab = (typeof ISSUE_STATUSES)[number]

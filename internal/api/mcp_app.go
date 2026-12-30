@@ -375,9 +375,7 @@ func (h *mcpHandler) listAppIssues(ctx context.Context, r *http.Request, scope a
 	default:
 		return nil, invalidMCPParams{detail: "status is invalid"}
 	}
-	switch in.Sort {
-	case "", "last_seen", "events", "users":
-	default:
+	if _, ok := search.IssueOrder(in.Sort); !ok {
 		return nil, invalidMCPParams{detail: "sort is invalid"}
 	}
 	if len(in.Kind) > mcpAppMaxKind || len(in.Q) > mcpAppMaxQuery {
@@ -487,13 +485,13 @@ func mcpAppTools() []MCPTool {
 		"release": filters["release"], "environment": filters["environment"], "platform": filters["platform"],
 		"status": map[string]any{"type": "string", "enum": []string{"open", "regressed", "resolved", "ignored", "archived", "all"}},
 		"kind":   str(mcpAppMaxKind), "q": str(mcpAppMaxQuery), "query": str(200),
-		"sort":   map[string]any{"type": "string", "enum": []string{"last_seen", "events", "users"}},
+		"sort":   map[string]any{"type": "string", "enum": []string{"last_seen", "first_seen", "events", "users", "last_seen_asc", "first_seen_asc", "events_asc", "users_asc"}},
 		"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 100},
 		"offset": map[string]any{"type": "integer", "minimum": 0},
 	}
 	return []MCPTool{
 		{Name: "get_app_overview", Description: "App projects only. Crash-free users and sessions, event and issue counts, and release health for a period.", InputSchema: schema(rangeProps(filters))},
-		{Name: "list_app_issues", Description: "App projects only. List grouped errors and crashes (issues), by default the open ones, newest first. The optional query uses the issue search syntax: space-separated terms such as is:unresolved, !is:ignored, release:1.4.0, level:fatal, priority:high, first-seen:-24h, events:>10, tag:plan:enterprise (a tag the app sets), user:4821 (the user ID the app sends; needs the profiles:read scope; emails, names and IP addresses are not stored), or bare words matching the title.", InputSchema: schema(rangeProps(issueProps))},
+		{Name: "list_app_issues", Description: "App projects only. List grouped errors and crashes (issues), by default the open ones, latest matching event first. First and last seen cover the selected range, release, environment and platform. The optional query uses the issue search syntax: space-separated terms such as is:unresolved, !is:ignored, release:1.4.0, level:fatal, priority:high, first-seen:-24h, events:>10, tag:plan:enterprise (a tag the app sets), user:4821 (the user ID the app sends; needs the profiles:read scope; emails, names and IP addresses are not stored), or bare words matching the title.", InputSchema: schema(rangeProps(issueProps))},
 		{Name: "get_app_issue", Description: "App projects only. One issue with its daily series, breakdowns and up to 5 latest events.", InputSchema: func() map[string]any {
 			s := schema(rangeProps(map[string]any{"issue_id": map[string]any{"type": "integer", "minimum": 1}, "release": filters["release"], "environment": filters["environment"], "platform": filters["platform"]}))
 			s["required"] = []string{"site", "issue_id"}

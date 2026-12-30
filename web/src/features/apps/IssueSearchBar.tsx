@@ -9,6 +9,7 @@ import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 
 import { ActionSelect } from '@/components/ActionSelect'
 import { useSavedViewMutations, useSavedViews } from './api'
+import { parseAppIssuesSearch, type IssueSort } from './search'
 import { ConfirmDelete } from './ConfirmDelete'
 
 // An example query and the key of its hint in the catalogue.
@@ -48,8 +49,8 @@ function searchMessage(error: Error): string {
 }
 
 /** The query bar: the search syntax, its inline error, a help list and the saved views menu. */
-export function IssueSearchBar({ siteId, value, error, onRetry, canEdit, canSearchUsers, onSubmit }: {
-  siteId: number; value: string; error: Error | null; onRetry: () => void; canEdit: boolean; onSubmit: (query: string) => void
+export function IssueSearchBar({ siteId, sort, value, error, onRetry, canEdit, canSearchUsers, onSubmit }: {
+  siteId: number; value: string; error: Error | null; onRetry: () => void; canEdit: boolean; sort: IssueSort; onSubmit: (query: string, sort?: IssueSort) => void
   /** Whether the reader may search by user; the help does not offer it otherwise. */
   canSearchUsers: boolean
 }) {
@@ -67,7 +68,7 @@ export function IssueSearchBar({ siteId, value, error, onRetry, canEdit, canSear
   const views = useSavedViews(siteId)
   const { create, remove } = useSavedViewMutations(siteId)
   const list = views.data?.views ?? []
-  const current = list.find((view) => view.query === value && value !== '')
+  const current = list.find((view) => view.query === value && (view.sort ?? 'last_seen') === sort && value !== '')
   const problem = error instanceof ApiProblem && error.position !== undefined ? error : null
   return (
     <div className="flex flex-col gap-2">
@@ -81,7 +82,7 @@ export function IssueSearchBar({ siteId, value, error, onRetry, canEdit, canSear
           <span aria-hidden="true" className="text-muted-foreground">{t.search.views}</span>
           <ActionSelect label={t.search.savedViews} value={current ? String(current.id) : ''} placeholder={list.length === 0 ? t.search.noViews : t.search.chooseView} disabled={list.length === 0}
             options={list.map((view) => ({ value: String(view.id), label: `${view.name}${view.shared ? t.search.sharedSuffix : ''}` }))}
-            onChoose={(id) => { const view = list.find((item) => String(item.id) === id); if (view) { setText(view.query); onSubmit(view.query) } }} />
+            onChoose={(id) => { const view = list.find((item) => String(item.id) === id); if (view) { setText(view.query); onSubmit(view.query, parseAppIssuesSearch({ sort: view.sort }).sort) } }} />
         </div>
         {current?.mine && canEdit ? (
           <ConfirmDelete variant="ghost" size="sm" label={t.search.deleteView} title={t.search.deleteViewTitle(current.name)} description={current.shared ? t.search.deleteSharedDescription : t.search.deleteOwnDescription}
@@ -92,7 +93,7 @@ export function IssueSearchBar({ siteId, value, error, onRetry, canEdit, canSear
       {saving ? (
         <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => {
           event.preventDefault()
-          create.mutate({ name: name.trim(), query: text.trim(), shared }, { onSuccess: () => { setSaving(false); setName(''); setShared(false) } })
+          create.mutate({ name: name.trim(), query: text.trim(), shared, sort }, { onSuccess: () => { setSaving(false); setName(''); setShared(false) } })
         }}>
           <Input aria-label={t.search.viewName} className="w-56" maxLength={80} placeholder={t.search.viewNamePlaceholder} value={name} onChange={(event) => setName(event.target.value)} />
           <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} /> {t.search.share}</label>

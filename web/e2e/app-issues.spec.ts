@@ -45,6 +45,18 @@ test('app project: find an issue by tag and user, page through its events and re
     await expect(page.getByRole('link', { name: /TypeError/ })).toBeVisible({ timeout: 2_000 })
     await expect(page.getByRole('link', { name: /RangeError/ })).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 30_000 })
+  const first = page.locator('tbody tr').first()
+  await expect(first).toContainText('RangeError')
+  await page.getByRole('button', { name: 'Last seen', exact: true }).click()
+  await expect(page).toHaveURL(/sort=last_seen_asc/)
+  await expect(first).toContainText('TypeError')
+  await expect(page.getByRole('button', { name: 'Last seen', exact: true })).toBeFocused()
+  await page.goBack()
+  await expect(first).toContainText('RangeError')
+  await page.goto(issues)
+  await expect(first).toContainText('TypeError')
+  await page.getByRole('button', { name: 'Last seen', exact: true }).click()
+  await expect(first).toContainText('RangeError')
   const bar = page.getByLabel('Search query')
   for (const query of ['tag:plan:enterprise', 'user:cust-77', 'release:1.4.0 !user:cust-78 tag:plan:enterprise']) {
     await bar.fill(query)
@@ -85,6 +97,17 @@ test('app project: find an issue by tag and user, page through its events and re
   await page.keyboard.press('Enter')
   await expect(page.getByText('Events 1–10')).toBeVisible()
   await expect(previous).toBeFocused()
+
+  const order = page.getByRole('combobox', { name: 'Order', exact: true })
+  await order.focus()
+  await order.selectOption('oldest')
+  await expect(page).toHaveURL(/eventOrder=oldest/)
+  await expect(order).toBeFocused()
+  await expect(order).toBeInViewport()
+  await page.reload()
+  await expect(order).toHaveValue('oldest')
+  await order.selectOption('newest')
+  await expect(page).toHaveURL(/eventOrder=newest/)
 
   // The user ID searched for above is in no storage of the browser.
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))
@@ -165,7 +188,12 @@ test('app project: the days and times of an issue are those of the project', asy
   await expect(page.getByRole('list', { name: 'Activity timeline' }).getByRole('listitem').filter({ hasText: 'commented' })).toContainText(displayed(written))
 
   await page.getByRole('link', { name: 'Issues', exact: true }).first().click()
-  await expect(page.getByRole('row').filter({ hasText: 'TypeError' })).toContainText(`${today} / ${today}`)
+  const times = page.getByRole('row').filter({ hasText: 'TypeError' }).locator('time')
+  await expect(times).toHaveCount(2)
+  for (const time of await times.all()) {
+    await expect(time).toHaveAttribute('title', new RegExp(today + '.*Asia/Kathmandu'))
+    expect(Date.parse((await time.getAttribute('datetime'))!)).toBe(at * 1000)
+  }
 })
 
 test('app project: a double click archives an issue once, and the keyboard keeps its place', async ({ page, owner }) => {

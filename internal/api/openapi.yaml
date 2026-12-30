@@ -79,7 +79,7 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 200 } }
         - { $ref: '#/components/parameters/AdminLimit' }
         - { $ref: '#/components/parameters/AdminCursor' }
-        - { name: sort, in: query, description: 'One of id, created_at, email, name. Ties break by id in the same direction. The cursor is bound to the sort and order it was issued for.', schema: { type: string, default: id } }
+        - { name: sort, in: query, description: 'One of id, created_at, last_login_at, email, name. Ties break by id in the same direction. The cursor is bound to the sort and order it was issued for.', schema: { type: string, default: id } }
         - { $ref: '#/components/parameters/AdminOrder' }
       responses:
         '200': { description: Instance users., content: { application/json: { schema: { $ref: '#/components/schemas/AdminUsersResponse' } } } }
@@ -3819,7 +3819,7 @@ paths:
             Emails, usernames and IP addresses are not stored and cannot be searched. At most 20 terms and 200 characters.
             A syntax error is a 400 whose `position` is the character offset of the problem.
           schema: { type: string, maxLength: 200 }
-        - { name: sort, in: query, description: 'last_seen (default), events or users.', schema: { type: string, maxLength: 16 } }
+        - { name: sort, in: query, description: 'last_seen (default), first_seen, events or users. Append _asc for ascending order. Seen times cover the selected range, release, environment and platform.', schema: { type: string, maxLength: 16 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
@@ -8237,6 +8237,7 @@ components:
       type: object
       required: [id, name, query, shared, mine, owner_name, created_at]
       properties:
+        sort: { type: string, maxLength: 16, description: "Issue order (last_seen, first_seen, events or users with optional _asc suffix)." }
         id: { type: integer, format: int64 }
         name: { type: string, minLength: 1, maxLength: 80 }
         query: { type: string, maxLength: 200 }
@@ -8249,6 +8250,7 @@ components:
       required: [name, query]
       additionalProperties: false
       properties:
+        sort: { type: string, maxLength: 16, description: "Issue order (last_seen, first_seen, events or users with optional _asc suffix)." }
         name: { type: string, minLength: 1, maxLength: 80 }
         query: { type: string, maxLength: 200 }
         shared: { type: boolean, default: false }
@@ -8256,6 +8258,7 @@ components:
       type: object
       additionalProperties: false
       properties:
+        sort: { type: string, maxLength: 16, description: "Issue order (last_seen, first_seen, events or users with optional _asc suffix)." }
         name: { type: string, minLength: 1, maxLength: 80 }
         query: { type: string, maxLength: 200 }
         shared: { type: boolean }

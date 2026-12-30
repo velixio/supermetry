@@ -9,6 +9,28 @@ import (
 	"supermetry/internal/appissues"
 )
 
+func TestViewOrdering(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	v, err := f.svc.CreateSortedView(ctx, 8, f.bobActor, "Team", "level:error", true, "events_asc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, err := f.svc.Views(ctx, 8, f.alice)
+	if err != nil || len(views) != 1 || views[0].Sort != "events_asc" {
+		t.Fatalf("shared views: %v %v", views, err)
+	}
+	sort := "first_seen"
+	updated, err := f.svc.UpdateView(ctx, 8, v.ID, f.bobActor, appissues.ViewChange{Sort: &sort})
+	if err != nil || updated.Sort != sort {
+		t.Fatalf("updated view: %v %v", updated, err)
+	}
+	sort = "invalid"
+	if _, err = f.svc.UpdateView(ctx, 8, v.ID, f.bobActor, appissues.ViewChange{Sort: &sort}); err == nil {
+		t.Fatal("accepted invalid sort")
+	}
+}
+
 func TestSavedViewVisibility(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
