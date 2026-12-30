@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmt } from '@/lib/format'
+import { formatRelativeTime } from '@/lib/i18n/intl'
 import { appsMoreIssues as t } from '@/messages/appsMoreIssues'
 import { appsMoreReleases } from '@/messages/appsMoreReleases'
 import { mainIntegrations } from '@/messages/mainIntegrations'
@@ -19,7 +20,6 @@ import { AppListEmpty } from './AppEmptyState'
 import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
 import { IssueBulkBar } from './IssueBulkBar'
-import { IssueSeen } from './IssueSeen'
 import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
 import { issueKindLabel, issueStatusLabel } from './labels'
@@ -38,6 +38,22 @@ export function StatusBadge({ status }: { status: string }) {
 
 /** Row checkboxes of the issues page: which ids are checked and how to change that. */
 export type IssueSelection = { selected: ReadonlySet<number>; onToggle: (id: number) => void; onToggleAll: (all: boolean) => void }
+
+function IssueSeen({ value, timezone, now }: { value: string; timezone: string; now: number }) {
+  const age = (now - Date.parse(value)) / 1000
+  const exact = `${fmt.dateTime(value, timezone, 'medium')} · ${timezone}`
+  const recent = age >= 0 && age < 86400
+  const text = !recent ? fmt.dateTime(value, timezone)
+    : age < 60 ? formatRelativeTime(-Math.floor(age), 'second')
+    : age < 3600 ? formatRelativeTime(-Math.floor(age / 60), 'minute')
+    : formatRelativeTime(-Math.floor(age / 3600), 'hour')
+  return (
+    <time dateTime={value} title={exact} aria-label={exact} className="block text-xs tabular-nums">
+      {text}
+      {recent && <span className="block text-muted-foreground">{fmt.time(value, timezone)}</span>}
+    </time>
+  )
+}
 
 type SortColumn = Exclude<IssueSort, `${string}_asc`>
 type Sorting = { sort: IssueSort; onSort: (sort: IssueSort) => void }
