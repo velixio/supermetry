@@ -428,6 +428,11 @@ change. They also:
 
 ### Go back to the previous version
 
+**From 0.3.7 to 0.3.6 you need no backup** and there is nothing to do first. Leave the column added by
+migration 0361 in place: 0.3.6 ignores it. Saved issue views open in the default order, and the order
+saved with each view returns after you upgrade again. Use the commands below with `0.3.6` in place of `0.2.0`.
+If you need to restore a backup made with 0.3.7, use 0.3.7 for the restore.
+
 **From 0.3.6 to 0.3.5 you need no backup** and there is nothing to do first. 0.3.6 does not change
 the structure of the database. Older ingest keys that 0.3.6 has already saved in full stay copyable;
 0.3.5 does not save any more of them. Use the commands below with `0.3.5` in place of `0.2.0`.
@@ -455,7 +460,7 @@ projects can again be split in two while someone watches a demo project. Afterwa
 that are still open in a browser: until then, **Retention** shows an error. If the page for a new
 funnel is empty after that, open **Funnels** in the menu again. Use the commands below with `0.3.0` in place of `0.2.0`.
 
-**From 0.3.6, 0.3.5, 0.3.4, 0.3.3, 0.3.2, 0.3.1 or 0.3.0 to 0.2.4 or older**, stop writes and changes to settings on every server.
+**From 0.3.7, 0.3.6, 0.3.5, 0.3.4, 0.3.3, 0.3.2, 0.3.1 or 0.3.0 to 0.2.4 or older**, stop writes and changes to settings on every server.
 Use the new binary for these checks before starting any older server, even by hand.
 
 1. Run `supermetry detail-removal pause` and `supermetry detail-removal status`. The line
@@ -466,7 +471,7 @@ Use the new binary for these checks before starting any older server, even by ha
 2. If it names even one day that cannot be unmarked, the only way back is to restore a database backup
    from before the marks. **Everything recorded after that backup is then missing.** Restore it into a
    new, empty database and keep the present one, as described below under **For other versions**.
-   For a backup made with 0.3.0 through 0.3.6, use the version that made the backup to restore it.
+   For a backup made with 0.3.0 through 0.3.7, use the version that made the backup to restore it.
    Switch to the older version only after the restore succeeds.
    Supermetry backups never include recordings.
 3. Even without marks, finish any storage move and check **Replay storage**. Resolve outstanding
