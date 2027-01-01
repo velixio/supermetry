@@ -11,11 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/db"
 	"supermetry/internal/demo"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/refusedhosts"
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/tracker"
@@ -470,6 +474,25 @@ func (h *handler) deleteSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
+// lastAppEvent gives up after a second, because each page of an app project asks for
+// the project: a locked table must not hold them all.
+func lastAppEvent(ctx context.Context, pool *pgxpool.Pool, site coresites.Site, now time.Time) (last *time.Time) {
+	from := time.Unix(0, 0)
+	if days := int(site.Retention); days > 0 {
+		from = now.Add(-time.Duration(days) * 24 * time.Hour)
+	}
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := querylimit.SetTimeout(ctx, tx, time.Second); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `select max(ts) from app_events where site_id=$1 and ts >= $2`, site.ID, from).Scan(&last)
+	})
+	if err != nil {
+		return nil
+	}
+	return last
+}
+
 func (h *handler) responseSite(r *http.Request, site coresites.Site) siteResponse {
 	timezone := ""
 	if site.TZ != nil {
@@ -505,13 +528,16 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 		_ = h.deps.Store.Pool.QueryRow(r.Context(), `
 			select s.name,coalesce(s.settings->>'icon_url',''),s.is_demo,s.demo_seeded_at is not null,
 			       s.settings ? 'demo_seed_failed_at',coalesce(s.demo_started_at,s.created_at),
-			       greatest((select last_event_at from site_last_event where site_id=s.id),
-			                case when s.kind='app' then (select max(ts) from app_events where site_id=s.id
-			                  and ts >= coalesce($3::timestamptz - nullif(s.retention_class,0) * interval '24 hours', '-infinity')) end),
+			       (select last_event_at from site_last_event where site_id=s.id),
 			       exists(select 1 from imports where site_id=s.id and status='completed'),`+detailColumns+`
-			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID, now).
+			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID).
 			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt, &response.HasCompletedImport}, details.targets()...)...)
 		response.detailResponse = details.response()
+		if site.Kind == coresites.KindApp {
+			if last := lastAppEvent(r.Context(), h.deps.Store.Pool, site, now); last != nil && (response.LastSeenAt == nil || last.After(*response.LastSeenAt)) {
+				response.LastSeenAt = last
+			}
+		}
 		if response.LastSeenAt == nil {
 			response.LastSeenAt, _ = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, site.ID, site.Retention, coresites.NewEventSearch())
 		}

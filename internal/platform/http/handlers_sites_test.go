@@ -314,6 +314,21 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertStatus(app.ID, "receiving", &lastSeen, false)
+
+	// A locked table costs the time of the last event, not the answer.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `lock table app_events in access exclusive mode`); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	assertStatus(app.ID, "waiting", nil, false)
+	if took := time.Since(started); took > 10*time.Second {
+		t.Errorf("the project took %s behind a lock", took)
+	}
 }
 
 func nowFunc(now time.Time) func() time.Time { return func() time.Time { return now } }

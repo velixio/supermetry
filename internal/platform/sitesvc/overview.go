@@ -92,6 +92,7 @@ type overviewCacheEntry struct {
 
 type overviewFigures struct {
 	app                OverviewApp
+	stored             bool // has data of any period, see loadStoredData
 	visitors, previous int64
 	points             []OverviewPoint
 
@@ -159,7 +160,7 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 		return nil, "", err
 	}
 	now := s.now().UTC()
-	items, err := s.readableSites(ctx, userID, now, after, hasAfter, limit+1)
+	items, err := s.readableSites(ctx, userID, after, hasAfter, limit+1)
 	if err != nil {
 		return nil, "", err
 	}
@@ -179,7 +180,7 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 		if items[index].Kind == highlightKindApp {
 			items[index].App = &figure.app
 		}
-		items[index].HasData = items[index].HasData || figure.visitors > 0 || figure.previous > 0 || items[index].LiveVisitors > 0 || figure.app.Events > 0
+		items[index].HasData = figure.stored || items[index].LastEventAt != nil || figure.visitors > 0 || figure.previous > 0 || items[index].LiveVisitors > 0 || figure.app.Events > 0
 		items[index].Visitors = figure.visitors
 		items[index].PreviousVisitors = figure.previous
 		items[index].Sparkline = append([]OverviewPoint(nil), figure.points...)
@@ -219,37 +220,22 @@ func (s *Overview) setLiveVisitors(items []OverviewSite, now time.Time) {
 	}
 }
 
-func (s *Overview) readableSites(ctx context.Context, userID int64, now time.Time, after overviewCursor, hasAfter bool, limit int) ([]OverviewSite, error) {
+func (s *Overview) readableSites(ctx context.Context, userID int64, after overviewCursor, hasAfter bool, limit int) ([]OverviewSite, error) {
 	query := `
 select s.id,s.org_id,s.public_id,s.slug,s.kind,s.is_demo,s.name,s.allowed_hosts,s.timezone,
        coalesce(s.settings->>'icon_url',''),o.id,o.name,o.slug,m.role,s.created_at,
-       le.last_event_at, s.retention_class,
-       le.last_event_at is not null
-       or exists (select 1 from imports i where i.site_id=s.id and i.status='completed')
-       or exists (select 1 from rollup_day d where d.site_id=s.id and d.visitors>0)
-       or case s.kind
-            when 'app' then
-              exists (select 1 from app_events e where e.site_id=s.id and e.ts >= bounds.cutoff)
-            when 'pixel' then
-              exists (select 1 from pixels p where p.site_id=s.id and
-                      (p.total_views>0 or exists (select 1 from pixel_views_daily v where v.pixel_id=p.id)))
-            else false
-          end,
-       case when s.kind='app' then (select max(r.day) from app_release_daily r where r.site_id=s.id) end
+       le.last_event_at, s.retention_class
 from memberships m
 join orgs o on o.id=m.org_id and o.deleted_at is null
 join sites s on s.org_id=m.org_id and s.deleted_at is null
-cross join lateral (
-  select coalesce($2::timestamptz - nullif(s.retention_class,0) * interval '24 hours', '-infinity') as cutoff
-) bounds
 left join site_last_event le on le.site_id=s.id
 where m.user_id=$1 and (m.site_ids is null or s.id=any(m.site_ids))`
-	args := []any{userID, now}
+	args := []any{userID}
 	if hasAfter {
-		query += ` and (s.created_at,s.id)>($3,$4) order by s.created_at,s.id limit $5`
+		query += ` and (s.created_at,s.id)>($2,$3) order by s.created_at,s.id limit $4`
 		args = append(args, after.CreatedAt, after.ID, limit)
 	} else {
-		query += ` order by s.created_at,s.id limit $3`
+		query += ` order by s.created_at,s.id limit $2`
 		args = append(args, limit)
 	}
 	rows, err := s.store.Pool.Query(ctx, query, args...)
@@ -261,14 +247,10 @@ where m.user_id=$1 and (m.site_ids is null or s.id=any(m.site_ids))`
 	for rows.Next() {
 		var item OverviewSite
 		var hosts []string
-		var lastReleaseDay *time.Time
 		if err := rows.Scan(&item.ID, &item.OrgID, &item.PublicID, &item.Slug, &item.Kind, &item.IsDemo, &item.Name, &hosts, &item.Timezone,
 			&item.IconURL, &item.Organization.ID, &item.Organization.Name, &item.Organization.Slug,
-			&item.Role, &item.CreatedAt, &item.LastEventAt, &item.retentionDays, &item.HasData, &lastReleaseDay); err != nil {
+			&item.Role, &item.CreatedAt, &item.LastEventAt, &item.retentionDays); err != nil {
 			return nil, err
-		}
-		if lastReleaseDay != nil && !lastReleaseDay.Before(oldestDay(item, now)) {
-			item.HasData = true
 		}
 		if len(hosts) > 0 {
 			item.Domain = strings.TrimPrefix(hosts[0], "*.")
@@ -351,6 +333,9 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 			if err != nil {
 				return err
 			}
+			if err := loadStoredData(ctx, db, sites, values, now); err != nil {
+				return err
+			}
 			return loadHighlightFigures(ctx, db, sites, values, now, period)
 		})
 		if err != nil {
@@ -374,6 +359,50 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 	s.cache[key] = overviewCacheEntry{expires: now.Add(overviewCacheTTL), values: cloneOverviewFigures(values)}
 	s.mu.Unlock()
 	return values, nil
+}
+
+// loadStoredData says which projects hold data of any period they still keep.
+func loadStoredData(ctx context.Context, db querylimit.DB, sites []OverviewSite, values map[int32]overviewFigures, now time.Time) error {
+	oldest := make([]time.Time, len(sites))
+	byID := make(map[int32]time.Time, len(sites))
+	for i, site := range sites {
+		oldest[i] = time.Unix(0, 0)
+		if site.retentionDays > 0 {
+			oldest[i] = now.Add(-time.Duration(site.retentionDays) * 24 * time.Hour)
+		}
+		byID[site.ID] = oldestDay(site, now)
+	}
+	rows, err := db.Query(ctx, `
+select s.id,
+       exists (select 1 from imports i where i.site_id=s.id and i.status='completed')
+       or exists (select 1 from rollup_day d where d.site_id=s.id and d.visitors>0)
+       or case s.kind
+            when 'app' then
+              exists (select 1 from app_events e where e.site_id=s.id and e.ts >= w.oldest)
+            when 'pixel' then
+              exists (select 1 from pixels p where p.site_id=s.id and
+                      (p.total_views>0 or exists (select 1 from pixel_views_daily v where v.pixel_id=p.id)))
+            else false
+          end,
+       case when s.kind='app' then (select max(r.day) from app_release_daily r where r.site_id=s.id) end
+from unnest($1::int[], $2::timestamptz[]) as w(site_id, oldest)
+join sites s on s.id=w.site_id`, overviewIDs(sites), oldest)
+	if err != nil {
+		return fmt.Errorf("query stored data: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int32
+		var stored bool
+		var lastRelease *time.Time
+		if err := rows.Scan(&id, &stored, &lastRelease); err != nil {
+			return err
+		}
+		figure := values[id]
+		figure.stored = stored || lastRelease != nil && !lastRelease.Before(byID[id])
+		values[id] = figure
+	}
+	return rows.Err()
 }
 
 func loadHourlyFigures(ctx context.Context, db querylimit.DB, ids []int32, values map[int32]overviewFigures) error {

@@ -184,6 +184,7 @@ func TestOverviewAcceptsTimezoneNamesThePostgresBuildDoesNotKnow(t *testing.T) {
 		if _, err := pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,events,crashes) values($1,$2,'1','ios',1,0)`, appID, app.day); err != nil {
 			t.Fatal(err)
 		}
+		clear(service.cache)
 		for _, period := range []OverviewPeriod{Overview24Hours, Overview7Days, Overview30Days} {
 			items, _, err := service.List(ctx, userID, period, "", OverviewMaxLimit)
 			if err != nil {
@@ -236,6 +237,7 @@ func TestOverviewReturnsSiteKind(t *testing.T) {
 		if _, err := pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,events,crashes) values($1,$2,'1','ios',1,0)`, items[1].ID, cutoff.AddDate(0, 0, -1)); err != nil {
 			t.Fatal(err)
 		}
+		clear(service.cache)
 		got, _, err := service.List(ctx, userID, Overview24Hours, "", 10)
 		if err != nil || len(got) != 2 || got[1].HasData {
 			t.Fatalf("items=%+v err=%v", got, err)
@@ -245,6 +247,7 @@ func TestOverviewReturnsSiteKind(t *testing.T) {
 		if _, err := pool.Exec(ctx, `insert into imports(site_id,source,status,file_name) values ($1,'umami','completed','history.csv')`, items[0].ID); err != nil {
 			t.Fatal(err)
 		}
+		clear(service.cache)
 		got, _, err := service.List(ctx, userID, Overview24Hours, "", 10)
 		if err != nil || len(got) != 2 || !got[0].HasData || got[0].LastEventAt != nil {
 			t.Fatalf("items=%+v err=%v", got, err)
@@ -257,6 +260,7 @@ func TestOverviewReturnsSiteKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("app events outside the window", func(t *testing.T) {
+		clear(service.cache)
 		got, _, err := service.List(ctx, userID, Overview24Hours, "", 10)
 		if err != nil || len(got) != 2 || !got[1].HasData || got[1].LastEventAt != nil {
 			t.Fatalf("items=%+v err=%v", got, err)
@@ -270,6 +274,7 @@ func TestOverviewReturnsSiteKind(t *testing.T) {
 			insert into pixel_views_daily(pixel_id, day, via, views) select id,'2026-10-10','direct',1 from p`, items[0].ID); err != nil {
 			t.Fatal(err)
 		}
+		clear(service.cache)
 		got, _, err := service.List(ctx, userID, Overview24Hours, "", 10)
 		if err != nil || len(got) != 2 || !got[0].HasData || got[0].LastEventAt != nil {
 			t.Fatalf("items=%+v err=%v", got, err)

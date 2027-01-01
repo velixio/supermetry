@@ -74,6 +74,7 @@ func (f linkFixture) webReads(t *testing.T) map[string]string {
 		site + "/imports/compare?from=2026-10-01&to=2026-10-12": "imported_day",
 		"/api/private/sites/overview":                           "sessions",
 		"/api/private/sites/overview?period=7d":                 "rollup_day",
+		"/api/private/sites/overview?period=30d":                "app_events",
 	}
 }
 

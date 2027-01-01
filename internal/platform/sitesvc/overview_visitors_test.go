@@ -49,8 +49,8 @@ func TestOverviewBatchesVisitorIdentities(t *testing.T) {
 		if _, err := service.figures(t.Context(), sites, period, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		if len(reads.queries) != 2 {
-			t.Fatalf("%s: want one visitor query and one source query, got %d", period, len(reads.queries))
+		if len(reads.queries) != 3 {
+			t.Fatalf("%s: want one query each for visitors, stored data and sources, got %d", period, len(reads.queries))
 		}
 		seen := make(map[int32]bool)
 		for _, id := range reads.ids {
