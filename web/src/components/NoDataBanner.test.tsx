@@ -39,6 +39,7 @@ function renderDashboard(canEdit: boolean, canManage = canEdit) {
     <QueryClientProvider client={client}>
       <DashboardNoDataBanner
         canManage={canManage}
+        mayBeNew
         siteId={7}
         orgId={3}
         href="/app/acme/docs/settings/installation"
@@ -64,7 +65,7 @@ describe('NoDataBanner', () => {
     }
     renderWithRouter(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DashboardNoDataBanner canManage siteId={7} orgId={3} href="/install" firstEvent={{ publicId: 'docs', canEdit: true }}>
+        <DashboardNoDataBanner mayBeNew canManage siteId={7} orgId={3} href="/install" firstEvent={{ publicId: 'docs', canEdit: true }}>
           <Dashboard />
         </DashboardNoDataBanner>
       </QueryClientProvider>,

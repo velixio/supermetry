@@ -474,15 +474,49 @@ func (h *handler) deleteSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-// boundedLookup reads one value and gives up after a second: each page asks for its
-// project, and a locked table must not hold them all. It reports whether dest is set.
-func boundedLookup(ctx context.Context, pool *pgxpool.Pool, dest any, sql string, args ...any) bool {
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if err := querylimit.SetTimeout(ctx, tx, time.Second); err != nil {
+func (response *siteResponse) lookupActivity(ctx context.Context, pool *pgxpool.Pool, now time.Time) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second) // with the wait for a connection
+	defer cancel()
+	_ = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		app := response.Kind == coresites.KindApp
+		timeout := time.Second
+		if app {
+			// Leave time for the app event even if the imports table is locked.
+			timeout = 400 * time.Millisecond
+		}
+		if err := querylimit.SetTimeout(ctx, tx, timeout); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, sql, args...).Scan(dest)
-	}) == nil
+		if app {
+			if _, err := tx.Exec(ctx, "savepoint before_import"); err != nil {
+				return err
+			}
+		}
+		var imported bool
+		err := tx.QueryRow(ctx, `select exists(select 1 from imports where site_id=$1 and status='completed')`, response.ID).Scan(&imported)
+		if err == nil {
+			response.HasCompletedImport = &imported
+		}
+		if !app {
+			return err
+		}
+		if err != nil {
+			if _, err := tx.Exec(ctx, "rollback to savepoint before_import"); err != nil {
+				return err
+			}
+		}
+		var last *time.Time
+		if err := tx.QueryRow(ctx, `
+			select (select max(e.ts) from app_events e where e.site_id=s.id
+			        and e.ts >= coalesce($2::timestamptz - nullif(s.retention_class,0) * interval '24 hours', '-infinity'))
+			from sites s where s.id=$1`, response.ID, now).Scan(&last); err != nil {
+			return err
+		}
+		if last != nil && (response.LastSeenAt == nil || last.After(*response.LastSeenAt)) {
+			response.LastSeenAt = last
+		}
+		return nil
+	})
 }
 
 func (h *handler) responseSite(r *http.Request, site coresites.Site) siteResponse {
@@ -524,20 +558,7 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID).
 			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt}, details.targets()...)...)
 		response.detailResponse = details.response()
-		pool := h.deps.Store.Pool
-		var imported bool
-		if boundedLookup(r.Context(), pool, &imported, `select exists(select 1 from imports where site_id=$1 and status='completed')`, site.ID) {
-			response.HasCompletedImport = &imported
-		}
-		if site.Kind == coresites.KindApp {
-			var last *time.Time
-			if boundedLookup(r.Context(), pool, &last, `
-				select (select max(e.ts) from app_events e where e.site_id=s.id
-				        and e.ts >= coalesce($2::timestamptz - nullif(s.retention_class,0) * interval '24 hours', '-infinity'))
-				from sites s where s.id=$1`, site.ID, now) && last != nil && (response.LastSeenAt == nil || last.After(*response.LastSeenAt)) {
-				response.LastSeenAt = last
-			}
-		}
+		response.lookupActivity(r.Context(), h.deps.Store.Pool, now)
 		if response.LastSeenAt == nil {
 			response.LastSeenAt, _ = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, site.ID, site.Retention, coresites.NewEventSearch())
 		}

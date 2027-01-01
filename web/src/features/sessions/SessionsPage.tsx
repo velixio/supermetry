@@ -31,10 +31,9 @@ import { useSourcesKept } from '@/lib/sources-kept'
 import { en } from '@/messages/en'
 import { pagesReportMisc } from '@/messages/pagesReportMisc'
 import { pagesSiteProfiles } from '@/messages/pagesSiteProfiles'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { AgentIcon } from '@/components/visitor/AgentIcon'
 import { browserIcon, deviceIcon, osIcon } from '@/lib/agent-icons'
-import { shell } from '@/messages/shell'
-import { CircleHelpIcon, GlobeIcon, MonitorIcon, PlayIcon, SmartphoneIcon } from 'lucide-react'
+import { GlobeIcon, MonitorIcon, PlayIcon, SmartphoneIcon } from 'lucide-react'
 
 import { useSession, useSessions } from './api'
 import { TimelineItem } from './TimelineItem'
@@ -62,28 +61,6 @@ function SessionPath({ session, card }: { session: SessionSummary; card?: boolea
       <span className="truncate">{entry}</span>
       {!single && <> → <span className="truncate">{exit}</span></>}
     </span>
-  )
-}
-
-function AgentIcon({ value, icon, format }: { value: string; icon: (value: string) => string; format?: (value: string) => string }) {
-  const raw = value?.trim() ?? ''
-  const src = icon(raw)
-  const label = !raw || raw === 'Unknown' ? shell.unknown : format ? format(raw) : raw
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span role="img" aria-label={label} tabIndex={0} className="flex size-6 items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring">
-            {src.endsWith('/unknown.png') ? (
-              <CircleHelpIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-            ) : (
-              <img alt="" className="size-4 object-contain" loading="lazy" src={src} />
-            )}
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
   )
 }
 
@@ -294,20 +271,20 @@ export function SessionsPage({
                   {sessions.data.data.map((session) => (
                     <TableRow key={`${session.started_at}:${session.id}`}>
                       <TableCell className="sticky inset-s-0 bg-card">
-                        <Button aria-label={t.viewSession(session.id)} className="h-auto min-h-6 max-w-full p-0 text-start whitespace-normal" variant="link" onClick={() => onSelect(session.id)}>
-                          <time dateTime={session.started_at}>{fmt.dateTime(session.started_at, timeZone)}</time>
+                        <Button aria-label={t.viewSession(session.id)} className="h-auto min-h-6 max-w-full p-0 text-start" variant="link" onClick={() => onSelect(session.id)}>
+                          <time className="truncate" title={fmt.dateTime(session.started_at, timeZone)} dateTime={session.started_at}>{fmt.dateTime(session.started_at, timeZone)}</time>
                         </Button>
                       </TableCell>
                       {canReplay ? <TableCell className="py-1 text-center">{org && site ? <ReplayLink hasReplay={session.has_replay} org={org} site={site} sessionId={session.id} onOpen={onReplayChange ? (id) => onReplayChange(id) : undefined} /> : null}</TableCell> : null}
                       <TableCell><SessionPath session={session} /></TableCell>
                       <TableCell className="hidden truncate xl:table-cell" title={session.source}>{session.source || (sourcesAreKept ? t.directSource : '—')}</TableCell>
-                      <TableCell className="hidden lg:table-cell [&_span]:wrap-anywhere [&_span]:whitespace-normal"><Location city={session.city} country={session.country} /></TableCell>
+                      <TableCell className="hidden lg:table-cell"><Location truncate city={session.city} country={session.country} /></TableCell>
                       <TableCell className="hidden px-1 lg:table-cell"><AgentIcon icon={browserIcon} value={session.browser} /></TableCell>
                       <TableCell className="hidden px-1 lg:table-cell"><AgentIcon icon={osIcon} value={session.os} /></TableCell>
                       <TableCell className="hidden px-1 xl:table-cell"><AgentIcon icon={deviceIcon} value={session.device} format={deviceName} /></TableCell>
                       <TableCell className="hidden truncate xl:table-cell" title={canReadProfiles ? session.external_id : undefined}>{(canReadProfiles ? session.external_id : undefined) ?? t.anonymous}</TableCell>
-                      <TableCell className="text-end tabular-nums wrap-anywhere whitespace-normal">{formatDuration(session.duration_ms)}</TableCell>
-                      <TableCell className="text-end tabular-nums wrap-anywhere whitespace-normal">{session.pageviews} / {session.events}</TableCell>
+                      <TableCell className="truncate text-end tabular-nums" title={formatDuration(session.duration_ms)}>{formatDuration(session.duration_ms)}</TableCell>
+                      <TableCell className="truncate text-end tabular-nums" title={`${session.pageviews} / ${session.events}`}>{session.pageviews} / {session.events}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

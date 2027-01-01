@@ -144,10 +144,15 @@ func TestSeedExamples(t *testing.T) {
 	if err != nil || len(shortLinks) != 2 {
 		t.Fatalf("demo links = %d, want 2, err=%v", len(shortLinks), err)
 	}
+	destinations := map[string]string{
+		"API guide":       "https://github.com/velixio/supermetry/blob/main/docs/api.md",
+		"Product updates": "https://supermetry.com/",
+	}
 	for _, link := range shortLinks {
-		if link.Destination != "https://supermetry.com/" {
+		if want, ok := destinations[link.Name]; !ok || link.Destination != want {
 			t.Errorf("demo link %q has the wrong destination", link.Name)
 		}
+		delete(destinations, link.Name)
 		stats, err := links.ClickStats(ctx, f.data.Pool, link.ID, "2026-09-20", "2026-10-10")
 		if err != nil || len(stats.Daily) != 21 || stats.Total != link.Clicks {
 			t.Errorf("demo link %q: %d days, %d of %d clicks, err=%v", link.Name, len(stats.Daily), stats.Total, link.Clicks, err)

@@ -1,7 +1,7 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 
 import type { Role } from '@/components/Sidebar'
-import type { TrackingPolicy } from '@/features/sites/types'
+import type { ManagedSite, TrackingPolicy } from '@/features/sites/types'
 import { api } from '@/lib/api'
 import { apiProblem } from '@/lib/apiProblem'
 import { dataErrors } from '@/messages/dataErrors'
@@ -12,6 +12,7 @@ export function siteNeedsDetails(kind: Site['kind']): boolean {
 }
 
 export type Site = {
+  install_status?: ManagedSite['install_status']
   tracking_policy?: TrackingPolicy
   id: number
   kind?: 'web' | 'pixel' | 'app'

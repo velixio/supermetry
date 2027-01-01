@@ -359,8 +359,8 @@ func TestOverviewHighlightsFromRollupsAndAppTables(t *testing.T) {
 		t.Fatalf("items=%+v err=%v", items, err)
 	}
 	web, app := items[0], items[1]
-	if web.App != nil || app.App == nil || app.App.Events != 10 || app.App.Crashes != 3 ||
-		!slices.Equal(app.App.Series, []int64{3, 0, 0, 0, 0, 0, 7}) {
+	if web.App != nil || app.App == nil || app.App.Events != 22 || app.App.Crashes != 3 ||
+		!slices.Equal(app.App.Series, []int64{3, 0, 0, 0, 0, 12, 7}) {
 		t.Fatalf("daily activity web=%+v app=%+v", web.App, app.App)
 	}
 	hourly, _, err := service.List(ctx, userID, Overview24Hours, "", OverviewMaxLimit)
@@ -393,8 +393,27 @@ func TestOverviewHighlightsFromRollupsAndAppTables(t *testing.T) {
 		if err != nil || len(rows) != 2 {
 			t.Fatalf("items=%+v err=%v", rows, err)
 		}
-		if a := rows[1].App; a == nil || a.Events != 15 || a.Crashes != 4 || a.Series[21] != 0 || a.Series[22] != 5 {
+		if a := rows[1].App; a == nil || a.Events != 27 || a.Crashes != 4 || a.Series[21] != 0 || a.Series[22] != 5 {
 			t.Fatalf("activity=%+v", a)
+		}
+	})
+
+	t.Run("recent crashes overtake partial rollups without counting events twice", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,occurrences)
+			values($1,$2,$2,'fresh','crash',7)`, appID, now); err != nil {
+			t.Fatal(err)
+		}
+		service.SetClock(func() time.Time { return now.Add(overviewCacheTTL) })
+		for period, want := range map[OverviewPeriod]struct{ events, crashes int64 }{
+			Overview7Days: {24, 10}, Overview30Days: {29, 11},
+		} {
+			rows, _, err := service.List(ctx, userID, period, "", OverviewMaxLimit)
+			if err != nil || len(rows) != 2 {
+				t.Fatalf("%s: items=%+v err=%v", period, rows, err)
+			}
+			if a := rows[1].App; a == nil || a.Events != want.events || a.Crashes != want.crashes || a.Series[len(a.Series)-1] != 9 {
+				t.Fatalf("%s: activity=%+v", period, a)
+			}
 		}
 	})
 

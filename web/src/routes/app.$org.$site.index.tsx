@@ -357,6 +357,7 @@ function WebDashboardStateRoute() {
         siteId={site.id}
         orgId={membership?.org.id}
         enabled={!site.is_demo}
+        mayBeNew={!me.isStale && site.install_status === 'waiting'}
         firstEvent={standardDashboard && membership ? {
           publicId: site.public_id ?? String(site.id),
           canEdit: membership.role !== 'viewer',

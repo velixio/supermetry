@@ -135,6 +135,7 @@ export function DroppedTraffic({ sites, siteNames }: { sites: Site[]; siteNames?
       {[...reasons].map((reason) => <Explanation key={reason} reason={reason} />)}
       <details id="drop-reason-explanations">
         <summary className="cursor-pointer py-1 text-sm font-medium">{t.whyDropped}</summary>
+        <p className="mt-2 text-sm text-muted-foreground">{t.dropCounting}</p>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           {Object.keys(reasonLabels()).map((reason) => <Explanation key={reason} reason={reason} />)}
         </div>

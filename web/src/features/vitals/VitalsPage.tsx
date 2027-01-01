@@ -96,15 +96,15 @@ function Distribution({ value }: { value: VitalMetric }) {
 function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; value: VitalMetric; name: string; short: string }) {
   const state = rating(metric, value.p75)
   return (
-    <Card aria-label={name} role="region">
+    <Card aria-label={name} role="region" className="min-w-0 [overflow-wrap:anywhere]">
       {/* `grow`: the values of all cards stay on one line when a longer language needs two lines here. */}
       <CardHeader className="grow content-start">
         <CardTitle>{name}</CardTitle>
         <CardDescription className="text-xs">{pagesReportVitals.p75From(short, value.samples.toLocaleString())}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <div className="flex items-end justify-between gap-3">
-          <strong className="text-3xl font-semibold whitespace-nowrap tabular-nums">{formatP75(metric, value.p75)}</strong>
+        <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+          <strong className="text-3xl font-semibold tabular-nums">{formatP75(metric, value.p75)}</strong>
           <span className={cn('text-sm font-medium', state === 'good' && 'text-success', state === 'needsImprovement' && 'text-warning', state === 'poor' && 'text-destructive', state === 'noData' && 'text-muted-foreground')}>{pagesReportVitals.ratings[state]}</span>
         </div>
         <Distribution value={value} />

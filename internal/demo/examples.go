@@ -127,16 +127,16 @@ func int16Pointer(value int16) *int16 { return &value }
 
 func createDemoLinks(ctx context.Context, tx pgx.Tx, siteID int32, ownerID int64, today time.Time) error {
 	for _, example := range []struct {
-		name, campaign string
-		clicks         []int32
+		name, campaign, destination string
+		clicks                      []int32
 	}{
-		{"API guide", "docs-week",
+		{"API guide", "docs-week", "https://github.com/velixio/supermetry/blob/main/docs/api.md",
 			[]int32{26, 17, 9, 8, 4, 3, 5, 18, 12, 8, 6, 5, 2, 3, 14, 9, 7, 3, 4, 2, 1}},
-		{"Product updates", "product-updates",
+		{"Product updates", "product-updates", "https://supermetry.com/",
 			[]int32{8, 5, 4, 3, 6, 3, 2, 5, 3, 4, 2, 3, 1, 2, 32, 21, 13, 9, 8, 4, 2}},
 	} {
 		link := links.Link{
-			SiteID: siteID, Slug: links.RandomSlug(), Name: example.name, Destination: "https://supermetry.com/", Enabled: true,
+			SiteID: siteID, Slug: links.RandomSlug(), Name: example.name, Destination: example.destination, Enabled: true,
 			UTM: links.UTM{Source: "newsletter", Medium: "email", Campaign: example.campaign},
 		}
 		if ownerID != 0 {

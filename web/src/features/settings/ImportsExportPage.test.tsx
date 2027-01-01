@@ -38,6 +38,11 @@ describe('imports and export', () => {
     vi.clearAllMocks()
   })
 
+  it('explains which events are exported', () => {
+    renderPage(false)
+    expect(screen.getByText('Exports ignore Events filters and may include Web Vitals, but exclude time on page.')).toBeVisible()
+  })
+
   it.each([
     ['Pacific/Auckland', '2026-06-10T13:00:00Z', '2026-06-11'],
     ['America/Los_Angeles', '2026-06-10T03:00:00Z', '2026-06-09'],

@@ -292,7 +292,7 @@ describe('sites overview', () => {
   it.each(['cards', 'table'] as const)('shows app activity and install steps in %s while sorting by visitors', async (view) => {
     privateRequest.mockResolvedValue({ data: [
       { ...site, id: 8, name: 'New', slug: 'new', visitors: 0, last_event_at: null, install_status: 'waiting' },
-      { ...site, id: 9, name: 'Desk', kind: 'app', visitors: 5, change_percent: null, app: { events: 150, crashes: 2, series: [20, 130] } },
+      { ...site, id: 9, name: 'Desk', kind: 'app', visitors: 5, previous_visitors: 4, change_percent: 25, app: { events: 150, crashes: 2, series: [20, 130] } },
       site,
     ] })
     await renderOverview({ view }).loaded()
@@ -300,16 +300,24 @@ describe('sites overview', () => {
     const rows = view === 'cards' ? await screen.findAllByTestId('site-overview-card') : (await screen.findAllByRole('row')).slice(1)
     expect(rows.map((row) => within(row).getAllByRole('link')[0].textContent)).toEqual(['Docs', 'Desk', 'New'])
     const [, app, waiting] = rows
-    expect(app).toHaveTextContent(/Events\s*150.*Crashes\s*2/)
-    expect(app).not.toHaveTextContent(/Visitors|Live|comparison/)
-    expect(within(app).getByRole('img', { name: 'Desk · Events' })).toHaveAccessibleDescription('20 · 130')
+    expect(app).toHaveTextContent(/Visitors\s*5.*\+25% vs previous period.*Crashes\s*2/)
+    expect(app).not.toHaveTextContent(/Events|Errors|Live|comparison/)
+    expect(within(app).getByRole('img', { name: 'Traffic for Desk' })).toHaveAccessibleDescription('Low 4 visitors; peak 9 visitors across 2 traffic buckets.')
     expect(waiting).toHaveTextContent('No event yet.')
     expect(within(waiting).getByRole('link', { name: 'Open install steps' })).toHaveAttribute('href', '/app/acme/new/settings/installation')
     expect(within(waiting).queryByRole('img')).toBeNull()
     expect(waiting).not.toHaveTextContent(/Visitors|Live|previous period/)
   })
 
-  it.each(['viewer', 'editor'] as const)('only shows the empty sentence for a %s', async (role) => {
+  it.each(['cards', 'table'] as const)('links editors to installation in %s', async (view) => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', role: 'editor', last_event_at: null, has_data: false }] })
+    await renderOverview({ view }).loaded()
+    expect(await screen.findByText('No event yet.')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open install steps' })).toHaveAttribute('href', '/app/acme/docs-public/settings/installation')
+  })
+
+  it('only shows the empty sentence for a viewer', async () => {
+    const role = 'viewer'
     privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', role, last_event_at: null, has_data: false }] })
     await renderOverview().loaded()
     expect(await screen.findByText('No event yet.')).toBeVisible()
@@ -319,11 +327,16 @@ describe('sites overview', () => {
   it.each(['cards', 'table'] as const)('recognizes activity without a web timestamp in %s', async (view) => {
     const active = { ...site, has_data: true, last_event_at: null, install_status: 'waiting' }
     privateRequest.mockResolvedValue({ data: [
-      { ...active, kind: 'app', app: { events: 5, crashes: 1, series: [5] } },
+      { ...active, kind: 'app', visitors: 0, previous_visitors: 0, change_percent: null, app: { events: 5, crashes: 1, series: [5] } },
       { ...active, id: 8, name: 'Badge', kind: 'pixel' },
     ] })
     await renderOverview({ view }).loaded()
-    expect(await screen.findByRole('img', { name: 'Docs · Events' })).toBeVisible()
+    const chart = await screen.findByRole('img', { name: 'Docs · Errors' })
+    expect(chart).toBeVisible()
+    expect(chart).toHaveAccessibleDescription('5')
+    const row = screen.getByText('Docs').closest(view === 'cards' ? '[data-testid="site-overview-card"]' : 'tr')
+    expect(row).toHaveTextContent(/Errors\s*5.*Crashes\s*1/)
+    expect(row).not.toHaveTextContent(/Visitors|Live|comparison/)
     expect(screen.getAllByRole('img')).toHaveLength(2)
     expect(screen.queryByText('No event yet.')).toBeNull()
     expect(screen.queryByText('Open install steps')).toBeNull()
@@ -339,11 +352,31 @@ describe('sites overview', () => {
     expect(await screen.findByTestId('project-highlights')).toHaveTextContent('Visitors up 20%')
   })
 
-  it('omits visitor facts from the app card and its accessible name', async () => {
-    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', app: { events: 5, crashes: 1, series: [5] },
+  it('shows visitors for an app with traffic only in the current period and no errors', async () => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', previous_visitors: 0, change_percent: null,
+      app: { events: 0, crashes: 0, series: [0, 0] } }] })
+    await renderOverview().loaded()
+    expect(await screen.findByRole('link', { name: /Docs.*Visitors.*120.*No previous-period comparison.*Crashes.*0/ })).toBeVisible()
+    expect(screen.getByRole('img', { name: 'Traffic for Docs' })).toHaveAccessibleDescription(/Low 4 visitors; peak 9 visitors/)
+  })
+
+  it.each(['cards', 'table'] as const)('keeps previous visitors and the source for an app in %s', async (view) => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', visitors: 0, change_percent: -100,
+      sparkline: [{ ...site.sparkline[0], visitors: 0 }], app: { events: 0, crashes: 0, series: [0] },
+      highlights: [{ kind: 'visitors_change', percent: -100 }, { kind: 'top_source', name: 'example.com', share: 0.5 }] }] })
+    await renderOverview({ view }).loaded()
+    expect(await screen.findByTestId('project-highlights')).toHaveTextContent('example.com')
+    expect(screen.getByTestId('project-highlights')).not.toHaveTextContent(/Visitors/)
+    expect(screen.getByRole('img', { name: 'Traffic for Docs' })).toBeVisible()
+    expect(screen.getByText('-100% vs previous period')).toBeVisible()
+    if (view === 'cards') expect(screen.getByRole('link', { name: /Docs.*Visitors.*0.*-100%.*Crashes.*0.*example.com/ })).toBeVisible()
+  })
+
+  it('omits visitor facts from the errors-only app card and its accessible name', async () => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', visitors: 0, previous_visitors: 0, change_percent: null, app: { events: 5, crashes: 1, series: [5] },
       highlights: [{ kind: 'visitors_change', percent: 107.7 }, { kind: 'top_source', name: 'example.com', share: 0.5 }] }] })
     await renderOverview().loaded()
-    const link = await screen.findByRole('link', { name: /Docs.*Events.*Crashes/ })
+    const link = await screen.findByRole('link', { name: /Docs.*Errors.*5.*Crashes.*1/ })
     expect(link).not.toHaveAccessibleName(/visitors/i)
     expect(screen.queryByTestId('project-highlights')).toBeNull()
   })

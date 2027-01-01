@@ -313,7 +313,39 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values ($1,$2,$2,'first','error')`, app.ID, lastSeen); err != nil {
 		t.Fatal(err)
 	}
+	before := pool.Stat().AcquireCount()
 	assertStatus(app.ID, "receiving", &lastSeen, false)
+	if acquired := pool.Stat().AcquireCount() - before; acquired > 2 {
+		t.Fatalf("site details and activity acquired %d connections, want at most two", acquired)
+	}
+
+	for _, table := range []string{"imports", "app_events"} {
+		t.Run("locked "+table, func(t *testing.T) {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, "lock table "+table+" in access exclusive mode"); err != nil {
+				t.Fatal(err)
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, authenticatedRequest(http.MethodGet, fmt.Sprintf("/api/private/sites/%d", app.ID), ""))
+			var body struct {
+				HasCompletedImport *bool      `json:"has_completed_import"`
+				LastSeenAt         *time.Time `json:"last_seen_at"`
+			}
+			if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if table == "imports" && (body.HasCompletedImport != nil || body.LastSeenAt == nil || !body.LastSeenAt.Equal(lastSeen)) {
+				t.Errorf("locked imports: %s", response.Body.String())
+			}
+			if table == "app_events" && (body.HasCompletedImport == nil || *body.HasCompletedImport || body.LastSeenAt != nil) {
+				t.Errorf("locked app events: %s", response.Body.String())
+			}
+		})
+	}
 
 	// A locked table costs the time of the last event, not the answer.
 	tx, err := pool.Begin(ctx)

@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { OtherZone } from '@/components/TimesIn'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
+import { SearchField } from '@/components/SearchField'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -134,7 +134,6 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
   const offset = search.offset ?? 0
   const filters = { status: search.status === 'all' ? undefined : search.status, kind: search.kind, q: search.q, query: issueSearchQuery(search) }
   const issues = useAppIssues(siteId, search, timezone, { ...filters, sort: search.sort, limit: PAGE_SIZE, offset: offset || undefined })
-  const [query, setQuery] = useState(search.q ?? '')
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
   const [allMatching, setAllMatching] = useState(false)
   const [bulkNote, setBulkNote] = useState('')
@@ -183,9 +182,9 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
               })}
             </SelectContent>
           </Select>
-          <form className="max-w-full" onSubmit={(event) => { event.preventDefault(); change({ q: query.trim() || undefined }) }}>
-            <Input type="search" aria-label={t.table.searchPlaceholder} className="w-48 max-w-full" placeholder={t.table.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
-          </form>
+          <div className="w-60 max-w-full">
+            <SearchField label={t.table.searchPlaceholder} placeholder={t.table.searchPlaceholder} value={search.q ?? ''} onSearch={(q) => change({ q: q || undefined })} />
+          </div>
         </div>
       </div>
       <IssueSearchBar siteId={siteId} sort={search.sort} value={search.query ?? ''} error={issues.error} onRetry={() => void issues.refetch()} canEdit={canEdit} canSearchUsers={canSearchUsers} onSubmit={(next, sort = search.sort) => change({ query: next || undefined, sort })} />

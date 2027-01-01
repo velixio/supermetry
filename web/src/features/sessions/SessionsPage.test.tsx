@@ -67,8 +67,16 @@ describe('SessionsPage', () => {
     expect(within(table).getByRole('img', { name: 'Chrome' })).toBeVisible()
     expect(within(table).getByRole('img', { name: 'Linux' })).toBeVisible()
     expect(within(table).getByRole('img', { name: 'Desktop' })).toBeVisible()
-    fireEvent.focus(within(table).getByRole('img', { name: 'Chrome' }))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Chrome')
+    for (const name of ['Chrome', 'Linux', 'Desktop']) {
+      const icon = within(table).getByRole('img', { name })
+      expect(icon).not.toHaveAttribute('tabindex')
+      expect(icon).toHaveAttribute('title', name)
+    }
+    for (const value of ['San Francisco, United States', 'Google', 'Oct 8, 2026, 8:00 AM', '2m 0s', '2 / 1']) {
+      const text = within(table).getByText(value)
+      expect(text).toHaveClass('truncate')
+      expect(text).toHaveAttribute('title', value)
+    }
     fireEvent.click(within(table).getByRole('button', { name: 'View session 301' }))
     expect(onSelect).toHaveBeenCalledWith('301')
   })

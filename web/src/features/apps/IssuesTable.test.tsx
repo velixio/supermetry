@@ -57,6 +57,16 @@ describe('IssuesTable', () => {
     expect(within(await screen.findByRole('row', { name: /missing total/ })).getByText('Open')).toBeInTheDocument()
   })
 
+  it('applies a title by button and removes it as soon as the field clears', async () => {
+    renderWithQuery(<Harness initial={parseAppIssuesSearch({ q: 'first' })} />)
+    const input = screen.getByRole('searchbox', { name: 'Search title or type' })
+    fireEvent.change(input, { target: { value: 'message' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Search title or type' }))
+    await waitFor(() => expect(issueCalls().at(-1)).toContain('q=message'))
+    fireEvent.input(input, { target: { value: '' } })
+    await waitFor(() => expect(issueCalls().at(-1)).not.toContain('q='))
+  })
+
   it('submits a type through the title or type filter and resets pagination', async () => {
     renderWithQuery(<Harness initial={parseAppIssuesSearch({ offset: 50 })} />)
     const input = screen.getByRole('searchbox', { name: 'Search title or type' })

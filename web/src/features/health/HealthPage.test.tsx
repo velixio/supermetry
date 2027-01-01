@@ -361,7 +361,7 @@ it("ranks projects by today's drops and combines reasons across projects", async
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded 18 drops today, most often due to Too old. A drop can be a whole request or part of one.");
+  expect(await screen.findByRole("status")).toHaveTextContent(/^18 drops today, mostly: Too old$/);
   const rows = screen.getAllByRole("row");
   expect(rows).toHaveLength(3);
   expect(within(rows[1]!).getByRole("button", { name: "Shop" })).toBeVisible();
@@ -386,7 +386,7 @@ it("reports no drops today while keeping previous drops visible", async () => {
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded no drops today.");
+  expect(await screen.findByRole("status")).toHaveTextContent(/^No drops today\.$/);
   expect(screen.getByRole("cell", { name: "0.14" })).toBeVisible();
 });
 
@@ -403,8 +403,12 @@ it("limits the summary to project counters even when the instance rejected event
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded no drops today.");
-  expect(screen.getByText("Counts follow each project's local day. They exclude website events rejected with HTTP 503 and logs or metrics rejected for exceeding daily quotas.")).toBeVisible();
+  expect(await screen.findByRole("status")).toHaveTextContent(/^No drops today\.$/);
+  expect(screen.getByText("Counts follow each project's local day.")).toBeVisible();
+  const explanation = screen.getByText("A drop can be a whole request or part of one. Counts exclude website events rejected with HTTP 503 and logs or metrics rejected for exceeding daily quotas.");
+  expect(explanation).not.toBeVisible();
+  fireEvent.click(screen.getByText("Why traffic is dropped", { selector: "summary" }));
+  expect(explanation).toBeVisible();
 });
 
 it("counts unreadable crash dumps in both periods", async () => {
@@ -422,7 +426,7 @@ it("counts unreadable crash dumps in both periods", async () => {
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("status")).toHaveTextContent("1 drop today, most often due to Crash dump unreadable.");
+  expect(await screen.findByRole("status")).toHaveTextContent(/^1 drop today: Crash dump unreadable$/);
   expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["1", "2", "Crash dump unreadable"]);
 });
 

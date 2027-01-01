@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 
@@ -8,6 +8,7 @@ const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
 vi.mock('@/lib/api', () => ({ api: { GET: get } }))
 
+import { AuthorizationProvider } from '@/lib/authorization'
 import { AddFilterPicker } from '@/components/AddFilterPicker'
 import { EventsPage } from './EventsPage'
 
@@ -35,7 +36,11 @@ function renderPage(overrides: Partial<ComponentProps<typeof EventsPage>> = {}) 
     ...overrides,
   }
   const page = (filters: typeof props.filters) => (
-    <QueryClientProvider client={client}><EventsPage {...props} filters={filters} /></QueryClientProvider>
+    <QueryClientProvider client={client}>
+      <AuthorizationProvider membership={{ effective_capabilities: ['replay.read'] }}>
+        <EventsPage {...props} filters={filters} />
+      </AuthorizationProvider>
+    </QueryClientProvider>
   )
   const view = render(page(props.filters))
   return { ...props, changeFilters: (filters: typeof props.filters) => view.rerender(page(filters)) }
@@ -50,14 +55,17 @@ describe('EventsPage', () => {
       return Promise.resolve(response({
         data: [{
           ts: '2026-10-08T12:00:00Z', kind: 'event', name: 'signup', page: '/pricing',
-          props: { plan: 'pro' }, country: 'US', city: 'Austin', device: 'desktop', browser: 'Chrome', os: 'Windows', source: 'Google',
+          session_id: '42', has_replay: true, props: { plan: 'pro' }, country: 'US', city: 'Austin', device: 'desktop', browser: 'Chrome', os: 'Windows', source: 'Google',
         }],
         next_cursor: 'next',
       }))
     })
   })
 
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
 
   it('refreshes cached filter suggestions when automatic events change', async () => {
     get.mockResolvedValue(response([]))
@@ -77,14 +85,69 @@ describe('EventsPage', () => {
     }
   })
 
-  it('names the browser, OS and device icons and shows their labels on focus', async () => {
+  it('names the browser, OS and device icons without adding tab stops', async () => {
     renderPage()
     for (const label of ['Chrome', 'Windows', 'Desktop']) {
       const icon = await screen.findByRole('img', { name: label })
-      expect(icon).toHaveAttribute('tabindex', '0')
-      fireEvent.focus(icon)
-      expect(await screen.findByRole('tooltip')).toHaveTextContent(label)
-      fireEvent.blur(icon)
+      expect(icon).not.toHaveAttribute('tabindex')
+      expect(icon).toHaveAttribute('title', label)
+    }
+  })
+
+  it('applies the name by button and clears the active filter immediately', () => {
+    const page = renderPage({ name: 'purchase' })
+    const input = screen.getByRole('searchbox', { name: 'Event name' })
+    fireEvent.change(input, { target: { value: ' signup ' } })
+    expect(page.onNameChange).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Search events' }))
+    expect(page.onNameChange).toHaveBeenCalledWith('signup')
+    fireEvent.input(input, { target: { value: '' } })
+    expect(page.onNameChange).toHaveBeenLastCalledWith('')
+  })
+
+  it('shows the switch without export instructions', () => {
+    renderPage()
+    expect(screen.getByRole('switch', { name: 'Show time on page and Web Vitals' })).toBeVisible()
+    expect(screen.queryByText(/exports/i)).not.toBeInTheDocument()
+  })
+
+  it('shows only cards below 48rem with all event details and replay', async () => {
+    const matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    vi.stubGlobal('matchMedia', matchMedia)
+    const onReplayChange = vi.fn()
+    renderPage({ org: 'org', site: 'site', onReplayChange })
+    const list = await screen.findByRole('list', { name: 'Events' })
+    expect(matchMedia).toHaveBeenCalledWith('(min-width: 48rem)')
+    expect(screen.queryByRole('table', { hidden: true })).not.toBeInTheDocument()
+    const card = within(within(list).getByRole('listitem'))
+    for (const text of ['signup', 'Oct 8, 2026, 9:00 PM', '/pricing', 'plan: pro', 'Austin, United States', 'Chrome', 'Windows', 'Desktop', 'Google']) {
+      expect(card.getByText(text)).toBeVisible()
+    }
+    fireEvent.click(card.getByRole('button', { name: 'Play replay' }))
+    expect(onReplayChange).toHaveBeenCalledWith('42')
+  })
+
+  it('shows the full screen path without a web source on a phone', async () => {
+    vi.stubGlobal('innerWidth', 360)
+    const path = '/' + 'screen'.repeat(50)
+    get.mockImplementation((url: string) => Promise.resolve(response(url.endsWith('/properties') ? [] : {
+      data: [{ ts: '2026-10-08T12:00:00Z', kind: 'pageview', page: path, source: 'Google' }],
+    })))
+    renderPage({ app: true })
+    const list = within(await screen.findByRole('list', { name: 'Events' }))
+    expect(list.getByText('Screen')).toBeVisible()
+    expect(list.getByText(path)).toBeVisible()
+    expect(list.queryByText('Google')).not.toBeInTheDocument()
+  })
+
+  it('keeps full desktop values in truncated text and hover titles', async () => {
+    renderPage()
+    expect(await screen.findByRole('table')).toHaveClass('table-fixed')
+    expect(screen.queryByRole('list', { name: 'Events' })).not.toBeInTheDocument()
+    for (const value of ['signup', 'Oct 8, 2026, 9:00 PM', '/pricing', 'plan: pro', 'Austin, United States', 'Google']) {
+      const text = screen.getByText(value)
+      expect(text).toHaveClass('truncate')
+      expect(text).toHaveAttribute('title', value)
     }
   })
 

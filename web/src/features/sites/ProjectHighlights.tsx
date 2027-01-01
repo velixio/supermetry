@@ -23,8 +23,12 @@ export function highlightText(highlight: ProjectHighlight): string {
   }
 }
 
+export function appErrors(site: OverviewSite) {
+  return site.visitors || site.previous_visitors ? undefined : site.app
+}
+
 function visibleHighlights(site: OverviewSite) {
-  if (site.app) return (site.highlights ?? []).filter((item) => item.kind !== 'visitors_change' && item.kind !== 'top_source')
+  if (appErrors(site)) return (site.highlights ?? []).filter((item) => item.kind !== 'visitors_change' && item.kind !== 'top_source')
   return (site.highlights ?? []).filter((item) => item.kind !== 'visitors_change' || site.change_percent === null)
 }
 

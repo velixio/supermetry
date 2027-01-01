@@ -35,11 +35,12 @@ export function NoDataBanner({ href }: { href: string }) {
  * Shown while the site has never received an event (its install status, not the selected
  * period, decides). It polls, and when the first event lands it refreshes the dashboard data.
  */
-export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, canManage, firstEvent, children, setup }: {
+export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, mayBeNew, canManage, firstEvent, children, setup }: {
   siteId: number
   orgId?: number
   href: string
   enabled?: boolean
+  mayBeNew?: boolean
   canManage: boolean
   firstEvent?: FirstEventOptions
   children?: ReactNode
@@ -110,7 +111,7 @@ export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, can
   if (firstEvent && enabled && orgId !== undefined) {
     const loading = <p role="status" className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{en.loadingDashboard}</p>
     // Only before the first answer: the dashboard asks for the same status, and hiding it on every retry would mount it without end.
-    if (!status.isFetched || (waiting && hasImport === undefined && canManage && !imports.isFetched)) return loading
+    if (mayBeNew && (!status.isFetched || (waiting && hasImport === undefined && canManage && !imports.isFetched))) return loading
     if (waiting && knownEmpty) {
       return (
         <Suspense fallback={loading}>

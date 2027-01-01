@@ -61,6 +61,19 @@ describe('Web Vitals page', () => {
     vi.clearAllMocks()
   })
 
+  it('lets the INP rating move below the value and wrap long words', async () => {
+    post.mockResolvedValueOnce({
+      data: { ...response, overall: { ...response.overall, inp: { ...response.overall.inp, p75: 300 } } },
+      response: new Response(null, { status: 200 }),
+    })
+    renderPage()
+
+    const card = await screen.findByRole('region', { name: 'Interaction to Next Paint' })
+    const rating = within(card).getByText('Needs improvement')
+    expect(rating.parentElement).toHaveClass('flex-wrap')
+    expect(card).toHaveClass('[overflow-wrap:anywhere]')
+  })
+
   it('shows p75 ratings and distributions from the filtered period', async () => {
     renderPage()
 

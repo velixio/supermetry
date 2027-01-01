@@ -18,6 +18,7 @@ vi.mock('@/components/Sidebar', async (importOriginal) => ({
 }))
 
 import { routeTree } from '@/routeTree.gen'
+import { queryClient } from '@/lib/queryClient'
 import { parseSearch, stringifySearch } from '@/router'
 import { settle } from '@/test/settle'
 // The dashboard loads the map when it is shown. Loaded here, it does not count against the first test.
@@ -120,6 +121,35 @@ describe('dashboard breakdown route', () => {
   }
   let settled = async () => {}
   const renderDashboard = () => renderAt('/app/acme/example?period=custom&from=2026-09-28&to=2026-09-30')
+
+  it.each([
+    ['receiving', false],
+    ['quiet', false],
+    [undefined, false],
+    ['waiting', true],
+    ['waiting', false],
+  ] as const)('starts the dashboard with a pending site request (hint %s, stale %s)', async (install_status, stale) => {
+    const site = { ...me.memberships[0].sites[0], kind: 'web', install_status }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['me'], { ...me, memberships: [{ ...me.memberships[0], sites: [site] }] }, { updatedAt: stale ? 1 : Date.now() })
+    queryClient.setQueryData(['me'], me)
+    const respond = get.getMockImplementation()!
+    get.mockImplementation((path, options) => path === '/api/private/sites/7' || path === '/api/private/me'
+      ? new Promise(() => {})
+      : respond(path, options))
+    const history = createMemoryHistory({ initialEntries: ['/app/acme/example'] })
+    const router = createRouter({ routeTree, history, parseSearch, stringifySearch })
+    render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/api/private/sites/7', expect.anything()))
+    if (install_status === 'waiting' && !stale) {
+      expect(screen.getByText('Loading dashboard…')).toBeVisible()
+      expect(screen.queryByTestId('kpi-chart')).toBeNull()
+      expect(post).not.toHaveBeenCalled()
+    } else {
+      expect(await screen.findByTestId('kpi-chart')).toBeVisible()
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/api/private/query', expect.anything()))
+    }
+  })
 
   it('names the zone of the project once, above every chart', async () => {
     const inNepal = { ...me, memberships: [{ ...me.memberships[0], sites: [{ ...me.memberships[0].sites[0], timezone: 'Asia/Kathmandu' }] }] }

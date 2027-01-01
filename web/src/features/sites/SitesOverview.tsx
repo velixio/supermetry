@@ -28,6 +28,7 @@ import { useReauth } from '@/lib/useReauth'
 import { ApiProblem } from '@/lib/apiProblem'
 import { copyWithToast } from '@/lib/copyWithToast'
 import { fmt, knownZone } from '@/lib/format'
+import { appsMoreReleases } from '@/messages/appsMoreReleases'
 import { appsCore } from '@/messages/appsCore'
 import { uiOnboarding } from '@/messages/uiOnboarding'
 import { en } from '@/messages/en'
@@ -37,7 +38,7 @@ import { shell } from '@/messages/shell'
 
 import { deleteSite, listSitesOverview, type OverviewPeriod, type OverviewSite } from './api'
 import { InstallStatusView } from './InstallStatus'
-import { highlightsSummary, ProjectHighlights } from './ProjectHighlights'
+import { appErrors, highlightsSummary, ProjectHighlights } from './ProjectHighlights'
 import type { SitesOverviewSort, SitesOverviewView } from './overviewSearch'
 import { privateRequest } from '@/features/settings/privateApi'
 import { activeLocale } from '@/lib/i18n/intl'
@@ -82,7 +83,8 @@ function lastEvent(site: OverviewSite): string | null {
 
 function Sparkline({ site, card = false }: { site: OverviewSite; card?: boolean }) {
   const descriptionId = useId()
-  const values = site.app?.series ?? site.sparkline.map((point) => point.visitors)
+  const errors = appErrors(site)
+  const values = errors?.series ?? site.sparkline.map((point) => point.visitors)
   const high = Math.max(1, ...values)
   const low = values.length > 0 ? Math.min(...values) : 0
   const peak = values.length > 0 ? Math.max(...values) : 0
@@ -91,8 +93,8 @@ function Sparkline({ site, card = false }: { site: OverviewSite; card?: boolean 
     const y = 30 - (value / high) * 26
     return `${x},${y}`
   }).join(' ')
-  const label = site.app ? `${site.name} · ${appsCore.overview.events}` : pagesSiteSites.overview.trafficFor(site.name)
-  const summary = site.app ? values.map((value) => fmt.number(value)).join(' · ') : pagesSiteSites.overview.sparklineSummary(low, peak, values.length)
+  const label = errors ? `${site.name} · ${appsMoreReleases.health.errors}` : pagesSiteSites.overview.trafficFor(site.name)
+  const summary = errors ? values.map((value) => fmt.number(value)).join(' · ') : pagesSiteSites.overview.sparklineSummary(low, peak, values.length)
   return (
     <div className={card ? 'h-[clamp(4rem,18cqw,12rem)] w-full' : 'h-9 w-full'} role="img" aria-label={label} aria-describedby={descriptionId}>
       <svg aria-hidden="true" className="size-full" preserveAspectRatio="none" viewBox="0 0 100 32">
@@ -122,7 +124,7 @@ function siteSearch(site: OverviewSite) {
 }
 
 function canInstall(site: OverviewSite) {
-  return site.kind !== 'pixel' && (site.role === 'owner' || site.role === 'admin')
+  return site.kind !== 'pixel' && site.role !== 'viewer'
 }
 
 function hasData(site: OverviewSite) {
@@ -181,7 +183,9 @@ function cardName(site: OverviewSite) {
   const highlights = highlightsSummary(site)
   const t = pagesSiteSites.overview
   if (site.app) {
-    return [site.name, appsCore.overview.events, fmt.number(site.app.events), appsCore.overview.crashes, fmt.number(site.app.crashes), highlights].filter(Boolean).join(' · ')
+    const errors = appErrors(site)
+    const primary = errors ? [appsMoreReleases.health.errors, fmt.number(errors.events)] : [t.visitors, fmt.number(site.visitors), changeLabel(site)]
+    return [site.name, ...primary, appsCore.overview.crashes, fmt.number(site.app.crashes), highlights].filter(Boolean).join(' · ')
   }
   return highlights
     ? t.cardNameWithHighlights(site.name, site.visitors, site.live_visitors, changeLabel(site), highlights)
@@ -190,6 +194,7 @@ function cardName(site: OverviewSite) {
 
 function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSite; multipleOrganizations: boolean; onDelete(site: OverviewSite): void }) {
   const t = pagesSiteSites.overview
+  const errors = appErrors(site)
   return (
     <Card data-testid="site-overview-card" className="@container min-w-0 content-auto [contain-intrinsic-block-size:18rem]">
       <CardHeader className="grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-1 items-center gap-3">
@@ -205,10 +210,10 @@ function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSit
         <CardContent className="grid gap-3 [overflow-wrap:anywhere]">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
             <div>
-              <p className="text-xs font-medium text-muted-foreground">{site.app ? appsCore.overview.events : t.visitors}</p>
+              <p className="text-xs font-medium text-muted-foreground">{errors ? appsMoreReleases.health.errors : t.visitors}</p>
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="text-2xl font-semibold tabular-nums">{fmt.number(site.app?.events ?? site.visitors)}</span>
-                {site.app ? null : <VisitorChange site={site} />}
+                <span className="text-2xl font-semibold tabular-nums">{fmt.number(errors?.events ?? site.visitors)}</span>
+                {errors ? null : <VisitorChange site={site} />}
               </div>
             </div>
             <div className="text-end">
@@ -229,11 +234,12 @@ function SiteCard({ site, multipleOrganizations, onDelete }: { site: OverviewSit
 
 function SitesTable({ sites, multipleOrganizations, onDelete }: { sites: OverviewSite[]; multipleOrganizations: boolean; onDelete(site: OverviewSite): void }) {
   const t = pagesSiteSites.overview
+  const hasErrors = sites.some((site) => appErrors(site) && hasData(site))
   const hasApps = sites.some((site) => site.app && hasData(site))
   return (
     <div className="rounded-lg bg-card">
       <Table aria-label={t.tableLabel}><TableHeader><TableRow>
-        <TableHead>{t.columns.project}</TableHead>{multipleOrganizations ? <TableHead>{t.columns.organization}</TableHead> : null}<TableHead>{pagesSettingsMembers.access.role}</TableHead><TableHead>{t.columns.created}</TableHead><TableHead>{t.columns.visitors}{hasApps ? ` / ${appsCore.overview.events}` : null}</TableHead><TableHead>{t.columns.change}</TableHead><TableHead>{t.columns.traffic}</TableHead><TableHead>{t.columns.live}{hasApps ? ` / ${appsCore.overview.crashes}` : null}</TableHead><TableHead>{t.columns.lastEvent}</TableHead><TableHead>{t.columns.status}</TableHead><TableHead><span className="sr-only">{t.columns.actions}</span></TableHead>
+        <TableHead>{t.columns.project}</TableHead>{multipleOrganizations ? <TableHead>{t.columns.organization}</TableHead> : null}<TableHead>{pagesSettingsMembers.access.role}</TableHead><TableHead>{t.columns.created}</TableHead><TableHead>{t.columns.visitors}{hasErrors ? ` / ${appsMoreReleases.health.errors}` : null}</TableHead><TableHead>{t.columns.change}</TableHead><TableHead>{t.columns.traffic}</TableHead><TableHead>{t.columns.live}{hasApps ? ` / ${appsCore.overview.crashes}` : null}</TableHead><TableHead>{t.columns.lastEvent}</TableHead><TableHead>{t.columns.status}</TableHead><TableHead><span className="sr-only">{t.columns.actions}</span></TableHead>
       </TableRow></TableHeader><TableBody>{sites.map((site) => (
         <TableRow className="h-24" key={site.id}>
           <TableCell><div className="flex items-center gap-3"><SiteIcon iconUrl={site.icon_url} name={site.name} size={32} /><div className="min-w-0"><Link className="font-medium hover:underline" to="/app/$org/$site" params={{ org: site.organization.slug, site: site.slug ?? site.public_id }} search={siteSearch(site)}>{site.name}</Link><p className="max-w-52 truncate text-xs text-muted-foreground">{site.domain}</p>{hasData(site) ? <ProjectHighlights className="max-w-72" site={site} /> : null}</div></div></TableCell>
@@ -241,8 +247,8 @@ function SitesTable({ sites, multipleOrganizations, onDelete }: { sites: Overvie
           <TableCell>{pagesSettingsMembers.roles[site.role]}</TableCell>
           <TableCell>{fmt.date(site.created_at, site.timezone)}</TableCell>
           {!hasData(site) ? <TableCell colSpan={6}><InstallPrompt site={site} /></TableCell> : <>
-            <TableCell className="tabular-nums">{site.app ? appsCore.overview.events : null} {fmt.number(site.app?.events ?? site.visitors)}</TableCell>
-            <TableCell>{site.app ? null : <ChangeBadge site={site} />}</TableCell>
+            <TableCell className="tabular-nums">{site.app ? (appErrors(site) ? appsMoreReleases.health.errors : t.visitors) : null} {fmt.number(appErrors(site)?.events ?? site.visitors)}</TableCell>
+            <TableCell>{appErrors(site) ? null : <ChangeBadge site={site} />}</TableCell>
             <TableCell className="w-36"><Sparkline site={site} /></TableCell>
             <TableCell className="tabular-nums">{site.app ? appsCore.overview.crashes : null} {fmt.number(site.app?.crashes ?? site.live_visitors)}</TableCell>
             <TableCell>{lastEvent(site)}</TableCell>
