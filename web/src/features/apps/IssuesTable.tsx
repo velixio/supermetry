@@ -23,7 +23,7 @@ import { IssueBulkBar } from './IssueBulkBar'
 import { IssueSearchBar } from './IssueSearchBar'
 import { useAppIssues, type AppIssueRow } from './api'
 import { issueKindLabel, issueStatusLabel } from './labels'
-import { hasAppFilters, appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
+import { appPeriods, hasAppFilters, appQuery, issueSearchQuery, ISSUE_KINDS, ISSUE_SORTS, ISSUE_STATUSES, type AppIssuesSearch, type AppSearch, type IssueSort, type IssueStatusTab } from './search'
 import { PageButton } from './PageButton'
 import { ReleaseName } from './ReleaseName'
 import { Sparkline } from './Sparkline'
@@ -79,7 +79,8 @@ function OrderHeading({ column, sorting }: { column: SortColumn; sorting?: Sorti
 }
 
 /** Issue rows shared by the overview's top issues and the issues page. */
-export function IssueRowsTable({ org, site, timezone, issues, search, selection, sorting, pending = false, setupHint = false }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch; selection?: IssueSelection; sorting?: Sorting; pending?: boolean; setupHint?: boolean }) {
+export function IssueRowsTable({ org, site, timezone, issues, search, selection, sorting, pending = false, setupHint = false }: { org: string; site: string; timezone: string; issues: AppIssueRow[]; search: AppSearch & { status?: IssueStatusTab }; selection?: IssueSelection; sorting?: Sorting; pending?: boolean; setupHint?: boolean }) {
+  const period = appPeriods().find(([value]) => value === search.period)?.[1]
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -103,13 +104,17 @@ export function IssueRowsTable({ org, site, timezone, issues, search, selection,
         {issues.map((issue) => (
           <TableRow key={issue.id} data-state={selection?.selected.has(issue.id) ? 'selected' : undefined}>
             {selection ? <TableCell><Checkbox aria-label={t.table.select(issue.title)} checked={selection.selected.has(issue.id)} onCheckedChange={() => selection.onToggle(issue.id)} /></TableCell> : null}
-            <TableCell className="max-sm:hidden"><Sparkline values={issue.sparkline} /></TableCell>
+            <TableCell className="max-sm:hidden"><Sparkline values={issue.sparkline} period={period} /></TableCell>
             <TableCell className="max-w-md whitespace-normal max-sm:min-w-36">
               <div className="flex flex-wrap items-center gap-2">
-                <Link className="font-medium underline-offset-2 hover:underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issue.id) }} search={{ period: search.period, release: search.release, environment: search.environment, platform: search.platform }}>{issue.title}</Link>
-                <StatusBadge status={issue.status} />
+                <Link className="min-w-0 font-medium wrap-anywhere underline-offset-2 hover:underline" to="/app/$org/$site/issues/$issue" params={{ org, site, issue: String(issue.id) }} search={{ period: search.period, release: search.release, environment: search.environment, platform: search.platform }}>{issue.title}</Link>
+                {issue.status !== search.status && <StatusBadge status={issue.status} />}
               </div>
-              <div className="text-xs text-muted-foreground"><span>{issue.error_type}</span> · {issueKindLabel(issue.kind)}</div>
+              <div className="text-xs text-muted-foreground wrap-anywhere">
+                {issue.error_type && !issue.title.includes(issue.error_type) && <><span>{issue.error_type}</span> · </>}
+                {issueKindLabel(issue.kind)}
+              </div>
+              <div className="mt-1 sm:hidden"><Sparkline values={issue.sparkline} period={period} /></div>
             </TableCell>
             <TableCell><IssueSeen value={issue.last_seen} timezone={timezone} now={now} /></TableCell>
             <TableCell className="text-muted-foreground"><IssueSeen value={issue.first_seen} timezone={timezone} now={now} /></TableCell>
@@ -178,8 +183,8 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
               })}
             </SelectContent>
           </Select>
-          <form role="search" className="max-w-full" onSubmit={(event) => { event.preventDefault(); change({ q: query.trim() || undefined }) }}>
-            <Input aria-label={t.table.searchLabel} className="w-48 max-w-full" placeholder={t.table.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <form className="max-w-full" onSubmit={(event) => { event.preventDefault(); change({ q: query.trim() || undefined }) }}>
+            <Input type="search" aria-label={t.table.searchPlaceholder} className="w-48 max-w-full" placeholder={t.table.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
           </form>
         </div>
       </div>

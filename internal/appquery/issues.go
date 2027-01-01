@@ -161,34 +161,32 @@ limit $11 offset $12`, append([]any{customPlan}, args...)...)
 	return out, nil
 }
 
-// sparklines reads the daily events of the given issues from app_issue_daily,
-// zero-filled to the range's days.
+// As in issueSeries, keep the larger daily count while rollups catch up.
+// Read recent events for the whole page in one query.
 func (q *Querier) sparklines(ctx context.Context, w window, ids []int64) (map[int64][]int64, error) {
 	rows, err := q.db.Query(ctx, `
-select issue_id, day, events from app_issue_daily
-where site_id = $1 and issue_id = any($2) and day >= $3 and day <= $4 and day >= $5`,
-		w.scope.SiteID, ids, w.fromDay, w.toDay, w.cutoffDay)
+select issue_id, day - $3::date, events from app_issue_daily
+where site_id = $1 and issue_id = any($2) and day >= $3 and day <= $4 and day >= $5
+union all
+select issue_id, width_bucket(ts, $8::timestamptz[]) - 1, sum(occurrences)
+from app_events where site_id = $1 and issue_id = any($2) and ts >= $6 and ts < $7 and kind <> 'session'
+group by 1, 2`,
+		w.scope.SiteID, ids, w.fromDay, w.toDay, w.cutoffDay, q.recentIssueStart(w), w.end, w.dayStarts)
 	if err != nil {
 		return nil, fmt.Errorf("read sparklines: %w", err)
 	}
 	defer rows.Close()
-	index := make(map[string]int, len(w.days))
-	for i, d := range w.days {
-		index[d] = i
-	}
 	out := make(map[int64][]int64, len(ids))
 	for _, id := range ids {
 		out[id] = make([]int64, len(w.days))
 	}
 	for rows.Next() {
 		var id, events int64
-		var day time.Time
-		if err := rows.Scan(&id, &day, &events); err != nil {
+		var i int
+		if err := rows.Scan(&id, &i, &events); err != nil {
 			return nil, err
 		}
-		if i, ok := index[day.Format(time.DateOnly)]; ok {
-			out[id][i] = events
-		}
+		out[id][i] = max(out[id][i], events)
 	}
 	return out, rows.Err()
 }
@@ -386,14 +384,19 @@ where site_id = $1 and issue_id = $2 and day >= $3 and day <= $4 and day >= $5`,
 	return series, nil
 }
 
-// recentIssueDays counts the events of an issue on the days that can still get
-// some, by position in w.days. The daily totals follow only every
-// approllup.Every, and until then a new issue would have none.
-func (q *Querier) recentIssueDays(ctx context.Context, w window, id int64) (map[int]IssueDay, error) {
+func (q *Querier) recentIssueStart(w window) time.Time {
 	from := q.now().AddDate(0, 0, -sites.MaxReportAgeDaysLimit-1)
 	if from.Before(w.start) {
 		from = w.start
 	}
+	return from
+}
+
+// recentIssueDays counts the events of an issue on the days that can still get
+// some, by position in w.days. The daily totals follow only every
+// approllup.Every, and until then a new issue would have none.
+func (q *Querier) recentIssueDays(ctx context.Context, w window, id int64) (map[int]IssueDay, error) {
+	from := q.recentIssueStart(w)
 	out := map[int]IssueDay{}
 	if !from.Before(w.end) {
 		return out, nil

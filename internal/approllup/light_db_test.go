@@ -57,8 +57,15 @@ func TestLightStoredErrorReachesBothCharts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(list.Issues) != 1 || list.Issues[0].Events != 1 || !slices.Equal(list.Issues[0].Sparkline, []int64{want}) {
-			t.Fatalf("issues: %+v, want sparkline [%d]", list.Issues, want)
+		if len(list.Issues) != 1 || list.Issues[0].Events != 1 || !slices.Equal(list.Issues[0].Sparkline, []int64{1}) {
+			t.Fatalf("issues: %+v, want sparkline [1]", list.Issues)
+		}
+		var rolled int64
+		if err := f.Pool.QueryRow(t.Context(), `select coalesce(sum(events), 0) from app_issue_daily where site_id = $1 and issue_id = $2 and day = $3`, f.SiteID, list.Issues[0].ID, today).Scan(&rolled); err != nil {
+			t.Fatal(err)
+		}
+		if rolled != want {
+			t.Fatalf("daily total = %d, want %d", rolled, want)
 		}
 	}
 	check(0)
