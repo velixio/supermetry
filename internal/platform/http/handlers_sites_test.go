@@ -327,8 +327,13 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 	started := time.Now()
 	locked := httptest.NewRecorder()
 	handler.ServeHTTP(locked, authenticatedRequest(http.MethodGet, fmt.Sprintf("/api/private/sites/%d", app.ID), ""))
-	if body := locked.Body.String(); locked.Code != http.StatusOK || !strings.Contains(body, `"name":"App"`) || strings.Contains(body, "has_completed_import") {
-		t.Errorf("behind a lock: %d %s", locked.Code, body)
+	var body map[string]any
+	if err := json.NewDecoder(locked.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	_, hasImport := body["has_completed_import"]
+	if locked.Code != http.StatusOK || body["name"] != "App" || body["install_status"] != "waiting" || body["last_seen_at"] != nil || hasImport {
+		t.Errorf("behind a lock: %d %v", locked.Code, body)
 	}
 	if took := time.Since(started); took > 10*time.Second {
 		t.Errorf("the project took %s behind a lock", took)
