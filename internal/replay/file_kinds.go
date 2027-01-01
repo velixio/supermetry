@@ -208,15 +208,23 @@ func (k *fileKinds) settleIn(ctx context.Context, kind *fileKind, store BlobStor
 		}
 		return kindThere, nil
 	}
-	state := kindUnknown
-	if err := k.pool.QueryRow(ctx, `
-		with emptied as (delete from old_storage_kinds where storage=$1 and kind=$2 and (emptying or $3) returning 1)
-		select case when exists(select 1 from emptied) then $4::int
-			when exists(select 1 from old_storage_kinds where storage=$1 and kind=$2) then $5::int else 0 end`,
-		k.key, kind.name, freed, kindEmptied, kindVanished).Scan(&state); err != nil {
+	// The move ends these notes too, without the turn of the kind. So the second look at the list is a
+	// statement of its own: in one statement, a note that the move has just taken away would still be there.
+	emptied, err := k.pool.Exec(ctx, `delete from old_storage_kinds where storage=$1 and kind=$2 and (emptying or $3)`, k.key, kind.name, freed)
+	if err != nil {
 		return kindUnknown, kindsError(err)
 	}
-	return state, nil
+	if emptied.RowsAffected() > 0 {
+		return kindEmptied, nil
+	}
+	var known bool
+	if err := k.pool.QueryRow(ctx, `select exists(select 1 from old_storage_kinds where storage=$1 and kind=$2 and not emptying)`, k.key, kind.name).Scan(&known); err != nil {
+		return kindUnknown, kindsError(err)
+	}
+	if known {
+		return kindVanished, nil
+	}
+	return kindUnknown, nil
 }
 
 func kindsError(err error) error {
