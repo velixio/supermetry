@@ -37,6 +37,8 @@ async function open(q: string) {
   await waitFor(() => expect(answers).toHaveLength(1))
   await answer()
   const input = await screen.findByRole('searchbox')
+  input.focus()
+  expect(input).toHaveFocus()
   const type = (text: string) => fireEvent.input(input, { target: { value: text } })
   return {
     input,
@@ -55,6 +57,7 @@ it('keeps what is typed while a cleared search loads, also after leaving the fie
   page.type('')
   page.type('pur')
   page.input.blur()
+  expect(page.input).not.toHaveFocus()
   expect(screen.getByRole('status')).toHaveTextContent('signup')
   await page.settle('')
   expect(page.input).toHaveValue('pur')
@@ -82,6 +85,7 @@ it('follows Back over text that was not sent', async () => {
   page.submit('signup')
   await page.settle('signup')
   page.type('draft')
+  expect(page.input).toHaveFocus()
   await page.back()
   await page.settle('purchase')
   expect(page.input).toHaveValue('purchase')
@@ -94,6 +98,7 @@ it('follows Back after a cleared search was sent again', async () => {
   page.type('')
   page.submit('signup')
   page.type('draft')
+  expect(page.input).toHaveFocus()
   await page.back()
   await page.settle('')
   expect(page.input).toHaveValue('')
