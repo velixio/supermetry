@@ -690,3 +690,39 @@ func TestDemoClicksLandOnSampleButtons(t *testing.T) {
 		t.Fatalf("upper button clicks = %d, lower = %d", upper, lower)
 	}
 }
+
+func TestDemoVitals(t *testing.T) {
+	anchor := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	d := NewDemo(DemoConfig{Seed: 1, TZ: time.UTC, Visitors: 150, Anchor: anchor})
+	samples := map[string][]int{}
+	for _, visit := range d.Visits(anchor.AddDate(0, 0, -30), anchor) {
+		for _, hit := range visit.Hits {
+			if hit.Name != "Web Vitals" {
+				continue
+			}
+			for _, metric := range []string{"lcp", "cls", "inp", "fcp", "ttfb"} {
+				value, err := strconv.Atoi(hit.Props[metric])
+				if err != nil {
+					t.Fatalf("%s: %v", metric, err)
+				}
+				samples[metric] = append(samples[metric], value)
+				if metric == "lcp" && hit.Path == "/pricing" {
+					samples["pricing"] = append(samples["pricing"], value)
+				}
+			}
+		}
+	}
+	for metric, bounds := range map[string][2]int{
+		"lcp": {1, 2500}, "cls": {0, 100}, "inp": {201, 500},
+		"fcp": {1, 1800}, "ttfb": {1, 800}, "pricing": {4001, 60000},
+	} {
+		values := samples[metric]
+		if len(values) == 0 {
+			t.Fatalf("no %s samples", metric)
+		}
+		slices.Sort(values)
+		if p75 := values[3*len(values)/4]; p75 < bounds[0] || p75 > bounds[1] {
+			t.Errorf("%s p75 = %d, want %v", metric, p75, bounds)
+		}
+	}
+}

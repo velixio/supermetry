@@ -13,6 +13,8 @@ import (
 	"supermetry/internal/alerts"
 	"supermetry/internal/api"
 	"supermetry/internal/heatmap"
+	"supermetry/internal/links"
+	"supermetry/internal/platform/cohorts"
 	platformgoals "supermetry/internal/platform/goals"
 	"supermetry/internal/privacy"
 	"supermetry/internal/query"
@@ -127,6 +129,58 @@ func TestSeedExamples(t *testing.T) {
 	}
 	if !customExists {
 		t.Fatal("SeedNow() deleted a user-created annotation")
+	}
+
+	audiences, err := cohorts.New(f.data).List(ctx, site.ID)
+	if err != nil || len(audiences) != 2 {
+		t.Fatalf("demo cohorts = %d, want 2, err=%v", len(audiences), err)
+	}
+	for _, audience := range audiences {
+		if _, err := query.NormalizeCohortDefinition(audience.Definition); err != nil {
+			t.Errorf("demo cohort %q: %v", audience.Name, err)
+		}
+	}
+	shortLinks, err := links.List(ctx, f.data.Pool, site.ID)
+	if err != nil || len(shortLinks) != 2 {
+		t.Fatalf("demo links = %d, want 2, err=%v", len(shortLinks), err)
+	}
+	for _, link := range shortLinks {
+		if link.Destination != "https://supermetry.com/" {
+			t.Errorf("demo link %q has the wrong destination", link.Name)
+		}
+		stats, err := links.ClickStats(ctx, f.data.Pool, link.ID, "2026-09-20", "2026-10-10")
+		if err != nil || len(stats.Daily) != 21 || stats.Total != link.Clicks {
+			t.Errorf("demo link %q: %d days, %d of %d clicks, err=%v", link.Name, len(stats.Daily), stats.Total, link.Clicks, err)
+		}
+	}
+}
+
+func TestSeedPreservesExistingLinksAndCohorts(t *testing.T) {
+	f := newSeedFixture(t)
+	var linkID, cohortID int64
+	f.service.deps.SeedStep = func(ctx context.Context, siteID int32) error {
+		if err := f.data.Pool.QueryRow(ctx, `insert into links(site_id,slug,name,destination)
+			values ($1,'my-link','API guide','https://supermetry.com/') returning id`, siteID).Scan(&linkID); err != nil {
+			return err
+		}
+		return f.data.Pool.QueryRow(ctx, `insert into cohorts(site_id,name,definition)
+			values ($1,'Returning blog readers','{}') returning id`, siteID).Scan(&cohortID)
+	}
+	site := f.create("UTC")
+	ctx := context.Background()
+	var seeded bool
+	if err := f.data.Pool.QueryRow(ctx, `select demo_seeded_at is not null from sites where id=$1`, site.ID).Scan(&seeded); err != nil || !seeded {
+		t.Fatalf("seeded=%t, err=%v", seeded, err)
+	}
+	for table, want := range map[string]int64{"links": linkID, "cohorts": cohortID} {
+		var count int
+		var id int64
+		if err := f.data.Pool.QueryRow(ctx, `select count(*), min(id) from `+table+` where site_id=$1`, site.ID).Scan(&count, &id); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 || id != want {
+			t.Errorf("%s has %d rows, first id %d, want only id %d", table, count, id, want)
+		}
 	}
 }
 

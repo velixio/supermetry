@@ -227,13 +227,29 @@ func demoBusyJourney(r *rng, screenW int, channel demoChannel) []DemoHit {
 	return hits
 }
 
+func demoVitals(r *rng, path string) map[string]string {
+	// Keep the three draws per sample so vitals don't change the rest of the visit.
+	paint := rng{s: r.u64()}
+	ttfb := 140 + paint.intn(760)
+	fcp := ttfb + 300 + paint.intn(850)
+	lcp := fcp + 250 + paint.intn(950)
+	if path == "/pricing" {
+		lcp += 2400
+	}
+	return map[string]string{
+		"lcp":  strconv.FormatInt(lcp, 10),
+		"cls":  strconv.FormatInt(r.intn(115), 10),
+		"inp":  strconv.FormatInt(45+r.intn(270), 10),
+		"fcp":  strconv.FormatInt(fcp, 10),
+		"ttfb": strconv.FormatInt(ttfb, 10),
+	}
+}
+
 func demoBusyCustomHit(r *rng, path string, offset time.Duration) *DemoHit {
 	var hit DemoHit
 	switch {
 	case r.chance(80_000):
-		hit = DemoHit{Offset: offset, Kind: 1, Path: path, Name: demoEvents[demoVitalsEvent], Props: map[string]string{
-			"lcp": strconv.FormatInt(900+r.intn(4_500), 10), "cls": strconv.FormatInt(r.intn(450), 10), "inp": strconv.FormatInt(40+r.intn(700), 10),
-		}}
+		hit = DemoHit{Offset: offset, Kind: 1, Path: path, Name: demoEvents[demoVitalsEvent], Props: demoVitals(r, path)}
 	case strings.HasPrefix(path, "/blog/") && r.chance(90_000):
 		hit = DemoHit{Offset: offset, Kind: 1, Path: path, Name: demoEvents[demoOutboundEvent], Props: map[string]string{"url": "https://github.com/demo/example"}}
 	case strings.HasPrefix(path, "/docs/") && r.chance(100_000):
@@ -459,9 +475,7 @@ func demoJourney(r *rng, screenW int, signup *DemoProfile, channel demoChannel) 
 		case last && path == "/pricing" && r.chance(120_000):
 			addCustom(path, demoEvents[demoFormEvent], map[string]string{"form": "request-demo"}, 0)
 		case i == 0 && r.chance(130_000):
-			addCustom(path, demoEvents[demoVitalsEvent], map[string]string{
-				"lcp": strconv.FormatInt(900+r.intn(4_500), 10), "cls": strconv.FormatInt(r.intn(450), 10), "inp": strconv.FormatInt(40+r.intn(700), 10),
-			}, 0)
+			addCustom(path, demoEvents[demoVitalsEvent], demoVitals(r, path), 0)
 		}
 	}
 	return hits
