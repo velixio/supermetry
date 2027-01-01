@@ -8082,6 +8082,8 @@ export interface components {
              * @enum {string}
              */
             install_status: "waiting" | "receiving" | "quiet";
+            /** @description Whether the site has a completed analytics import. Returned on site detail requests. */
+            has_completed_import?: boolean;
             /**
              * Format: date-time
              * @description Timestamp of the site's most recent accepted event, or null before the first event.

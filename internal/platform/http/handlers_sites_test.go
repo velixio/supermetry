@@ -235,7 +235,7 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 		Mutations: platformhttp.Services{Sites: service}, Store: data,
 	})
 
-	assertStatus := func(siteID int32, wantStatus string, wantLastSeen *time.Time) {
+	assertStatus := func(siteID int32, wantStatus string, wantLastSeen *time.Time, wantImport bool) {
 		t.Helper()
 		request := authenticatedRequest(http.MethodGet, fmt.Sprintf("/api/private/sites/%d", siteID), "")
 		response := httptest.NewRecorder()
@@ -244,11 +244,15 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 			t.Fatalf("GET status=%d body=%s", response.Code, response.Body.String())
 		}
 		var body struct {
-			InstallStatus string     `json:"install_status"`
-			LastSeenAt    *time.Time `json:"last_seen_at"`
+			HasCompletedImport *bool      `json:"has_completed_import"`
+			InstallStatus      string     `json:"install_status"`
+			LastSeenAt         *time.Time `json:"last_seen_at"`
 		}
 		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 			t.Fatal(err)
+		}
+		if body.HasCompletedImport == nil || *body.HasCompletedImport != wantImport {
+			t.Fatalf("expected has_completed_import=%t, got %s", wantImport, response.Body.String())
 		}
 		if body.InstallStatus != wantStatus {
 			t.Fatalf("install_status=%q, want %q; body=%s", body.InstallStatus, wantStatus, response.Body.String())
@@ -261,17 +265,21 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 		}
 	}
 
-	assertStatus(waiting.ID, "waiting", nil)
+	assertStatus(waiting.ID, "waiting", nil, false)
+	if _, err := pool.Exec(ctx, `insert into imports(site_id,source,status,file_name) values ($1,'umami','completed','history.csv')`, waiting.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(waiting.ID, "waiting", nil, true)
 	lastSeen := now.Add(-time.Hour)
 	// The writer stores this row with the first events.
 	if _, err := pool.Exec(ctx, `insert into site_last_event(site_id,last_event_at) values ($1,$2)`, waiting.ID, lastSeen); err != nil {
 		t.Fatal(err)
 	}
-	assertStatus(waiting.ID, "receiving", &lastSeen)
+	assertStatus(waiting.ID, "receiving", &lastSeen, true)
 	if _, err := pool.Exec(ctx, `insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind) values ($1,30,$2::timestamptz::date,$2::timestamptz,1,1,0)`, site.ID, lastSeen); err != nil {
 		t.Fatal(err)
 	}
-	assertStatus(site.ID, "receiving", &lastSeen)
+	assertStatus(site.ID, "receiving", &lastSeen, false)
 	var backfilled time.Time
 	if err := pool.QueryRow(ctx, `select last_event_at from site_last_event where site_id=$1`, site.ID).Scan(&backfilled); err != nil {
 		t.Fatal(err)
@@ -283,17 +291,17 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 	if _, err := pool.Exec(ctx, `update site_last_event set last_event_at=$2 where site_id=$1`, site.ID, quiet); err != nil {
 		t.Fatal(err)
 	}
-	assertStatus(site.ID, "quiet", &quiet)
+	assertStatus(site.ID, "quiet", &quiet, false)
 
 	app, err := service.Create(ctx, principal, sitesvc.CreateInput{Name: "App", Kind: "app", Timezone: "UTC", RetentionDays: 30})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertStatus(app.ID, "waiting", nil)
+	assertStatus(app.ID, "waiting", nil, false)
 	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values ($1,$2,$2,'first','error')`, app.ID, lastSeen); err != nil {
 		t.Fatal(err)
 	}
-	assertStatus(app.ID, "receiving", &lastSeen)
+	assertStatus(app.ID, "receiving", &lastSeen, false)
 }
 
 func nowFunc(now time.Time) func() time.Time { return func() time.Time { return now } }

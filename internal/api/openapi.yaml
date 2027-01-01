@@ -9046,6 +9046,9 @@ components:
           enum: [waiting, receiving, quiet]
           x-enum-varnames: [SiteInstallStatusWaiting, SiteInstallStatusReceiving, SiteInstallStatusQuiet]
           description: Derived from the site's most recent accepted event.
+        has_completed_import:
+          type: boolean
+          description: Whether the site has a completed analytics import. Returned on site detail requests.
         last_seen_at:
           type: [string, 'null']
           format: date-time

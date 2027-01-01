@@ -46,6 +46,7 @@ type siteResponse struct {
 	RevenueCurrency       string                         `json:"revenue_currency,omitempty"`
 	RevenueCurrencyState  coresites.RevenueCurrencyState `json:"revenue_currency_state"`
 	InstallStatus         coresites.InstallStatus        `json:"install_status"`
+	HasCompletedImport    *bool                          `json:"has_completed_import,omitempty"`
 	LastSeenAt            *time.Time                     `json:"last_seen_at"`
 	IsDemo                *bool                          `json:"is_demo,omitempty"`
 	DemoReady             *bool                          `json:"demo_ready,omitempty"`
@@ -504,9 +505,10 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 			select s.name,coalesce(s.settings->>'icon_url',''),s.is_demo,s.demo_seeded_at is not null,
 			       s.settings ? 'demo_seed_failed_at',coalesce(s.demo_started_at,s.created_at),
 			       greatest((select last_event_at from site_last_event where site_id=s.id),
-			                case when s.kind='app' then (select max(ts) from app_events where site_id=s.id) end),`+detailColumns+`
+			                case when s.kind='app' then (select max(ts) from app_events where site_id=s.id) end),
+			       exists(select 1 from imports where site_id=s.id and status='completed'),`+detailColumns+`
 			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID).
-			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt}, details.targets()...)...)
+			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt, &response.HasCompletedImport}, details.targets()...)...)
 		response.detailResponse = details.response()
 		if response.LastSeenAt == nil {
 			response.LastSeenAt, _ = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, site.ID, site.Retention, coresites.NewEventSearch())

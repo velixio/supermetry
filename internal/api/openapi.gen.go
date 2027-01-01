@@ -8034,8 +8034,11 @@ type Site struct {
 	DetailRetention *SiteDetailRetention `json:"detail_retention,omitempty"`
 	ExcludeIps      []string             `json:"exclude_ips"`
 	ExcludePaths    []string             `json:"exclude_paths"`
-	HeatmapsEnabled bool                 `json:"heatmaps_enabled"`
-	Id              int32                `json:"id"`
+
+	// HasCompletedImport Whether the site has a completed analytics import. Returned on site detail requests.
+	HasCompletedImport *bool `json:"has_completed_import,omitempty"`
+	HeatmapsEnabled    bool  `json:"heatmaps_enabled"`
+	Id                 int32 `json:"id"`
 
 	// InstallStatus Derived from the site's most recent accepted event.
 	InstallStatus SiteInstallStatus `json:"install_status"`

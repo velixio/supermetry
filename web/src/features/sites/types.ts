@@ -69,6 +69,7 @@ export type ManagedSite = {
   timezone: string
   retention_days?: number
   allowed_hosts?: string[]
+  has_completed_import?: boolean
   install_status?: 'waiting' | 'receiving' | 'quiet'
   last_seen_at?: string | null
   icon_url?: string
