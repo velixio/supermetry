@@ -1,4 +1,5 @@
 import { privateRequest } from '@/features/settings/privateApi'
+import type { components } from '@/lib/api.gen'
 import { api } from '@/lib/api'
 import { apiProblem } from '@/lib/apiProblem'
 
@@ -13,7 +14,9 @@ export type OverviewSite = {
   public_id: string
   slug?: string
   is_demo?: boolean
-  kind?: 'web' | 'pixel' | 'app'
+  kind?: components['schemas']['SitesOverviewItem']['kind']
+  has_data?: components['schemas']['SitesOverviewItem']['has_data']
+  app?: components['schemas']['SitesOverviewItem']['app']
   name: string
   domain: string
   timezone: string

@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -201,19 +201,28 @@ describe('sites overview', () => {
 
   async function openDelete(is_demo: boolean) {
     privateRequest.mockResolvedValue({ data: [{ ...site, is_demo }] })
-    await renderOverview().loaded()
+    const { client, loaded } = renderOverview()
+    await loaded()
     fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Docs' }), { key: 'ArrowDown' })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete project' }))
-    return screen.findByRole('alertdialog')
+    return { client, dialog: await screen.findByRole('alertdialog') }
   }
 
   it('warns that demo deletion is immediate without promising recovery', async () => {
-    const dialog = await openDelete(true)
+    const { dialog } = await openDelete(true)
     expect(dialog).toHaveAccessibleDescription('The demo project and its data are deleted now.')
   })
 
+  it('refreshes membership after deleting the demo from its card', async () => {
+    const { client } = await openDelete(true)
+    client.setQueryData(['me'], { memberships: [] })
+    privateRequest.mockResolvedValueOnce(undefined).mockResolvedValue({ data: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete project' }))
+    await waitFor(() => expect(client.getQueryState(['me'])?.isInvalidated).toBe(true))
+  })
+
   it('retries the same deletion after identity confirmation', async () => {
-    const dialog = await openDelete(false)
+    const { dialog } = await openDelete(false)
     expect(dialog).toHaveAccessibleDescription(/restore it for 7 days/)
     privateRequest.mockRejectedValueOnce(new ApiProblem(403, { code: 'reauth_required' }))
       .mockResolvedValueOnce(undefined).mockResolvedValue({ data: [] })
@@ -262,21 +271,114 @@ describe('sites overview', () => {
     expect(status.querySelector('[aria-hidden="true"]')).toHaveClass('bg-success')
   })
 
-  it('shows the typed highlights as one muted line and in the card name, with quiet as a warning', async () => {
+  it('keeps quiet and issue highlights without repeating the visitor comparison', async () => {
     const highlights = [
       { kind: 'quiet', hours: 26 },
       { kind: 'new_issues', count: 1 },
       { kind: 'visitors_change', percent: -12.4 },
     ] as const
-    privateRequest.mockResolvedValue({ data: [{ ...site, highlights }] })
+    privateRequest.mockResolvedValue({ data: [{ ...site, change_percent: -12.4, highlights }] })
     await renderOverview().loaded()
 
     const line = await screen.findByTestId('project-highlights')
-    expect(line).toHaveTextContent('No events for 26 hours · 1 new issue · Visitors down 12.4%')
+    expect(line).toHaveTextContent(/^No events for 26 hours · 1 new issue$/)
+    expect(screen.getByText('-12.4% vs previous period')).toBeVisible()
     expect(line).toHaveClass('text-sm', 'text-muted-foreground')
     expect(screen.getByText('No events for 26 hours')).toHaveClass('text-warning')
     expect(screen.getByText('1 new issue')).not.toHaveClass('text-warning')
-    expect(screen.getByRole('link', { name: /Docs.*3 live.*No events for 26 hours · 1 new issue · Visitors down/i })).toBeVisible()
+    expect(screen.getByRole('link', { name: /Docs.*3 live.*-12.4% vs previous period.*No events for 26 hours · 1 new issue$/i })).toBeVisible()
+  })
+
+  it.each(['cards', 'table'] as const)('shows app activity and install steps in %s while sorting by visitors', async (view) => {
+    privateRequest.mockResolvedValue({ data: [
+      { ...site, id: 8, name: 'New', slug: 'new', visitors: 0, last_event_at: null, install_status: 'waiting' },
+      { ...site, id: 9, name: 'Desk', kind: 'app', visitors: 5, previous_visitors: 4, change_percent: 25, app: { events: 150, crashes: 2, series: [20, 130] } },
+      site,
+    ] })
+    await renderOverview({ view }).loaded()
+
+    const rows = view === 'cards' ? await screen.findAllByTestId('site-overview-card') : (await screen.findAllByRole('row')).slice(1)
+    expect(rows.map((row) => within(row).getAllByRole('link')[0].textContent)).toEqual(['Docs', 'Desk', 'New'])
+    const [, app, waiting] = rows
+    expect(app).toHaveTextContent(/Visitors\s*5.*\+25% vs previous period.*Crashes\s*2/)
+    expect(app).not.toHaveTextContent(/Events|Errors|Live|comparison/)
+    expect(within(app).getByRole('img', { name: 'Traffic for Desk' })).toHaveAccessibleDescription('Low 4 visitors; peak 9 visitors across 2 traffic buckets.')
+    expect(waiting).toHaveTextContent('No event yet.')
+    expect(within(waiting).getByRole('link', { name: 'Open install steps' })).toHaveAttribute('href', '/app/acme/new/settings/installation')
+    expect(within(waiting).queryByRole('img')).toBeNull()
+    expect(waiting).not.toHaveTextContent(/Visitors|Live|previous period/)
+  })
+
+  it.each(['cards', 'table'] as const)('links editors to installation in %s', async (view) => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', role: 'editor', last_event_at: null, has_data: false }] })
+    await renderOverview({ view }).loaded()
+    expect(await screen.findByText('No event yet.')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open install steps' })).toHaveAttribute('href', '/app/acme/docs-public/settings/installation')
+  })
+
+  it('only shows the empty sentence for a viewer', async () => {
+    const role = 'viewer'
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', role, last_event_at: null, has_data: false }] })
+    await renderOverview().loaded()
+    expect(await screen.findByText('No event yet.')).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Open install steps' })).toBeNull()
+  })
+
+  it.each(['cards', 'table'] as const)('recognizes activity without a web timestamp in %s', async (view) => {
+    const active = { ...site, has_data: true, last_event_at: null, install_status: 'waiting' }
+    privateRequest.mockResolvedValue({ data: [
+      { ...active, kind: 'app', visitors: 0, previous_visitors: 0, change_percent: null, app: { events: 5, crashes: 1, series: [5] } },
+      { ...active, id: 8, name: 'Badge', kind: 'pixel' },
+    ] })
+    await renderOverview({ view }).loaded()
+    const chart = await screen.findByRole('img', { name: 'Docs · Errors' })
+    expect(chart).toBeVisible()
+    expect(chart).toHaveAccessibleDescription('5')
+    const row = screen.getByText('Docs').closest(view === 'cards' ? '[data-testid="site-overview-card"]' : 'tr')
+    expect(row).toHaveTextContent(/Errors\s*5.*Crashes\s*1/)
+    expect(row).not.toHaveTextContent(/Visitors|Live|comparison/)
+    expect(screen.getAllByRole('img')).toHaveLength(2)
+    expect(screen.queryByText('No event yet.')).toBeNull()
+    expect(screen.queryByText('Open install steps')).toBeNull()
+  })
+
+  it('keeps the visitor highlight only on the web card without a comparison', async () => {
+    const highlights = [{ kind: 'visitors_change', percent: 20 }]
+    privateRequest.mockResolvedValue({ data: [
+      { ...site, kind: 'app', app: { events: 5, crashes: 1, series: [5] }, highlights },
+      { ...site, id: 8, name: 'Web', kind: 'web', change_percent: null, highlights },
+    ] })
+    await renderOverview().loaded()
+    expect(await screen.findByTestId('project-highlights')).toHaveTextContent('Visitors up 20%')
+  })
+
+  it('shows visitors for an app with traffic only in the current period and no errors', async () => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', previous_visitors: 0, change_percent: null,
+      app: { events: 0, crashes: 0, series: [0, 0] } }] })
+    await renderOverview().loaded()
+    expect(await screen.findByRole('link', { name: /Docs.*Visitors.*120.*No previous-period comparison.*Crashes.*0/ })).toBeVisible()
+    expect(screen.getByRole('img', { name: 'Traffic for Docs' })).toHaveAccessibleDescription(/Low 4 visitors; peak 9 visitors/)
+  })
+
+  it.each(['cards', 'table'] as const)('keeps previous visitors and the source for an app in %s', async (view) => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', visitors: 0, change_percent: -100,
+      sparkline: [{ ...site.sparkline[0], visitors: 0 }], app: { events: 0, crashes: 0, series: [0] },
+      highlights: [{ kind: 'visitors_change', percent: -100 }, { kind: 'top_source', name: 'example.com', share: 0.5 }] }] })
+    await renderOverview({ view }).loaded()
+    expect(await screen.findByTestId('project-highlights')).toHaveTextContent('example.com')
+    expect(screen.getByTestId('project-highlights')).not.toHaveTextContent(/Visitors/)
+    expect(screen.getByRole('img', { name: 'Traffic for Docs' })).toBeVisible()
+    expect(screen.getByText('-100% vs previous period')).toBeVisible()
+    if (view === 'cards') expect(screen.getByRole('link', { name: /Docs.*Visitors.*0.*-100%.*Crashes.*0.*example.com/ })).toBeVisible()
+  })
+
+  it('omits visitor facts from the errors-only app card and its accessible name', async () => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', visitors: 0, previous_visitors: 0, change_percent: null, app: { events: 5, crashes: 1, series: [5] },
+      highlights: [{ kind: 'visitors_change', percent: 107.7 }, { kind: 'top_source', name: 'example.com', share: 0.5 }] }] })
+    await renderOverview().loaded()
+    const link = await screen.findByRole('link', { name: /Docs.*Errors.*5.*Crashes.*1/ })
+    expect(link).not.toHaveAccessibleName(/visitors/i)
+    expect(screen.queryByTestId('project-highlights')).toBeNull()
   })
 
   it('shows the last event in the zone of the project, like the day it was created', async () => {

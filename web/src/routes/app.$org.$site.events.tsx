@@ -1,13 +1,15 @@
 import { resolveSite } from '@/lib/matchSite'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useLocation } from '@tanstack/react-router'
 
 import { DatePicker } from '@/components/DatePicker'
 import { FilterBar } from '@/components/FilterBar'
+import { automaticEvents } from '@/features/events/api'
 import { EventsPage } from '@/features/events/EventsPage'
 import {
   addFilter,
   currentCursor,
   firstPage,
+  type Filter,
   nextPage,
   parseDashboardSearch,
   parsePaginationSearch,
@@ -32,6 +34,7 @@ function parseEventsSearch(value: unknown) {
     ...parseDashboardSearch(raw),
     ...parsePaginationSearch(raw),
     name: searchString(raw.name),
+    ...(raw.automatic === 'show' || raw.automatic === 'hide' ? { automatic: raw.automatic as 'show' | 'hide' } : {}),
     property: searchString(raw.property),
     ...(positiveSearchID(raw.replay) ? { replay: positiveSearchID(raw.replay) } : {}),
   }
@@ -42,8 +45,24 @@ export const Route = createFileRoute('/app/$org/$site/events')({
   component: EventsRoute,
 })
 
+const webVitals = 'Web Vitals'
+const vitalProperties = new Set(['lcp', 'cls', 'inp', 'fcp', 'ttfb'])
+
+function matchesAutomatic({ dimension, operator, values }: Filter) {
+  if (dimension.startsWith('prop:') && vitalProperties.has(dimension.slice(5))) return true
+  if (operator === 'is_not') return false
+  if (dimension === 'prop:kind') return values.some((value) => value === 'engagement' || value === webVitals)
+  if (dimension !== 'event') return false
+  return values.some((value) => {
+    if (operator === 'contains') return webVitals.includes(value)
+    if (operator === 'starts_with') return webVitals.startsWith(value)
+    return value === webVitals
+  })
+}
+
 function EventsRoute() {
   const search = Route.useSearch()
+  const addressName = useLocation({ select: (location) => searchString((location.search as Record<string, unknown>).name) })
   const { org, site: siteSlug } = Route.useParams()
   const navigate = Route.useNavigate()
   const me = useMe()
@@ -52,11 +71,16 @@ function EventsRoute() {
   if (!membership || !site) return null
 
   const { filters, dropped } = parseFilters(search.f)
+  const showsAutomatic = (property: string) => search.automatic === undefined
+    ? search.name.trim() === webVitals || vitalProperties.has(property) || filters.some(matchesAutomatic)
+    : search.automatic === 'show'
+  const showAutomatic = showsAutomatic(search.property)
   const dateRange = resolveRange(search.period, site.timezone || 'UTC', new Date(), search.from, search.to)
 
   const toolbar = (
     <>
       <FilterBar
+        automatic={automaticEvents(site.kind === 'app', showAutomatic)}
         canEdit={membership.role !== 'viewer'}
         dateRange={dateRange}
         dropped={dropped}
@@ -90,7 +114,10 @@ function EventsRoute() {
         timeZone={site.timezone || 'UTC'}
         filters={filters}
         name={search.name}
+        addressName={addressName}
         orgId={membership.org.id}
+        showAutomatic={showAutomatic}
+        onAutomaticChange={(show) => void navigate({ search: firstPage({ ...search, automatic: show ? 'show' as const : 'hide' as const, property: '' }) })}
         app={site.kind === 'app'}
         org={org}
         replayId={search.replay}
@@ -102,7 +129,11 @@ function EventsRoute() {
         onNameChange={(name) => void navigate({ search: firstPage({ ...search, name }) })}
         onNext={(cursor) => void navigate({ search: nextPage(search, cursor) })}
         onPrevious={() => void navigate({ search: previousPage(search) })}
-        onPropertyChange={(property) => void navigate({ search: { ...search, property } })}
+        onPropertyChange={(property) => {
+          const next = { ...search, property }
+          const reset = site.kind !== 'app' && showsAutomatic(property) !== showAutomatic
+          void navigate({ search: reset ? firstPage(next) : next })
+        }}
         onReplayChange={(replay, options) => void navigate({ search: { ...search, replay }, replace: options?.replace, resetScroll: false })}
       />
     </div>

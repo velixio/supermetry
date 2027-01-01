@@ -7,14 +7,14 @@ import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { OtherZone } from '@/components/TimesIn'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { fmt } from '@/lib/format'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 
 import { AppFilters } from '../AppFilters'
 import { AvailableFrom } from '../AvailableFrom'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../CardTable'
 import { CutText } from '../CutText'
-import { formatDay, formatMs, formatRate, tooltipStyles, timeInZone } from '../format'
+import { chartTick, dayAxis, formatDay, formatMs, formatRate, tooltipStyles, timeInZone } from '../format'
 import { ReleaseName } from '../ReleaseName'
 import type { AppSearch } from '../search'
 import { useTransaction, type SpanGroupData } from './api'
@@ -32,13 +32,13 @@ export function SpanGroupsTable({ groups, label }: { groups: SpanGroupData[]; la
       <TableBody>
         {groups.map((group) => (
           <TableRow key={`${group.op}|${group.description}`}>
-            <TableCell className="text-muted-foreground">{group.op || t.common.notAvailable}</TableCell>
-            <TableCell className="max-w-64 min-w-40 font-mono text-xs sm:max-w-96"><CutText text={group.description || t.common.notAvailable} /></TableCell>
-            <TableCell className="text-end tabular-nums">{formatMs(group.total_ms)}</TableCell>
-            <TableCell className="text-end tabular-nums">{formatMs(group.avg_ms)}</TableCell>
-            <TableCell className="text-end tabular-nums">{formatMs(group.p95_ms)}</TableCell>
-            <TableCell className="text-end tabular-nums">{fmt.number(group.count)}</TableCell>
-            <TableCell className="text-end tabular-nums">{formatRate(group.error_rate)}</TableCell>
+            <TableCell label={t.common.op} className="text-muted-foreground">{group.op || t.common.notAvailable}</TableCell>
+            <TableCell label={t.transaction.description} className="max-w-64 min-w-40 font-mono text-xs sm:max-w-96"><CutText text={group.description || t.common.notAvailable} /></TableCell>
+            <TableCell label={t.transaction.totalTime} className="text-end tabular-nums">{formatMs(group.total_ms)}</TableCell>
+            <TableCell label={t.transaction.avg} className="text-end tabular-nums">{formatMs(group.avg_ms)}</TableCell>
+            <TableCell label="p95" className="text-end tabular-nums">{formatMs(group.p95_ms)}</TableCell>
+            <TableCell label={t.common.count} className="text-end tabular-nums">{fmt.number(group.count)}</TableCell>
+            <TableCell label={t.common.errorRate} className="text-end tabular-nums">{formatRate(group.error_rate)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -75,8 +75,8 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={data.series}>
                   <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                  <XAxis tickFormatter={formatDay} dataKey="date" tickLine={false} axisLine={false} minTickGap={24} />
-                  <YAxis tickLine={false} axisLine={false} width={48} unit=" ms" />
+                  <XAxis dataKey="date" {...dayAxis} />
+                  <YAxis tick={chartTick} tickLine={false} axisLine={false} width={48} unit=" ms" />
                   <Tooltip labelFormatter={formatDay} {...tooltipStyles} />
                   <Line dataKey="p50_ms" name="p50" stroke="var(--chart-2)" dot={false} connectNulls />
                   <Line dataKey="p95_ms" name="p95" stroke="var(--chart-1)" dot={false} connectNulls />
@@ -112,9 +112,9 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
                 {data.slowest.map((sample) => (
                   <TableRow key={`${sample.trace_id}|${sample.start}`}>
                     <TableCell className="font-mono text-xs"><Link className="underline" to="/app/$org/$site/traces/$trace" params={{ org, site, trace: sample.trace_id }}>{sample.trace_id.slice(0, 12)}…</Link></TableCell>
-                    <TableCell>{timeInZone(sample.start, timezone)}</TableCell>
-                    <TableCell>{sample.release ? <ReleaseName name={sample.release} /> : t.common.notAvailable}</TableCell>
-                    <TableCell className="text-end tabular-nums">{formatMs(sample.duration_ms)}</TableCell>
+                    <TableCell label={t.transaction.started}>{timeInZone(sample.start, timezone)}</TableCell>
+                    <TableCell label={t.transaction.release}>{sample.release ? <ReleaseName name={sample.release} /> : t.common.notAvailable}</TableCell>
+                    <TableCell label={t.transaction.duration} className="text-end tabular-nums">{formatMs(sample.duration_ms)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

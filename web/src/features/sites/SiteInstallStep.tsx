@@ -31,8 +31,8 @@ function CopyBlock({ label, ariaLabel, value }: { label: string; ariaLabel: stri
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <pre dir="ltr" className="overflow-x-auto rounded-lg bg-muted p-3 text-xs select-all" tabIndex={0} aria-label={ariaLabel}><code>{value}</code></pre>
-      <div className="flex items-center gap-3">
-        <Button type="button" variant="outline" size="sm" onClick={() => void copy(value)}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal" onClick={() => void copy(value)}>
           {copied === 'yes' ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
           {label}
         </Button>
@@ -63,24 +63,12 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
   const heading = useRef<HTMLHeadingElement>(null)
   // The form that created the project is gone, and the focus with it.
   useEffect(() => { if (takeCreated(siteId)) heading.current?.focus() }, [siteId])
-  const [tab, setTab] = useState<(typeof installTabIds)[number]>('html')
-  const snippet = useQuery({
-    queryKey: ['site-snippet', orgId, siteId],
-    queryFn: () => privateRequest<SiteSnippet>('GET', `/api/private/sites/${siteId}/snippet`, { orgId }),
-  })
   const status = useQuery({
     queryKey: ['tracking-status', siteId],
     queryFn: () => privateRequest<ManagedSite>('GET', `/api/private/sites/${siteId}`, { orgId }),
     refetchInterval: (query) => installPollInterval(query.state.data?.install_status),
   })
-  const recipes = useMemo(() => {
-    const input = parseSnippet(snippet.data?.snippet, publicId, window.location.origin, snippet.data)
-    const all = buildRecipes(input)
-    return installTabIds.flatMap((id) => all.find((recipe) => recipe.id === id) ?? [])
-  }, [snippet.data, publicId])
-  const recipe = recipes.find((item) => item.id === tab) ?? recipes[0]
   const received = status.data?.install_status !== undefined && status.data.install_status !== 'waiting'
-  const panelId = 'install-step-panel'
 
   return (
     <section aria-labelledby="install-step-title" className="flex min-w-0 flex-col gap-4">
@@ -88,31 +76,7 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
         <h2 ref={heading} tabIndex={-1} id="install-step-title" className="outline-none text-lg font-semibold">{text.title}</h2>
         <p className="text-sm text-muted-foreground">{text.description}</p>
       </div>
-      <LocalServerNotice snippet={snippet.data?.snippet} allowedHosts={status.data?.allowed_hosts} />
-      <div className="max-w-full overflow-x-auto pb-1">
-        <SegmentedControl
-          aria-label={text.tabsLabel}
-          panelId={panelId}
-          value={recipe?.id as (typeof installTabIds)[number]}
-          onValueChange={setTab}
-          options={recipes.map((item) => ({ value: item.id as (typeof installTabIds)[number], label: item.label }))}
-        />
-      </div>
-      <div id={panelId} role="tabpanel" className="flex min-w-0 flex-col gap-3">
-        {snippet.isPending ? (
-          <div role="status" aria-label={text.loading}><Skeleton className="h-24 w-full" /></div>
-        ) : snippet.isError ? (
-          <p role="alert" className="text-sm text-destructive">{text.failed}</p>
-        ) : recipe ? (
-          <>
-            <p className="text-sm"><span className="font-medium">{text.whereLabel}:</span> {recipe.where}</p>
-            {recipe.note ? <p className="text-sm text-muted-foreground">{recipe.note}</p> : null}
-            {recipe.install ? <CopyBlock label={text.copyCommand} ariaLabel={text.commandLabel(recipe.label)} value={recipe.install} /> : null}
-            <CopyBlock label={text.copySnippet} ariaLabel={text.snippetLabel(recipe.label)} value={recipe.code} />
-            <p className="text-sm text-muted-foreground wrap-anywhere">{text.localTest('data-allow-localhost')}</p>
-          </>
-        ) : null}
-      </div>
+      <InstallSnippet orgId={orgId} siteId={siteId} publicId={publicId} allowedHosts={status.data?.allowed_hosts} showTabs />
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/30 p-3" data-testid="install-status">
         <div className="flex flex-col gap-0.5">
           <div role="status" aria-live="polite" aria-label={text.statusLabel} className="flex flex-col gap-0.5">
@@ -135,5 +99,59 @@ export function SiteInstallStep({ orgId, siteId, publicId, dashboardHref, domain
         />
       )}
     </section>
+  )
+}
+
+export function InstallSnippet({ orgId, siteId, publicId, allowedHosts, showTabs = false }: {
+  orgId: number
+  siteId: number
+  publicId: string
+  allowedHosts?: string[]
+  showTabs?: boolean
+}) {
+  const text = uiOnboarding.install
+  const [tab, setTab] = useState<(typeof installTabIds)[number]>('html')
+  const snippet = useQuery({
+    queryKey: ['site-snippet', orgId, siteId],
+    queryFn: () => privateRequest<SiteSnippet>('GET', `/api/private/sites/${siteId}/snippet`, { orgId }),
+  })
+  const recipes = useMemo(() => {
+    const input = parseSnippet(snippet.data?.snippet, publicId, window.location.origin, snippet.data)
+    const all = buildRecipes(input)
+    return installTabIds.flatMap((id) => all.find((recipe) => recipe.id === id) ?? [])
+  }, [snippet.data, publicId])
+  const recipe = recipes.find((item) => item.id === tab) ?? recipes[0]
+  const html = snippet.data?.full_snippet || snippet.data?.snippet
+  const panelId = 'install-step-panel'
+  return (
+    <>
+      <LocalServerNotice snippet={html} allowedHosts={allowedHosts} />
+      {showTabs ? (
+        <div className="max-w-full overflow-x-auto pb-1">
+          <SegmentedControl
+            aria-label={text.tabsLabel}
+            panelId={panelId}
+            value={recipe?.id as (typeof installTabIds)[number]}
+            onValueChange={setTab}
+            options={recipes.map((item) => ({ value: item.id as (typeof installTabIds)[number], label: item.label }))}
+          />
+        </div>
+      ) : null}
+      <div id={panelId} role={showTabs ? 'tabpanel' : undefined} className="flex min-w-0 flex-col gap-3">
+        {snippet.isPending ? (
+          <div role="status" aria-label={text.loading}><Skeleton className="h-24 w-full" /></div>
+        ) : snippet.isError ? (
+          <p role="alert" className="text-sm text-destructive">{text.failed}</p>
+        ) : recipe ? (
+          <>
+            <p className="text-sm"><span className="font-medium">{text.whereLabel}:</span> {recipe.where}</p>
+            {recipe.note ? <p className="text-sm text-muted-foreground">{recipe.note}</p> : null}
+            {recipe.install ? <CopyBlock label={text.copyCommand} ariaLabel={text.commandLabel(recipe.label)} value={recipe.install} /> : null}
+            <CopyBlock label={text.copySnippet} ariaLabel={text.snippetLabel(recipe.label)} value={recipe.id === 'html' && html ? html : recipe.code} />
+            <p className="text-sm text-muted-foreground wrap-anywhere">{text.localTest('data-allow-localhost')}</p>
+          </>
+        ) : null}
+      </div>
+    </>
   )
 }

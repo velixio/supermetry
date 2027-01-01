@@ -24,8 +24,8 @@ export function DroppedTrafficCard({ site, name }: { site: SiteDropHealth; name?
         {visible.length ? (
           <div className="flex flex-col gap-2">
             {visible.map((reason) => (
-              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-3 text-sm" key={reason.reason}>
-                <span className="break-words">{reasonLabels()[reason.reason] ?? reason.reason}</span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" key={reason.reason}>
+                <span className="basis-full break-words sm:flex-1">{reasonLabels()[reason.reason] ?? reason.reason}</span>
                 <span className="font-medium tabular-nums">{fmt.number(reason.today)}</span>
                 <span className="text-xs text-muted-foreground">{pagesReportHealth.droppedCard.previousSevenDays(fmt.number(reason.previous_7_days))}</span>
                 {reason.spike ? <Badge variant="destructive">{pagesReportHealth.droppedCard.spike}</Badge> : <span />}
@@ -39,7 +39,7 @@ export function DroppedTrafficCard({ site, name }: { site: SiteDropHealth; name?
             <p className="text-xs font-medium text-muted-foreground">{pagesReportHealth.droppedCard.topBotRules}</p>
             {site.top_bot_rules.map((rule) => (
               <div className="flex items-center justify-between gap-3 text-sm" key={rule.rule}>
-                <code className="truncate text-xs">{rule.rule}</code>
+                <code className="min-w-0 text-xs">{rule.rule}</code>
                 <span className="tabular-nums">{fmt.number(rule.count)}</span>
               </div>
             ))}

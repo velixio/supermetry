@@ -11,6 +11,7 @@ app_site_id must be an integer or null
 assigned, resolved and regressed are required
 at is required
 at most 10 filters are allowed
+automatic must be hide or show
 backend must be disk or s3
 before is invalid
 before must be an RFC 3339 time

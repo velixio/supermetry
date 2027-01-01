@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
 import { readOrder, rememberOrder } from '@/lib/listOrder'
@@ -17,6 +17,7 @@ export const Route = createFileRoute('/app/$org/$site/issues/')({
 function IssuesRoute() {
   const { org, site: slug } = Route.useParams()
   const raw = Route.useSearch()
+  const addressQuery = useLocation({ select: (location) => appIssuesSearchInput(location.search as Record<string, unknown>).q ?? '' })
   const key = `issues.${org}.${slug}`
   const search = parseAppIssuesSearch({ ...raw, sort: raw.sort ?? readOrder(key) })
   const navigate = Route.useNavigate()
@@ -27,7 +28,7 @@ function IssuesRoute() {
   if (!site || site.kind !== 'app') return <p className="text-sm text-muted-foreground">{routePages.appsOnly}</p>
   return (
     <IssuesTable
-      org={org} site={slug} siteId={site.id} timezone={site.timezone ?? 'UTC'} search={search} canEdit={membership?.role !== 'viewer'}
+      org={org} site={slug} siteId={site.id} timezone={site.timezone ?? 'UTC'} search={search} addressQuery={addressQuery} canEdit={membership?.role !== 'viewer'}
       canSearchUsers={hasCapability(membership, 'profiles.read') && !isAnonymousTracking(site)}
       onSearch={(next) => {
         if (next.sort !== search.sort) rememberOrder(key, next.sort)

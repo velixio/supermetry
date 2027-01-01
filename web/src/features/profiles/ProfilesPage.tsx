@@ -4,6 +4,7 @@ import { useCapability, AccessDenied } from '@/lib/authorization'
 import { Link } from '@tanstack/react-router'
 import { SearchIcon, UserRoundIcon } from 'lucide-react'
 
+import { useMinWidth } from '@/hooks/use-min-width'
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
@@ -55,6 +56,7 @@ function ProfilesPageContent({
   onNext: (cursor: string) => void
 }) {
   const t = pagesSiteProfiles.profiles
+  const showTable = useMinWidth('40rem')
   const profiles = useProfiles(siteId, orgId, search, cursor)
   const data = profiles.data as Paged<NonNullable<typeof profiles.data>> | undefined
 
@@ -104,32 +106,52 @@ function ProfilesPageContent({
             <>
             {profiles.data.data_available_from ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{dataErrors.common.rawRange(fmt.date(profiles.data.data_available_from, 'UTC'))}</p> : null}
             <TimesIn timeZone={timeZone} />
-            <div className="rounded-lg bg-card">
-              <Table aria-label={t.tableLabel}>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t.columns.externalId}</TableHead>
-                    <TableHead>{t.columns.lastSeen}</TableHead>
-                    <TableHead className="text-end">{t.columns.sessions}</TableHead>
-                    <TableHead className="text-end">{t.columns.events}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {profiles.data.data.map((profile) => (
-                    <TableRow key={profile.id}>
-                      <TableCell className="font-medium">
-                        <Link className="hover:underline" params={{ org: orgSlug, site: siteSlug, id: String(profile.id) }} to="/app/$org/$site/profiles/$id">
-                          {profile.external_id}
-                        </Link>
-                      </TableCell>
-                      <TableCell>{formatDate(profile.last_seen_at, timeZone)}</TableCell>
-                      <TableCell className="text-end tabular-nums">{profile.sessions}</TableCell>
-                      <TableCell className="text-end tabular-nums">{profile.events}</TableCell>
+            {!showTable ? (
+              <ul aria-label={t.tableLabel} className="flex flex-col gap-3 sm:hidden">
+                {profiles.data.data.map((profile) => (
+                  <li key={profile.id} className="rounded-lg bg-card px-4 py-3 text-sm wrap-anywhere">
+                    <Link className="inline-flex min-h-11 max-w-full items-center font-medium hover:underline" params={{ org: orgSlug, site: siteSlug, id: String(profile.id) }} to="/app/$org/$site/profiles/$id">
+                      {profile.external_id}
+                    </Link>
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-1 tabular-nums">
+                      <dt className="text-muted-foreground">{t.columns.lastSeen}</dt>
+                      <dd className="text-end">{formatDate(profile.last_seen_at, timeZone)}</dd>
+                      <dt className="text-muted-foreground">{t.columns.sessions}</dt>
+                      <dd className="text-end">{profile.sessions}</dd>
+                      <dt className="text-muted-foreground">{t.columns.events}</dt>
+                      <dd className="text-end">{profile.events}</dd>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="hidden rounded-lg bg-card sm:block">
+                <Table aria-label={t.tableLabel}>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t.columns.externalId}</TableHead>
+                      <TableHead>{t.columns.lastSeen}</TableHead>
+                      <TableHead className="text-end">{t.columns.sessions}</TableHead>
+                      <TableHead className="text-end">{t.columns.events}</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                  </TableHeader>
+                  <TableBody>
+                    {profiles.data.data.map((profile) => (
+                      <TableRow key={profile.id}>
+                        <TableCell className="font-medium wrap-anywhere whitespace-normal">
+                          <Link className="hover:underline" params={{ org: orgSlug, site: siteSlug, id: String(profile.id) }} to="/app/$org/$site/profiles/$id">
+                            {profile.external_id}
+                          </Link>
+                        </TableCell>
+                        <TableCell>{formatDate(profile.last_seen_at, timeZone)}</TableCell>
+                        <TableCell className="text-end tabular-nums">{profile.sessions}</TableCell>
+                        <TableCell className="text-end tabular-nums">{profile.events}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
             </>
           )}
           <ListPager

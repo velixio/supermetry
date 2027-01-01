@@ -11,7 +11,7 @@ export function HelpMenu({ onOpenShortcuts, onOpenAbout }: { onOpenShortcuts: ()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="icon" variant="ghost" aria-label={ui.help.menu}>
+        <Button type="button" size="icon" variant="ghost" className="min-w-[24px] max-sm:max-w-[11.25vw]" aria-label={ui.help.menu}>
           <CircleHelpIcon />
         </Button>
       </DropdownMenuTrigger>

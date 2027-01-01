@@ -96,6 +96,7 @@ export function ImportsExportPage({ siteId, orgId, timezone, canImport, search, 
 
       {canExport ? <Surface title={pagesSettingsImports.export.title} description={pagesSettingsImports.export.description}>
         <form className="flex flex-col gap-5" onSubmit={submitExport}>
+          <p className="text-sm text-muted-foreground">{pagesSettingsImports.export.events}</p>
           <FieldGroup className="sm:flex-row">
             <Field>
               <FieldLabel htmlFor="export-from">{pagesSettingsImports.export.from}</FieldLabel>

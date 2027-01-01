@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,6 +12,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 import { tabsWithoutTheirPanel } from '@/components/ui/tabsTestUtils'
 
+import { Sparkline } from './Sparkline'
 import { IssuesTable } from './IssuesTable'
 import { parseAppIssuesSearch, type AppIssuesSearch } from './search'
 import { issueRow, renderWithQuery } from './testing'
@@ -40,6 +41,75 @@ describe('IssuesTable', () => {
     expect(screen.getByText('SIGSEGV')).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '1.0.0 → 1.2.0' })).toBeInTheDocument()
     expect(screen.getByText('42')).toBeInTheDocument()
+  })
+
+  it('shows one query bar and leaves repeated types and matching statuses out of the row', async () => {
+    privateRequest.mockImplementation((_method: string, path: string) => path.includes('/issues')
+      ? Promise.resolve({ issues: [issueRow({ title: 'TypeError: missing total', error_type: 'TypeError', kind: 'error' })], total: 1 })
+      : Promise.resolve({ releases: [] }))
+    renderWithQuery(<Harness />)
+    const row = await screen.findByRole('row', { name: /missing total/ })
+    expect(screen.getAllByRole('search')).toHaveLength(1)
+    expect(within(row).queryByText('Open')).not.toBeInTheDocument()
+    expect(row.textContent?.match(/TypeError/g)).toHaveLength(1)
+    expect(within(row).getByText('Error')).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'All' }))
+    expect(within(await screen.findByRole('row', { name: /missing total/ })).getByText('Open')).toBeInTheDocument()
+  })
+
+  it('applies a title by button and removes it as soon as the field clears', async () => {
+    renderWithQuery(<Harness initial={parseAppIssuesSearch({ q: 'first' })} />)
+    const input = screen.getByRole('searchbox', { name: 'Search title or type' })
+    fireEvent.change(input, { target: { value: 'message' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Search title or type' }))
+    await waitFor(() => expect(issueCalls().at(-1)).toContain('q=message'))
+    fireEvent.input(input, { target: { value: '' } })
+    await waitFor(() => expect(issueCalls().at(-1)).not.toContain('q='))
+  })
+
+  it('submits a type through the title or type filter and resets pagination', async () => {
+    renderWithQuery(<Harness initial={parseAppIssuesSearch({ offset: 50 })} />)
+    const input = screen.getByRole('searchbox', { name: 'Search title or type' })
+    fireEvent.change(input, { target: { value: 'message' } })
+    fireEvent.submit(input)
+    await waitFor(() => expect(issueCalls().at(-1)).toContain('q=message'))
+    expect(issueCalls().at(-1)).not.toContain('offset=50')
+  })
+
+  it('shows thirteen equal weeks for a steady 91-day trend', () => {
+    const { container } = render(<Sparkline values={Array(91).fill(1)} period="Last 91 days" />)
+    const bars = container.querySelectorAll('rect')
+    expect(bars).toHaveLength(13)
+    for (const bar of bars) expect(bar).toHaveAttribute('height', '20')
+    expect(screen.getByRole('img')).toHaveAccessibleName(`Trend · Last 91 days · Events / 7 days${' · 7'.repeat(13)}`)
+  })
+
+  it('keeps bars inside active days across 181 alternating days', () => {
+    const values = Array.from({ length: 181 }, (_, i) => (i + 1) % 2)
+    const { container } = render(<Sparkline values={values} />)
+    const bars = container.querySelectorAll('rect')
+    expect(bars).toHaveLength(91)
+    const step = 80 / values.length
+    bars.forEach((bar, i) => {
+      const x = Number(bar.getAttribute('x'))
+      const width = Number(bar.getAttribute('width'))
+      expect(width).toBeGreaterThan(0)
+      expect(x).toBeGreaterThan(2 * i * step)
+      expect(x + width).toBeLessThan((2 * i + 1) * step)
+    })
+  })
+
+  it('draws separate bars for active days, including a one-day range', () => {
+    const { container, rerender } = render(<Sparkline values={[1, 0, 5]} />)
+    expect(screen.getByRole('img', { name: 'Trend · 3 days · Events / 1 day · 1 · 0 · 5' })).toBeInTheDocument()
+    const bars = container.querySelectorAll('rect')
+    expect(bars).toHaveLength(2)
+    expect(bars[0]).toHaveAttribute('height', '4')
+    expect(bars[1]).toHaveAttribute('height', '20')
+    rerender(<Sparkline values={[1]} />)
+    expect(container.querySelector('rect')).toHaveAttribute('height', '20')
+    rerender(<Sparkline values={[0]} />)
+    expect(container.querySelector('rect')).toBeNull()
   })
 
   it('changes the request status when a tab is chosen', async () => {

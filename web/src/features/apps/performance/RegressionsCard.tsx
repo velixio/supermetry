@@ -5,10 +5,10 @@ import { ErrorState } from '@/components/ErrorState'
 import { InfoTip } from '@/components/InfoTip'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 
 import { useAppReleases } from '../api'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../CardTable'
 import { formatMs } from '../format'
 import type { AppSearch } from '../search'
 import { useRegressions } from './api'
@@ -49,9 +49,9 @@ export function RegressionsCard({ org, site, siteId, timezone, search }: { org: 
                   {regressions.data.regressions.map((row) => (
                     <TableRow key={`${row.name}|${row.op}`}>
                       <TableCell className="max-w-80 min-w-40 font-medium whitespace-normal wrap-anywhere"><Link className="underline" to="/app/$org/$site/performance/$transaction" params={{ org, site, transaction: row.name }} search={{ period: search.period }}>{row.name}</Link></TableCell>
-                      <TableCell className="text-end tabular-nums">{formatMs(row.base_p95_ms)}</TableCell>
-                      <TableCell className="text-end tabular-nums">{formatMs(row.target_p95_ms)}</TableCell>
-                      <TableCell className="text-end tabular-nums text-destructive">+{(row.delta * 100).toFixed(0)}%</TableCell>
+                      <TableCell label={t.regressions.baseP95} className="text-end tabular-nums">{formatMs(row.base_p95_ms)}</TableCell>
+                      <TableCell label={t.regressions.targetP95} className="text-end tabular-nums">{formatMs(row.target_p95_ms)}</TableCell>
+                      <TableCell label={t.regressions.change} className="text-end tabular-nums text-destructive">+{(row.delta * 100).toFixed(0)}%</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

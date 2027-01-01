@@ -11,6 +11,7 @@ export const pagesSettingsImports = {
   export: {
     title: 'Export project data',
     description: 'Download daily totals, dimensions, and custom events as CSV files in one ZIP.',
+    events: 'Exports ignore Events filters and may include Web Vitals, but exclude time on page.',
     from: 'Export from',
     to: 'Export to',
     download: 'Download ZIP',

@@ -3408,6 +3408,7 @@ paths:
       - name: name
         in: query
         schema: { type: string, maxLength: 2000, example: signup }
+      - $ref: '#/components/parameters/AutomaticEvents'
       - $ref: '#/components/parameters/Filters'
       - $ref: '#/components/parameters/Cursor'
       - name: limit
@@ -3446,6 +3447,7 @@ paths:
       - name: event
         in: query
         schema: { type: string, maxLength: 2000 }
+      - $ref: '#/components/parameters/AutomaticEvents'
       - $ref: '#/components/parameters/Filters'
     get:
       operationId: listProperties
@@ -3453,7 +3455,7 @@ paths:
       description: Requires stats:read. Returns at most 100 keys from raw events.
       responses:
         '200':
-          description: Property keys ordered by event count
+          description: Property keys ordered by event count, with custom event keys first when automatic is specified
           content:
             application/json:
               schema:
@@ -3484,6 +3486,7 @@ paths:
       - name: event
         in: query
         schema: { type: string, maxLength: 2000 }
+      - $ref: '#/components/parameters/AutomaticEvents'
       - $ref: '#/components/parameters/Filters'
     get:
       operationId: listPropertyValues
@@ -3507,6 +3510,7 @@ paths:
   /api/public/v1/sites/{site_id}/suggestions:
     parameters:
       - $ref: '#/components/parameters/SitePathID'
+      - $ref: '#/components/parameters/AutomaticEvents'
       - name: dimension
         in: query
         required: true
@@ -6052,6 +6056,11 @@ components:
       in: query
       description: Comma-separated metric names. Endpoint defaults apply when omitted.
       schema: { type: string, example: visitors,pageviews }
+    AutomaticEvents:
+      name: automatic
+      in: query
+      description: Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering.
+      schema: { type: string, enum: [hide, show] }
     Filters:
       name: filter
       in: query
@@ -7593,6 +7602,20 @@ components:
         id: { type: integer, format: int32 }
         org_id: { type: integer, format: int64 }
         public_id: { type: string }
+        kind: { type: string, enum: [web, pixel, app] }
+        has_data: { type: boolean, description: "Whether the project has web activity, retained app activity, pixel views, or a completed analytics import, regardless of the selected period." }
+        app:
+          type: object
+          description: App health for the selected period, only for app projects.
+          additionalProperties: false
+          required: [events, crashes, series]
+          properties:
+            events: { type: integer, format: int64, description: Event occurrences excluding session pings. }
+            crashes: { type: integer, format: int64, description: Crash or fatal event occurrences. }
+            series:
+              type: array
+              description: Event counts in the same buckets as sparkline.
+              items: { type: integer, format: int64 }
         is_demo: { type: boolean, description: Demo projects cannot be restored after deletion. }
         slug: { type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', minLength: 1, maxLength: 63, description: Readable per-organization URL segment; public_id resolves too. }
         name: { type: string }
@@ -9046,6 +9069,9 @@ components:
           enum: [waiting, receiving, quiet]
           x-enum-varnames: [SiteInstallStatusWaiting, SiteInstallStatusReceiving, SiteInstallStatusQuiet]
           description: Derived from the site's most recent accepted event.
+        has_completed_import:
+          type: boolean
+          description: Whether the site has a completed analytics import. Returned on site detail requests.
         last_seen_at:
           type: [string, 'null']
           format: date-time

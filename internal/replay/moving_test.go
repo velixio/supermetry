@@ -42,9 +42,8 @@ type gatedReader struct {
 	begun bool
 }
 
-// List has the file with the gate first. A disk has an order of its own.
-func (s *gatedStore) List(ctx context.Context, prefix string) ([]BlobInfo, error) {
-	blobs, err := s.DiskStore.List(ctx, prefix)
+// first puts the file with the gate first. A disk has an order of its own.
+func (s *gatedStore) first(blobs []BlobInfo) {
 	slices.SortStableFunc(blobs, func(a, b BlobInfo) int {
 		switch s.key {
 		case a.Key:
@@ -54,6 +53,17 @@ func (s *gatedStore) List(ctx context.Context, prefix string) ([]BlobInfo, error
 		}
 		return 0
 	})
+}
+
+func (s *gatedStore) List(ctx context.Context, prefix string) ([]BlobInfo, error) {
+	blobs, err := s.DiskStore.List(ctx, prefix)
+	s.first(blobs)
+	return blobs, err
+}
+
+func (s *gatedStore) listReadable(ctx context.Context, prefix string, skipped func(string, error)) ([]BlobInfo, error) {
+	blobs, err := s.DiskStore.listReadable(ctx, prefix, skipped)
+	s.first(blobs)
 	return blobs, err
 }
 

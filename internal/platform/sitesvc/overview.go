@@ -46,7 +46,16 @@ type OverviewPoint struct {
 	Visitors int64     `json:"visitors"`
 }
 
+type OverviewApp struct {
+	Events  int64   `json:"events"`
+	Crashes int64   `json:"crashes"`
+	Series  []int64 `json:"series"`
+}
+
 type OverviewSite struct {
+	retentionDays    int
+	HasData          bool                    `json:"has_data"`
+	App              *OverviewApp            `json:"app,omitempty"`
 	ID               int32                   `json:"id"`
 	OrgID            int64                   `json:"org_id"`
 	PublicID         string                  `json:"public_id"`
@@ -82,6 +91,8 @@ type overviewCacheEntry struct {
 }
 
 type overviewFigures struct {
+	app                OverviewApp
+	stored             bool // see loadStoredData
 	visitors, previous int64
 	points             []OverviewPoint
 
@@ -148,6 +159,7 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 	if err != nil {
 		return nil, "", err
 	}
+	now := s.now().UTC()
 	items, err := s.readableSites(ctx, userID, after, hasAfter, limit+1)
 	if err != nil {
 		return nil, "", err
@@ -158,7 +170,6 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 		next = encodeOverviewCursor(overviewCursor{CreatedAt: last.CreatedAt, ID: last.ID})
 		items = items[:limit]
 	}
-	now := s.now().UTC()
 	figures, err := s.figures(ctx, items, period, now)
 	if err != nil {
 		return nil, "", err
@@ -166,6 +177,10 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 	s.setLiveVisitors(items, now)
 	for index := range items {
 		figure := figures[items[index].ID]
+		if items[index].Kind == highlightKindApp {
+			items[index].App = &figure.app
+		}
+		items[index].HasData = figure.stored || items[index].LastEventAt != nil || figure.visitors > 0 || figure.previous > 0 || items[index].LiveVisitors > 0 || figure.app.Events > 0
 		items[index].Visitors = figure.visitors
 		items[index].PreviousVisitors = figure.previous
 		items[index].Sparkline = append([]OverviewPoint(nil), figure.points...)
@@ -209,7 +224,7 @@ func (s *Overview) readableSites(ctx context.Context, userID int64, after overvi
 	query := `
 select s.id,s.org_id,s.public_id,s.slug,s.kind,s.is_demo,s.name,s.allowed_hosts,s.timezone,
        coalesce(s.settings->>'icon_url',''),o.id,o.name,o.slug,m.role,s.created_at,
-       le.last_event_at
+       le.last_event_at, s.retention_class
 from memberships m
 join orgs o on o.id=m.org_id and o.deleted_at is null
 join sites s on s.org_id=m.org_id and s.deleted_at is null
@@ -234,7 +249,7 @@ where m.user_id=$1 and (m.site_ids is null or s.id=any(m.site_ids))`
 		var hosts []string
 		if err := rows.Scan(&item.ID, &item.OrgID, &item.PublicID, &item.Slug, &item.Kind, &item.IsDemo, &item.Name, &hosts, &item.Timezone,
 			&item.IconURL, &item.Organization.ID, &item.Organization.Name, &item.Organization.Slug,
-			&item.Role, &item.CreatedAt, &item.LastEventAt); err != nil {
+			&item.Role, &item.CreatedAt, &item.LastEventAt, &item.retentionDays); err != nil {
 			return nil, err
 		}
 		if len(hosts) > 0 {
@@ -245,12 +260,31 @@ where m.user_id=$1 and (m.site_ids is null or s.id=any(m.site_ids))`
 	return items, rows.Err()
 }
 
+// oldestDay is the first local day the project still keeps. It is worked out here
+// because PostgreSQL may not know every timezone name that Go knows.
+func oldestDay(site OverviewSite, now time.Time) time.Time {
+	if site.retentionDays <= 0 {
+		return time.Time{}
+	}
+	location, err := time.LoadLocation(site.Timezone)
+	if err != nil {
+		location = time.UTC
+	}
+	local := now.AddDate(0, 0, -site.retentionDays).In(location)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+}
+
 func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period OverviewPeriod, now time.Time) (map[int32]overviewFigures, error) {
 	ids := overviewIDs(sites)
+	retention := make([]int, len(sites))
+	for i, site := range sites {
+		retention[i] = site.retentionDays
+	}
 	keyBytes, _ := json.Marshal(struct {
-		IDs    []int32
-		Period OverviewPeriod
-	}{ids, period})
+		IDs       []int32
+		Period    OverviewPeriod
+		Retention []int
+	}{ids, period, retention})
 	key := string(keyBytes)
 	s.mu.Lock()
 	if cached, ok := s.cache[key]; ok && now.Before(cached.expires) {
@@ -276,6 +310,9 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 		hour := localNow.Truncate(time.Minute).Add(-time.Duration(localNow.Minute()) * time.Minute)
 		today := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
 		figure := overviewFigures{points: make([]OverviewPoint, points)}
+		if site.Kind == highlightKindApp {
+			figure.app.Series = make([]int64, points)
+		}
 		for i := range figure.points {
 			at := hour.Add(time.Duration(i-(points-1)) * time.Hour)
 			if period != Overview24Hours {
@@ -294,6 +331,9 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 				err = loadDailyFigures(ctx, db, ids, values)
 			}
 			if err != nil {
+				return err
+			}
+			if err := loadStoredData(ctx, db, sites, values, now); err != nil {
 				return err
 			}
 			return loadHighlightFigures(ctx, db, sites, values, now, period)
@@ -319,6 +359,52 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 	s.cache[key] = overviewCacheEntry{expires: now.Add(overviewCacheTTL), values: cloneOverviewFigures(values)}
 	s.mu.Unlock()
 	return values, nil
+}
+
+// loadStoredData says which projects hold data of any period they still keep. The
+// answer is as old as the other figures of the page, at most overviewCacheTTL, so
+// that a project never claims data while its figures are still from before.
+func loadStoredData(ctx context.Context, db querylimit.DB, sites []OverviewSite, values map[int32]overviewFigures, now time.Time) error {
+	oldest := make([]time.Time, len(sites))
+	byID := make(map[int32]time.Time, len(sites))
+	for i, site := range sites {
+		oldest[i] = time.Unix(0, 0)
+		if site.retentionDays > 0 {
+			oldest[i] = now.Add(-time.Duration(site.retentionDays) * 24 * time.Hour)
+		}
+		byID[site.ID] = oldestDay(site, now)
+	}
+	rows, err := db.Query(ctx, `
+select s.id,
+       exists (select 1 from imports i where i.site_id=s.id and i.status='completed')
+       or exists (select 1 from rollup_day d where d.site_id=s.id and d.visitors>0)
+       or case s.kind
+            when 'app' then
+              exists (select 1 from app_events e where e.site_id=s.id and e.ts >= w.oldest)
+            when 'pixel' then
+              exists (select 1 from pixels p where p.site_id=s.id and
+                      (p.total_views>0 or exists (select 1 from pixel_views_daily v where v.pixel_id=p.id)))
+            else false
+          end,
+       case when s.kind='app' then (select max(r.day) from app_release_daily r where r.site_id=s.id) end
+from unnest($1::int[], $2::timestamptz[]) as w(site_id, oldest)
+join sites s on s.id=w.site_id`, overviewIDs(sites), oldest)
+	if err != nil {
+		return fmt.Errorf("query stored data: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int32
+		var stored bool
+		var lastRelease *time.Time
+		if err := rows.Scan(&id, &stored, &lastRelease); err != nil {
+			return err
+		}
+		figure := values[id]
+		figure.stored = stored || lastRelease != nil && !lastRelease.Before(byID[id])
+		values[id] = figure
+	}
+	return rows.Err()
 }
 
 func loadHourlyFigures(ctx context.Context, db querylimit.DB, ids []int32, values map[int32]overviewFigures) error {
@@ -423,6 +509,7 @@ func overviewIDs(sites []OverviewSite) []int32 {
 func cloneOverviewFigures(source map[int32]overviewFigures) map[int32]overviewFigures {
 	clone := make(map[int32]overviewFigures, len(source))
 	for id, figure := range source {
+		figure.app.Series = slices.Clone(figure.app.Series)
 		figure.points = append([]OverviewPoint(nil), figure.points...)
 		clone[id] = figure
 	}

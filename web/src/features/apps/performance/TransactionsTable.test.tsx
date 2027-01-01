@@ -32,6 +32,13 @@ describe('TransactionsTable', () => {
     expect(screen.getByText('POST /mid').closest('tr')).toHaveTextContent('n/a')
   })
 
+  it('labels each card value with its column name without repeating it to screen readers', () => {
+    render(<TransactionsTable org="acme" site="desk" rows={rows} search={{ period: '30d' }} />)
+    const headers = screen.getAllByRole('columnheader').slice(1).map((head) => head.textContent)
+    const cells = screen.getByText('GET /slow').closest('tr')!.cells
+    expect(Array.from(cells).slice(1).map((cell) => cell.querySelector('[aria-hidden="true"]')?.getAttribute('data-label'))).toEqual(headers)
+  })
+
   it('re-sorts when a column header is clicked', () => {
     render(<TransactionsTable org="acme" site="desk" rows={rows} search={{ period: '30d' }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Count' }))

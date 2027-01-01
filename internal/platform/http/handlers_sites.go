@@ -11,11 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"supermetry/internal/db"
 	"supermetry/internal/demo"
 	"supermetry/internal/platform/authz"
 	"supermetry/internal/platform/sitesvc"
 	"supermetry/internal/privacy"
+	"supermetry/internal/querylimit"
 	"supermetry/internal/refusedhosts"
 	coresites "supermetry/internal/sites"
 	"supermetry/internal/tracker"
@@ -46,6 +50,7 @@ type siteResponse struct {
 	RevenueCurrency       string                         `json:"revenue_currency,omitempty"`
 	RevenueCurrencyState  coresites.RevenueCurrencyState `json:"revenue_currency_state"`
 	InstallStatus         coresites.InstallStatus        `json:"install_status"`
+	HasCompletedImport    *bool                          `json:"has_completed_import,omitempty"`
 	LastSeenAt            *time.Time                     `json:"last_seen_at"`
 	IsDemo                *bool                          `json:"is_demo,omitempty"`
 	DemoReady             *bool                          `json:"demo_ready,omitempty"`
@@ -469,6 +474,62 @@ func (h *handler) deleteSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
+func (response *siteResponse) lookupActivity(ctx context.Context, pool *pgxpool.Pool, now time.Time) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second) // with the wait for a connection
+	defer cancel()
+	_ = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		app := response.Kind == coresites.KindApp
+		// Each statement ends before the context does, which would close the connection.
+		limit := func(statements time.Duration) error {
+			deadline, _ := ctx.Deadline()
+			left := time.Until(deadline) - 100*time.Millisecond
+			if left <= 0 {
+				return context.DeadlineExceeded
+			}
+			return querylimit.SetTimeout(ctx, tx, left/statements)
+		}
+		statements := time.Duration(1)
+		if app {
+			statements = 2 // leaves time for the app event even if the imports table is locked
+		}
+		if err := limit(statements); err != nil {
+			return err
+		}
+		if app {
+			if _, err := tx.Exec(ctx, "savepoint before_import"); err != nil {
+				return err
+			}
+		}
+		var imported bool
+		err := tx.QueryRow(ctx, `select exists(select 1 from imports where site_id=$1 and status='completed')`, response.ID).Scan(&imported)
+		if err == nil {
+			response.HasCompletedImport = &imported
+		}
+		if !app {
+			return err
+		}
+		if err != nil {
+			if _, err := tx.Exec(ctx, "rollback to savepoint before_import"); err != nil {
+				return err
+			}
+		}
+		if err := limit(1); err != nil {
+			return err
+		}
+		var last *time.Time
+		if err := tx.QueryRow(ctx, `
+			select (select max(e.ts) from app_events e where e.site_id=s.id
+			        and e.ts >= coalesce($2::timestamptz - nullif(s.retention_class,0) * interval '24 hours', '-infinity'))
+			from sites s where s.id=$1`, response.ID, now).Scan(&last); err != nil {
+			return err
+		}
+		if last != nil && (response.LastSeenAt == nil || last.After(*response.LastSeenAt)) {
+			response.LastSeenAt = last
+		}
+		return nil
+	})
+}
+
 func (h *handler) responseSite(r *http.Request, site coresites.Site) siteResponse {
 	timezone := ""
 	if site.TZ != nil {
@@ -500,6 +561,7 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 		var isDemo, demoReady, demoFailed bool
 		var demoStartedAt *time.Time
 		var details detailRow
+		now := h.deps.Now().UTC()
 		_ = h.deps.Store.Pool.QueryRow(r.Context(), `
 			select s.name,coalesce(s.settings->>'icon_url',''),s.is_demo,s.demo_seeded_at is not null,
 			       s.settings ? 'demo_seed_failed_at',coalesce(s.demo_started_at,s.created_at),
@@ -507,10 +569,11 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID).
 			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt}, details.targets()...)...)
 		response.detailResponse = details.response()
+		response.lookupActivity(r.Context(), h.deps.Store.Pool, now)
 		if response.LastSeenAt == nil {
 			response.LastSeenAt, _ = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, site.ID, site.Retention, coresites.NewEventSearch())
 		}
-		response.InstallStatus = coresites.InstallStatusAt(response.LastSeenAt, h.deps.Now())
+		response.InstallStatus = coresites.InstallStatusAt(response.LastSeenAt, now)
 		if !strings.HasPrefix(r.URL.Path, "/api/public/v1/") {
 			response.IsDemo = boolPointer(isDemo)
 			response.DemoReady = boolPointer(demoReady)

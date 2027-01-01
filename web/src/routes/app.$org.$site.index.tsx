@@ -1,4 +1,4 @@
-import { resolveSite } from '@/lib/matchSite'
+import { resolveSite, siteSlug as projectSlug } from '@/lib/matchSite'
 import { isAnonymousTracking, isAnonymousFilterAllowed, trackingPolicyKnown } from '@/lib/tracking-policy'
 import { createFileRoute } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -246,6 +246,7 @@ function WebDashboardStateRoute() {
     const to = query.dateRange.to < from ? resolveRange('today', timezone, new Date()).to : query.dateRange.to
     updateSearch({ ...search, period: 'custom', from, to })
   }
+  const demo = membership?.sites.find((item) => item.is_demo)
   const standardDashboard = edit === null && dashboardId === undefined
   // An ignored or blocked `inspect` value intentionally stays in the URL and reappears on the standard dashboard.
   const inspectTarget = activeInspectTarget(search.inspect, { anonymous, standardDashboard })
@@ -356,6 +357,12 @@ function WebDashboardStateRoute() {
         siteId={site.id}
         orgId={membership?.org.id}
         enabled={!site.is_demo}
+        mayBeNew={!me.isStale && site.install_status === 'waiting'}
+        firstEvent={standardDashboard && membership ? {
+          publicId: site.public_id ?? String(site.id),
+          canEdit: membership.role !== 'viewer',
+          demoHref: demo ? `/app/${org}/${projectSlug(demo)}` : undefined,
+        } : undefined}
         canManage={canManage}
         href={`/app/${org}/${siteSlug}/settings/installation`}
         setup={(fallback) => membership && me.data ? (

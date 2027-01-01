@@ -46,6 +46,7 @@ test('Sessions stays contained and switches to cards below 768px', async ({ page
 
   for (const viewport of [
     { width: 1440, height: 900, name: 'sessions-1440-light.png' },
+    { width: 1280, height: 800, name: 'sessions-1280.png' },
     { width: 1024, height: 768, name: 'sessions-1024.png' },
     { width: 768, height: 768, name: 'sessions-768.png' },
     { width: 390, height: 844, name: 'sessions-390.png' },
@@ -57,6 +58,10 @@ test('Sessions stays contained and switches to cards below 768px', async ({ page
       await expect(page.getByRole('table', { name: 'Sessions' })).toBeHidden()
     } else {
       await expect(page.getByRole('table', { name: 'Sessions' })).toBeVisible()
+    }
+    if (viewport.width >= 1280) {
+      const table = page.getByRole('table', { name: 'Sessions' })
+      await expect.poll(() => table.evaluate(({ parentElement }) => parentElement!.scrollWidth <= parentElement!.clientWidth)).toBe(true)
     }
     await page.screenshot({ path: `${screenshotDir}/${viewport.name}` })
   }

@@ -316,3 +316,125 @@ func exploreDay(value string) time.Time {
 }
 
 func stringPointer(value string) *string { return &value }
+
+func TestEventsAutomaticSignals(t *testing.T) {
+	pool, engine := setupEventsExplore(t)
+	seedEventsExplore(t, pool)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `
+insert into dict(kind,id,value) values (7,8,'Web Vitals');
+insert into events (site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,path_id,country,props) values
+ (1,30,'2026-10-07','2026-10-07 12:00Z',3,30,2,0,2,'IN',null),
+ (1,30,'2026-10-07','2026-10-07 10:30Z',3,30,1,8,2,'IN','{"cls":"1"}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to := exploreDay("2026-10-06"), exploreDay("2026-10-07")
+	req := api.EventExploreRequest{SiteID: 1, From: from, To: to, Limit: 2, Automatic: api.Hide}
+	first, err := engine.Events(ctx, req)
+	if err != nil || first.Total != 3 || first.NextCursor == nil || len(first.Data) != 2 || first.Data[0].Name != "signup" || first.Data[1].Name != "signup" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+	req.Cursor = first.NextCursor
+	last, err := engine.Events(ctx, req)
+	if err != nil || last.Total != 3 || last.NextCursor != nil || len(last.Data) != 1 || last.Data[0].Name != "pageview" {
+		t.Fatalf("last page = %+v, %v", last, err)
+	}
+	for _, tt := range []struct {
+		mode             api.AutomaticEvents
+		dimension, query string
+		count            int64
+	}{
+		{api.Hide, "event", "Web Vitals", 0},
+		{api.Hide, "country", "IN", 1},
+		{api.Show, "country", "IN", 3},
+		{"", "country", "IN", 3},
+	} {
+		values, err := engine.Suggestions(ctx, api.SuggestionExploreRequest{
+			SiteID: 1, From: from, To: to, Dimension: tt.dimension, Query: tt.query, Automatic: tt.mode,
+		})
+		if err != nil || (tt.count == 0 && len(values) != 0) || (tt.count > 0 && (len(values) != 1 || values[0].Count != tt.count)) {
+			t.Errorf("automatic=%q %s suggestions = %+v, %v, want count %d", tt.mode, tt.dimension, values, err, tt.count)
+		}
+	}
+	for mode, want := range map[api.AutomaticEvents]string{api.Hide: "plan,tier", api.Show: "plan,tier,cls", "": "plan,cls,tier"} {
+		keys, err := engine.Properties(ctx, api.PropertyExploreRequest{SiteID: 1, From: from, To: to, Automatic: mode})
+		var names []string
+		for _, key := range keys {
+			names = append(names, key.Key)
+		}
+		if err != nil || strings.Join(names, ",") != want {
+			t.Fatalf("automatic=%q keys = %v, %v", mode, keys, err)
+		}
+	}
+}
+
+func TestCustomPropertiesBeforeScreenKeysAtLimit(t *testing.T) {
+	pool, engine := setupEventsExplore(t)
+	seedEventsExplore(t, pool)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `
+insert into events (site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,path_id,props)
+select 1,30,'2026-10-07','2026-10-07 12:00Z'::timestamptz + n * interval '1 minute',3,30,0,0,1,
+ (select jsonb_object_agg('$screen' || i, 'value') from generate_series(1,100) i)
+from generate_series(1,3) n`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := exploreDay("2026-10-07")
+	keys, err := engine.Properties(ctx, api.PropertyExploreRequest{SiteID: 1, From: day, To: day, Automatic: api.Show})
+	if err != nil || len(keys) != 100 || keys[0].Key != "plan" || keys[1].Key != "tier" || keys[2].Events != 3 {
+		t.Fatalf("property keys = %v, %v", keys, err)
+	}
+}
+
+// A web project may use the prefix for its own properties, so they keep their place by count.
+func TestWebPropertiesWithDollarKeepTheirOrder(t *testing.T) {
+	pool, engine := setupEventsExplore(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `
+insert into dict(kind,id,value) values (7,1,'signup');
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
+select 1,30,'2026-10-07','2026-10-07 12:00Z'::timestamptz + n * interval '1 minute',3,30,1,1,'{"$plan":"pro"}'::jsonb
+from generate_series(1,3) n;
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
+select 1,30,'2026-10-07','2026-10-07 13:00Z',3,30,1,1,jsonb_object_agg('key' || i, 'value') from generate_series(1,100) i`); err != nil {
+		t.Fatal(err)
+	}
+	day := exploreDay("2026-10-07")
+	for _, mode := range []api.AutomaticEvents{api.Show, api.Hide} {
+		keys, err := engine.Properties(ctx, api.PropertyExploreRequest{SiteID: 1, From: day, To: day, Automatic: mode})
+		if err != nil || len(keys) != 100 || keys[0].Key != "$plan" {
+			t.Errorf("%s: property keys = %v, %v", mode, keys, err)
+		}
+	}
+}
+
+func TestCustomPropertiesBeforeAppOpenKeys(t *testing.T) {
+	pool, engine := setupEventsExplore(t)
+	engine.registry = vitalsRegistry{site: sites.Site{ID: 1, Kind: sites.KindApp, TZ: time.UTC, Retention: db.Ret30}}
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `
+insert into dict(kind,id,value) values (7,1,'$app_open'),(7,2,'signup');
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
+select 1,30,'2026-10-07','2026-10-07 12:00Z'::timestamptz + n * interval '1 minute',3,30,1,1,'{"$release":"1"}'::jsonb
+from generate_series(1,10) n;
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
+values (1,30,'2026-10-07','2026-10-07 13:00Z',3,30,1,2,'{"plan":"pro","$release":"1"}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := exploreDay("2026-10-07")
+	req := api.PropertyExploreRequest{SiteID: 1, From: day, To: day, Automatic: api.Show}
+	keys, err := engine.Properties(ctx, req)
+	if err != nil || len(keys) != 2 || keys[0].Key != "plan" || keys[1].Key != "$release" || keys[1].Events != 11 {
+		t.Errorf("property keys = %v, %v", keys, err)
+	}
+	if _, err := pool.Exec(ctx, `update events set props=props || (select jsonb_object_agg('$sdk' || i, 'value') from generate_series(1,99) i) where name_id=1`); err != nil {
+		t.Fatal(err)
+	}
+	keys, err = engine.Properties(ctx, req)
+	if err != nil || len(keys) != 100 || keys[0].Key != "plan" || keys[1].Key != "$release" {
+		t.Errorf("property keys at limit = %v, %v", keys, err)
+	}
+}

@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/approllup"
 	"supermetry/internal/querylimit"
 )
 
@@ -21,6 +24,7 @@ func loadHighlightFigures(ctx context.Context, db querylimit.DB, sites []Overvie
 	}
 	ids := make([]int32, 0, len(sites))
 	appIDs := make([]int32, 0)
+	appCutoffs := make([]time.Time, 0)
 	curFrom := make([]time.Time, 0, len(sites))
 	prevFrom := make([]time.Time, 0, len(sites))
 	today := make([]time.Time, 0, len(sites))
@@ -37,6 +41,12 @@ func loadHighlightFigures(ctx context.Context, db querylimit.DB, sites []Overvie
 		prevFrom = append(prevFrom, day.AddDate(0, 0, -(2*days-1)))
 		if site.Kind == highlightKindApp {
 			appIDs = append(appIDs, site.ID)
+			cutoff := curFrom[len(curFrom)-1]
+			if site.retentionDays > 0 {
+				localCutoff := now.AddDate(0, 0, -site.retentionDays).In(location)
+				cutoff = time.Date(localCutoff.Year(), localCutoff.Month(), localCutoff.Day(), 0, 0, 0, 0, time.UTC)
+			}
+			appCutoffs = append(appCutoffs, cutoff)
 		}
 	}
 	if len(ids) == 0 {
@@ -103,6 +113,9 @@ func loadHighlightFigures(ctx context.Context, db querylimit.DB, sites []Overvie
 		index := position[id]
 		appCur, appPrev, appToday = append(appCur, curFrom[index]), append(appPrev, prevFrom[index]), append(appToday, today[index])
 	}
+	if err := loadAppActivity(ctx, db, appIDs, startAt, appCur, appCutoffs, now, period, values); err != nil {
+		return err
+	}
 	crashRows, err := db.Query(ctx, crashFreeSQL, appIDs, appCur, appPrev, appToday)
 	if err != nil {
 		return fmt.Errorf("query crash-free users: %w", err)
@@ -161,3 +174,81 @@ select w.site_id,
 from unnest($1::int[], $2::date[], $3::date[], $4::date[]) as w(site_id, cur_from, prev_from, d_to)
 join app_session_daily a on a.site_id=w.site_id and a.day between w.prev_from and w.d_to
 group by w.site_id`
+
+// Daily totals share the app dashboard's release rollups, which follow the raw
+// events by up to some minutes. So the last two days are also counted raw, and the
+// higher count of a day is the newer one. Older days are not: reading a month of raw
+// events for each visit of the page would cost too much on a busy app.
+func loadAppActivity(ctx context.Context, db querylimit.DB, ids []int32, starts, days, cutoffs []time.Time, now time.Time, period OverviewPeriod, values map[int32]overviewFigures) error {
+	var rows pgx.Rows
+	var err error
+	if period == Overview24Hours {
+		rows, err = db.Query(ctx, `
+select w.site_id, floor(extract(epoch from e.ts - w.since) / 3600)::int as bucket,
+       sum(e.occurrences), coalesce(sum(e.occurrences) filter (where `+approllup.CrashPredicate("e.")+`), 0)
+from unnest($1::int[], $2::timestamptz[]) as w(site_id, since)
+join app_events e on e.site_id=w.site_id and e.ts >= w.since and e.ts <= $3
+where e.ts >= $4 and e.kind <> 'session'
+group by w.site_id, bucket`, ids, starts, now, now.Add(-24*time.Hour))
+	} else {
+		earliest := now
+		rawFrom := len(values[ids[0]].points) - 2
+		var siteIDs, buckets []int32
+		var dates, from, to []time.Time
+		for i, id := range ids {
+			points := values[id].points
+			for bucket, point := range points {
+				day := days[i].AddDate(0, 0, bucket)
+				if day.Before(cutoffs[i]) {
+					continue
+				}
+				if bucket >= rawFrom && point.Start.Before(earliest) {
+					earliest = point.Start
+				}
+				end := now.Add(time.Microsecond)
+				if bucket+1 < len(points) {
+					end = points[bucket+1].Start
+				}
+				siteIDs = append(siteIDs, id)
+				buckets = append(buckets, int32(bucket))
+				dates = append(dates, day)
+				from = append(from, point.Start)
+				to = append(to, end)
+			}
+		}
+		rows, err = db.Query(ctx, `
+with w as (
+  select * from unnest($1::int[], $2::int[], $3::date[], $4::timestamptz[], $5::timestamptz[])
+    as w(site_id, bucket, day, start_at, end_at)
+), counts as (
+  select w.site_id, w.bucket, sum(r.events)::bigint as events, sum(r.crashes)::bigint as crashes
+  from w join app_release_daily r on r.site_id=w.site_id and r.day=w.day
+  group by w.site_id, w.bucket
+  union all
+  select w.site_id, w.bucket, sum(e.occurrences),
+         coalesce(sum(e.occurrences) filter (where `+approllup.CrashPredicate("e.")+`), 0)
+  from w join app_events e on e.site_id=w.site_id and e.ts >= w.start_at and e.ts < w.end_at
+  where w.bucket >= $8 and e.ts >= $6 and e.ts <= $7 and e.kind <> 'session'
+  group by w.site_id, w.bucket
+)
+select site_id, bucket, max(events), max(crashes) from counts
+group by site_id, bucket`, siteIDs, buckets, dates, from, to, earliest, now, rawFrom)
+	}
+	if err != nil {
+		return fmt.Errorf("query app activity: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, bucket int32
+		var events, crashes int64
+		if err := rows.Scan(&id, &bucket, &events, &crashes); err != nil {
+			return err
+		}
+		figure := values[id]
+		figure.app.Series[bucket] = events
+		figure.app.Events += events
+		figure.app.Crashes += crashes
+		values[id] = figure
+	}
+	return rows.Err()
+}

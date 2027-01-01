@@ -57,6 +57,13 @@ describe('AppHeader outside an organization', () => {
     expect(useLiveSummary).not.toHaveBeenCalled()
   })
 
+  it('hides the breadcrumb separator with its links when the demo leaves only sidebar space', async () => {
+    const header = await show('/app/account/profile', vi.fn(), '', false, { notice: <span>Generating demo…</span> })
+    const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' })
+    expect(crumbs.querySelector('[data-slot="breadcrumb-separator"]')).toBeInTheDocument()
+    expect(crumbs.parentElement).toHaveClass('max-sm:@container/leading', 'max-sm:flex-1', '@max-[6rem]/leading:[&>nav]:hidden')
+  })
+
   it('opens the command palette from a labelled trigger that announces its shortcut', async () => {
     const onOpenPalette = vi.fn()
     const header = await show('/app/account/profile', onOpenPalette)
@@ -199,6 +206,8 @@ describe('AppHeader controls', () => {
 
   it('keeps the help control visible at phone width (no hidden-on-mobile class)', async () => {
     const header = await show('/app/account/profile')
-    expect(within(header).getByRole('button', { name: 'Help' }).className).not.toContain('hidden')
+    const help = within(header).getByRole('button', { name: 'Help' })
+    expect(help.className).not.toContain('hidden')
+    expect(help).toHaveClass('min-w-[24px]', 'max-sm:max-w-[11.25vw]')
   })
 })

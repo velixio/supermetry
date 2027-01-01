@@ -18,6 +18,7 @@ import (
 
 type eventsExploreStub struct {
 	queryStub
+	suggestionModes []api.AutomaticEvents
 	eventsRequests  []api.EventExploreRequest
 	propertyFilters [][]api.Filter
 }
@@ -40,7 +41,8 @@ func (s *eventsExploreStub) PropertyValues(_ context.Context, req api.PropertyVa
 	return []api.PropertyValueCount{{Value: "pro", Events: 2}}, nil
 }
 
-func (*eventsExploreStub) Suggestions(context.Context, api.SuggestionExploreRequest) ([]api.Suggestion, error) {
+func (s *eventsExploreStub) Suggestions(_ context.Context, req api.SuggestionExploreRequest) ([]api.Suggestion, error) {
+	s.suggestionModes = append(s.suggestionModes, req.Automatic)
 	return []api.Suggestion{{Value: "/pricing", Count: 4}}, nil
 }
 
@@ -69,6 +71,26 @@ func TestEventsExploreRoutesReturnAllResources(t *testing.T) {
 	request := service.eventsRequests[0]
 	if request.Name != "signup" || request.Limit != 25 || len(request.Filters) != 1 || request.Filters[0].Dimension != "country" {
 		t.Fatalf("events request = %+v", request)
+	}
+}
+
+func TestSuggestionAutomaticEvents(t *testing.T) {
+	service := &eventsExploreStub{}
+	router := newEventsExploreRouter(service, api.Principal{OrgID: 7, Scopes: []string{"stats:read"}, SiteIDs: []int32{1}})
+	for _, mode := range []string{"hide", "show", "invalid"} {
+		request := httptest.NewRequest(http.MethodGet, "/api/private/sites/1/suggestions?from=2026-10-01&to=2026-10-08&dimension=event&automatic="+mode, nil)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if mode == "invalid" {
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("invalid automatic status = %d", response.Code)
+			}
+		} else if response.Code != http.StatusOK {
+			t.Fatalf("automatic=%s status = %d", mode, response.Code)
+		}
+	}
+	if got := service.suggestionModes; len(got) != 2 || got[0] != api.Hide || got[1] != api.Show {
+		t.Fatalf("suggestion modes = %v", got)
 	}
 }
 

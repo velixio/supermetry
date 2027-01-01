@@ -1,14 +1,17 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { lazy, Suspense, type ReactNode, useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { importKeys, importsApi } from '@/features/imports/api'
-import type { InstallStatus } from '@/features/sites/InstallStatus'
+import type { FirstEventOptions } from '@/features/onboarding/FirstEventCard'
+import type { ManagedSite } from '@/features/sites/types'
 import { privateRequest } from '@/features/settings/privateApi'
+import { en } from '@/messages/en'
 import { uiFlows } from '@/messages/uiFlows'
 
 import { WaitingForEvent } from './EmptyState'
 
+const FirstEventCard = lazy(() => import('@/features/onboarding/FirstEventCard'))
 const waitingPollMs = 10_000
 
 export function NoDataBanner({ href }: { href: string }) {
@@ -32,32 +35,36 @@ export function NoDataBanner({ href }: { href: string }) {
  * Shown while the site has never received an event (its install status, not the selected
  * period, decides). It polls, and when the first event lands it refreshes the dashboard data.
  */
-export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, canManage, children, setup }: {
+export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, mayBeNew, canManage, firstEvent, children, setup }: {
   siteId: number
   orgId?: number
   href: string
   enabled?: boolean
+  mayBeNew?: boolean
   canManage: boolean
+  firstEvent?: FirstEventOptions
   children?: ReactNode
   setup?: (fallback: ReactNode) => ReactNode
 }) {
   const queryClient = useQueryClient()
   const status = useQuery({
     queryKey: ['tracking-status', siteId],
-    queryFn: () => privateRequest<{ install_status?: InstallStatus }>('GET', `/api/private/sites/${siteId}`, { orgId }),
+    queryFn: () => privateRequest<ManagedSite>('GET', `/api/private/sites/${siteId}`, { orgId }),
     enabled: enabled && orgId !== undefined,
     refetchInterval: (query) => (query.state.data?.install_status === 'waiting' ? waitingPollMs : false),
   })
   const installStatus = status.data?.install_status
   const waiting = enabled && installStatus === 'waiting'
+  const hasImport = status.data?.has_completed_import
   const imports = useQuery({
     queryKey: importKeys.list(siteId),
     queryFn: () => importsApi.list(siteId, orgId!),
-    enabled: waiting && canManage && orgId !== undefined,
+    enabled: waiting && hasImport === undefined && canManage && orgId !== undefined,
     retry: false,
   })
-  const knownEmpty = canManage && orgId !== undefined && imports.isSuccess
-    && imports.data.every((item) => item.status !== 'completed')
+  const knownEmpty = hasImport === undefined
+    ? canManage && orgId !== undefined && imports.isSuccess && imports.data.every((item) => item.status !== 'completed')
+    : !hasImport
 
   const [waitingSite, setWaitingSite] = useState<number>()
   const [settled, setSettled] = useState(false)
@@ -67,6 +74,12 @@ export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, can
       setSettled(false)
     }
   }, [waiting, siteId, waitingSite])
+
+  useEffect(() => {
+    if (waiting && hasImport && waitingSite === siteId) {
+      void queryClient.invalidateQueries({ queryKey: ['stats', siteId] })
+    }
+  }, [waiting, hasImport, waitingSite, siteId, queryClient])
 
   const arrived = enabled && waitingSite === siteId && installStatus !== undefined && !waiting
   const refreshing = arrived && !settled
@@ -94,6 +107,19 @@ export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, can
       unsubscribe?.()
     }
   }, [refreshing, knownEmpty, queryClient, siteId])
+
+  if (firstEvent && enabled && orgId !== undefined) {
+    const loading = <p role="status" className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{en.loadingDashboard}</p>
+    // Only before the first answer: the dashboard asks for the same status, and hiding it on every retry would mount it without end.
+    if (mayBeNew && (!status.isFetched || (waiting && hasImport === undefined && canManage && !imports.isFetched))) return loading
+    if (waiting && knownEmpty) {
+      return (
+        <Suspense fallback={loading}>
+          <FirstEventCard {...firstEvent} orgId={orgId} siteId={siteId} allowedHosts={status.data?.allowed_hosts} href={href} />
+        </Suspense>
+      )
+    }
+  }
 
   const fallback = waiting ? <NoDataBanner href={href} /> : null
   return (

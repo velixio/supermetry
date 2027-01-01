@@ -4,6 +4,21 @@ All notable changes to Supermetry are listed here, newest release first.
 
 Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL, no ClickHouse, no Kafka, no Node in production.
 
+## Unreleased
+
+### Changed
+
+- App Monitoring marks the crash-free readings of single days and shows sessions and errors with their shares.
+- Issues draws the event trend of each issue in equal intervals and no longer repeats the status and type.
+- Projects shows crashes beside the visitors of apps, or their errors when an app reports no visitors, and links to the install steps of projects without events.
+- New web projects show their snippet until the first event arrives or an import completes, then open the dashboard.
+- The question to remove the demo is one line, shown only on Projects and on dashboards that have received data.
+- New demo projects include all five Web Vitals, two cohorts, and two short links with clicks.
+- Events fits desktop windows, opens a row to show its full text, shows cards on phones and tablets, lists custom properties first, and hides time on page and Web Vitals until you switch them on.
+- Sessions fits more columns into the window and keeps the full details in the timeline. Profiles are cards on phones.
+- Performance and Releases are cards on phones, and filters wrap instead of running off the screen.
+- Data health starts with the number of recorded drops today and their main reason.
+
 ## v0.3.7 (2026-12-31)
 
 ### Changed
