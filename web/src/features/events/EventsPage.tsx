@@ -90,8 +90,19 @@ export function EventsPage({
     })
   }
 
+  // The key stays with the event when newer ones arrive above it. Equal events are counted from
+  // the end of the list, so that a new equal one on top does not rename the others.
+  const keys: string[] = []
+  const equal = new Map<string, number>()
+  for (const event of [...(events.data?.data ?? [])].reverse()) {
+    const id = JSON.stringify([event.session_id, event.ts, event.kind, event.name, event.page, event.props])
+    const count = equal.get(id) ?? 0
+    equal.set(id, count + 1)
+    keys.unshift(`${id}:${count}`)
+  }
+
   function renderEvent(event: EventExploreItem, index: number) {
-    const key = `${event.ts}:${event.name}:${event.page}:${index}`
+    const key = keys[index]
     const time = fmt.dateTime(event.ts, timeZone)
     const label = event.kind === 'pageview' ? (app ? t.columns.screen : t.kinds.pageview) : event.name || t.timeOnPage
     const properties = Object.entries(event.props ?? {}).map(([key, value]) => `${key}: ${value}`).join(', ') || '—'
@@ -150,7 +161,7 @@ export function EventsPage({
         </TableCell>
         <TableCell className={cell} title={event.page}>{event.page || '—'}</TableCell>
         <TableCell className={cell} title={properties}>{properties}</TableCell>
-        <TableCell className={open ? cell : undefined}><Location truncate={!open} city={event.city} country={event.country} /></TableCell>
+        <TableCell className={open ? cell : undefined}><Location truncate={!open} wrap={open} city={event.city} country={event.country} /></TableCell>
         <TableCell className="px-1"><AgentIcon icon={browserIcon} value={event.browser} /></TableCell>
         <TableCell className="px-1"><AgentIcon icon={osIcon} value={event.os} /></TableCell>
         <TableCell className="px-1"><AgentIcon icon={deviceIcon} value={event.device} format={deviceName} /></TableCell>

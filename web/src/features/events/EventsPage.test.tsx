@@ -43,7 +43,7 @@ function renderPage(overrides: Partial<ComponentProps<typeof EventsPage>> = {}) 
     </QueryClientProvider>
   )
   const view = render(page(props.filters))
-  return { ...props, changeFilters: (filters: typeof props.filters) => view.rerender(page(filters)) }
+  return { ...props, client, changeFilters: (filters: typeof props.filters) => view.rerender(page(filters)) }
 }
 
 describe('EventsPage', () => {
@@ -151,6 +151,22 @@ describe('EventsPage', () => {
     fireEvent.click(row)
     expect(row).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByText('plan: pro')).toHaveClass('truncate')
+  })
+
+  it('keeps an opened row open when a newer event arrives, and only that row', async () => {
+    const event = { ts: '2026-10-08T12:00:00Z', kind: 'event', name: 'signup', page: '/pricing' }
+    let data = [{ ...event, session_id: '1' }, { ...event, session_id: '2' }]
+    get.mockImplementation((path: string) => Promise.resolve(response(path.endsWith('/events') ? { data } : [])))
+    const client = renderPage().client
+    const rows = () => screen.getAllByRole('button', { name: 'signup' })
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const opened = rows()[1]
+    fireEvent.click(opened)
+    data = [{ ...event, ts: '2026-10-08T12:01:00Z', session_id: '3' }, ...data]
+    await client.invalidateQueries()
+    await waitFor(() => expect(rows()).toHaveLength(3))
+    expect(rows()[2]).toBe(opened)
+    expect(rows().map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'false', 'true'])
   })
 
   it('keeps full desktop values in truncated text and hover titles', async () => {

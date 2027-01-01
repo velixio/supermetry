@@ -479,10 +479,14 @@ func (response *siteResponse) lookupActivity(ctx context.Context, pool *pgxpool.
 	defer cancel()
 	_ = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		app := response.Kind == coresites.KindApp
-		timeout := 800 * time.Millisecond // before the context ends, which would close the connection
+		// End before the context does, which would close the connection.
+		deadline, _ := ctx.Deadline()
+		timeout := time.Until(deadline) - 100*time.Millisecond
+		if timeout <= 0 {
+			return context.DeadlineExceeded
+		}
 		if app {
-			// Leave time for the app event even if the imports table is locked.
-			timeout = 400 * time.Millisecond
+			timeout /= 2 // leaves time for the app event even if the imports table is locked
 		}
 		if err := querylimit.SetTimeout(ctx, tx, timeout); err != nil {
 			return err

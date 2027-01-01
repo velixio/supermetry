@@ -14,20 +14,26 @@ type SearchFieldProps = {
 
 export function SearchField({ id, label, placeholder, value, onSearch }: SearchFieldProps) {
   const [draft, setDraft] = useState(value)
-  // Our own search comes back as `value` a moment later; it must not replace what was typed since.
+  const input = useRef<HTMLInputElement>(null)
+  const edited = useRef(false)
   const sent = useRef(value)
+  // The field follows the address. A search that comes back late must not replace what is being typed.
   useEffect(() => {
-    if (value !== sent.current) setDraft(value)
     sent.current = value
+    if (edited.current && document.activeElement === input.current) return
+    edited.current = false
+    setDraft(value)
   }, [value])
-  const search = (next: string) => {
-    sent.current = next
-    onSearch(next)
+  const search = (text: string) => {
+    edited.current = false
+    sent.current = text
+    onSearch(text)
   }
 
   return (
     <form className="flex min-w-0 gap-1" onSubmit={(event) => { event.preventDefault(); setDraft(draft.trim()); search(draft.trim()) }}>
       <Input
+        ref={input}
         id={id}
         type="search"
         enterKeyHint="search"
@@ -36,8 +42,9 @@ export function SearchField({ id, label, placeholder, value, onSearch }: SearchF
         value={draft}
         onChange={(event) => {
           const next = event.target.value
+          edited.current = true
           setDraft(next)
-          if (!next && value) search('')
+          if (!next && (value || sent.current)) search('')
         }}
       />
       <Button type="submit" size="icon-sm" variant="outline" aria-label={label}><SearchIcon aria-hidden="true" /></Button>
