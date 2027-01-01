@@ -192,7 +192,8 @@ func TestAMoveEndsWhenItsLastFilesAreDeleted(t *testing.T) {
 			pool, from, to, _ := begunMove(t, firstRecording, secondRecording, third)
 			var server *MovingStore
 			deleted := false
-			server = newMoving(pool, &MoveRequest{}, from, afterCopy{to, func(string) {
+			// By name, so that the files to delete are not the ones being copied.
+			server = newMoving(pool, &MoveRequest{}, sortedDisk{from}, afterCopy{to, func(string) {
 				if !deleted {
 					deleted = true
 					remove := server.Delete
