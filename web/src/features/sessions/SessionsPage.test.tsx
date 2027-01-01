@@ -13,7 +13,10 @@ vi.mock('./api', () => ({ useSession, useSessions }))
 import { SourcesKeptContext } from '@/lib/sources-kept'
 import { SessionsPage } from './SessionsPage'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 const summary = {
   id: '301',
@@ -41,7 +44,7 @@ describe('SessionsPage', () => {
     expect(screen.getByText('Activity is available from Sep 30, 2026. Earlier activity in this window is not counted.')).toBeVisible()
   })
 
-  it('renders full visitor dimensions and selects a timeline', () => {
+  it('renders full visitor dimensions and selects a timeline', async () => {
     const onSelect = vi.fn()
     useSessions.mockReturnValue({
       data: { data: [summary], next_cursor: 'next-page' },
@@ -61,11 +64,57 @@ describe('SessionsPage', () => {
     expect(within(table).getByRole('columnheader', { name: 'Device' })).toBeVisible()
     expect(within(table).getByText('San Francisco, United States')).toBeVisible()
     expect(within(table).queryByText('US')).not.toBeInTheDocument()
-    expect(within(table).getByText('Chrome')).toBeVisible()
-    expect(within(table).getByText('Linux')).toBeVisible()
-    expect(within(table).getByText('Desktop')).toBeVisible()
+    expect(within(table).getByRole('img', { name: 'Chrome' })).toBeVisible()
+    expect(within(table).getByRole('img', { name: 'Linux' })).toBeVisible()
+    expect(within(table).getByRole('img', { name: 'Desktop' })).toBeVisible()
+    fireEvent.focus(within(table).getByRole('img', { name: 'Chrome' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Chrome')
     fireEvent.click(within(table).getByRole('button', { name: 'View session 301' }))
     expect(onSelect).toHaveBeenCalledWith('301')
+  })
+
+  it('shows a single page once and keeps the full path in the title', () => {
+    const path = '/docs/' + 'long-path-'.repeat(20)
+    useSessions.mockReturnValue({ data: { data: [{ ...summary, entry_page: path, exit_page: path, pageviews: 1, browser: 'Vivaldi' }] } })
+    useSession.mockReturnValue({ isPending: false, isError: false })
+    const page = <SessionsPage timeZone="UTC" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={undefined} siteId={7} />
+    const { unmount } = render(page)
+
+    const table = screen.getByRole('table', { name: 'Sessions' })
+    expect(table).toHaveClass('table-fixed')
+    expect(within(table).getByRole('img', { name: 'Vivaldi' }).querySelector('svg')).toBeVisible()
+    expect(within(table).getByRole('cell', { name: path })).toHaveTextContent(path)
+    expect(within(table).getByTitle(path)).toContainElement(within(table).getByText(path))
+    expect(within(table).getByText(path)).toHaveClass('truncate')
+    expect(screen.queryByRole('list', { name: 'Sessions' })).not.toBeInTheDocument()
+    unmount()
+
+    vi.stubGlobal('innerWidth', 767)
+    render(page)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Sessions' })).getByText(path)).toBeVisible()
+  })
+
+  function openSession(session: typeof summary) {
+    useSessions.mockReturnValue({ data: { data: [session] } })
+    useSession.mockReturnValue({ data: { session, timeline: [] } })
+    render(<SessionsPage timeZone="UTC" dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={session.id} siteId={7} />)
+    return within(screen.getByRole('dialog'))
+  }
+
+  it('shows visitor labels without hover in session details', () => {
+    const details = openSession({ ...summary, browser: 'Vivaldi' })
+    expect(details.getByText('Vivaldi')).toBeVisible()
+    expect(details.getByText('Linux')).toBeVisible()
+    expect(details.getByText('Desktop')).toBeVisible()
+  })
+
+  it('wraps full paths, source and profile in session details', () => {
+    const prefix = 'a'.repeat(100)
+    const details = openSession({ ...summary, entry_page: `/${prefix}1`, exit_page: `/${prefix}2`, source: prefix + '3', external_id: prefix + '4' })
+    expect(details.getByText(`/${prefix}1 → /${prefix}2`)).toHaveClass('wrap-anywhere')
+    expect(details.getByText(prefix + '3')).toHaveClass('[overflow-wrap:anywhere]')
+    expect(details.getByText(prefix + '4')).toHaveClass('[overflow-wrap:anywhere]')
   })
 
   it('calls a session without a source direct only where the project keeps sources', () => {
@@ -119,6 +168,7 @@ describe('SessionsPage', () => {
 
   it('renders every session dimension in an accessible mobile card', () => {
     const onSelect = vi.fn()
+    vi.stubGlobal('innerWidth', 360)
     const onReplayChange = vi.fn()
     useSessions.mockReturnValue({ data: { data: [summary] }, isPending: false, isError: false, isFetching: false })
     useSession.mockReturnValue({ isPending: false, isError: false })
