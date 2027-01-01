@@ -7593,6 +7593,20 @@ components:
         id: { type: integer, format: int32 }
         org_id: { type: integer, format: int64 }
         public_id: { type: string }
+        kind: { type: string, enum: [web, pixel, app] }
+        has_data: { type: boolean, description: Whether the project has web activity or app events or pixel views across all periods. }
+        app:
+          type: object
+          description: App health for the selected period, only for app projects.
+          additionalProperties: false
+          required: [events, crashes, series]
+          properties:
+            events: { type: integer, format: int64, description: Event occurrences excluding session pings. }
+            crashes: { type: integer, format: int64, description: Crash or fatal event occurrences. }
+            series:
+              type: array
+              description: Event counts in the same buckets as sparkline.
+              items: { type: integer, format: int64 }
         is_demo: { type: boolean, description: Demo projects cannot be restored after deletion. }
         slug: { type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', minLength: 1, maxLength: 63, description: Readable per-organization URL segment; public_id resolves too. }
         name: { type: string }

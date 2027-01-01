@@ -2905,6 +2905,27 @@ func (e SitesOverviewItemHighlightsKind) Valid() bool {
 	}
 }
 
+// Defines values for SitesOverviewItemKind.
+const (
+	SitesOverviewItemKindApp   SitesOverviewItemKind = "app"
+	SitesOverviewItemKindPixel SitesOverviewItemKind = "pixel"
+	SitesOverviewItemKindWeb   SitesOverviewItemKind = "web"
+)
+
+// Valid indicates whether the value is a known member of the SitesOverviewItemKind enum.
+func (e SitesOverviewItemKind) Valid() bool {
+	switch e {
+	case SitesOverviewItemKindApp:
+		return true
+	case SitesOverviewItemKindPixel:
+		return true
+	case SitesOverviewItemKindWeb:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StatsBreakdownDimension.
 const (
 	StatsBreakdownDimensionBrowser        StatsBreakdownDimension = "browser"
@@ -8087,9 +8108,23 @@ type SiteList struct {
 
 // SitesOverviewItem defines model for SitesOverviewItem.
 type SitesOverviewItem struct {
+	// App App health for the selected period, only for app projects.
+	App *struct {
+		// Crashes Crash or fatal event occurrences.
+		Crashes int64 `json:"crashes"`
+
+		// Events Event occurrences excluding session pings.
+		Events int64 `json:"events"`
+
+		// Series Event counts in the same buckets as sparkline.
+		Series []int64 `json:"series"`
+	} `json:"app,omitempty"`
 	ChangePercent *float64  `json:"change_percent"`
 	CreatedAt     time.Time `json:"created_at"`
 	Domain        string    `json:"domain"`
+
+	// HasData Whether the project has web activity or app events or pixel views across all periods.
+	HasData *bool `json:"has_data,omitempty"`
 
 	// Highlights Up to three typed facts for the project status line, in priority order. The client words them.
 	Highlights []struct {
@@ -8119,11 +8154,12 @@ type SitesOverviewItem struct {
 	InstallStatus string `json:"install_status"`
 
 	// IsDemo Demo projects cannot be restored after deletion.
-	IsDemo       *bool      `json:"is_demo,omitempty"`
-	LastEventAt  *time.Time `json:"last_event_at"`
-	LiveVisitors int        `json:"live_visitors"`
-	Name         string     `json:"name"`
-	OrgId        int64      `json:"org_id"`
+	IsDemo       *bool                  `json:"is_demo,omitempty"`
+	Kind         *SitesOverviewItemKind `json:"kind,omitempty"`
+	LastEventAt  *time.Time             `json:"last_event_at"`
+	LiveVisitors int                    `json:"live_visitors"`
+	Name         string                 `json:"name"`
+	OrgId        int64                  `json:"org_id"`
 	Organization struct {
 		Id   int64  `json:"id"`
 		Name string `json:"name"`
@@ -8148,6 +8184,9 @@ type SitesOverviewItem struct {
 
 // SitesOverviewItemHighlightsKind defines model for SitesOverviewItem.Highlights.Kind.
 type SitesOverviewItemHighlightsKind string
+
+// SitesOverviewItemKind defines model for SitesOverviewItem.Kind.
+type SitesOverviewItemKind string
 
 // SitesOverviewResponse defines model for SitesOverviewResponse.
 type SitesOverviewResponse struct {

@@ -23,14 +23,19 @@ export function highlightText(highlight: ProjectHighlight): string {
   }
 }
 
+function visibleHighlights(site: OverviewSite) {
+  if (site.app) return site.highlights ?? []
+  return (site.highlights ?? []).filter((item) => item.kind !== 'visitors_change' || site.change_percent === null)
+}
+
 /** All facts of a project joined with " · ", for the card's accessible name. */
 export function highlightsSummary(site: OverviewSite): string {
-  return (site.highlights ?? []).map(highlightText).join(' · ')
+  return visibleHighlights(site).map(highlightText).join(' · ')
 }
 
 /** The muted status line under a project name; the quiet fact takes the warning tone. */
 export function ProjectHighlights({ site, className }: { site: OverviewSite; className?: string }) {
-  const items = site.highlights ?? []
+  const items = visibleHighlights(site)
   if (items.length === 0) return null
   return (
     <p className={cn('text-sm text-muted-foreground', className)} data-testid="project-highlights">

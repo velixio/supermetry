@@ -205,6 +205,34 @@ func TestOverviewReturnsSiteKind(t *testing.T) {
 	if err != nil || len(items) != 2 || items[0].Kind != "web" || items[1].Kind != "app" {
 		t.Fatalf("items=%+v err=%v", items, err)
 	}
+	if items[0].HasData || items[1].HasData {
+		t.Fatal("new projects should be empty")
+	}
+	if err := db.EnsureAppEventPartitions(ctx, pool, now.AddDate(0, 0, -3), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values($1,$2,$2,'a','error')`, items[1].ID, now.Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("app events outside the window", func(t *testing.T) {
+		got, _, err := service.List(ctx, userID, Overview24Hours, "", 10)
+		if err != nil || len(got) != 2 || !got[1].HasData || got[1].LastEventAt != nil {
+			t.Fatalf("items=%+v err=%v", got, err)
+		}
+	})
+	t.Run("pixel views without a web event", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `update sites set kind='pixel' where id=$1`, items[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `with p as (insert into pixels(site_id, public_id, name) values($1,'pixel0000001','Badge') returning id)
+			insert into pixel_views_daily(pixel_id, day, via, views) select id,'2026-10-10','direct',1 from p`, items[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := service.List(ctx, userID, Overview24Hours, "", 10)
+		if err != nil || len(got) != 2 || !got[0].HasData || got[0].LastEventAt != nil {
+			t.Fatalf("items=%+v err=%v", got, err)
+		}
+	})
 }
 
 func TestOverviewHighlightsFromRollupsAndAppTables(t *testing.T) {
@@ -263,6 +291,20 @@ func TestOverviewHighlightsFromRollupsAndAppTables(t *testing.T) {
 	if _, err := pool.Exec(ctx, `insert into app_session_daily(site_id,day,release,environment,platform,sessions,users,crashed_users) values($1,'2026-10-10','1','p','ios',50,100,10),($1,'2026-10-03','1','p','ios',50,100,0)`, appID); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.EnsureAppEventPartitions(ctx, pool, now.AddDate(0, 0, -1), now.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind,level,occurrences) values
+		($1,$2,$2,'a','error','fatal',2), ($1,$2,$2,'b','session','',10),
+		($1,$3,$3,'c','error','',4), ($1,$4,$4,'d','error','',8)`,
+		appID, now, now.Add(-23*time.Hour), now.Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,events,crashes) values
+		($1,'2026-10-12','1','ios',6,2), ($1,'2026-10-12','2','ios',1,0),
+		($1,'2026-10-06','1','ios',3,1), ($1,'2026-10-05','1','ios',5,1)`, appID); err != nil {
+		t.Fatal(err)
+	}
 	service := NewOverview(&store.Store{Pool: pool}, session.NewMemory(1, overviewClock{now}))
 	service.SetClock(func() time.Time { return now })
 	items, _, err := service.List(ctx, userID, Overview7Days, "", OverviewMaxLimit)
@@ -270,6 +312,17 @@ func TestOverviewHighlightsFromRollupsAndAppTables(t *testing.T) {
 		t.Fatalf("items=%+v err=%v", items, err)
 	}
 	web, app := items[0], items[1]
+	if web.App != nil || app.App == nil || app.App.Events != 10 || app.App.Crashes != 3 ||
+		!slices.Equal(app.App.Series, []int64{3, 0, 0, 0, 0, 0, 7}) {
+		t.Fatalf("daily activity web=%+v app=%+v", web.App, app.App)
+	}
+	hourly, _, err := service.List(ctx, userID, Overview24Hours, "", OverviewMaxLimit)
+	if err != nil || len(hourly) != 2 {
+		t.Fatalf("hourly items=%+v err=%v", hourly, err)
+	}
+	if got := hourly[1].App; got == nil || got.Events != 6 || got.Crashes != 2 || len(got.Series) != 24 || got.Series[0] != 4 || got.Series[23] != 2 {
+		t.Fatalf("hourly activity=%+v", got)
+	}
 	// Window is today plus six closed days (240) against seven earlier days (280): -14.3%.
 	if len(web.Highlights) != 2 || web.Highlights[0].Kind != HighlightVisitorsChange || *web.Highlights[0].Percent != -14.3 ||
 		web.Highlights[1].Kind != HighlightTopSource || web.Highlights[1].Name != "google.com" || *web.Highlights[1].Share != 0.375 {
@@ -281,6 +334,22 @@ func TestOverviewHighlightsFromRollupsAndAppTables(t *testing.T) {
 	if *app.Highlights[0].Count != 2 || *app.Highlights[1].Points != 10 {
 		t.Fatalf("app highlight values=%+v", app.Highlights)
 	}
+
+	t.Run("retention excludes expired rollups while preserving bucket positions", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `update sites set retention_class=7 where id=$1`, appID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,events,crashes) values($1,'2026-10-04','1','ios',50,30)`, appID); err != nil {
+			t.Fatal(err)
+		}
+		rows, _, err := service.List(ctx, userID, Overview30Days, "", OverviewMaxLimit)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("items=%+v err=%v", rows, err)
+		}
+		if a := rows[1].App; a == nil || a.Events != 15 || a.Crashes != 4 || a.Series[21] != 0 || a.Series[22] != 5 {
+			t.Fatalf("activity=%+v", a)
+		}
+	})
 
 	var otherID int32
 	if err := pool.QueryRow(ctx, `insert into dict(kind,value) values(2,'Other') on conflict (kind,value) do update set value=excluded.value returning id`).Scan(&otherID); err != nil {

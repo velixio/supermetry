@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"supermetry/internal/approllup"
 	"supermetry/internal/querylimit"
 )
 
@@ -21,6 +24,7 @@ func loadHighlightFigures(ctx context.Context, db querylimit.DB, sites []Overvie
 	}
 	ids := make([]int32, 0, len(sites))
 	appIDs := make([]int32, 0)
+	appCutoffs := make([]time.Time, 0)
 	curFrom := make([]time.Time, 0, len(sites))
 	prevFrom := make([]time.Time, 0, len(sites))
 	today := make([]time.Time, 0, len(sites))
@@ -37,6 +41,12 @@ func loadHighlightFigures(ctx context.Context, db querylimit.DB, sites []Overvie
 		prevFrom = append(prevFrom, day.AddDate(0, 0, -(2*days-1)))
 		if site.Kind == highlightKindApp {
 			appIDs = append(appIDs, site.ID)
+			cutoff := curFrom[len(curFrom)-1]
+			if site.retentionDays > 0 {
+				localCutoff := now.AddDate(0, 0, -site.retentionDays).In(location)
+				cutoff = time.Date(localCutoff.Year(), localCutoff.Month(), localCutoff.Day(), 0, 0, 0, 0, time.UTC)
+			}
+			appCutoffs = append(appCutoffs, cutoff)
 		}
 	}
 	if len(ids) == 0 {
@@ -103,6 +113,9 @@ func loadHighlightFigures(ctx context.Context, db querylimit.DB, sites []Overvie
 		index := position[id]
 		appCur, appPrev, appToday = append(appCur, curFrom[index]), append(appPrev, prevFrom[index]), append(appToday, today[index])
 	}
+	if err := loadAppActivity(ctx, db, appIDs, startAt, appCur, appCutoffs, now, period, values); err != nil {
+		return err
+	}
 	crashRows, err := db.Query(ctx, crashFreeSQL, appIDs, appCur, appPrev, appToday)
 	if err != nil {
 		return fmt.Errorf("query crash-free users: %w", err)
@@ -161,3 +174,42 @@ select w.site_id,
 from unnest($1::int[], $2::date[], $3::date[], $4::date[]) as w(site_id, cur_from, prev_from, d_to)
 join app_session_daily a on a.site_id=w.site_id and a.day between w.prev_from and w.d_to
 group by w.site_id`
+
+// Daily totals share the app dashboard's release rollups. For the last 24
+// hours the (site_id, ts) index keeps the read bounded even for partial hours.
+func loadAppActivity(ctx context.Context, db querylimit.DB, ids []int32, starts, days, cutoffs []time.Time, now time.Time, period OverviewPeriod, values map[int32]overviewFigures) error {
+	var rows pgx.Rows
+	var err error
+	if period == Overview24Hours {
+		rows, err = db.Query(ctx, `
+select w.site_id, floor(extract(epoch from e.ts - w.since) / 3600)::int as bucket,
+       sum(e.occurrences), coalesce(sum(e.occurrences) filter (where `+approllup.CrashPredicate("e.")+`), 0)
+from unnest($1::int[], $2::timestamptz[]) as w(site_id, since)
+join app_events e on e.site_id=w.site_id and e.ts >= w.since and e.ts <= $3
+where e.ts >= $4 and e.kind <> 'session'
+group by w.site_id, bucket`, ids, starts, now, now.Add(-24*time.Hour))
+	} else {
+		rows, err = db.Query(ctx, `
+select w.site_id, r.day - w.since as bucket, sum(r.events)::bigint, sum(r.crashes)::bigint
+from unnest($1::int[], $2::date[], $4::date[]) as w(site_id, since, cutoff)
+join app_release_daily r on r.site_id=w.site_id and r.day >= greatest(w.since, w.cutoff) and r.day < w.since + $3::int
+group by w.site_id, bucket`, ids, days, len(values[ids[0]].points), cutoffs)
+	}
+	if err != nil {
+		return fmt.Errorf("query app activity: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, bucket int32
+		var events, crashes int64
+		if err := rows.Scan(&id, &bucket, &events, &crashes); err != nil {
+			return err
+		}
+		figure := values[id]
+		figure.app.Series[bucket] = events
+		figure.app.Events += events
+		figure.app.Crashes += crashes
+		values[id] = figure
+	}
+	return rows.Err()
+}

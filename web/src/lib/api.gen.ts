@@ -6598,6 +6598,25 @@ export interface components {
             /** Format: int64 */
             org_id: number;
             public_id: string;
+            /** @enum {string} */
+            kind?: "web" | "pixel" | "app";
+            /** @description Whether the project has web activity or app events or pixel views across all periods. */
+            has_data?: boolean;
+            /** @description App health for the selected period, only for app projects. */
+            app?: {
+                /**
+                 * Format: int64
+                 * @description Event occurrences excluding session pings.
+                 */
+                events: number;
+                /**
+                 * Format: int64
+                 * @description Crash or fatal event occurrences.
+                 */
+                crashes: number;
+                /** @description Event counts in the same buckets as sparkline. */
+                series: number[];
+            };
             /** @description Demo projects cannot be restored after deletion. */
             is_demo?: boolean;
             /** @description Readable per-organization URL segment; public_id resolves too. */
