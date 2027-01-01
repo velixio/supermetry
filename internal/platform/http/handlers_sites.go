@@ -474,23 +474,15 @@ func (h *handler) deleteSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-// lastAppEvent gives up after a second, because each page of an app project asks for
-// the project: a locked table must not hold them all.
-func lastAppEvent(ctx context.Context, pool *pgxpool.Pool, site coresites.Site, now time.Time) (last *time.Time) {
-	from := time.Unix(0, 0)
-	if days := int(site.Retention); days > 0 {
-		from = now.Add(-time.Duration(days) * 24 * time.Hour)
-	}
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+// boundedLookup reads one value and gives up after a second: each page asks for its
+// project, and a locked table must not hold them all. It reports whether dest is set.
+func boundedLookup(ctx context.Context, pool *pgxpool.Pool, dest any, sql string, args ...any) bool {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if err := querylimit.SetTimeout(ctx, tx, time.Second); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `select max(ts) from app_events where site_id=$1 and ts >= $2`, site.ID, from).Scan(&last)
-	})
-	if err != nil {
-		return nil
-	}
-	return last
+		return tx.QueryRow(ctx, sql, args...).Scan(dest)
+	}) == nil
 }
 
 func (h *handler) responseSite(r *http.Request, site coresites.Site) siteResponse {
@@ -528,13 +520,21 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 		_ = h.deps.Store.Pool.QueryRow(r.Context(), `
 			select s.name,coalesce(s.settings->>'icon_url',''),s.is_demo,s.demo_seeded_at is not null,
 			       s.settings ? 'demo_seed_failed_at',coalesce(s.demo_started_at,s.created_at),
-			       (select last_event_at from site_last_event where site_id=s.id),
-			       exists(select 1 from imports where site_id=s.id and status='completed'),`+detailColumns+`
+			       (select last_event_at from site_last_event where site_id=s.id),`+detailColumns+`
 			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID).
-			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt, &response.HasCompletedImport}, details.targets()...)...)
+			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt}, details.targets()...)...)
 		response.detailResponse = details.response()
+		pool := h.deps.Store.Pool
+		var imported bool
+		if boundedLookup(r.Context(), pool, &imported, `select exists(select 1 from imports where site_id=$1 and status='completed')`, site.ID) {
+			response.HasCompletedImport = &imported
+		}
 		if site.Kind == coresites.KindApp {
-			if last := lastAppEvent(r.Context(), h.deps.Store.Pool, site, now); last != nil && (response.LastSeenAt == nil || last.After(*response.LastSeenAt)) {
+			var last *time.Time
+			if boundedLookup(r.Context(), pool, &last, `
+				select (select max(e.ts) from app_events e where e.site_id=s.id
+				        and e.ts >= coalesce($2::timestamptz - nullif(s.retention_class,0) * interval '24 hours', '-infinity'))
+				from sites s where s.id=$1`, site.ID, now) && last != nil && (response.LastSeenAt == nil || last.After(*response.LastSeenAt)) {
 				response.LastSeenAt = last
 			}
 		}

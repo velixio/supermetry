@@ -92,7 +92,7 @@ type overviewCacheEntry struct {
 
 type overviewFigures struct {
 	app                OverviewApp
-	stored             bool // has data of any period, see loadStoredData
+	stored             bool // see loadStoredData
 	visitors, previous int64
 	points             []OverviewPoint
 
@@ -361,7 +361,9 @@ func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period Ove
 	return values, nil
 }
 
-// loadStoredData says which projects hold data of any period they still keep.
+// loadStoredData says which projects hold data of any period they still keep. The
+// answer is as old as the other figures of the page, at most overviewCacheTTL, so
+// that a project never claims data while its figures are still from before.
 func loadStoredData(ctx context.Context, db querylimit.DB, sites []OverviewSite, values map[int32]overviewFigures, now time.Time) error {
 	oldest := make([]time.Time, len(sites))
 	byID := make(map[int32]time.Time, len(sites))

@@ -321,11 +321,15 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `lock table app_events in access exclusive mode`); err != nil {
+	if _, err := tx.Exec(ctx, `lock table app_events, imports in access exclusive mode`); err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now()
-	assertStatus(app.ID, "waiting", nil, false)
+	locked := httptest.NewRecorder()
+	handler.ServeHTTP(locked, authenticatedRequest(http.MethodGet, fmt.Sprintf("/api/private/sites/%d", app.ID), ""))
+	if body := locked.Body.String(); locked.Code != http.StatusOK || !strings.Contains(body, `"name":"App"`) || strings.Contains(body, "has_completed_import") {
+		t.Errorf("behind a lock: %d %s", locked.Code, body)
+	}
 	if took := time.Since(started); took > 10*time.Second {
 		t.Errorf("the project took %s behind a lock", took)
 	}
