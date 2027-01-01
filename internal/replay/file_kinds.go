@@ -181,6 +181,10 @@ const (
 	kindThere                     // it has files
 	kindEmptied                   // the server has deleted the last one
 	kindVanished                  // it had files, and has none
+	// kindForgotten: it has none, and the note that the last one is being deleted has just been ended
+	// by somebody else: by the move, or by another server. Most likely they are deleted, but that is
+	// no proof for a caller that would delete the only copy.
+	kindForgotten
 )
 
 // settle looks at a kind and stores what follows from it. freed: the server has just deleted files
@@ -225,14 +229,14 @@ func (k *fileKinds) settleIn(ctx context.Context, kind *fileKind, store BlobStor
 		return kindVanished, nil // whatever another server has noted since
 	}
 	// The statement saw the note, and did not get to delete it: the move does not take the turn of the
-	// kind, and has just ended the note itself. It has either forgotten the kind, or seen files of it.
+	// kind, and another server has its own. They have either forgotten the kind, or seen files of it.
 	if err := k.pool.QueryRow(ctx, `select exists(select 1 from old_storage_kinds where storage=$1 and kind=$2)`, k.key, kind.name).Scan(&there); err != nil {
 		return kindUnknown, kindsError(err)
 	}
 	if there {
 		return kindVanished, nil
 	}
-	return kindUnknown, nil
+	return kindForgotten, nil
 }
 
 func kindsError(err error) error {

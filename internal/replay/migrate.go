@@ -655,7 +655,7 @@ func (s *MovingStore) deleteCopy(ctx context.Context, conn *pgxpool.Conn, checkp
 	kinds := s.kindsOf(checkpoint.ID)
 	if state, err := kinds.settleIn(ctx, kinds.of(key), from, false, recountLimit); err != nil {
 		return blobStays, fmt.Errorf("look for other files in the old storage: %w", err)
-	} else if state == kindVanished {
+	} else if state == kindVanished || state == kindForgotten {
 		return blobStays, fmt.Errorf("the file is missing after its copy: %w", errVanished)
 	}
 	// Without the lock of this connection, another server can have moved the file: then this
