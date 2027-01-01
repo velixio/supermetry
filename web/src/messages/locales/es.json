@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Tráfico descartado y limitado",
   "pagesReportHealth.page.droppedDescription": "Los recuentos se basan en el día local de cada proyecto.",
   "pagesReportHealth.page.dropCounting": "Se puede descartar una solicitud entera o solo una parte. Se excluyen los eventos del sitio web rechazados con HTTP 503 y los registros o métricas rechazados por superar las cuotas diarias.",
-  "pagesReportHealth.page.noneToday": "Hoy no hubo descartes.",
+  "pagesReportHealth.page.noneToday": "Hoy no se registraron descartes.",
   "pagesReportHealth.page.totalToday": "{count, plural, one {# descarte hoy} other {# descartes hoy, sobre todo}}: {reason}",
   "pagesReportHealth.page.average": "7 días anteriores (media diaria)",
   "pagesReportHealth.page.mainReason": "Motivo principal de hoy",

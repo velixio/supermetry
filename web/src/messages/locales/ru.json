@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Отброшенный и ограниченный трафик",
   "pagesReportHealth.page.droppedDescription": "Подсчёт ведётся по местному времени каждого проекта за календарные сутки.",
   "pagesReportHealth.page.dropCounting": "Запрос может быть отклонён целиком или частично. Не учитываются события сайта, отклонённые с кодом HTTP 503, и журналы или метрики, отклонённые из-за превышения суточных квот.",
-  "pagesReportHealth.page.noneToday": "Сегодня отказов нет.",
+  "pagesReportHealth.page.noneToday": "Сегодня отказов не зафиксировано.",
   "pagesReportHealth.page.totalToday": "Сегодня {count, plural, one {# отказ} few {# отказа, чаще всего} other {# отказов, чаще всего}}: {reason}",
   "pagesReportHealth.page.average": "Предыдущие 7 дней (в среднем за день)",
   "pagesReportHealth.page.mainReason": "Основная причина сегодня",

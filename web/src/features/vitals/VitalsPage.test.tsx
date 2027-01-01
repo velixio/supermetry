@@ -61,7 +61,7 @@ describe('Web Vitals page', () => {
     vi.clearAllMocks()
   })
 
-  it('lets the INP rating move below the value and wrap long words', async () => {
+  it('puts the rating below the value and wraps long words', async () => {
     post.mockResolvedValueOnce({
       data: { ...response, overall: { ...response.overall, inp: { ...response.overall.inp, p75: 300 } } },
       response: new Response(null, { status: 200 }),
@@ -70,7 +70,7 @@ describe('Web Vitals page', () => {
 
     const card = await screen.findByRole('region', { name: 'Interaction to Next Paint' })
     const rating = within(card).getByText('Needs improvement')
-    expect(rating.parentElement).toHaveClass('flex-wrap')
+    expect(rating.parentElement).toHaveClass('flex-col')
     expect(card).toHaveClass('[overflow-wrap:anywhere]')
   })
 

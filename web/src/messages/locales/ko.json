@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "폐기 및 제한된 트래픽",
   "pagesReportHealth.page.droppedDescription": "각 프로젝트의 현지 날짜를 기준으로 집계합니다.",
   "pagesReportHealth.page.dropCounting": "요청 전체 또는 일부가 삭제될 수 있습니다. HTTP 503으로 거부된 웹사이트 이벤트와 일일 할당량 초과로 거부된 로그 및 측정항목은 제외합니다.",
-  "pagesReportHealth.page.noneToday": "오늘 폐기된 데이터가 없습니다.",
+  "pagesReportHealth.page.noneToday": "오늘 기록된 폐기 데이터가 없습니다.",
   "pagesReportHealth.page.totalToday": "오늘 폐기 {count}건, 주요 사유: {reason}",
   "pagesReportHealth.page.average": "이전 7일(일평균)",
   "pagesReportHealth.page.mainReason": "오늘의 주요 사유",

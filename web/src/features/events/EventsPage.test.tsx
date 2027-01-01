@@ -111,13 +111,13 @@ describe('EventsPage', () => {
     expect(screen.queryByText(/exports/i)).not.toBeInTheDocument()
   })
 
-  it('shows only cards below 48rem with all event details and replay', async () => {
+  it('shows only cards below 64rem with all event details and replay', async () => {
     const matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     vi.stubGlobal('matchMedia', matchMedia)
     const onReplayChange = vi.fn()
     renderPage({ org: 'org', site: 'site', onReplayChange })
     const list = await screen.findByRole('list', { name: 'Events' })
-    expect(matchMedia).toHaveBeenCalledWith('(min-width: 48rem)')
+    expect(matchMedia).toHaveBeenCalledWith('(min-width: 64rem)')
     expect(screen.queryByRole('table', { hidden: true })).not.toBeInTheDocument()
     const card = within(within(list).getByRole('listitem'))
     for (const text of ['signup', 'Oct 8, 2026, 9:00 PM', '/pricing', 'plan: pro', 'Austin, United States', 'Chrome', 'Windows', 'Desktop', 'Google']) {
@@ -138,6 +138,19 @@ describe('EventsPage', () => {
     expect(list.getByText('Screen')).toBeVisible()
     expect(list.getByText(path)).toBeVisible()
     expect(list.queryByText('Google')).not.toBeInTheDocument()
+  })
+
+  it('opens a desktop row to show its full text without a mouse', async () => {
+    renderPage()
+    const row = await screen.findByRole('button', { name: 'signup', expanded: false })
+    fireEvent.click(row)
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    for (const value of ['signup', 'Oct 8, 2026, 9:00 PM', '/pricing', 'plan: pro', 'Austin, United States', 'Google']) {
+      expect(screen.getByText(value)).not.toHaveClass('truncate')
+    }
+    fireEvent.click(row)
+    expect(row).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText('plan: pro')).toHaveClass('truncate')
   })
 
   it('keeps full desktop values in truncated text and hover titles', async () => {

@@ -386,7 +386,7 @@ it("reports no drops today while keeping previous drops visible", async () => {
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("status")).toHaveTextContent(/^No drops today\.$/);
+  expect(await screen.findByRole("status")).toHaveTextContent(/^No drops recorded today\.$/);
   expect(screen.getByRole("cell", { name: "0.14" })).toBeVisible();
 });
 
@@ -403,7 +403,7 @@ it("limits the summary to project counters even when the instance rejected event
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("status")).toHaveTextContent(/^No drops today\.$/);
+  expect(await screen.findByRole("status")).toHaveTextContent(/^No drops recorded today\.$/);
   expect(screen.getByText("Counts follow each project's local day.")).toBeVisible();
   const explanation = screen.getByText("A drop can be a whole request or part of one. Counts exclude website events rejected with HTTP 503 and logs or metrics rejected for exceeding daily quotas.");
   expect(explanation).not.toBeVisible();

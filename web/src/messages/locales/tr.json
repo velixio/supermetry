@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Düşürülen ve kısıtlanan trafik",
   "pagesReportHealth.page.droppedDescription": "Sayımlar her projenin yerel gününe göre yapılır.",
   "pagesReportHealth.page.dropCounting": "Bir isteğin tamamı veya bir kısmı reddedilebilir. HTTP 503 ile reddedilen web sitesi olayları ve günlük kotaları aştığı için reddedilen günlük kayıtları veya metrikler sayılmaz.",
-  "pagesReportHealth.page.noneToday": "Bugün hiç ret olmadı.",
+  "pagesReportHealth.page.noneToday": "Bugün kaydedilen ret yok.",
   "pagesReportHealth.page.totalToday": "Bugün {count} ret, en yaygın neden: {reason}",
   "pagesReportHealth.page.average": "Önceki 7 gün (günlük ortalama)",
   "pagesReportHealth.page.mainReason": "Bugünün başlıca nedeni",

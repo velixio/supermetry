@@ -103,7 +103,7 @@ function MetricCard({ metric, value, name, short }: { metric: VitalMetricName; v
         <CardDescription className="text-xs">{pagesReportVitals.p75From(short, value.samples.toLocaleString())}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+        <div className="flex flex-col gap-1">
           <strong className="text-3xl font-semibold tabular-nums">{formatP75(metric, value.p75)}</strong>
           <span className={cn('text-sm font-medium', state === 'good' && 'text-success', state === 'needsImprovement' && 'text-warning', state === 'poor' && 'text-destructive', state === 'noData' && 'text-muted-foreground')}>{pagesReportVitals.ratings[state]}</span>
         </div>

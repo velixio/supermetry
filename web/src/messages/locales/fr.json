@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Trafic rejeté et limité",
   "pagesReportHealth.page.droppedDescription": "Les décomptes suivent le jour local de chaque projet.",
   "pagesReportHealth.page.dropCounting": "Une requête peut être rejetée en tout ou en partie. Les décomptes excluent les événements du site web rejetés avec le code HTTP 503 et les journaux ou métriques rejetés pour dépassement des quotas quotidiens.",
-  "pagesReportHealth.page.noneToday": "Aucun rejet aujourd’hui.",
+  "pagesReportHealth.page.noneToday": "Aucun rejet enregistré aujourd’hui.",
   "pagesReportHealth.page.totalToday": "{count, plural, one {# rejet aujourd’hui} other {# rejets aujourd’hui, surtout}} : {reason}",
   "pagesReportHealth.page.average": "7 jours précédents (moyenne quotidienne)",
   "pagesReportHealth.page.mainReason": "Motif principal du jour",

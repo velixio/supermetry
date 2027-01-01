@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Odrzucony i ograniczony ruch",
   "pagesReportHealth.page.droppedDescription": "Dane są zliczane według lokalnego dnia każdego projektu.",
   "pagesReportHealth.page.dropCounting": "Żądanie może zostać odrzucone w całości lub w części. Pomijane są zdarzenia witryny odrzucone z kodem HTTP 503 oraz logi i metryki odrzucone z powodu przekroczenia dziennych limitów.",
-  "pagesReportHealth.page.noneToday": "Dziś bez odrzuceń.",
+  "pagesReportHealth.page.noneToday": "Dziś nie zarejestrowano odrzuceń.",
   "pagesReportHealth.page.totalToday": "Dziś {count, plural, one {# odrzucenie} few {# odrzucenia, najczęściej} other {# odrzuceń, najczęściej}}: {reason}",
   "pagesReportHealth.page.average": "Poprzednie 7 dni (średnia dzienna)",
   "pagesReportHealth.page.mainReason": "Główny powód dzisiaj",

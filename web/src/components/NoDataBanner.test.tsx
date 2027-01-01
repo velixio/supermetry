@@ -148,6 +148,7 @@ describe('NoDataBanner', () => {
     privateRequest.mockResolvedValue({ install_status: 'waiting', has_completed_import: false })
     renderDashboard(false)
     expect(await screen.findByText('Waiting for the first event')).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'View installation steps' })).not.toBeInTheDocument()
     expect(screen.queryByText('Dashboard totals')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Copy snippet' })).toBeNull()
     expect(privateRequest).toHaveBeenCalledTimes(1)

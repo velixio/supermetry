@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Verworfener und gedrosselter Traffic",
   "pagesReportHealth.page.droppedDescription": "Für die Zählung gilt der lokale Kalendertag des jeweiligen Projekts.",
   "pagesReportHealth.page.dropCounting": "Eine Anfrage kann ganz oder teilweise verworfen werden. Ausgenommen sind Website-Ereignisse, die mit HTTP 503 abgelehnt wurden, sowie Logs und Metriken, die wegen überschrittener Tageskontingente abgelehnt wurden.",
-  "pagesReportHealth.page.noneToday": "Heute wurde nichts verworfen.",
+  "pagesReportHealth.page.noneToday": "Heute wurden keine verworfenen Daten erfasst.",
   "pagesReportHealth.page.totalToday": "Heute {count, plural, one {# Verwerfung} other {# Verwerfungen, meist}}: {reason}",
   "pagesReportHealth.page.average": "Vorige 7 Tage (Tagesmittel)",
   "pagesReportHealth.page.mainReason": "Hauptgrund heute",

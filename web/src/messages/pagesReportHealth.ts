@@ -34,7 +34,7 @@ export const pagesReportHealth = {
     dropped: 'Dropped and throttled traffic',
     droppedDescription: "Counts follow each project's local day.",
     dropCounting: "A drop can be a whole request or part of one. Counts exclude website events rejected with HTTP 503 and logs or metrics rejected for exceeding daily quotas.",
-    noneToday: 'No drops today.',
+    noneToday: 'No drops recorded today.',
     totalToday: fmt('{count, plural, one {# drop today} other {# drops today, mostly}}: {reason}', (count: number, reason: string) => ({ count, reason })),
     average: 'Previous 7 days (daily average)',
     mainReason: 'Main reason today',

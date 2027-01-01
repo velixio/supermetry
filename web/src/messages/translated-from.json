@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Dropped and throttled traffic",
   "pagesReportHealth.page.droppedDescription": "Counts follow each project's local day.",
   "pagesReportHealth.page.dropCounting": "A drop can be a whole request or part of one. Counts exclude website events rejected with HTTP 503 and logs or metrics rejected for exceeding daily quotas.",
-  "pagesReportHealth.page.noneToday": "No drops today.",
+  "pagesReportHealth.page.noneToday": "No drops recorded today.",
   "pagesReportHealth.page.totalToday": "{count, plural, one {# drop today} other {# drops today, mostly}}: {reason}",
   "pagesReportHealth.page.average": "Previous 7 days (daily average)",
   "pagesReportHealth.page.mainReason": "Main reason today",

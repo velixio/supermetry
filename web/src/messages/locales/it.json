@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Traffico scartato e limitato",
   "pagesReportHealth.page.droppedDescription": "I conteggi seguono il giorno locale di ciascun progetto.",
   "pagesReportHealth.page.dropCounting": "Una richiesta può essere scartata in tutto o in parte. Sono esclusi gli eventi del sito web rifiutati con HTTP 503 e i log o le metriche rifiutati per il superamento delle quote giornaliere.",
-  "pagesReportHealth.page.noneToday": "Nessuno scarto oggi.",
+  "pagesReportHealth.page.noneToday": "Nessuno scarto registrato oggi.",
   "pagesReportHealth.page.totalToday": "{count, plural, one {# scarto oggi} other {# scarti oggi, soprattutto}}: {reason}",
   "pagesReportHealth.page.average": "7 giorni precedenti (media giornaliera)",
   "pagesReportHealth.page.mainReason": "Motivo principale di oggi",

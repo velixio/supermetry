@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "বাদ পড়া ও সীমিত করা ট্রাফিক",
   "pagesReportHealth.page.droppedDescription": "প্রতিটি প্রকল্পের স্থানীয় দিন অনুযায়ী গণনা করা হয়।",
   "pagesReportHealth.page.dropCounting": "পুরো অনুরোধ বা তার কোনো অংশ বাদ পড়তে পারে। HTTP 503 দিয়ে প্রত্যাখ্যাত ওয়েবসাইটের ইভেন্ট এবং দৈনিক কোটা ছাড়িয়ে যাওয়ায় প্রত্যাখ্যাত লগ ও মেট্রিক এতে গণনা করা হয় না।",
-  "pagesReportHealth.page.noneToday": "আজ কোনো ডেটা বাদ পড়েনি।",
+  "pagesReportHealth.page.noneToday": "আজ ডেটা বাদ পড়ার কোনো রেকর্ড নেই।",
   "pagesReportHealth.page.totalToday": "আজ {count} বার ডেটা বাদ পড়েছে। প্রধান কারণ: {reason}",
   "pagesReportHealth.page.average": "আগের ৭ দিন (দৈনিক গড়)",
   "pagesReportHealth.page.mainReason": "আজকের প্রধান কারণ",

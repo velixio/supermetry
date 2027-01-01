@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Verworpen en afgeknepen verkeer",
   "pagesReportHealth.page.droppedDescription": "De tellingen volgen de lokale dag van elk project.",
   "pagesReportHealth.page.dropCounting": "Een verzoek kan geheel of gedeeltelijk worden geweigerd. Websitegebeurtenissen die met HTTP 503 zijn geweigerd en logs of meetwaarden die wegens overschrijding van dagquota zijn geweigerd, tellen niet mee.",
-  "pagesReportHealth.page.noneToday": "Vandaag geen weigeringen.",
+  "pagesReportHealth.page.noneToday": "Vandaag geen weigeringen geregistreerd.",
   "pagesReportHealth.page.totalToday": "Vandaag {count, plural, one {# weigering} other {# weigeringen, vooral}}: {reason}",
   "pagesReportHealth.page.average": "Vorige 7 dagen (daggemiddelde)",
   "pagesReportHealth.page.mainReason": "Voornaamste reden vandaag",

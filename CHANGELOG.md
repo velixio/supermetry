@@ -14,7 +14,7 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - New web projects show their snippet until the first event arrives or an import completes, then open the dashboard.
 - The question to remove the demo is one line, shown only on Projects and on dashboards that have received data.
 - New demo projects include all five Web Vitals, two cohorts, and two short links with clicks.
-- Events fits desktop windows, shows cards on phones, lists custom properties first, and hides time on page and Web Vitals until you switch them on.
+- Events fits desktop windows, opens a row to show its full text, shows cards on phones and tablets, lists custom properties first, and hides time on page and Web Vitals until you switch them on.
 - Sessions fits more columns into the window and keeps the full details in the timeline. Profiles are cards on phones.
 - Performance and Releases are cards on phones, and filters wrap instead of running off the screen.
 - Data health starts with the number of recorded drops today and their main reason.

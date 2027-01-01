@@ -1,7 +1,7 @@
-import { GlobeIcon, MonitorIcon, SmartphoneIcon, ZapIcon } from 'lucide-react'
+import { ChevronDownIcon, GlobeIcon, MonitorIcon, SmartphoneIcon, ZapIcon } from 'lucide-react'
 import { useCapability } from '@/lib/authorization'
 import { FeatureEmptyState } from '@/features/onboarding/FeatureEmptyState'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { PageContainer } from '@/components/PageContainer'
 import { PageHeader } from '@/components/PageHeader'
@@ -68,7 +68,8 @@ export function EventsPage({
 }: EventsPageProps) {
   const t = pagesSiteProfiles.events
   const canReplay = useCapability('replay.read')
-  const showTable = useMinWidth('48rem')
+  const showTable = useMinWidth('64rem')
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set())
   const automatic = automaticEvents(app, showAutomatic)
   const events = useEvents(siteId, orgId, dateRange, filters, name, automatic, cursor)
   const properties = useProperties(siteId, orgId, dateRange, name, filters, automatic)
@@ -123,27 +124,37 @@ export function EventsPage({
       )
     }
 
+    // One line per event; opening a row shows its full text, also by touch and keyboard.
+    const open = openRows.has(key)
+    const cell = open ? 'whitespace-normal wrap-anywhere' : 'truncate'
+    const toggle = () => setOpenRows((rows) => {
+      const next = new Set(rows)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+
     return (
-      <TableRow key={key}>
+      <TableRow key={key} className={open ? 'align-top' : undefined}>
         <TableCell className="py-1">
           <div className="flex min-h-8 items-center gap-1">
-            <time className="truncate" title={time} dateTime={event.ts}>{time}</time>
+            <time className={cell} title={time} dateTime={event.ts}>{time}</time>
             {replay}
           </div>
         </TableCell>
         <TableCell aria-description={event.kind === 'event' ? t.kinds.event : undefined}>
-          <div className="flex items-center gap-1">
+          <button type="button" aria-expanded={open} onClick={toggle} className="flex min-h-8 w-full min-w-0 items-center gap-1 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {event.kind === 'event' && <ZapIcon aria-hidden="true" className="size-3.5 shrink-0" />}
-            <span className="truncate" title={label}>{label}</span>
-          </div>
+            <span className={cell} title={label}>{label}</span>
+            <ChevronDownIcon aria-hidden="true" className={open ? 'ms-auto size-3.5 shrink-0 rotate-180' : 'ms-auto size-3.5 shrink-0 text-muted-foreground'} />
+          </button>
         </TableCell>
-        <TableCell className="truncate" title={event.page}>{event.page || '—'}</TableCell>
-        <TableCell className="truncate" title={properties}>{properties}</TableCell>
-        <TableCell><Location truncate city={event.city} country={event.country} /></TableCell>
+        <TableCell className={cell} title={event.page}>{event.page || '—'}</TableCell>
+        <TableCell className={cell} title={properties}>{properties}</TableCell>
+        <TableCell className={open ? cell : undefined}><Location truncate={!open} city={event.city} country={event.country} /></TableCell>
         <TableCell className="px-1"><AgentIcon icon={browserIcon} value={event.browser} /></TableCell>
         <TableCell className="px-1"><AgentIcon icon={osIcon} value={event.os} /></TableCell>
         <TableCell className="px-1"><AgentIcon icon={deviceIcon} value={event.device} format={deviceName} /></TableCell>
-        {!app && <TableCell className="truncate" title={event.source}>{event.source || '—'}</TableCell>}
+        {!app && <TableCell className={cell} title={event.source}>{event.source || '—'}</TableCell>}
       </TableRow>
     )
   }

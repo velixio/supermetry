@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "الزيارات المُسقطة والمُقيَّدة",
   "pagesReportHealth.page.droppedDescription": "تُحسب الأعداد حسب اليوم المحلي لكل مشروع.",
   "pagesReportHealth.page.dropCounting": "قد يُسقط الطلب بالكامل أو يُسقط جزء منه فقط. لا تشمل الأعداد أحداث المواقع المرفوضة برمز HTTP 503 أو السجلات والمقاييس المرفوضة لتجاوز الحصص اليومية.",
-  "pagesReportHealth.page.noneToday": "لم تُسقط أي بيانات اليوم.",
+  "pagesReportHealth.page.noneToday": "لم يُسجَّل أي إسقاط للبيانات اليوم.",
   "pagesReportHealth.page.totalToday": "حالات الإسقاط اليوم: {count}، والسبب الأكثر شيوعًا: {reason}",
   "pagesReportHealth.page.average": "الأيام السبعة السابقة (المتوسط اليومي)",
   "pagesReportHealth.page.mainReason": "السبب الرئيسي اليوم",

@@ -34,7 +34,7 @@ export default function FirstEventCard({ orgId, siteId, publicId, canEdit, allow
         {canEdit ? <p className="text-muted-foreground">{uiOnboarding.install.waitingHint}</p> : null}
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-2 font-medium underline-offset-4">
-        <Link className="min-h-6 underline" to={href}>{text.viewSteps}</Link>
+        {canEdit ? <Link className="min-h-6 underline" to={href}>{text.viewSteps}</Link> : null}
         {demoHref ? <Link className="min-h-6 underline" to={demoHref}>{pagesSiteSites.demo.choice.explore}</Link> : null}
       </div>
     </section>
