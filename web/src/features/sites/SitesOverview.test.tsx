@@ -201,19 +201,28 @@ describe('sites overview', () => {
 
   async function openDelete(is_demo: boolean) {
     privateRequest.mockResolvedValue({ data: [{ ...site, is_demo }] })
-    await renderOverview().loaded()
+    const { client, loaded } = renderOverview()
+    await loaded()
     fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Docs' }), { key: 'ArrowDown' })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete project' }))
-    return screen.findByRole('alertdialog')
+    return { client, dialog: await screen.findByRole('alertdialog') }
   }
 
   it('warns that demo deletion is immediate without promising recovery', async () => {
-    const dialog = await openDelete(true)
+    const { dialog } = await openDelete(true)
     expect(dialog).toHaveAccessibleDescription('The demo project and its data are deleted now.')
   })
 
+  it('refreshes membership after deleting the demo from its card', async () => {
+    const { client } = await openDelete(true)
+    client.setQueryData(['me'], { memberships: [] })
+    privateRequest.mockResolvedValueOnce(undefined).mockResolvedValue({ data: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete project' }))
+    await waitFor(() => expect(client.getQueryState(['me'])?.isInvalidated).toBe(true))
+  })
+
   it('retries the same deletion after identity confirmation', async () => {
-    const dialog = await openDelete(false)
+    const { dialog } = await openDelete(false)
     expect(dialog).toHaveAccessibleDescription(/restore it for 7 days/)
     privateRequest.mockRejectedValueOnce(new ApiProblem(403, { code: 'reauth_required' }))
       .mockResolvedValueOnce(undefined).mockResolvedValue({ data: [] })

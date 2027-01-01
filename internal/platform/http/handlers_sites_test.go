@@ -284,6 +284,16 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertStatus(site.ID, "quiet", &quiet)
+
+	app, err := service.Create(ctx, principal, sitesvc.CreateInput{Name: "App", Kind: "app", Timezone: "UTC", RetentionDays: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(app.ID, "waiting", nil)
+	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values ($1,$2,$2,'first','error')`, app.ID, lastSeen); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(app.ID, "receiving", &lastSeen)
 }
 
 func nowFunc(now time.Time) func() time.Time { return func() time.Time { return now } }

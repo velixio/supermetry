@@ -251,7 +251,10 @@ export function SitesOverview({ canAdd, orgs, org = '', period, query, sort, vie
     mutationFn: (site: OverviewSite) => withReauth(() => deleteSite(site.id, site.org_id)),
     onSuccess: () => {
       setPendingDelete(undefined)
-      return queryClient.invalidateQueries({ queryKey: ['sites', 'overview'] })
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['me'] }),
+        queryClient.invalidateQueries({ queryKey: ['sites', 'overview'] }),
+      ])
     },
     onError: (error) => { if (!isReauthRequired(error)) toastError(error) },
   })

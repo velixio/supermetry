@@ -101,6 +101,11 @@ export function AppShell({
     }) }
   const commands = lastCommands.current.scope === paletteScope ? lastCommands.current.list : []
   const scopedSite = resolveSite(membership?.sites, requestedSite)
+  const bannerMembership = currentRoute.routeId === '/app/'
+    ? currentRoute.search.org
+      ? me.memberships.find((item) => item.org.slug === currentRoute.search.org)
+      : me.memberships.length === 1 ? me.memberships[0] : undefined
+    : membership
   // A funnel gets its address on save while the same editor stays focused.
   const pageKey = pathname.replace(/^(\/app\/[^/]+\/[^/]+\/funnels)(?:\/[^/]+)?\/?$/, '$1')
   // Page controls render in the header; a page title that only repeats the last breadcrumb leaves the page.
@@ -193,7 +198,7 @@ export function AppShell({
           <HeaderToolbarContext.Provider value={toolbarSlot}>
           <div className="flex min-h-0 flex-1">
           <main aria-label={en.a11y2.mainContent} className="min-w-0 flex-1 px-3 py-2 md:px-4 md:py-3" id={MAIN_CONTENT_ID} tabIndex={-1}>
-            {membership && !scopedSite?.is_demo ? <RemoveDemoBanner currentSite={scopedSite} membership={membership} /> : null}
+            {bannerMembership ? <RemoveDemoBanner routeId={currentRoute.routeId} currentSite={scopedSite} membership={bannerMembership} /> : null}
             <AuthorizationCacheBoundary scope={authorizationScope(me.user.id, membership)}>
               <div
                 key={pageKey}

@@ -197,7 +197,8 @@ test('makes the pictures of the README', async ({ page, browser, owner }) => {
   const watcher = await page.context().newPage()
   await watcher.goto(`${site}/realtime`)
   await page.goto(`/app/${owner.orgSlug}/${shop.slug}/issues`)
-  await page.getByRole('button', { name: 'Keep' }).click()
+  await expect(page.getByRole('link', { name: /AttributeError/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Keep', exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: /AttributeError/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: /AttributeError/ })).toBeAttached()
   const issue = new URL(page.url()).pathname
