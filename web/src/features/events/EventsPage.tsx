@@ -95,7 +95,7 @@ export function EventsPage({
   const keys: string[] = []
   const equal = new Map<string, number>()
   for (const event of [...(events.data?.data ?? [])].reverse()) {
-    const id = JSON.stringify([event.session_id, event.ts, event.kind, event.name, event.page, event.props])
+    const id = JSON.stringify({ ...event, has_replay: undefined })
     const count = equal.get(id) ?? 0
     equal.set(id, count + 1)
     keys.unshift(`${id}:${count}`)

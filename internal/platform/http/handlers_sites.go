@@ -479,16 +479,20 @@ func (response *siteResponse) lookupActivity(ctx context.Context, pool *pgxpool.
 	defer cancel()
 	_ = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		app := response.Kind == coresites.KindApp
-		// End before the context does, which would close the connection.
-		deadline, _ := ctx.Deadline()
-		timeout := time.Until(deadline) - 100*time.Millisecond
-		if timeout <= 0 {
-			return context.DeadlineExceeded
+		// Each statement ends before the context does, which would close the connection.
+		limit := func(statements time.Duration) error {
+			deadline, _ := ctx.Deadline()
+			left := time.Until(deadline) - 100*time.Millisecond
+			if left <= 0 {
+				return context.DeadlineExceeded
+			}
+			return querylimit.SetTimeout(ctx, tx, left/statements)
 		}
+		statements := time.Duration(1)
 		if app {
-			timeout /= 2 // leaves time for the app event even if the imports table is locked
+			statements = 2 // leaves time for the app event even if the imports table is locked
 		}
-		if err := querylimit.SetTimeout(ctx, tx, timeout); err != nil {
+		if err := limit(statements); err != nil {
 			return err
 		}
 		if app {
@@ -508,6 +512,9 @@ func (response *siteResponse) lookupActivity(ctx context.Context, pool *pgxpool.
 			if _, err := tx.Exec(ctx, "rollback to savepoint before_import"); err != nil {
 				return err
 			}
+		}
+		if err := limit(1); err != nil {
+			return err
 		}
 		var last *time.Time
 		if err := tx.QueryRow(ctx, `

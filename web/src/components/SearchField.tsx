@@ -14,26 +14,34 @@ type SearchFieldProps = {
 
 export function SearchField({ id, label, placeholder, value, onSearch }: SearchFieldProps) {
   const [draft, setDraft] = useState(value)
-  const input = useRef<HTMLInputElement>(null)
   const edited = useRef(false)
-  const sent = useRef(value)
-  // The field follows the address. A search that comes back late must not replace what is being typed.
+  // Searches sent from here, until the last of them comes back as `value`.
+  const sent = useRef<string[]>([])
   useEffect(() => {
-    sent.current = value
-    if (edited.current && document.activeElement === input.current) return
+    const at = sent.current.lastIndexOf(value)
+    if (at >= 0 && at < sent.current.length - 1) {
+      // An earlier search of ours: the last one normally follows at once. If not, show what applies.
+      const timer = window.setTimeout(() => {
+        if (edited.current) return
+        sent.current = []
+        setDraft(value)
+      }, 1_000)
+      return () => window.clearTimeout(timer)
+    }
+    sent.current = []
+    if (at >= 0) return // our last search; what was typed since stays
     edited.current = false
     setDraft(value)
   }, [value])
   const search = (text: string) => {
     edited.current = false
-    sent.current = text
+    if (text !== value || sent.current.length > 0) sent.current.push(text)
     onSearch(text)
   }
 
   return (
     <form className="flex min-w-0 gap-1" onSubmit={(event) => { event.preventDefault(); setDraft(draft.trim()); search(draft.trim()) }}>
       <Input
-        ref={input}
         id={id}
         type="search"
         enterKeyHint="search"
@@ -44,7 +52,7 @@ export function SearchField({ id, label, placeholder, value, onSearch }: SearchF
           const next = event.target.value
           edited.current = true
           setDraft(next)
-          if (!next && (value || sent.current)) search('')
+          if (!next && (value || sent.current.length > 0)) search('')
         }}
       />
       <Button type="submit" size="icon-sm" variant="outline" aria-label={label}><SearchIcon aria-hidden="true" /></Button>
