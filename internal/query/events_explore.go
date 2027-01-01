@@ -118,7 +118,13 @@ func (e *Engine) Properties(ctx context.Context, req api.PropertyExploreRequest)
 	}
 	order := "count(*) desc,property.key"
 	if req.Automatic != "" {
-		order = "(left(property.key,1)<>'$' and bool_or(e.kind=1 and left(event_name.value,1) is distinct from '$' and event_name.value is distinct from " + builder.arg(webVitalsEventName) + ")) desc," + order
+		event := "e.kind=1 and event_name.value is distinct from " + builder.arg(webVitalsEventName)
+		custom := "bool_or(" + event + ")"
+		// The app SDKs reserve the "$" prefix. In a web project it is a name like any other.
+		if site, ok := e.registry.Site(req.SiteID); ok && site.Kind == sites.KindApp {
+			custom = "(left(property.key,1)<>'$' and bool_or(" + event + " and left(event_name.value,1) is distinct from '$'))"
+		}
+		order = custom + " desc," + order
 	}
 	querySQL := `select property.key,count(*)::int8
 ` + fromSQL + ` cross join lateral jsonb_object_keys(e.props) property(key)

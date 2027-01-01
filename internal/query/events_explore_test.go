@@ -388,6 +388,28 @@ from generate_series(1,3) n`)
 	}
 }
 
+// A web project may use the prefix for its own properties, so they keep their place by count.
+func TestWebPropertiesWithDollarKeepTheirOrder(t *testing.T) {
+	pool, engine := setupEventsExplore(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `
+insert into dict(kind,id,value) values (7,1,'signup');
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
+select 1,30,'2026-10-07','2026-10-07 12:00Z'::timestamptz + n * interval '1 minute',3,30,1,1,'{"$plan":"pro"}'::jsonb
+from generate_series(1,3) n;
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
+select 1,30,'2026-10-07','2026-10-07 13:00Z',3,30,1,1,jsonb_object_agg('key' || i, 'value') from generate_series(1,100) i`); err != nil {
+		t.Fatal(err)
+	}
+	day := exploreDay("2026-10-07")
+	for _, mode := range []api.AutomaticEvents{api.Show, api.Hide} {
+		keys, err := engine.Properties(ctx, api.PropertyExploreRequest{SiteID: 1, From: day, To: day, Automatic: mode})
+		if err != nil || len(keys) != 100 || keys[0].Key != "$plan" {
+			t.Errorf("%s: property keys = %v, %v", mode, keys, err)
+		}
+	}
+}
+
 func TestCustomPropertiesBeforeAppOpenKeys(t *testing.T) {
 	pool, engine := setupEventsExplore(t)
 	engine.registry = vitalsRegistry{site: sites.Site{ID: 1, Kind: sites.KindApp, TZ: time.UTC, Retention: db.Ret30}}
