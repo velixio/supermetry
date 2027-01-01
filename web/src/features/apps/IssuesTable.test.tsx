@@ -74,6 +74,21 @@ describe('IssuesTable', () => {
     expect(screen.getByRole('img')).toHaveAccessibleName(`Trend · Last 91 days · Events / 7 days${' · 7'.repeat(13)}`)
   })
 
+  it('keeps bars inside active days across 181 alternating days', () => {
+    const values = Array.from({ length: 181 }, (_, i) => (i + 1) % 2)
+    const { container } = render(<Sparkline values={values} />)
+    const bars = container.querySelectorAll('rect')
+    expect(bars).toHaveLength(91)
+    const step = 80 / values.length
+    bars.forEach((bar, i) => {
+      const x = Number(bar.getAttribute('x'))
+      const width = Number(bar.getAttribute('width'))
+      expect(width).toBeGreaterThan(0)
+      expect(x).toBeGreaterThan(2 * i * step)
+      expect(x + width).toBeLessThan((2 * i + 1) * step)
+    })
+  })
+
   it('draws separate bars for active days, including a one-day range', () => {
     const { container, rerender } = render(<Sparkline values={[1, 0, 5]} />)
     expect(screen.getByRole('img', { name: 'Trend · 3 days · Events / 1 day · 1 · 0 · 5' })).toBeInTheDocument()

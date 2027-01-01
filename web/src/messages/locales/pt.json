@@ -3136,7 +3136,7 @@
   "pagesReportHealth.page.collection": "Coleta",
   "pagesReportHealth.page.collectionDescription": "Eventos ignorados com segurança ou corrigidos durante a ingestão.",
   "pagesReportHealth.page.dropped": "Tráfego descartado e limitado",
-  "pagesReportHealth.page.droppedDescription": "As contagens por projeto usam o dia local de cada projeto. Essas contagens excluem logs, métricas e eventos de sites rejeitados com HTTP 503.",
+  "pagesReportHealth.page.droppedDescription": "As contagens seguem o dia local de cada projeto. Não incluem eventos do site rejeitados com HTTP 503 nem logs ou métricas rejeitados por exceder as cotas diárias.",
   "pagesReportHealth.page.noneToday": "Os contadores dos projetos não registraram descartes hoje.",
   "pagesReportHealth.page.totalToday": "Os contadores dos projetos registraram {count, plural, one {# descarte} other {# descartes}} hoje, principalmente por “{reason}”. Uma solicitação pode ser descartada por inteiro ou em parte.",
   "pagesReportHealth.page.average": "7 dias anteriores (média diária)",

@@ -70,9 +70,10 @@ function EventsRoute() {
   if (!membership || !site) return null
 
   const { filters, dropped } = parseFilters(search.f)
-  const showAutomatic = search.automatic === undefined
-    ? search.name.trim() === webVitals || vitalProperties.has(search.property) || filters.some(matchesAutomatic)
+  const showsAutomatic = (property: string) => search.automatic === undefined
+    ? search.name.trim() === webVitals || vitalProperties.has(property) || filters.some(matchesAutomatic)
     : search.automatic === 'show'
+  const showAutomatic = showsAutomatic(search.property)
   const dateRange = resolveRange(search.period, site.timezone || 'UTC', new Date(), search.from, search.to)
 
   const toolbar = (
@@ -126,7 +127,11 @@ function EventsRoute() {
         onNameChange={(name) => void navigate({ search: firstPage({ ...search, name }) })}
         onNext={(cursor) => void navigate({ search: nextPage(search, cursor) })}
         onPrevious={() => void navigate({ search: previousPage(search) })}
-        onPropertyChange={(property) => void navigate({ search: { ...search, property } })}
+        onPropertyChange={(property) => {
+          const next = { ...search, property }
+          const reset = site.kind !== 'app' && showsAutomatic(property) !== showAutomatic
+          void navigate({ search: reset ? firstPage(next) : next })
+        }}
         onReplayChange={(replay, options) => void navigate({ search: { ...search, replay }, replace: options?.replace, resetScroll: false })}
       />
     </div>

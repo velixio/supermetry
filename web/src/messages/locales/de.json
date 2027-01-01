@@ -3136,7 +3136,7 @@
   "pagesReportHealth.page.collection": "Erfassung",
   "pagesReportHealth.page.collectionDescription": "Ereignisse, die bei der Annahme gefahrlos ignoriert oder korrigiert wurden.",
   "pagesReportHealth.page.dropped": "Verworfener und gedrosselter Traffic",
-  "pagesReportHealth.page.droppedDescription": "Zahlen je Projekt beziehen sich auf den lokalen Tag des Projekts. Logs, Metriken und mit HTTP 503 abgewiesene Website-Ereignisse sind ausgenommen.",
+  "pagesReportHealth.page.droppedDescription": "Für die Zählung gilt der lokale Kalendertag des jeweiligen Projekts. Ausgenommen sind Website-Ereignisse, die mit HTTP 503 abgelehnt wurden, sowie Logs und Metriken, die wegen überschrittener Tageskontingente abgelehnt wurden.",
   "pagesReportHealth.page.noneToday": "Die Projektzähler haben heute keine Verwerfungen erfasst.",
   "pagesReportHealth.page.totalToday": "Die Projektzähler haben heute {count, plural, one {# Verwerfung} other {# Verwerfungen}} erfasst, am häufigsten wegen „{reason}“. Eine Anfrage kann ganz oder teilweise verworfen werden.",
   "pagesReportHealth.page.average": "Vorige 7 Tage (Tagesmittel)",

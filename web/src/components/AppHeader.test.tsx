@@ -206,6 +206,8 @@ describe('AppHeader controls', () => {
 
   it('keeps the help control visible at phone width (no hidden-on-mobile class)', async () => {
     const header = await show('/app/account/profile')
-    expect(within(header).getByRole('button', { name: 'Help' }).className).not.toContain('hidden')
+    const help = within(header).getByRole('button', { name: 'Help' })
+    expect(help.className).not.toContain('hidden')
+    expect(help).toHaveClass('min-w-[24px]', 'max-sm:max-w-[11.25vw]')
   })
 })

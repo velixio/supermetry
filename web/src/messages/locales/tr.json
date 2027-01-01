@@ -3136,7 +3136,7 @@
   "pagesReportHealth.page.collection": "Toplama",
   "pagesReportHealth.page.collectionDescription": "Alım sırasında güvenle yok sayılan veya düzeltilen olaylar.",
   "pagesReportHealth.page.dropped": "Düşürülen ve kısıtlanan trafik",
-  "pagesReportHealth.page.droppedDescription": "Proje başına sayılar her projenin yerel gününü kullanır. Günlükler, metrikler ve HTTP 503 ile reddedilen web sitesi olayları bu sayılara dahil değildir.",
+  "pagesReportHealth.page.droppedDescription": "Sayımlar her projenin yerel gününe göre yapılır. HTTP 503 ile reddedilen web sitesi olayları ve günlük kotaları aştığı için reddedilen günlük kayıtları veya metrikler sayılmaz.",
   "pagesReportHealth.page.noneToday": "Proje sayaçları bugün hiç ret kaydetmedi.",
   "pagesReportHealth.page.totalToday": "Proje sayaçları bugün {count} ret kaydetti, en yaygın neden «{reason}» oldu. Bir isteğin tamamı veya bir kısmı reddedilebilir.",
   "pagesReportHealth.page.average": "Önceki 7 gün (günlük ortalama)",

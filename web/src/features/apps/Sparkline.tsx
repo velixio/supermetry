@@ -17,7 +17,7 @@ export function Sparkline({ values, period }: { values: number[]; period?: strin
   }
   const max = Math.max(...bars, 0)
   const step = 80 / Math.max(bars.length, 1)
-  const width = Math.min(8, Math.max(1, step - 1))
+  const width = Math.min(8, step * 0.8)
   const label = [t.table.trend, period ?? duration(values.length), `${t.table.events} / ${duration(days)}`, ...bars.map((value) => fmt.number(value))]
   return (
     <svg role="img" aria-label={label.join(' · ')} width="80" height="20" viewBox="0 0 80 20" className="text-chart-1">

@@ -3136,7 +3136,7 @@
   "pagesReportHealth.page.collection": "Zbieranie",
   "pagesReportHealth.page.collectionDescription": "Zdarzenia bezpiecznie zignorowane lub poprawione podczas zbierania.",
   "pagesReportHealth.page.dropped": "Odrzucony i ograniczony ruch",
-  "pagesReportHealth.page.droppedDescription": "Liczby dla projektów używają lokalnego dnia każdego projektu. Liczby te nie obejmują logów, metryk ani zdarzeń z witryn odrzuconych z kodem HTTP 503.",
+  "pagesReportHealth.page.droppedDescription": "Dane są zliczane według lokalnego dnia każdego projektu. Pomijane są zdarzenia witryny odrzucone z kodem HTTP 503 oraz logi i metryki odrzucone z powodu przekroczenia dziennych limitów.",
   "pagesReportHealth.page.noneToday": "Liczniki projektów nie odnotowały dziś żadnych odrzuceń.",
   "pagesReportHealth.page.totalToday": "Liczniki projektów odnotowały dziś {count, plural, one {# odrzucenie} few {# odrzucenia} other {# odrzuceń}}, najczęściej z powodu „{reason}”. Żądanie może zostać odrzucone w całości lub w części.",
   "pagesReportHealth.page.average": "Poprzednie 7 dni (średnia dzienna)",

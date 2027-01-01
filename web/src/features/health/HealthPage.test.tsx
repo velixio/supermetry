@@ -404,7 +404,7 @@ it("limits the summary to project counters even when the instance rejected event
   );
 
   expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded no drops today.");
-  expect(screen.getByText(/These counts exclude logs, metrics and website events rejected with HTTP 503/)).toBeVisible();
+  expect(screen.getByText("Counts follow each project's local day. They exclude website events rejected with HTTP 503 and logs or metrics rejected for exceeding daily quotas.")).toBeVisible();
 });
 
 it("counts unreadable crash dumps in both periods", async () => {

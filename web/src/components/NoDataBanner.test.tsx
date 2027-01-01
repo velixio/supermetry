@@ -43,7 +43,7 @@ function renderDashboard(canEdit: boolean, canManage = canEdit) {
         orgId={3}
         href="/app/acme/docs/settings/installation"
         firstEvent={{ publicId: 'docs', canEdit, demoHref: '/app/acme/demo' }}
-        setup={() => <div>Checklist</div>}
+        setup={(fallback) => <>{fallback}<div>Checklist</div></>}
       >
         <div>Dashboard totals</div>
       </DashboardNoDataBanner>
@@ -135,8 +135,16 @@ describe('NoDataBanner', () => {
     expect(copyText).toHaveBeenLastCalledWith(snippet)
   })
 
-  it('shows viewers a waiting message without requesting the snippet or imports', async () => {
+  it.each(['viewer', 'editor'])('keeps the dashboard and banner for a %s when import status is unknown', async (role) => {
     privateRequest.mockResolvedValue({ install_status: 'waiting' })
+    renderDashboard(role === 'editor', false)
+    expect(await screen.findByText('Dashboard totals')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'View installation steps' })).toBeVisible()
+    expect(privateRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows viewers a waiting message without requesting the snippet or imports', async () => {
+    privateRequest.mockResolvedValue({ install_status: 'waiting', has_completed_import: false })
     renderDashboard(false)
     expect(await screen.findByText('Waiting for the first event')).toBeVisible()
     expect(screen.queryByText('Dashboard totals')).toBeNull()

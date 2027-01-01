@@ -3136,7 +3136,7 @@
   "pagesReportHealth.page.collection": "Сбор данных",
   "pagesReportHealth.page.collectionDescription": "События, которые безопасно проигнорированы или исправлены при приёме.",
   "pagesReportHealth.page.dropped": "Отброшенный и ограниченный трафик",
-  "pagesReportHealth.page.droppedDescription": "Подсчёт по проектам ведётся по местному дню каждого проекта. В подсчёт не входят логи, метрики и события сайтов, отклонённые с кодом HTTP 503.",
+  "pagesReportHealth.page.droppedDescription": "Подсчёт ведётся по местному времени каждого проекта за календарные сутки. Не учитываются события сайта, отклонённые с кодом HTTP 503, и журналы или метрики, отклонённые из-за превышения суточных квот.",
   "pagesReportHealth.page.noneToday": "Сегодня счётчики проектов не зафиксировали отказов.",
   "pagesReportHealth.page.totalToday": "Сегодня счётчики проектов зафиксировали {count, plural, one {# отказ} few {# отказа} other {# отказов}}, чаще всего по причине «{reason}». Запрос может быть отклонён целиком или частично.",
   "pagesReportHealth.page.average": "Предыдущие 7 дней (в среднем за день)",

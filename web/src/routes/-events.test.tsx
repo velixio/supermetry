@@ -30,7 +30,7 @@ function openLink(raw: Record<string, unknown>) {
   vi.spyOn(Route, 'useParams').mockReturnValue({ org: 'org', site: 'site' })
   vi.spyOn(Route, 'useNavigate').mockReturnValue(navigate)
   get.mockImplementation((path: string) => Promise.resolve({
-    data: path.endsWith('/properties') ? [] : { data: [] }, response: new Response(),
+    data: path.endsWith('/events') ? { data: [] } : path.endsWith('/properties') ? [{ key: 'lcp', events: 1 }] : [], response: new Response(),
   }))
   const EventsRoute = Route.options.component!
   render(<QueryClientProvider client={new QueryClient()}><EventsRoute /></QueryClientProvider>)
@@ -70,4 +70,13 @@ it('can switch off automatic events inferred from a saved link', () => {
   const { navigate, toggle } = openLink({ name: 'Web Vitals' })
   fireEvent.click(toggle)
   expect(navigate).toHaveBeenCalledWith({ search: expect.objectContaining({ name: 'Web Vitals', automatic: 'hide' }) })
+})
+
+it.each([
+  { automatic: undefined, page: 1, cursors: [] },
+  { automatic: 'show', page: 2, cursors: ['next'] },
+])('clearing lcp goes to page $page with automatic=$automatic', async ({ automatic, page, cursors }) => {
+  const { navigate } = openLink({ property: 'lcp', page: 2, cursors: ['next'], automatic })
+  fireEvent.click(await screen.findByRole('button', { name: /Property lcp/ }))
+  expect(navigate).toHaveBeenCalledWith({ search: expect.objectContaining({ property: '', page, cursors }) })
 })

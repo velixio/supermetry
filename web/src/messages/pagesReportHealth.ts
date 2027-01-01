@@ -32,7 +32,7 @@ export const pagesReportHealth = {
     collection: 'Collection',
     collectionDescription: 'Events safely ignored or corrected during intake.',
     dropped: 'Dropped and throttled traffic',
-    droppedDescription: "Per-project counts use each project's local day. These counts exclude logs, metrics and website events rejected with HTTP 503.",
+    droppedDescription: "Counts follow each project's local day. They exclude website events rejected with HTTP 503 and logs or metrics rejected for exceeding daily quotas.",
     noneToday: 'Project counters recorded no drops today.',
     totalToday: fmt('Project counters recorded {count, plural, one {# drop} other {# drops}} today, most often due to {reason}. A drop can be a whole request or part of one.', (count: number, reason: string) => ({ count, reason })),
     average: 'Previous 7 days (daily average)',

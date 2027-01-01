@@ -111,7 +111,7 @@ export function DashboardNoDataBanner({ siteId, orgId, href, enabled = true, can
     const loading = <p role="status" className="rounded-lg bg-card p-5 text-sm text-muted-foreground">{en.loadingDashboard}</p>
     // Only before the first answer: the dashboard asks for the same status, and hiding it on every retry would mount it without end.
     if (!status.isFetched || (waiting && hasImport === undefined && canManage && !imports.isFetched)) return loading
-    if (waiting && (knownEmpty || (!canManage && hasImport === undefined))) {
+    if (waiting && knownEmpty) {
       return (
         <Suspense fallback={loading}>
           <FirstEventCard {...firstEvent} orgId={orgId} siteId={siteId} allowedHosts={status.data?.allowed_hosts} href={href} />

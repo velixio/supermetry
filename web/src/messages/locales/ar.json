@@ -3136,7 +3136,7 @@
   "pagesReportHealth.page.collection": "الجمع",
   "pagesReportHealth.page.collectionDescription": "الأحداث التي تُتجاهل أو تُصحَّح بأمان أثناء الاستقبال.",
   "pagesReportHealth.page.dropped": "الزيارات المُسقطة والمُقيَّدة",
-  "pagesReportHealth.page.droppedDescription": "تستخدم الأعداد لكل مشروع اليوم المحلي لكل مشروع. لا تشمل هذه الأعداد السجلات والمقاييس وأحداث المواقع المرفوضة برمز HTTP 503.",
+  "pagesReportHealth.page.droppedDescription": "تُحسب الأعداد حسب اليوم المحلي لكل مشروع. ولا تشمل أحداث المواقع المرفوضة برمز HTTP 503 أو السجلات والمقاييس المرفوضة لتجاوز الحصص اليومية.",
   "pagesReportHealth.page.noneToday": "لم تسجّل عدّادات المشاريع أي إسقاط اليوم.",
   "pagesReportHealth.page.totalToday": "سجّلت عدّادات المشاريع اليوم {count} من حالات الإسقاط، وكان السبب الأكثر شيوعًا هو {reason}. قد يُسقط الطلب بالكامل أو يُسقط جزء منه فقط.",
   "pagesReportHealth.page.average": "الأيام السبعة السابقة (المتوسط اليومي)",

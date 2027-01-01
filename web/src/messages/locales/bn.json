@@ -3136,7 +3136,7 @@
   "pagesReportHealth.page.collection": "সংগ্রহ",
   "pagesReportHealth.page.collectionDescription": "গ্রহণের সময় নিরাপদে উপেক্ষিত বা সংশোধিত ইভেন্ট।",
   "pagesReportHealth.page.dropped": "বাদ পড়া ও সীমিত করা ট্রাফিক",
-  "pagesReportHealth.page.droppedDescription": "প্রকল্পভিত্তিক গণনায় প্রতিটি প্রকল্পের স্থানীয় দিন ব্যবহৃত হয়। এই হিসাবে লগ, মেট্রিক ও HTTP 503 দিয়ে প্রত্যাখ্যাত ওয়েবসাইট ইভেন্ট অন্তর্ভুক্ত নয়।",
+  "pagesReportHealth.page.droppedDescription": "প্রতিটি প্রকল্পের স্থানীয় দিন অনুযায়ী গণনা করা হয়। HTTP 503 দিয়ে প্রত্যাখ্যাত ওয়েবসাইটের ইভেন্ট এবং দৈনিক কোটা ছাড়িয়ে যাওয়ায় প্রত্যাখ্যাত লগ ও মেট্রিক এতে গণনা করা হয় না।",
   "pagesReportHealth.page.noneToday": "আজ প্রকল্পের কাউন্টারগুলোতে কোনো ডেটা বাদ পড়ার রেকর্ড নেই।",
   "pagesReportHealth.page.totalToday": "আজ প্রকল্পের কাউন্টারগুলোতে {count} বার ডেটা বাদ পড়ার রেকর্ড আছে। সবচেয়ে সাধারণ কারণ ছিল {reason}। পুরো অনুরোধ বা তার কোনো অংশ বাদ পড়তে পারে।",
   "pagesReportHealth.page.average": "আগের ৭ দিন (দৈনিক গড়)",

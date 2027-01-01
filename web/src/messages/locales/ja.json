@@ -3136,7 +3136,7 @@
   "pagesReportHealth.page.collection": "収集",
   "pagesReportHealth.page.collectionDescription": "取り込み時に安全に無視または補正されたイベントです。",
   "pagesReportHealth.page.dropped": "破棄およびスロットルされたトラフィック",
-  "pagesReportHealth.page.droppedDescription": "プロジェクトごとの件数は、各プロジェクトの現地の日付で集計されます。ログ、メトリクス、HTTP 503 で拒否されたウェブサイトのイベントは集計対象外です。",
+  "pagesReportHealth.page.droppedDescription": "プロジェクトごとに現地時間の1日単位で集計します。HTTP 503 で拒否されたウェブサイトのイベントと、1 日の上限を超えて拒否されたログやメトリクスは含みません。",
   "pagesReportHealth.page.noneToday": "今日、各プロジェクトのカウンターに破棄の記録はありません。",
   "pagesReportHealth.page.totalToday": "今日、各プロジェクトのカウンターに記録された破棄は計{count}件で、最も多い理由は「{reason}」です。リクエスト全体が破棄される場合と、一部だけが破棄される場合があります。",
   "pagesReportHealth.page.average": "過去7日間（1日平均）",
