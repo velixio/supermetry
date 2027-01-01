@@ -119,15 +119,15 @@ export function DemoBanner({
             variant="ghost"
             aria-label={plainChip ? title : t.chipLabel(title, chipLabel)}
             className={cn(
-              'gap-1.5 rounded-md px-2 text-sm font-normal',
+              'gap-1.5 rounded-md px-2 text-sm font-normal max-sm:min-w-[10vw] max-sm:max-w-[25vw] max-sm:shrink max-sm:gap-1 max-sm:px-0',
               failed ? 'text-destructive hover:text-destructive' : 'text-muted-foreground hover:text-foreground',
             )}
             data-testid="demo-chip"
           >
             {ready || failed
-              ? <span aria-hidden="true" className={cn('size-1.5 rounded-full', failed ? 'bg-destructive' : 'bg-chart-1')} />
-              : <LoaderCircleIcon aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />}
-            <span aria-hidden="true" className="tabular-nums">{chipLabel}</span>
+              ? <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', failed ? 'bg-destructive' : 'bg-chart-1')} />
+              : <LoaderCircleIcon aria-hidden="true" className="size-3 max-sm:max-w-[5vw] animate-spin motion-reduce:animate-none" />}
+            <span aria-hidden="true" className="truncate tabular-nums">{chipLabel}</span>
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-72 space-y-2 p-3 text-sm">

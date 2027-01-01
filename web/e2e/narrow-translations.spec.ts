@@ -364,6 +364,14 @@ test('pages with long release names fit narrow and middle widths, and the full n
   for (const [path, ready] of pages) {
     await page.goto(path)
     await ready()
+    if (path === `${base}/releases` || path === `${base}/performance`) {
+      const controls = page.locator('[data-slot="page-header-actions"]')
+      const tables = page.locator('main [data-slot="table-container"]')
+      await expect(tables.first()).toBeVisible()
+      for (const box of [controls, ...await tables.all()]) {
+        expect(await box.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), path).toBe(true)
+      }
+    }
     note(path, await tooWide(page))
   }
 

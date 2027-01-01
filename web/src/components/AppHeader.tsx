@@ -125,8 +125,8 @@ export function AppHeader({
 }) {
   return (
     <header aria-label={en.a11y2.applicationHeader} className="group/header sticky top-0 z-20 flex h-12 shrink-0 items-center justify-between gap-2 bg-background px-[min(1rem,5vw)]">
-      <div className="flex min-w-0 shrink items-center gap-2">
-        <SidebarTrigger aria-label={en.navigation.collapse} />
+      <div className="flex min-w-0 shrink items-center gap-2 max-sm:@container/leading max-sm:flex-1 @max-[6rem]/leading:[&>nav]:hidden">
+        <SidebarTrigger className="max-sm:max-w-[10vw]" aria-label={en.navigation.collapse} />
         <Breadcrumbs membership={membership} />
       </div>
       {/* The current page's filters and actions (HeaderToolbar portals them here on wide screens), so the
@@ -139,12 +139,12 @@ export function AppHeader({
         role="group"
         aria-label={ui.appShell.pageControls}
       />
-      {/* The gaps do not grow with the text on a phone, or a waiting update makes the page too wide at 200%. */}
-      <div className="flex shrink-0 items-center gap-[min(0.25rem,1.25vw)]">
+      {/* Leave room for the sidebar trigger and gap even at 200% text size. */}
+      <div className="flex shrink-0 items-center gap-[min(0.25rem,1.25vw)] max-sm:max-w-[calc(100%-15vw)]">
         {/* One search field for the command palette. The shortcut hint sits beside the button's text,
             not inside it, so the button's name is exactly its visible text. Its width is not animated: until
             that ends, the controls of the page have too little room, and then they jump. */}
-        <span className="relative inline-flex">
+        <span className="relative inline-flex shrink-0">
           <Button
             ref={paletteTriggerRef}
             type="button"

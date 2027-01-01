@@ -33,7 +33,7 @@ export function AppFilters<T extends AppSearch>({ siteId, timezone, search, onSe
   const releaseOptions = releases.data?.releases.map((item) => item.release) ?? []
   if (search.release && !releaseOptions.includes(search.release)) releaseOptions.unshift(search.release)
   return (
-    <div className="flex flex-wrap gap-2">
+    <div data-wrap-actions className="flex flex-wrap gap-2 max-lg:max-w-full max-lg:*:max-w-full">
       <Select value={search.period} onValueChange={(value) => set({ period: value as Period })}>
         <SelectTrigger aria-label={t.period}><SelectValue /></SelectTrigger>
         <SelectContent>{appPeriods().map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>

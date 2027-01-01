@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { fmt } from '@/lib/format'
 import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../CardTable'
 import { formatMs, formatRate } from '../format'
 import type { AppSearch } from '../search'
 import type { TransactionRowData, TransactionSort } from './api'
@@ -38,14 +38,14 @@ export function TransactionsTable({ org, site, rows, search, label = t.common.tr
             <TableCell className="max-w-80 min-w-40 font-medium whitespace-normal wrap-anywhere">
               <Link className="underline" to="/app/$org/$site/performance/$transaction" params={{ org, site, transaction: row.name }} search={{ period: search.period, release: search.release, environment: search.environment, platform: search.platform }}>{row.name}</Link>
             </TableCell>
-            <TableCell className="text-muted-foreground">{row.op || t.common.notAvailable}</TableCell>
-            <TableCell className="text-end tabular-nums">{formatMs(row.p50_ms)}</TableCell>
-            <TableCell className="text-end tabular-nums">{formatMs(row.p95_ms)}</TableCell>
-            <TableCell className="text-end tabular-nums">{formatMs(row.p99_ms)}</TableCell>
-            <TableCell className="text-end tabular-nums">{fmt.number(row.count)}</TableCell>
-            <TableCell className="text-end tabular-nums">{row.throughput_per_min.toFixed(2)}</TableCell>
-            <TableCell className="text-end tabular-nums">{fmt.number(row.errors)}</TableCell>
-            <TableCell className="text-end tabular-nums">{formatRate(row.error_rate)}</TableCell>
+            <TableCell label={t.common.op} className="text-muted-foreground">{row.op || t.common.notAvailable}</TableCell>
+            <TableCell label="p50" className="text-end tabular-nums">{formatMs(row.p50_ms)}</TableCell>
+            <TableCell label="p95" className="text-end tabular-nums">{formatMs(row.p95_ms)}</TableCell>
+            <TableCell label="p99" className="text-end tabular-nums">{formatMs(row.p99_ms)}</TableCell>
+            <TableCell label={t.common.count} className="text-end tabular-nums">{fmt.number(row.count)}</TableCell>
+            <TableCell label={t.table.perMinute} className="text-end tabular-nums">{row.throughput_per_min.toFixed(2)}</TableCell>
+            <TableCell label={t.table.errors} className="text-end tabular-nums">{fmt.number(row.errors)}</TableCell>
+            <TableCell label={t.common.errorRate} className="text-end tabular-nums">{formatRate(row.error_rate)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
