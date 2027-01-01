@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "हटाया और थ्रॉटल किया गया ट्रैफ़िक",
   "pagesReportHealth.page.droppedDescription": "प्रोजेक्ट-वार गिनती हर प्रोजेक्ट के स्थानीय दिन के अनुसार होती है। इस गिनती में लॉग, मेट्रिक और HTTP 503 के साथ अस्वीकार किए गए वेबसाइट इवेंट शामिल नहीं हैं।",
   "pagesReportHealth.page.noneToday": "आज प्रोजेक्ट के काउंटरों ने डेटा छोड़े जाने का कोई मामला दर्ज नहीं किया।",
-  "pagesReportHealth.page.totalToday": "आज प्रोजेक्ट के काउंटरों ने {count} बार डेटा छोड़े जाने की सूचना दर्ज की। सबसे आम कारण था {reason}।",
+  "pagesReportHealth.page.totalToday": "आज प्रोजेक्ट के काउंटरों ने {count} बार डेटा छोड़े जाने की सूचना दर्ज की। सबसे आम कारण था {reason}। पूरा अनुरोध या उसका कोई हिस्सा छोड़ा जा सकता है।",
   "pagesReportHealth.page.average": "पिछले 7 दिन (दैनिक औसत)",
   "pagesReportHealth.page.mainReason": "आज का मुख्य कारण",
   "pagesReportHealth.page.clearProjects": "इस अवधि में जिन प्रोजेक्ट में डेटा छोड़े जाने का कोई मामला दर्ज नहीं हुआ ({count})",

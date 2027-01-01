@@ -298,6 +298,18 @@ func TestSiteResponseDerivesInstallStatusFromLastAcceptedEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertStatus(app.ID, "waiting", nil, false)
+	cutoff := now.AddDate(0, 0, -30)
+	if err := db.EnsureAppEventPartitions(ctx, pool, cutoff.Add(-time.Second), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values ($1,$2,$2,'expired','error')`, app.ID, cutoff.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(app.ID, "waiting", nil, false)
+	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values ($1,$2,$2,'boundary','error')`, app.ID, cutoff); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(app.ID, "quiet", &cutoff, false)
 	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values ($1,$2,$2,'first','error')`, app.ID, lastSeen); err != nil {
 		t.Fatal(err)
 	}

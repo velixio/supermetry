@@ -32,6 +32,23 @@ describe('ProfilesPage', () => {
     expect(screen.getByText(/call on every page load/i)).toBeVisible()
   })
 
+  it('keeps cards visible at 700px with a 20px default font', async () => {
+    vi.stubGlobal('innerWidth', 700)
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query !== '(min-width: 40rem)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    useProfiles.mockReturnValue({
+      data: { profiles_enabled: true, data: [{ id: 12, external_id: 'ada-42', last_seen_at: '2026-10-08T10:00:00Z', sessions: 4, events: 19 }] },
+      isPending: false, isError: false,
+    })
+    renderWithRouter(<ProfilesPage timeZone="UTC" orgId={1} orgSlug="acme" page={1} search="" siteId={7} siteSlug="docs" onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSearchChange={() => undefined} />)
+
+    expect(await screen.findByRole('list', { name: 'Profiles' })).toBeVisible()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
   it('searches profiles and renders cursor pagination', async () => {
     vi.stubGlobal('innerWidth', 640)
     const onNext = vi.fn()

@@ -18,7 +18,7 @@ import { useAppDeploys, useAppIssues, useAppOverview, useAppPlatforms } from './
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
 import { chartTick, dayAxis, formatDay, formatRate, tooltipStyles } from './format'
 import { IssueRowsTable } from './IssuesTable'
-import { ReleaseHealth } from './ReleaseHealth'
+import { dailyDot, ReleaseHealth } from './ReleaseHealth'
 import { useActiveUsers } from './product/api'
 import { hasAppFilters, type AppSearch } from './search'
 
@@ -85,7 +85,7 @@ export function AppOverview({ org, site, siteId, timezone, search, onSearch }: {
                   <Tooltip labelFormatter={formatDay} {...tooltipStyles} formatter={(value, _name, item) => item.dataKey === 'crash_free_users' ? formatRate(typeof value === 'number' ? value : null) : value} />
                   <Bar yAxisId="count" dataKey="events" name={t.events} fill="var(--chart-2)" />
                   <Bar yAxisId="count" dataKey="crashes" name={t.crashes} fill="var(--chart-1)" />
-                  <Line yAxisId="rate" dataKey="crash_free_users" name={t.crashFreeUsers} stroke="var(--chart-3)" dot={false} connectNulls />
+                  <Line yAxisId="rate" dataKey="crash_free_users" name={t.crashFreeUsers} stroke="var(--chart-3)" dot={dailyDot} isAnimationActive={false} />
                   {deployReferenceLines(markers, 'count')}
                 </ComposedChart>
               </ResponsiveContainer>

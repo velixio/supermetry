@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "被丢弃和限流的流量",
   "pagesReportHealth.page.droppedDescription": "各项目的计数按其本地日期统计。统计不包括日志、指标和 因 HTTP 503 被拒绝的网站事件。",
   "pagesReportHealth.page.noneToday": "今天各项目的计数器均未记录到丢弃情况。",
-  "pagesReportHealth.page.totalToday": "今天各项目的计数器共记录了 {count} 次丢弃，最常见的原因是“{reason}”。",
+  "pagesReportHealth.page.totalToday": "今天各项目的计数器共记录了 {count} 次丢弃，最常见的原因是“{reason}”。可能丢弃整个请求，也可能只丢弃其中一部分。",
   "pagesReportHealth.page.average": "前 7 天（日均值）",
   "pagesReportHealth.page.mainReason": "今天的主要原因",
   "pagesReportHealth.page.clearProjects": "此期间没有丢弃记录的项目（{count}）",

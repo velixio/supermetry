@@ -158,7 +158,8 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 	if err != nil {
 		return nil, "", err
 	}
-	items, err := s.readableSites(ctx, userID, after, hasAfter, limit+1)
+	now := s.now().UTC()
+	items, err := s.readableSites(ctx, userID, now, after, hasAfter, limit+1)
 	if err != nil {
 		return nil, "", err
 	}
@@ -168,7 +169,6 @@ func (s *Overview) List(ctx context.Context, userID int64, period OverviewPeriod
 		next = encodeOverviewCursor(overviewCursor{CreatedAt: last.CreatedAt, ID: last.ID})
 		items = items[:limit]
 	}
-	now := s.now().UTC()
 	figures, err := s.figures(ctx, items, period, now)
 	if err != nil {
 		return nil, "", err
@@ -219,28 +219,38 @@ func (s *Overview) setLiveVisitors(items []OverviewSite, now time.Time) {
 	}
 }
 
-func (s *Overview) readableSites(ctx context.Context, userID int64, after overviewCursor, hasAfter bool, limit int) ([]OverviewSite, error) {
+func (s *Overview) readableSites(ctx context.Context, userID int64, now time.Time, after overviewCursor, hasAfter bool, limit int) ([]OverviewSite, error) {
 	query := `
 select s.id,s.org_id,s.public_id,s.slug,s.kind,s.is_demo,s.name,s.allowed_hosts,s.timezone,
        coalesce(s.settings->>'icon_url',''),o.id,o.name,o.slug,m.role,s.created_at,
        le.last_event_at, s.retention_class,
        le.last_event_at is not null
-       or exists (select 1 from app_events e where e.site_id=s.id)
-       or exists (select 1 from app_release_daily r where r.site_id=s.id)
-       or exists (select 1 from pixels p where p.site_id=s.id and
-                  (p.total_views>0 or exists (select 1 from pixel_views_daily v where v.pixel_id=p.id)))
+       or exists (select 1 from imports i where i.site_id=s.id and i.status='completed')
        or exists (select 1 from rollup_day d where d.site_id=s.id and d.visitors>0)
+       or case s.kind
+            when 'app' then
+              exists (select 1 from app_events e where e.site_id=s.id and e.ts >= bounds.cutoff)
+              or exists (select 1 from app_release_daily r where r.site_id=s.id
+                         and r.day >= (bounds.cutoff at time zone s.timezone)::date)
+            when 'pixel' then
+              exists (select 1 from pixels p where p.site_id=s.id and
+                      (p.total_views>0 or exists (select 1 from pixel_views_daily v where v.pixel_id=p.id)))
+            else false
+          end
 from memberships m
 join orgs o on o.id=m.org_id and o.deleted_at is null
 join sites s on s.org_id=m.org_id and s.deleted_at is null
+cross join lateral (
+  select coalesce($2::timestamptz - nullif(s.retention_class,0) * interval '24 hours', '-infinity') as cutoff
+) bounds
 left join site_last_event le on le.site_id=s.id
 where m.user_id=$1 and (m.site_ids is null or s.id=any(m.site_ids))`
-	args := []any{userID}
+	args := []any{userID, now}
 	if hasAfter {
-		query += ` and (s.created_at,s.id)>($2,$3) order by s.created_at,s.id limit $4`
+		query += ` and (s.created_at,s.id)>($3,$4) order by s.created_at,s.id limit $5`
 		args = append(args, after.CreatedAt, after.ID, limit)
 	} else {
-		query += ` order by s.created_at,s.id limit $2`
+		query += ` order by s.created_at,s.id limit $3`
 		args = append(args, limit)
 	}
 	rows, err := s.store.Pool.Query(ctx, query, args...)

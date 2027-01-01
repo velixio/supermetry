@@ -6608,7 +6608,7 @@ export interface components {
             public_id: string;
             /** @enum {string} */
             kind?: "web" | "pixel" | "app";
-            /** @description Whether the project has web activity or app events or pixel views across all periods. */
+            /** @description Whether the project has web activity */
             has_data?: boolean;
             /** @description App health for the selected period, only for app projects. */
             app?: {

@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Tráfego descartado e limitado",
   "pagesReportHealth.page.droppedDescription": "As contagens por projeto usam o dia local de cada projeto. Essas contagens excluem logs, métricas e eventos de sites rejeitados com HTTP 503.",
   "pagesReportHealth.page.noneToday": "Os contadores dos projetos não registraram descartes hoje.",
-  "pagesReportHealth.page.totalToday": "Os contadores dos projetos registraram {count, plural, one {# descarte} other {# descartes}} hoje, principalmente por “{reason}”.",
+  "pagesReportHealth.page.totalToday": "Os contadores dos projetos registraram {count, plural, one {# descarte} other {# descartes}} hoje, principalmente por “{reason}”. Uma solicitação pode ser descartada por inteiro ou em parte.",
   "pagesReportHealth.page.average": "7 dias anteriores (média diária)",
   "pagesReportHealth.page.mainReason": "Principal motivo de hoje",
   "pagesReportHealth.page.clearProjects": "Projetos sem descartes registrados neste período ({count})",

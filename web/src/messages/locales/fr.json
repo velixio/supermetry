@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Trafic rejeté et limité",
   "pagesReportHealth.page.droppedDescription": "Les totaux par projet utilisent le jour local de chaque projet. Ces chiffres excluent les journaux, les métriques et les événements web rejetés avec le code HTTP 503.",
   "pagesReportHealth.page.noneToday": "Les compteurs des projets n’ont enregistré aucun rejet aujourd’hui.",
-  "pagesReportHealth.page.totalToday": "Les compteurs des projets ont enregistré {count, plural, one {# rejet} other {# rejets}} aujourd’hui, le plus souvent pour le motif « {reason} ».",
+  "pagesReportHealth.page.totalToday": "Les compteurs des projets ont enregistré {count, plural, one {# rejet} other {# rejets}} aujourd’hui, le plus souvent pour le motif « {reason} ». Une requête peut être rejetée en tout ou en partie.",
   "pagesReportHealth.page.average": "7 jours précédents (moyenne quotidienne)",
   "pagesReportHealth.page.mainReason": "Motif principal du jour",
   "pagesReportHealth.page.clearProjects": "Projets sans rejet enregistré sur cette période ({count})",

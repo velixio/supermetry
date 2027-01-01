@@ -329,11 +329,23 @@ describe('sites overview', () => {
     expect(screen.queryByText('Open install steps')).toBeNull()
   })
 
-  it('keeps the app visitor highlight when app metrics replace the comparison', async () => {
-    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', app: { events: 5, crashes: 1, series: [5] },
-      highlights: [{ kind: 'visitors_change', percent: 20 }] }] })
+  it('keeps the visitor highlight only on the web card without a comparison', async () => {
+    const highlights = [{ kind: 'visitors_change', percent: 20 }]
+    privateRequest.mockResolvedValue({ data: [
+      { ...site, kind: 'app', app: { events: 5, crashes: 1, series: [5] }, highlights },
+      { ...site, id: 8, name: 'Web', kind: 'web', change_percent: null, highlights },
+    ] })
     await renderOverview().loaded()
     expect(await screen.findByTestId('project-highlights')).toHaveTextContent('Visitors up 20%')
+  })
+
+  it('omits visitor facts from the app card and its accessible name', async () => {
+    privateRequest.mockResolvedValue({ data: [{ ...site, kind: 'app', app: { events: 5, crashes: 1, series: [5] },
+      highlights: [{ kind: 'visitors_change', percent: 107.7 }, { kind: 'top_source', name: 'example.com', share: 0.5 }] }] })
+    await renderOverview().loaded()
+    const link = await screen.findByRole('link', { name: /Docs.*Events.*Crashes/ })
+    expect(link).not.toHaveAccessibleName(/visitors/i)
+    expect(screen.queryByTestId('project-highlights')).toBeNull()
   })
 
   it('shows the last event in the zone of the project, like the day it was created', async () => {

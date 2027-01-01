@@ -24,7 +24,7 @@ export function highlightText(highlight: ProjectHighlight): string {
 }
 
 function visibleHighlights(site: OverviewSite) {
-  if (site.app) return site.highlights ?? []
+  if (site.app) return (site.highlights ?? []).filter((item) => item.kind !== 'visitors_change' && item.kind !== 'top_source')
   return (site.highlights ?? []).filter((item) => item.kind !== 'visitors_change' || site.change_percent === null)
 }
 

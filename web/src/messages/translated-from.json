@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Dropped and throttled traffic",
   "pagesReportHealth.page.droppedDescription": "Per-project counts use each project's local day. These counts exclude logs, metrics and website events rejected with HTTP 503.",
   "pagesReportHealth.page.noneToday": "Project counters recorded no drops today.",
-  "pagesReportHealth.page.totalToday": "Project counters recorded {count, plural, one {# drop} other {# drops}} today, most often due to {reason}.",
+  "pagesReportHealth.page.totalToday": "Project counters recorded {count, plural, one {# drop} other {# drops}} today, most often due to {reason}. A drop can be a whole request or part of one.",
   "pagesReportHealth.page.average": "Previous 7 days (daily average)",
   "pagesReportHealth.page.mainReason": "Main reason today",
   "pagesReportHealth.page.clearProjects": "Projects with no recorded drops in this period ({count})",

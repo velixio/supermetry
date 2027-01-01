@@ -208,9 +208,34 @@ func TestOverviewReturnsSiteKind(t *testing.T) {
 	if items[0].HasData || items[1].HasData {
 		t.Fatal("new projects should be empty")
 	}
-	if err := db.EnsureAppEventPartitions(ctx, pool, now.AddDate(0, 0, -3), now); err != nil {
+	cutoff := now.AddDate(0, 0, -90)
+	if err := db.EnsureAppEventPartitions(ctx, pool, cutoff.Add(-time.Second), now); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("expired app activity in shared partitions", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values($1,$2,$2,'expired','error')`, items[1].ID, cutoff.Add(-time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,events,crashes) values($1,$2,'1','ios',1,0)`, items[1].ID, cutoff.AddDate(0, 0, -1)); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := service.List(ctx, userID, Overview24Hours, "", 10)
+		if err != nil || len(got) != 2 || got[1].HasData {
+			t.Fatalf("items=%+v err=%v", got, err)
+		}
+	})
+	t.Run("completed import without a tracker event", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `insert into imports(site_id,source,status,file_name) values ($1,'umami','completed','history.csv')`, items[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := service.List(ctx, userID, Overview24Hours, "", 10)
+		if err != nil || len(got) != 2 || !got[0].HasData || got[0].LastEventAt != nil {
+			t.Fatalf("items=%+v err=%v", got, err)
+		}
+		if _, err := pool.Exec(ctx, `delete from imports where site_id=$1`, items[0].ID); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if _, err := pool.Exec(ctx, `insert into app_events(site_id,ts,received_at,event_id,kind) values($1,$2,$2,'a','error')`, items[1].ID, now.Add(-48*time.Hour)); err != nil {
 		t.Fatal(err)
 	}

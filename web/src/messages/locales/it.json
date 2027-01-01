@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Traffico scartato e limitato",
   "pagesReportHealth.page.droppedDescription": "I conteggi per progetto usano il giorno locale di ciascun progetto. Sono esclusi i log, le metriche e gli eventi web rifiutati con HTTP 503.",
   "pagesReportHealth.page.noneToday": "Oggi i contatori dei progetti non hanno registrato scarti.",
-  "pagesReportHealth.page.totalToday": "Oggi i contatori dei progetti hanno registrato {count, plural, one {# scarto} other {# scarti}}, soprattutto per «{reason}».",
+  "pagesReportHealth.page.totalToday": "Oggi i contatori dei progetti hanno registrato {count, plural, one {# scarto} other {# scarti}}, soprattutto per «{reason}». Una richiesta può essere scartata in tutto o in parte.",
   "pagesReportHealth.page.average": "7 giorni precedenti (media giornaliera)",
   "pagesReportHealth.page.mainReason": "Motivo principale di oggi",
   "pagesReportHealth.page.clearProjects": "Progetti senza scarti registrati in questo periodo ({count})",

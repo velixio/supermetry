@@ -40,7 +40,7 @@ function Breakdown({ items, total, label, chartLabel }: {
   )
 }
 
-function dailyDot({ cx, cy, points, index }: DotItemDotProps) {
+export function dailyDot({ cx, cy, points, index }: DotItemDotProps) {
   if (cx == null || cy == null || points[index - 1]?.y != null || points[index + 1]?.y != null) return null
   const adjacentX = points[index + 1]?.x ?? points[index - 1]?.x
   const radius = adjacentX == null ? 3 : Math.min(3, Math.abs(adjacentX - cx) / 2)

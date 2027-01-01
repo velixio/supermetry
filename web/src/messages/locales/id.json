@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Lalu lintas yang dibuang dan dibatasi",
   "pagesReportHealth.page.droppedDescription": "Hitungan per proyek menggunakan hari lokal masing-masing proyek. Hitungan ini tidak mencakup log, metrik, dan peristiwa situs web yang ditolak dengan HTTP 503.",
   "pagesReportHealth.page.noneToday": "Penghitung proyek tidak mencatat data yang dibuang hari ini.",
-  "pagesReportHealth.page.totalToday": "Penghitung proyek mencatat {count} kali pembuangan data hari ini, paling sering karena {reason}.",
+  "pagesReportHealth.page.totalToday": "Penghitung proyek mencatat {count} kali pembuangan data hari ini, paling sering karena {reason}. Seluruh permintaan atau sebagian isinya dapat dibuang.",
   "pagesReportHealth.page.average": "7 hari sebelumnya (rata-rata harian)",
   "pagesReportHealth.page.mainReason": "Alasan utama hari ini",
   "pagesReportHealth.page.clearProjects": "Proyek tanpa catatan pembuangan data selama periode ini ({count})",

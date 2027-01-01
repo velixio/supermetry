@@ -361,7 +361,7 @@ it("ranks projects by today's drops and combines reasons across projects", async
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded 18 drops today, most often due to Too old.");
+  expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded 18 drops today, most often due to Too old. A drop can be a whole request or part of one.");
   const rows = screen.getAllByRole("row");
   expect(rows).toHaveLength(3);
   expect(within(rows[1]!).getByRole("button", { name: "Shop" })).toBeVisible();

@@ -501,19 +501,21 @@ func (h *handler) responseSite(r *http.Request, site coresites.Site) siteRespons
 		var isDemo, demoReady, demoFailed bool
 		var demoStartedAt *time.Time
 		var details detailRow
+		now := h.deps.Now().UTC()
 		_ = h.deps.Store.Pool.QueryRow(r.Context(), `
 			select s.name,coalesce(s.settings->>'icon_url',''),s.is_demo,s.demo_seeded_at is not null,
 			       s.settings ? 'demo_seed_failed_at',coalesce(s.demo_started_at,s.created_at),
 			       greatest((select last_event_at from site_last_event where site_id=s.id),
-			                case when s.kind='app' then (select max(ts) from app_events where site_id=s.id) end),
+			                case when s.kind='app' then (select max(ts) from app_events where site_id=s.id
+			                  and ts >= coalesce($3::timestamptz - nullif(s.retention_class,0) * interval '24 hours', '-infinity')) end),
 			       exists(select 1 from imports where site_id=s.id and status='completed'),`+detailColumns+`
-			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID).
+			from sites s where s.id=$1 and s.org_id=$2 and s.deleted_at is null`, site.ID, site.OrgID, now).
 			Scan(append([]any{&response.Name, &response.IconURL, &isDemo, &demoReady, &demoFailed, &demoStartedAt, &response.LastSeenAt, &response.HasCompletedImport}, details.targets()...)...)
 		response.detailResponse = details.response()
 		if response.LastSeenAt == nil {
 			response.LastSeenAt, _ = coresites.LastEventAt(r.Context(), h.deps.Store.Pool, site.ID, site.Retention, coresites.NewEventSearch())
 		}
-		response.InstallStatus = coresites.InstallStatusAt(response.LastSeenAt, h.deps.Now())
+		response.InstallStatus = coresites.InstallStatusAt(response.LastSeenAt, now)
 		if !strings.HasPrefix(r.URL.Path, "/api/public/v1/") {
 			response.IsDemo = boolPointer(isDemo)
 			response.DemoReady = boolPointer(demoReady)

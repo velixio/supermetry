@@ -3138,7 +3138,7 @@
   "pagesReportHealth.page.dropped": "Отброшенный и ограниченный трафик",
   "pagesReportHealth.page.droppedDescription": "Подсчёт по проектам ведётся по местному дню каждого проекта. В подсчёт не входят логи, метрики и события сайтов, отклонённые с кодом HTTP 503.",
   "pagesReportHealth.page.noneToday": "Сегодня счётчики проектов не зафиксировали отказов.",
-  "pagesReportHealth.page.totalToday": "Сегодня счётчики проектов зафиксировали {count, plural, one {# отказ} few {# отказа} other {# отказов}}, чаще всего по причине «{reason}».",
+  "pagesReportHealth.page.totalToday": "Сегодня счётчики проектов зафиксировали {count, plural, one {# отказ} few {# отказа} other {# отказов}}, чаще всего по причине «{reason}». Запрос может быть отклонён целиком или частично.",
   "pagesReportHealth.page.average": "Предыдущие 7 дней (в среднем за день)",
   "pagesReportHealth.page.mainReason": "Основная причина сегодня",
   "pagesReportHealth.page.clearProjects": "Проекты без зарегистрированных отказов за этот период ({count})",

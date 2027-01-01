@@ -214,7 +214,7 @@ export function SessionsPage({
   const sourcesAreKept = useSourcesKept()
   const canReplay = useCapability('replay.read')
   const canReadProfiles = useCapability('profiles.read')
-  const showTable = useMinWidth(768)
+  const showTable = useMinWidth('48rem')
   const sessions = useSessions(siteId, dateRange, filters, cursor, canReplay && hasReplayOnly)
   const detail = useSession(siteId, selectedSessionId)
   const data = sessions.data as Paged<NonNullable<typeof sessions.data>> | undefined

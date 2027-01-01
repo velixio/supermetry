@@ -1,7 +1,13 @@
 import '@testing-library/jest-dom/vitest'
 
+import { cloneElement, type ReactElement } from 'react'
 import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('recharts', async (original) => ({
+  ...await original<typeof import('recharts')>(),
+  ResponsiveContainer: ({ children }: { children: ReactElement<{ width: number; height: number }> }) => cloneElement(children, { width: 320, height: 224 }),
+}))
 
 const { privateRequest } = vi.hoisted(() => ({ privateRequest: vi.fn() }))
 vi.mock('@/features/settings/privateApi', () => ({ privateRequest }))
@@ -45,6 +51,16 @@ describe('AppOverview', () => {
     expect(screen.getByText('New issues').nextSibling).toHaveTextContent('4')
     expect(screen.getByText('Regressed issues').nextSibling).toHaveTextContent('2')
     expect(await screen.findByRole('link', { name: 'Segfault in renderer' })).toHaveAttribute('href', '/app/acme/desk/issues/11')
+  })
+
+  it('marks a single crash-free user reading between missing days', async () => {
+    const series = [null, 0, null].map((rate, i) => ({
+      day: `2026-11-${13 + i}`, events: 1, crashes: 0, crash_free_users: rate,
+    }))
+    mock(overview({ series }))
+    renderWithQuery(<AppOverview {...props} />)
+    const chart = await screen.findByRole('img', { name: 'Daily events, crashes and crash-free users' })
+    expect(chart.querySelectorAll('circle.recharts-dot')).toHaveLength(1)
   })
 
   it('lists the deploys shown as markers on the chart', async () => {

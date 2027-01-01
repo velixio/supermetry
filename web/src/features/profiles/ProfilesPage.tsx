@@ -56,7 +56,7 @@ function ProfilesPageContent({
   onNext: (cursor: string) => void
 }) {
   const t = pagesSiteProfiles.profiles
-  const showTable = useMinWidth(640)
+  const showTable = useMinWidth('40rem')
   const profiles = useProfiles(siteId, orgId, search, cursor)
   const data = profiles.data as Paged<NonNullable<typeof profiles.data>> | undefined
 

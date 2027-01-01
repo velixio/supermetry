@@ -166,6 +166,22 @@ describe('SessionsPage', () => {
     expect(screen.getByText(/session IDs reset daily/i)).toBeVisible()
   })
 
+  it('keeps cards visible at 800px with a 20px default font', async () => {
+    vi.stubGlobal('innerWidth', 800)
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query !== '(min-width: 48rem)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    useSessions.mockReturnValue({ data: { data: [summary] }, isPending: false, isError: false, isFetching: false })
+    useSession.mockReturnValue({ isPending: false, isError: false })
+
+    render(<SessionsPage timeZone="UTC" cursor={undefined} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} filters={[]} page={1} onFirst={() => undefined} onNext={() => undefined} onPrevious={() => undefined} onSelect={() => undefined} selectedSessionId={undefined} siteId={7} />)
+
+    expect(await screen.findByRole('list', { name: 'Sessions' })).toBeVisible()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
   it('renders every session dimension in an accessible mobile card', () => {
     const onSelect = vi.fn()
     vi.stubGlobal('innerWidth', 360)
