@@ -19,6 +19,10 @@ Supermetry is a self-hosted web analytics product: one Go binary and PostgreSQL,
 - Performance and Releases are cards on phones, and filters wrap instead of running off the screen.
 - Data health starts with the number of recorded drops today and their main reason.
 
+### Fixed
+
+- Deleting recordings while they move to another storage no longer reports now and then that the old disk is missing.
+
 ## v0.3.7 (2026-12-31)
 
 ### Changed
