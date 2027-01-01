@@ -164,9 +164,21 @@ export function EventsPage({
         <TableCell className={cell} title={event.page}>{event.page || '—'}</TableCell>
         <TableCell className={cell} title={properties}>{properties}</TableCell>
         <TableCell className={open ? cell : undefined}><Location truncate={!open} wrap={open} city={event.city} country={event.country} /></TableCell>
-        <TableCell className="px-1"><AgentIcon icon={browserIcon} value={event.browser} /></TableCell>
-        <TableCell className="px-1"><AgentIcon icon={osIcon} value={event.os} /></TableCell>
-        <TableCell className="px-1"><AgentIcon icon={deviceIcon} value={event.device} format={deviceName} /></TableCell>
+        {open ? (
+          <TableCell colSpan={3} className="px-1 [&_span]:whitespace-normal [&_span]:wrap-anywhere">
+            <div className="flex flex-col gap-1">
+              <BrowserLabel value={event.browser} />
+              <OsLabel value={event.os} />
+              <DeviceLabel value={event.device} />
+            </div>
+          </TableCell>
+        ) : (
+          <>
+            <TableCell className="px-1"><AgentIcon icon={browserIcon} value={event.browser} /></TableCell>
+            <TableCell className="px-1"><AgentIcon icon={osIcon} value={event.os} /></TableCell>
+            <TableCell className="px-1"><AgentIcon icon={deviceIcon} value={event.device} format={deviceName} /></TableCell>
+          </>
+        )}
         {!app && <TableCell className={cell} title={event.source}>{event.source || '—'}</TableCell>}
       </TableRow>
     )

@@ -148,8 +148,10 @@ describe('EventsPage', () => {
     for (const value of ['signup', 'Oct 8, 2026, 9:00 PM', '/pricing', 'plan: pro', 'Austin, United States', 'Google']) {
       expect(screen.getByText(value)).not.toHaveClass('truncate')
     }
+    for (const value of ['Chrome', 'Windows', 'Desktop']) expect(screen.getByText(value)).not.toHaveClass('sr-only')
     fireEvent.click(row)
     expect(row).toHaveAttribute('aria-expanded', 'false')
+    for (const value of ['Chrome', 'Windows', 'Desktop']) expect(screen.getByRole('img', { name: value })).toBeVisible()
     expect(screen.getByText('plan: pro')).toHaveClass('truncate')
   })
 
