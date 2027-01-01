@@ -6,7 +6,7 @@ import { fmt } from "@/lib/format";
 import type { components } from "@/lib/api.gen";
 import { privateRequest } from "@/features/settings/privateApi";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { DroppedTrafficCard, reasonLabels } from "./DroppedTrafficCard";
+import { DroppedTraffic } from "./DroppedTraffic";
 import { ObsIngestCard } from "./ObsIngestCard";
 import { LeftStoragesNotice } from "./LeftStoragesNotice";
 import { OpenErasuresCard, type ErasureSite } from "./OpenErasuresCard";
@@ -98,6 +98,7 @@ export function HealthPage({ orgId, version = "dev", appSites = [], siteNames, e
           </AlertDescription>
         </Alert>
       ) : null}
+      <DroppedTraffic sites={health.data?.site_drops ?? []} siteNames={siteNames} />
       {storagesOrg ? <LeftStoragesNotice org={storagesOrg} /> : null}
       {erasureSites.map((site) => (
         <OpenErasuresCard key={site.id} orgId={orgId} site={site} />
@@ -148,48 +149,13 @@ export function HealthPage({ orgId, version = "dev", appSites = [], siteNames, e
           </div>
         </section>
       ) : null}
-      <section
-        aria-labelledby="dropped-traffic-heading"
-        className="flex flex-col gap-3"
-      >
-        <div>
-          <h2 id="dropped-traffic-heading" className="text-lg font-semibold">
-            {pagesReportHealth.page.dropped}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {pagesReportHealth.page.droppedDescription}
-          </p>
-          <a
-            className="text-sm text-primary underline-offset-4 hover:underline"
-            href="#drop-reason-explanations"
-          >
-            {pagesReportHealth.page.whyDropped}
-          </a>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          {(health.data?.site_drops ?? []).map((site) => (
-            <DroppedTrafficCard key={site.site_id} site={site} name={siteNames?.[site.site_id]} />
+      {appSites.length ? (
+        <div className="grid gap-4 lg:grid-cols-2" aria-label={pagesReportHealth.page.obsIntake}>
+          {appSites.map((site) => (
+            <ObsIngestCard key={site.id} siteId={site.id} name={site.name} />
           ))}
         </div>
-        {appSites.length ? (
-          <div className="grid gap-4 lg:grid-cols-2" aria-label={pagesReportHealth.page.obsIntake}>
-            {appSites.map((site) => (
-              <ObsIngestCard key={site.id} siteId={site.id} name={site.name} />
-            ))}
-          </div>
-        ) : null}
-        <div
-          id="drop-reason-explanations"
-          className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2"
-        >
-          {Object.entries(reasonLabels()).map(([reason, label]) => (
-            <p key={reason}>
-              <span className="font-medium text-foreground">{label}:</span>{" "}
-              {reasonExplanation(reason)}
-            </p>
-          ))}
-        </div>
-      </section>
+      ) : null}
       {health.error ? (
         <p role="alert" className="text-sm text-destructive">
           {health.error.message}
@@ -197,8 +163,4 @@ export function HealthPage({ orgId, version = "dev", appSites = [], siteNames, e
       ) : null}
     </PageContainer>
   );
-}
-
-function reasonExplanation(reason: string): string {
-  return pagesReportHealth.explanations[reason] ?? pagesReportHealth.explanationFallback;
 }

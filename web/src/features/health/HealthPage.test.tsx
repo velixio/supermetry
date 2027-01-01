@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { HealthPage } from "./HealthPage";
@@ -283,7 +283,10 @@ it("shows per-site dropped traffic and spike warnings", async () => {
     </QueryClientProvider>,
   );
 
-  await screen.findByText("Project 7");
+  const project = await screen.findByRole("button", { name: "Project 7" });
+  expect(project).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(project);
+  expect(project).toHaveAttribute("aria-expanded", "true");
   const section = screen.getByRole("region", {
     name: "Dropped and throttled traffic",
   });
@@ -291,9 +294,12 @@ it("shows per-site dropped traffic and spike warnings", async () => {
   expect(section).toHaveTextContent("Bot user agent140");
   expect(section).toHaveTextContent("Spike");
   expect(section).toHaveTextContent("Googlebot\\/80");
-  expect(
-    screen.getByRole("link", { name: "Why traffic is dropped" }),
-  ).toBeVisible();
+  const why = screen.getByText("Why traffic is dropped", { selector: "summary" });
+  expect(why).toBeVisible();
+  const unused = screen.getByText(/matched an automated headless-browser signature/);
+  expect(unused).not.toBeVisible();
+  fireEvent.click(why);
+  expect(unused).toBeVisible();
   expect(request).toHaveBeenCalledWith("GET", "/api/private/health", {
     orgId: 42,
   });
@@ -330,4 +336,114 @@ it("hides instance-wide counters when the server only returned site data", async
   expect(
     screen.getByRole("region", { name: "Dropped and throttled traffic" }),
   ).toBeVisible();
+});
+
+it("ranks projects by today's drops and combines reasons across projects", async () => {
+  request.mockResolvedValue({
+    instance_scope: false,
+    site_drops: [
+      { site_id: 1, reasons: [], top_bot_rules: [] },
+      { site_id: 2, reasons: [{ reason: "too_old", today: 6, previous_7_days: 7 }], top_bot_rules: [] },
+      {
+        site_id: 3,
+        reasons: [
+          { reason: "too_old", today: 4, previous_7_days: 7 },
+          { reason: "privacy_signal", today: 8, previous_7_days: 14 },
+          { reason: "clock_skew", today: 20, previous_7_days: 7 },
+        ],
+        top_bot_rules: [],
+      },
+    ],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HealthPage siteNames={{ 1: "Blog", 2: "Docs", 3: "Shop" }} />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded 18 drops today, most often due to Too old.");
+  const rows = screen.getAllByRole("row");
+  expect(rows).toHaveLength(3);
+  expect(within(rows[1]!).getByRole("button", { name: "Shop" })).toBeVisible();
+  expect(within(rows[1]!).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["12", "3", "Privacy signal"]);
+  expect(rows[2]).toHaveTextContent("Docs");
+  expect(screen.getAllByText(/the browser sent DNT/).filter((p) => !p.closest("details"))).toHaveLength(1);
+  expect(screen.getByText("Blog")).not.toBeVisible();
+  fireEvent.click(screen.getByText("Projects with no recorded drops in this period (1)"));
+  expect(screen.getByText("Blog")).toBeVisible();
+});
+
+it("reports no drops today while keeping previous drops visible", async () => {
+  request.mockResolvedValue({
+    instance_scope: false,
+    site_drops: [
+      { site_id: 2, reasons: [{ reason: "too_old", today: 0, previous_7_days: 1 }], top_bot_rules: [] },
+    ],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HealthPage />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded no drops today.");
+  expect(screen.getByRole("cell", { name: "0.14" })).toBeVisible();
+});
+
+it("limits the summary to project counters even when the instance rejected events", async () => {
+  request.mockResolvedValue({
+    instance_scope: true,
+    rollup_backfill: { status: "finished" },
+    drops_503: 9,
+    site_drops: [{ site_id: 1, reasons: [], top_bot_rules: [] }],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HealthPage />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByRole("status")).toHaveTextContent("Project counters recorded no drops today.");
+  expect(screen.getByText(/These counts exclude logs, metrics and website events rejected with HTTP 503/)).toBeVisible();
+});
+
+it("counts unreadable crash dumps in both periods", async () => {
+  request.mockResolvedValue({
+    instance_scope: false,
+    site_drops: [{
+      site_id: 1,
+      reasons: [{ reason: "app_minidump_unreadable", today: 1, previous_7_days: 14 }],
+      top_bot_rules: [],
+    }],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HealthPage />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByRole("status")).toHaveTextContent("1 drop today, most often due to Crash dump unreadable.");
+  expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["1", "2", "Crash dump unreadable"]);
+});
+
+it("attaches the spike to its reason even when another reason leads", async () => {
+  request.mockResolvedValue({
+    instance_scope: false,
+    site_drops: [{
+      site_id: 1,
+      reasons: [
+        { reason: "bot_user_agent", today: 500, previous_7_days: 3500, spike: false },
+        { reason: "privacy_signal", today: 100, previous_7_days: 7, spike: true },
+      ],
+      top_bot_rules: [],
+    }],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HealthPage />
+    </QueryClientProvider>,
+  );
+
+  const row = await screen.findByRole("row", { name: /Bot user agent/ });
+  expect(within(row).getByText("Spike").parentElement).toHaveTextContent(/^Privacy signal\s*Spike$/);
 });
