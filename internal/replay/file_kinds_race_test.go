@@ -11,8 +11,8 @@ import (
 	"supermetry/internal/testpg"
 )
 
-// whileLooking runs look, and change once a statement of look about old_storage_kinds waits. hold
-// makes it wait, and is rolled back or committed by change.
+// whileLooking runs look, and change once a statement of look about old_storage_kinds waits for
+// hold, which change commits.
 func whileLooking[T any](t *testing.T, pool *pgxpool.Pool, hold string, change func(commit func()), look func(context.Context) (T, error)) (T, error) {
 	t.Helper()
 	ctx := t.Context()
@@ -35,7 +35,7 @@ func whileLooking[T any](t *testing.T, pool *pgxpool.Pool, hold string, change f
 	}()
 	for waits, deadline := false, time.Now().Add(10*time.Second); !waits; time.Sleep(5 * time.Millisecond) {
 		if err := pool.QueryRow(ctx, `select exists(select 1 from pg_stat_activity
-			where datname=current_database() and wait_event_type='Lock' and query like '%old_storage_kinds%')`).Scan(&waits); err != nil {
+			where $1 = any(pg_blocking_pids(pid)) and query like '%old_storage_kinds%')`, other.Conn().PgConn().PID()).Scan(&waits); err != nil {
 			t.Fatal(err)
 		}
 		if !waits && time.Now().After(deadline) {
