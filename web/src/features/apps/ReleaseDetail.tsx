@@ -14,7 +14,7 @@ import { AppFilters } from './AppFilters'
 import { AvailableFrom } from './AvailableFrom'
 import { useAppRelease, type AppReleaseDetailData } from './api'
 import { DeployList, deployMarkers, deployReferenceLines } from './DeployMarkers'
-import { formatDay, formatRate, tooltipStyles } from './format'
+import { chartTick, dayAxis, formatDay, formatRate, tooltipStyles } from './format'
 import { appSearchInput, type AppSearch } from './search'
 
 export function ReleaseIssueList({ org, site, title, description, issues, empty }: {
@@ -48,8 +48,8 @@ export function RolloutChart({ data, timezone }: { data: AppReleaseDetailData; t
         <ResponsiveContainer width="100%" height="100%">
           <LineChart accessibilityLayer data={data.rollout}>
             <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-            <XAxis tickFormatter={formatDay} dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
-            <YAxis domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
+            <XAxis dataKey="day" {...dayAxis} />
+            <YAxis tick={chartTick} domain={[0, 1]} tickFormatter={(value: number) => `${Math.round(value * 100)}%`} tickLine={false} axisLine={false} width={44} />
             <Tooltip labelFormatter={formatDay} {...tooltipStyles} formatter={(value) => formatRate(typeof value === 'number' ? value : null)} />
             <Line dataKey="adoption" name={t.common.adoption} stroke="var(--chart-2)" dot={false} connectNulls />
             <Line dataKey="crash_free_sessions" name={t.common.crashFreeSessions} stroke="var(--chart-3)" dot={false} connectNulls />

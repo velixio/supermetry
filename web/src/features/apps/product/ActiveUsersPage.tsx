@@ -10,7 +10,7 @@ import { appsMoreProduct as t } from '@/messages/appsMoreProduct'
 
 import { AppFilters } from '../AppFilters'
 import { AvailableFrom } from '../AvailableFrom'
-import { formatDay, tooltipStyles } from '../format'
+import { chartTick, dayAxis, formatDay, tooltipStyles } from '../format'
 import type { AppSearch } from '../search'
 import { AdoptionCard } from './AdoptionCard'
 import { formatStickiness, useActiveUsers, useEngagement } from './api'
@@ -61,8 +61,8 @@ export function ActiveUsersPage({ siteId, timezone, search, onSearch, canEdit }:
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={chart}>
                   <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                  <XAxis tickFormatter={formatDay} dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
-                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
+                  <XAxis dataKey="day" {...dayAxis} />
+                  <YAxis tick={chartTick} allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                   <Tooltip labelFormatter={formatDay} {...tooltipStyles} />
                   <Line dataKey="dau" name={t.activeUsers.dau} stroke="var(--chart-1)" dot={false} />
                   <Line dataKey="wau" name={t.activeUsers.wau} stroke="var(--chart-2)" dot={false} />

@@ -1,9 +1,21 @@
+import { axisBucketLabel } from '@/lib/bucketLabel'
 import { fmt } from '@/lib/format'
 import { dataApps } from '@/messages/dataApps'
 
 export function formatRate(rate: number | null | undefined): string {
   return rate === null || rate === undefined ? dataApps.notAvailable : `${(rate * 100).toFixed(1)}%`
 }
+
+export const chartTick = { fontSize: 12, fill: 'var(--muted-foreground)' }
+
+export const dayAxis = {
+  tick: chartTick,
+  tickFormatter: (day: string) => axisBucketLabel(day, 'day', 'UTC'),
+  tickLine: false,
+  axisLine: false,
+  minTickGap: 24,
+  interval: 'preserveStartEnd',
+} as const
 
 /** For the tooltip of a chart: long names wrap instead of making the page wider, and a percent sign stays at its number in right-to-left languages. */
 export const tooltipStyles = {

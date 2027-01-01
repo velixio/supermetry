@@ -14,7 +14,7 @@ import { appsMorePerformance as t } from '@/messages/appsMorePerformance'
 import { AppFilters } from '../AppFilters'
 import { AvailableFrom } from '../AvailableFrom'
 import { CutText } from '../CutText'
-import { formatDay, formatMs, formatRate, tooltipStyles, timeInZone } from '../format'
+import { chartTick, dayAxis, formatDay, formatMs, formatRate, tooltipStyles, timeInZone } from '../format'
 import { ReleaseName } from '../ReleaseName'
 import type { AppSearch } from '../search'
 import { useTransaction, type SpanGroupData } from './api'
@@ -75,8 +75,8 @@ export function TransactionDetail({ org, site, siteId, name, timezone, search, o
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart accessibilityLayer data={data.series}>
                   <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                  <XAxis tickFormatter={formatDay} dataKey="date" tickLine={false} axisLine={false} minTickGap={24} />
-                  <YAxis tickLine={false} axisLine={false} width={48} unit=" ms" />
+                  <XAxis dataKey="date" {...dayAxis} />
+                  <YAxis tick={chartTick} tickLine={false} axisLine={false} width={48} unit=" ms" />
                   <Tooltip labelFormatter={formatDay} {...tooltipStyles} />
                   <Line dataKey="p50_ms" name="p50" stroke="var(--chart-2)" dot={false} connectNulls />
                   <Line dataKey="p95_ms" name="p95" stroke="var(--chart-1)" dot={false} connectNulls />

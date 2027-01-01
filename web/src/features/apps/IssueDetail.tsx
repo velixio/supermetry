@@ -27,7 +27,7 @@ import { IssueEvents } from './IssueEvents'
 import { IssueFeedback } from './IssueFeedback'
 import { IssueMerge } from './IssueMerge'
 import { IssueWorkflow } from './IssueWorkflow'
-import { formatDay, tooltipStyles } from './format'
+import { chartTick, dayAxis, formatDay, tooltipStyles } from './format'
 import type { AppSearch } from './search'
 import { issueKindLabel } from './labels'
 import { StatusBadge } from './IssuesTable'
@@ -158,8 +158,8 @@ export function IssueDetail({ org, site, siteId, issueId, timezone, search, onSe
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart accessibilityLayer data={data.series}>
                       <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
-                      <XAxis tickFormatter={formatDay} dataKey="day" tickLine={false} axisLine={false} minTickGap={24} />
-                      <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
+                      <XAxis dataKey="day" {...dayAxis} />
+                      <YAxis tick={chartTick} allowDecimals={false} tickLine={false} axisLine={false} width={36} />
                       <Tooltip labelFormatter={formatDay} {...tooltipStyles} />
                       <Area dataKey="events" name={t.detail.eventsSeries} fill="var(--chart-1)" stroke="var(--chart-1)" />
                     </AreaChart>
