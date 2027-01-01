@@ -162,10 +162,6 @@ func TestOverviewAcceptsTimezoneNamesThePostgresBuildDoesNotKnow(t *testing.T) {
 	if err := pool.QueryRow(ctx, `insert into sites(org_id,public_id,name,allowed_hosts,timezone,retention_class,kind,created_at) values($1,'legacyzone02','App',array[]::text[],'Asia/Calcutta',30,'app',$2) returning id`, orgID, now).Scan(&appID); err != nil {
 		t.Fatal(err)
 	}
-	// The cutoff is already the next day in Calcutta, even on builds that recognize the alias.
-	if _, err := pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,events,crashes) values($1,$2,'1','ios',1,0)`, appID, now.AddDate(0, 0, -30)); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := pool.Exec(ctx, `insert into memberships(org_id,user_id,role,site_ids) values($1,$2,'owner',null)`, orgID, userID); err != nil {
 		t.Fatal(err)
 	}
@@ -180,13 +176,22 @@ func TestOverviewAcceptsTimezoneNamesThePostgresBuildDoesNotKnow(t *testing.T) {
 	service := NewOverview(&store.Store{Pool: pool}, session.NewMemory(1, overviewClock{now}))
 	service.SetClock(func() time.Time { return now })
 
-	for _, period := range []OverviewPeriod{Overview24Hours, Overview7Days, Overview30Days} {
-		items, _, err := service.List(ctx, userID, period, "", OverviewMaxLimit)
-		if err != nil {
-			t.Fatalf("%s: %v", period, err)
+	// 30 days ago it was already 13 September in Calcutta: the 12th has expired, the 13th has not.
+	for _, app := range []struct {
+		day  string
+		kept bool
+	}{{"2026-09-12", false}, {"2026-09-13", true}} {
+		if _, err := pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,events,crashes) values($1,$2,'1','ios',1,0)`, appID, app.day); err != nil {
+			t.Fatal(err)
 		}
-		if len(items) != 2 || items[0].ID != siteID || items[0].Visitors != 5 || items[1].ID != appID || !items[1].HasData {
-			t.Fatalf("%s: items=%+v, want 5 web visitors and app release data", period, items)
+		for _, period := range []OverviewPeriod{Overview24Hours, Overview7Days, Overview30Days} {
+			items, _, err := service.List(ctx, userID, period, "", OverviewMaxLimit)
+			if err != nil {
+				t.Fatalf("%s: %v", period, err)
+			}
+			if len(items) != 2 || items[0].ID != siteID || items[0].Visitors != 5 || items[1].ID != appID || items[1].HasData != app.kept {
+				t.Fatalf("%s, release of %s: items=%+v, want 5 web visitors and app data %v", period, app.day, items, app.kept)
+			}
 		}
 	}
 }

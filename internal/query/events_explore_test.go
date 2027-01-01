@@ -398,14 +398,14 @@ insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,ki
 select 1,30,'2026-10-07','2026-10-07 12:00Z'::timestamptz + n * interval '1 minute',3,30,1,1,'{"$release":"1"}'::jsonb
 from generate_series(1,10) n;
 insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
-values (1,30,'2026-10-07','2026-10-07 13:00Z',3,30,1,2,'{"plan":"pro"}')`)
+values (1,30,'2026-10-07','2026-10-07 13:00Z',3,30,1,2,'{"plan":"pro","$release":"1"}')`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	day := exploreDay("2026-10-07")
 	req := api.PropertyExploreRequest{SiteID: 1, From: day, To: day, Automatic: api.Show}
 	keys, err := engine.Properties(ctx, req)
-	if err != nil || len(keys) != 2 || keys[0].Key != "plan" || keys[1].Key != "$release" || keys[1].Events != 10 {
+	if err != nil || len(keys) != 2 || keys[0].Key != "plan" || keys[1].Key != "$release" || keys[1].Events != 11 {
 		t.Errorf("property keys = %v, %v", keys, err)
 	}
 	if _, err := pool.Exec(ctx, `update events set props=props || (select jsonb_object_agg('$sdk' || i, 'value') from generate_series(1,99) i) where name_id=1`); err != nil {

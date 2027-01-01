@@ -36,7 +36,7 @@ it('bounds both the release and its popover trigger to a narrow sample card', ()
   widths(400, 120)
   const name = 'com.example.shop@12.4.0'
   render(<ReleaseName name={name} />)
-  expect(screen.getByRole('button', { name })).toHaveClass('max-sm:max-w-full')
+  expect(screen.getByRole('button', { name })).toHaveClass('max-sm:max-w-[min(11rem,100%)]')
   expect(screen.getByText(name).parentElement).toHaveClass('max-sm:max-w-[min(11rem,100%)]', 'min-w-0')
   expect(screen.getByText(name).nextElementSibling).toHaveClass('max-sm:justify-end')
 })

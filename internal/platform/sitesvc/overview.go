@@ -230,13 +230,12 @@ select s.id,s.org_id,s.public_id,s.slug,s.kind,s.is_demo,s.name,s.allowed_hosts,
        or case s.kind
             when 'app' then
               exists (select 1 from app_events e where e.site_id=s.id and e.ts >= bounds.cutoff)
-              or exists (select 1 from app_release_daily r where r.site_id=s.id
-                         and r.day >= (bounds.cutoff at time zone 'UTC')::date)
             when 'pixel' then
               exists (select 1 from pixels p where p.site_id=s.id and
                       (p.total_views>0 or exists (select 1 from pixel_views_daily v where v.pixel_id=p.id)))
             else false
-          end
+          end,
+       case when s.kind='app' then (select max(r.day) from app_release_daily r where r.site_id=s.id) end
 from memberships m
 join orgs o on o.id=m.org_id and o.deleted_at is null
 join sites s on s.org_id=m.org_id and s.deleted_at is null
@@ -262,10 +261,14 @@ where m.user_id=$1 and (m.site_ids is null or s.id=any(m.site_ids))`
 	for rows.Next() {
 		var item OverviewSite
 		var hosts []string
+		var lastReleaseDay *time.Time
 		if err := rows.Scan(&item.ID, &item.OrgID, &item.PublicID, &item.Slug, &item.Kind, &item.IsDemo, &item.Name, &hosts, &item.Timezone,
 			&item.IconURL, &item.Organization.ID, &item.Organization.Name, &item.Organization.Slug,
-			&item.Role, &item.CreatedAt, &item.LastEventAt, &item.retentionDays, &item.HasData); err != nil {
+			&item.Role, &item.CreatedAt, &item.LastEventAt, &item.retentionDays, &item.HasData, &lastReleaseDay); err != nil {
 			return nil, err
+		}
+		if lastReleaseDay != nil && !lastReleaseDay.Before(oldestDay(item, now)) {
+			item.HasData = true
 		}
 		if len(hosts) > 0 {
 			item.Domain = strings.TrimPrefix(hosts[0], "*.")
@@ -273,6 +276,20 @@ where m.user_id=$1 and (m.site_ids is null or s.id=any(m.site_ids))`
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+// oldestDay is the first local day the project still keeps. It is worked out here
+// because PostgreSQL may not know every timezone name that Go knows.
+func oldestDay(site OverviewSite, now time.Time) time.Time {
+	if site.retentionDays <= 0 {
+		return time.Time{}
+	}
+	location, err := time.LoadLocation(site.Timezone)
+	if err != nil {
+		location = time.UTC
+	}
+	local := now.AddDate(0, 0, -site.retentionDays).In(location)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 func (s *Overview) figures(ctx context.Context, sites []OverviewSite, period OverviewPeriod, now time.Time) (map[int32]overviewFigures, error) {
