@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest'
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { privateRequest, copyText } = vi.hoisted(() => ({ privateRequest: vi.fn(), copyText: vi.fn() }))
@@ -52,6 +53,29 @@ function renderDashboard(canEdit: boolean, canManage = canEdit) {
 }
 
 describe('NoDataBanner', () => {
+  it('keeps the dashboard mounted when the project status cannot be loaded, without asking in a loop', async () => {
+    const mounted = vi.fn()
+    const ask = vi.fn().mockRejectedValue(new Error('no status'))
+    privateRequest.mockImplementation(ask)
+    function Dashboard() {
+      useQuery({ queryKey: ['tracking-status', 7], queryFn: () => ask() })
+      useEffect(mounted, [])
+      return <div>Dashboard totals</div>
+    }
+    renderWithRouter(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <DashboardNoDataBanner canManage siteId={7} orgId={3} href="/install" firstEvent={{ publicId: 'docs', canEdit: true }}>
+          <Dashboard />
+        </DashboardNoDataBanner>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('Dashboard totals')).toBeVisible()
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
+    expect(screen.getByText('Dashboard totals')).toBeVisible()
+    expect(mounted).toHaveBeenCalledTimes(1)
+    expect(ask.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+
   it('replaces the checklist and totals with the HTML install step until an event arrives', async () => {
     const snippet = '<script defer data-site="docs" src="http://localhost/custom.js"></script>'
     privateRequest.mockResolvedValueOnce({ install_status: 'waiting', allowed_hosts: ['docs.example.com'] })

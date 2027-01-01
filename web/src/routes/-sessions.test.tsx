@@ -66,7 +66,7 @@ describe('sessions route', () => {
     vi.clearAllMocks()
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
-      value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+      value: vi.fn((query: string) => ({ matches: query.includes('min-width'), addEventListener: vi.fn(), removeEventListener: vi.fn() })),
     })
     Object.defineProperty(window, 'scrollTo', { configurable: true, value: vi.fn() })
     get.mockImplementation((path: string) => Promise.resolve({

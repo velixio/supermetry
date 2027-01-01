@@ -9,6 +9,7 @@ import {
   addFilter,
   currentCursor,
   firstPage,
+  type Filter,
   nextPage,
   parseDashboardSearch,
   parsePaginationSearch,
@@ -33,7 +34,7 @@ function parseEventsSearch(value: unknown) {
     ...parseDashboardSearch(raw),
     ...parsePaginationSearch(raw),
     name: searchString(raw.name),
-    ...(raw.automatic === 'show' ? { automatic: 'show' as const } : {}),
+    ...(raw.automatic === 'show' || raw.automatic === 'hide' ? { automatic: raw.automatic as 'show' | 'hide' } : {}),
     property: searchString(raw.property),
     ...(positiveSearchID(raw.replay) ? { replay: positiveSearchID(raw.replay) } : {}),
   }
@@ -43,6 +44,21 @@ export const Route = createFileRoute('/app/$org/$site/events')({
   validateSearch: parseEventsSearch,
   component: EventsRoute,
 })
+
+const webVitals = 'Web Vitals'
+const vitalProperties = new Set(['lcp', 'cls', 'inp', 'fcp', 'ttfb'])
+
+function matchesAutomatic({ dimension, operator, values }: Filter) {
+  if (dimension.startsWith('prop:') && vitalProperties.has(dimension.slice(5))) return true
+  if (operator === 'is_not') return false
+  if (dimension === 'prop:kind') return values.some((value) => value === 'engagement' || value === webVitals)
+  if (dimension !== 'event') return false
+  return values.some((value) => {
+    if (operator === 'contains') return webVitals.includes(value)
+    if (operator === 'starts_with') return webVitals.startsWith(value)
+    return value === webVitals
+  })
+}
 
 function EventsRoute() {
   const search = Route.useSearch()
@@ -54,12 +70,15 @@ function EventsRoute() {
   if (!membership || !site) return null
 
   const { filters, dropped } = parseFilters(search.f)
+  const showAutomatic = search.automatic === undefined
+    ? search.name.trim() === webVitals || vitalProperties.has(search.property) || filters.some(matchesAutomatic)
+    : search.automatic === 'show'
   const dateRange = resolveRange(search.period, site.timezone || 'UTC', new Date(), search.from, search.to)
 
   const toolbar = (
     <>
       <FilterBar
-        automatic={automaticEvents(site.kind === 'app', search.automatic === 'show')}
+        automatic={automaticEvents(site.kind === 'app', showAutomatic)}
         canEdit={membership.role !== 'viewer'}
         dateRange={dateRange}
         dropped={dropped}
@@ -94,8 +113,8 @@ function EventsRoute() {
         filters={filters}
         name={search.name}
         orgId={membership.org.id}
-        showAutomatic={search.automatic === 'show'}
-        onAutomaticChange={(show) => void navigate({ search: firstPage({ ...search, automatic: show ? 'show' as const : undefined, property: '' }) })}
+        showAutomatic={showAutomatic}
+        onAutomaticChange={(show) => void navigate({ search: firstPage({ ...search, automatic: show ? 'show' as const : 'hide' as const, property: '' }) })}
         app={site.kind === 'app'}
         org={org}
         replayId={search.replay}

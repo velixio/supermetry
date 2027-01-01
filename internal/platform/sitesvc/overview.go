@@ -231,7 +231,7 @@ select s.id,s.org_id,s.public_id,s.slug,s.kind,s.is_demo,s.name,s.allowed_hosts,
             when 'app' then
               exists (select 1 from app_events e where e.site_id=s.id and e.ts >= bounds.cutoff)
               or exists (select 1 from app_release_daily r where r.site_id=s.id
-                         and r.day >= (bounds.cutoff at time zone s.timezone)::date)
+                         and r.day >= (bounds.cutoff at time zone 'UTC')::date)
             when 'pixel' then
               exists (select 1 from pixels p where p.site_id=s.id and
                       (p.total_views>0 or exists (select 1 from pixel_views_daily v where v.pixel_id=p.id)))

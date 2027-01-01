@@ -387,3 +387,32 @@ from generate_series(1,3) n`)
 		t.Fatalf("property keys = %v, %v", keys, err)
 	}
 }
+
+func TestCustomPropertiesBeforeAppOpenKeys(t *testing.T) {
+	pool, engine := setupEventsExplore(t)
+	engine.registry = vitalsRegistry{site: sites.Site{ID: 1, Kind: sites.KindApp, TZ: time.UTC, Retention: db.Ret30}}
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `
+insert into dict(kind,id,value) values (7,1,'$app_open'),(7,2,'signup');
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
+select 1,30,'2026-10-07','2026-10-07 12:00Z'::timestamptz + n * interval '1 minute',3,30,1,1,'{"$release":"1"}'::jsonb
+from generate_series(1,10) n;
+insert into events(site_id,retention_class,local_day,ts,visitor_id,session_id,kind,name_id,props)
+values (1,30,'2026-10-07','2026-10-07 13:00Z',3,30,1,2,'{"plan":"pro"}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := exploreDay("2026-10-07")
+	req := api.PropertyExploreRequest{SiteID: 1, From: day, To: day, Automatic: api.Show}
+	keys, err := engine.Properties(ctx, req)
+	if err != nil || len(keys) != 2 || keys[0].Key != "plan" || keys[1].Key != "$release" || keys[1].Events != 10 {
+		t.Errorf("property keys = %v, %v", keys, err)
+	}
+	if _, err := pool.Exec(ctx, `update events set props=props || (select jsonb_object_agg('$sdk' || i, 'value') from generate_series(1,99) i) where name_id=1`); err != nil {
+		t.Fatal(err)
+	}
+	keys, err = engine.Properties(ctx, req)
+	if err != nil || len(keys) != 100 || keys[0].Key != "plan" || keys[1].Key != "$release" {
+		t.Errorf("property keys at limit = %v, %v", keys, err)
+	}
+}

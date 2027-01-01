@@ -118,7 +118,7 @@ func (e *Engine) Properties(ctx context.Context, req api.PropertyExploreRequest)
 	}
 	order := "count(*) desc,property.key"
 	if req.Automatic != "" {
-		order = "bool_or(e.kind=1 and event_name.value is distinct from " + builder.arg(webVitalsEventName) + ") desc," + order
+		order = "bool_or(e.kind=1 and left(event_name.value,1) is distinct from '$' and event_name.value is distinct from " + builder.arg(webVitalsEventName) + ") desc," + order
 	}
 	querySQL := `select property.key,count(*)::int8
 ` + fromSQL + ` cross join lateral jsonb_object_keys(e.props) property(key)

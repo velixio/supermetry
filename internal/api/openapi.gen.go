@@ -8141,7 +8141,7 @@ type SitesOverviewItem struct {
 	CreatedAt     time.Time `json:"created_at"`
 	Domain        string    `json:"domain"`
 
-	// HasData Whether the project has web activity
+	// HasData Whether the project has web activity, retained app activity, pixel views, or a completed analytics import, regardless of the selected period.
 	HasData *bool `json:"has_data,omitempty"`
 
 	// Highlights Up to three typed facts for the project status line, in priority order. The client words them.

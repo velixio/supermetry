@@ -145,7 +145,7 @@ func TestOverviewAcceptsTimezoneNamesThePostgresBuildDoesNotKnow(t *testing.T) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 10, 12, 12, 30, 0, 0, time.UTC)
+	now := time.Date(2026, 10, 12, 20, 30, 0, 0, time.UTC)
 	var userID int64
 	if err := pool.QueryRow(ctx, `insert into users(email,name,password_hash,is_admin) values ('legacy@example.test','Legacy','x',false) returning id`).Scan(&userID); err != nil {
 		t.Fatal(err)
@@ -158,13 +158,25 @@ func TestOverviewAcceptsTimezoneNamesThePostgresBuildDoesNotKnow(t *testing.T) {
 	if err := pool.QueryRow(ctx, `insert into sites(org_id,public_id,name,allowed_hosts,timezone,retention_class,created_at) values($1,'legacyzone01','Legacy',array['legacy.example'],'Asia/Calcutta',30,$2) returning id`, orgID, now.Add(-time.Hour)).Scan(&siteID); err != nil {
 		t.Fatal(err)
 	}
+	var appID int32
+	if err := pool.QueryRow(ctx, `insert into sites(org_id,public_id,name,allowed_hosts,timezone,retention_class,kind,created_at) values($1,'legacyzone02','App',array[]::text[],'Asia/Calcutta',30,'app',$2) returning id`, orgID, now).Scan(&appID); err != nil {
+		t.Fatal(err)
+	}
+	// The cutoff is already the next day in Calcutta, even on builds that recognize the alias.
+	if _, err := pool.Exec(ctx, `insert into app_release_daily(site_id,day,release,platform,events,crashes) values($1,$2,'1','ios',1,0)`, appID, now.AddDate(0, 0, -30)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pool.Exec(ctx, `insert into memberships(org_id,user_id,role,site_ids) values($1,$2,'owner',null)`, orgID, userID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `insert into visitors_per_minute(site_id,minute,visitors,pageviews,events) values($1,$2,5,5,0)`, siteID, now.Add(-15*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	insertOverviewVisits(t, pool, siteID, db.Ret30, now.Add(-15*time.Minute), 5)
+	zone, err := time.LoadLocation("Asia/Calcutta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertOverviewVisits(t, pool, siteID, db.Ret30, now.Add(-15*time.Minute).In(zone), 5)
 	service := NewOverview(&store.Store{Pool: pool}, session.NewMemory(1, overviewClock{now}))
 	service.SetClock(func() time.Time { return now })
 
@@ -173,8 +185,8 @@ func TestOverviewAcceptsTimezoneNamesThePostgresBuildDoesNotKnow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", period, err)
 		}
-		if len(items) != 1 || items[0].Visitors != 5 {
-			t.Fatalf("%s: items=%+v, want one site with 5 visitors", period, items)
+		if len(items) != 2 || items[0].ID != siteID || items[0].Visitors != 5 || items[1].ID != appID || !items[1].HasData {
+			t.Fatalf("%s: items=%+v, want 5 web visitors and app release data", period, items)
 		}
 	}
 }
