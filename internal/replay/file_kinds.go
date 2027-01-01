@@ -208,20 +208,28 @@ func (k *fileKinds) settleIn(ctx context.Context, kind *fileKind, store BlobStor
 		}
 		return kindThere, nil
 	}
-	// The move ends these notes too, without the turn of the kind. So the second look at the list is a
-	// statement of its own: in one statement, a note that the move has just taken away would still be there.
-	emptied, err := k.pool.Exec(ctx, `delete from old_storage_kinds where storage=$1 and kind=$2 and (emptying or $3)`, k.key, kind.name, freed)
-	if err != nil {
+	var emptied, there, noted bool
+	if err := k.pool.QueryRow(ctx, `
+		with emptied as (delete from old_storage_kinds where storage=$1 and kind=$2 and (emptying or $3) returning 1)
+		select exists(select 1 from emptied), exists(select 1 from old_storage_kinds where storage=$1 and kind=$2),
+			exists(select 1 from old_storage_kinds where storage=$1 and kind=$2 and (emptying or $3))`,
+		k.key, kind.name, freed).Scan(&emptied, &there, &noted); err != nil {
 		return kindUnknown, kindsError(err)
 	}
-	if emptied.RowsAffected() > 0 {
+	switch {
+	case emptied:
 		return kindEmptied, nil
+	case !there:
+		return kindUnknown, nil
+	case !noted:
+		return kindVanished, nil // whatever another server has noted since
 	}
-	var known bool
-	if err := k.pool.QueryRow(ctx, `select exists(select 1 from old_storage_kinds where storage=$1 and kind=$2 and not emptying)`, k.key, kind.name).Scan(&known); err != nil {
+	// The statement saw the note, and did not get to delete it: the move does not take the turn of the
+	// kind, and has just ended the note itself. It has either forgotten the kind, or seen files of it.
+	if err := k.pool.QueryRow(ctx, `select exists(select 1 from old_storage_kinds where storage=$1 and kind=$2)`, k.key, kind.name).Scan(&there); err != nil {
 		return kindUnknown, kindsError(err)
 	}
-	if known {
+	if there {
 		return kindVanished, nil
 	}
 	return kindUnknown, nil
