@@ -30,7 +30,7 @@ func (h exploreHandlers) events(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filters, ok := exploreFilters(w, r)
+	filters, automatic, ok := exploreFilters(w, r)
 	if !ok {
 		return
 	}
@@ -54,7 +54,7 @@ func (h exploreHandlers) events(w http.ResponseWriter, r *http.Request) {
 	}
 	response, err := h.service.Events(r.Context(), EventExploreRequest{
 		SiteID: siteID, From: from, To: to, Name: name,
-		Filters: filters, Cursor: cursor, Limit: limit,
+		Filters: filters, Automatic: automatic, Cursor: cursor, Limit: limit,
 	})
 	if err != nil {
 		writeQueryError(w, r, err)
@@ -78,12 +78,12 @@ func (h exploreHandlers) properties(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filters, ok := exploreFilters(w, r)
+	filters, automatic, ok := exploreFilters(w, r)
 	if !ok {
 		return
 	}
 	response, err := h.service.Properties(r.Context(), PropertyExploreRequest{
-		SiteID: siteID, From: from, To: to, Event: event, Filters: filters,
+		SiteID: siteID, From: from, To: to, Event: event, Filters: filters, Automatic: automatic,
 	})
 	if err != nil {
 		writeQueryError(w, r, err)
@@ -106,12 +106,12 @@ func (h exploreHandlers) propertyValues(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	filters, ok := exploreFilters(w, r)
+	filters, automatic, ok := exploreFilters(w, r)
 	if !ok {
 		return
 	}
 	response, err := h.service.PropertyValues(r.Context(), PropertyValueExploreRequest{
-		SiteID: siteID, Key: key, From: from, To: to, Event: event, Filters: filters,
+		SiteID: siteID, Key: key, From: from, To: to, Event: event, Filters: filters, Automatic: automatic,
 	})
 	if err != nil {
 		writeQueryError(w, r, err)
@@ -139,8 +139,12 @@ func (h exploreHandlers) suggestions(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, badRequest("q must not exceed 2000 characters"))
 		return
 	}
+	automatic, ok := exploreAutomatic(w, r)
+	if !ok {
+		return
+	}
 	response, err := h.service.Suggestions(r.Context(), SuggestionExploreRequest{
-		SiteID: siteID, Dimension: dimension, Query: query, From: from, To: to,
+		SiteID: siteID, Dimension: dimension, Query: query, Automatic: automatic, From: from, To: to,
 	})
 	if err != nil {
 		writeQueryError(w, r, err)
@@ -182,19 +186,32 @@ func exploreRequest(w http.ResponseWriter, r *http.Request) (int32, time.Time, t
 	return siteID, from, to, true
 }
 
-func exploreFilters(w http.ResponseWriter, r *http.Request) ([]Filter, bool) {
+func exploreAutomatic(w http.ResponseWriter, r *http.Request) (AutomaticEvents, bool) {
+	automatic := AutomaticEvents(r.URL.Query().Get("automatic"))
+	if automatic != "" && !automatic.Valid() {
+		writeProblem(w, badRequest("automatic must be hide or show"))
+		return "", false
+	}
+	return automatic, true
+}
+
+func exploreFilters(w http.ResponseWriter, r *http.Request) ([]Filter, AutomaticEvents, bool) {
+	automatic, ok := exploreAutomatic(w, r)
+	if !ok {
+		return nil, "", false
+	}
 	filters, problem := parseStatsFilters(r.URL.Query()["filter"])
 	if problem != nil {
 		writeProblem(w, *problem)
-		return nil, false
+		return nil, "", false
 	}
 	for _, filter := range filters {
 		if !exploreDimensionAllowed(filter.Dimension) {
 			writeProblem(w, badRequest("filter dimension "+strconv.Quote(filter.Dimension)+" is not available for events"))
-			return nil, false
+			return nil, "", false
 		}
 	}
-	return filters, true
+	return filters, automatic, true
 }
 
 func exploreEvent(w http.ResponseWriter, r *http.Request) (string, bool) {

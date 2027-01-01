@@ -8,6 +8,7 @@ const { get } = vi.hoisted(() => ({ get: vi.fn() }))
 
 vi.mock('@/lib/api', () => ({ api: { GET: get } }))
 
+import { AddFilterPicker } from '@/components/AddFilterPicker'
 import { EventsPage } from './EventsPage'
 
 function response(data: unknown) {
@@ -27,6 +28,7 @@ function renderPage(overrides: Partial<ComponentProps<typeof EventsPage>> = {}) 
     page: 1,
     onFirst: vi.fn(),
     onNameChange: vi.fn(),
+    onAutomaticChange: vi.fn(),
     onNext: vi.fn(),
     onPrevious: vi.fn(),
     onPropertyChange: vi.fn(),
@@ -57,6 +59,43 @@ describe('EventsPage', () => {
 
   afterEach(cleanup)
 
+  it('refreshes cached filter suggestions when automatic events change', async () => {
+    get.mockResolvedValue(response([]))
+    const client = new QueryClient()
+    const picker = (automatic: 'hide' | 'show') => (
+      <QueryClientProvider client={client}>
+        <AddFilterPicker siteId={7} orgId={3} dateRange={{ from: '2026-10-01', to: '2026-10-08' }} automatic={automatic} onAdd={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const view = render(picker('hide'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+    for (const automatic of ['hide', 'show'] as const) {
+      view.rerender(picker(automatic))
+      await waitFor(() => expect(get).toHaveBeenCalledWith('/api/private/sites/7/suggestions', {
+        params: expect.objectContaining({ query: expect.objectContaining({ automatic, dimension: 'page' }) }),
+      }))
+    }
+  })
+
+  it('names the browser, OS and device icons and shows their labels on focus', async () => {
+    renderPage()
+    for (const label of ['Chrome', 'Windows', 'Desktop']) {
+      const icon = await screen.findByRole('img', { name: label })
+      expect(icon).toHaveAttribute('tabindex', '0')
+      fireEvent.focus(icon)
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(label)
+      fireEvent.blur(icon)
+    }
+  })
+
+  it('requests custom keys first while keeping app screen properties', async () => {
+    renderPage({ app: true })
+    await screen.findByRole('button', { name: 'Property plan, 2 events' })
+    expect(get).toHaveBeenCalledWith('/api/private/sites/7/properties', {
+      params: expect.objectContaining({ query: expect.objectContaining({ automatic: 'show' }) }),
+    })
+  })
+
   it('shows times in the zone of the project and names it', async () => {
     renderPage()
     expect(await screen.findByRole('cell', { name: 'Oct 8, 2026, 9:00 PM' })).toBeVisible()
@@ -67,7 +106,11 @@ describe('EventsPage', () => {
     get.mockImplementation((path: string) => Promise.resolve(response(path.endsWith('/properties') ? [] : {
       data: ['pageview', 'event'].map((kind) => ({ ts: '2026-10-08T12:00:00Z', kind, name: kind === 'pageview' ? 'pageview' : '', page: '/pricing', device: 'desktop' })),
     })))
-    renderPage()
+    renderPage({ showAutomatic: true })
+    expect(await screen.findByRole('cell', { name: 'Pageview' })).toBeVisible()
+    expect(screen.queryByText('pageview')).not.toBeInTheDocument()
+    expect(screen.getByRole('switch')).toBeChecked()
+    expect(get.mock.calls[0][1].params.query.automatic).toBe('show')
     expect(await screen.findByRole('cell', { name: 'Time on page' })).toBeVisible()
     expect(screen.getAllByRole('cell', { name: '/pricing' })).toHaveLength(2)
   })
@@ -99,12 +142,27 @@ describe('EventsPage', () => {
     const props = renderPage({ propertyKey: 'plan' })
 
     fireEvent.change(screen.getByLabelText('Event name'), { target: { value: 'signup' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Apply event name' }))
+    expect(screen.queryByRole('button', { name: 'Apply event name' })).not.toBeInTheDocument()
+    fireEvent.submit(screen.getByLabelText('Event name').closest('form')!)
     expect(props.onNameChange).toHaveBeenCalledWith('signup')
 
     expect(await screen.findByRole('button', { name: 'Property plan, 2 events' })).toBeVisible()
     expect(await screen.findByText('pro')).toBeVisible()
     expect(screen.getByText('2 events')).toBeVisible()
+  })
+
+  it('hides automatic signals in rows and property counts until requested', async () => {
+    const page = renderPage({ propertyKey: 'plan' })
+    expect(await screen.findByText('pro')).toBeVisible()
+    for (const suffix of ['events', 'properties', 'properties/plan/values']) {
+      expect(get).toHaveBeenCalledWith(`/api/private/sites/7/${suffix}`, {
+        params: expect.objectContaining({ query: expect.objectContaining({ automatic: 'hide' }) }),
+      })
+    }
+    const toggle = screen.getByRole('switch', { name: /time on page and Web Vitals/ })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(page.onAutomaticChange).toHaveBeenCalledWith(true)
   })
 
   it('reloads both property panels when only the filters change', async () => {
@@ -141,6 +199,8 @@ describe('EventsPage for app projects', () => {
       data: [{ ts: '2026-10-08T12:00:00Z', kind: 'pageview', name: '$screen', page: '/home', props: null, country: 'US', city: '', device: 'phone', browser: '', os: 'iOS', source: 'Google' }],
     })))
     renderPage({ app: true })
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(await screen.findByRole('cell', { name: 'Screen' })).toBeVisible()
     expect(await screen.findByRole('columnheader', { name: 'Screen' })).toBeVisible()
     expect(screen.queryByRole('columnheader', { name: 'Page' })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Source' })).not.toBeInTheDocument()

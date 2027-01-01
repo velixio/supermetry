@@ -80,6 +80,7 @@ describe('AddFilterPicker', () => {
         'channel',
         '',
         false,
+        undefined,
       ),
     )
 
@@ -94,6 +95,7 @@ describe('AddFilterPicker', () => {
       'channel',
       '',
       false,
+      undefined,
     )
   })
 
@@ -227,6 +229,7 @@ describe('AddFilterPicker', () => {
       expect.any(String),
       expect.any(String),
       false,
+      undefined,
     )
   })
 })

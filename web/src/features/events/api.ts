@@ -16,18 +16,23 @@ type ExploreApi = {
 
 const exploreApi = api as unknown as ExploreApi
 
+export type Automatic = components['parameters']['AutomaticEvents']
 type DateRange = { from: string; to: string }
+
+export function automaticEvents(app: boolean, showAutomatic: boolean): Automatic {
+  return app || showAutomatic ? 'show' : 'hide'
+}
 
 export const eventKeys = {
   site: (siteId: number) => ['sites', siteId, 'events'] as const,
-  list: (siteId: number, range: DateRange, filters: Filter[], name: string, cursor?: string) =>
-    [...eventKeys.site(siteId), 'list', { range, filters, name, cursor }] as const,
-  properties: (siteId: number, range: DateRange, event: string, filters: Filter[]) =>
-    [...eventKeys.site(siteId), 'properties', { range, event, filters }] as const,
-  propertyValues: (siteId: number, key: string, range: DateRange, event: string, filters: Filter[]) =>
-    [...eventKeys.site(siteId), 'properties', key, 'values', { range, event, filters }] as const,
-  suggestions: (siteId: number, dimension: string, query: string, range: DateRange) =>
-    [...eventKeys.site(siteId), 'suggestions', { dimension, query, range }] as const,
+  list: (siteId: number, range: DateRange, filters: Filter[], name: string, automatic?: Automatic, cursor?: string) =>
+    [...eventKeys.site(siteId), 'list', { range, filters, name, automatic, cursor }] as const,
+  properties: (siteId: number, range: DateRange, event: string, filters: Filter[], automatic?: Automatic) =>
+    [...eventKeys.site(siteId), 'properties', { range, event, filters, automatic }] as const,
+  propertyValues: (siteId: number, key: string, range: DateRange, event: string, filters: Filter[], automatic?: Automatic) =>
+    [...eventKeys.site(siteId), 'properties', key, 'values', { range, event, filters, automatic }] as const,
+  suggestions: (siteId: number, dimension: string, query: string, range: DateRange, automatic?: Automatic) =>
+    [...eventKeys.site(siteId), 'suggestions', { dimension, query, range, automatic }] as const,
 }
 
 async function request<T>(path: string, orgId: number, query: Record<string, unknown>): Promise<T> {
@@ -39,40 +44,40 @@ async function request<T>(path: string, orgId: number, query: Record<string, unk
   return data
 }
 
-export function useEvents(siteId: number, orgId: number, range: DateRange, filters: Filter[], name: string, cursor?: string) {
+export function useEvents(siteId: number, orgId: number, range: DateRange, filters: Filter[], name: string, automatic?: Automatic, cursor?: string) {
   return useQuery<EventExploreList, Error>({
-    queryKey: eventKeys.list(siteId, range, filters, name, cursor),
+    queryKey: eventKeys.list(siteId, range, filters, name, automatic, cursor),
     queryFn: () => request(`/api/private/sites/${siteId}/events`, orgId, {
-      from: range.from, to: range.to, name: name || undefined,
+      from: range.from, to: range.to, automatic, name: name || undefined,
       filter: serializeFilters(filters), cursor, limit: 50,
     }),
   })
 }
 
-export function useProperties(siteId: number, orgId: number, range: DateRange, event: string, filters: Filter[]) {
+export function useProperties(siteId: number, orgId: number, range: DateRange, event: string, filters: Filter[], automatic?: Automatic) {
   return useQuery<PropertyKeyCount[], Error>({
-    queryKey: eventKeys.properties(siteId, range, event, filters),
+    queryKey: eventKeys.properties(siteId, range, event, filters, automatic),
     queryFn: () => request(`/api/private/sites/${siteId}/properties`, orgId, {
-      from: range.from, to: range.to, event: event || undefined, filter: serializeFilters(filters),
+      from: range.from, to: range.to, automatic, event: event || undefined, filter: serializeFilters(filters),
     }),
   })
 }
 
-export function usePropertyValues(siteId: number, orgId: number, key: string, range: DateRange, event: string, filters: Filter[]) {
+export function usePropertyValues(siteId: number, orgId: number, key: string, range: DateRange, event: string, filters: Filter[], automatic?: Automatic) {
   return useQuery<PropertyValueCount[], Error>({
-    queryKey: eventKeys.propertyValues(siteId, key, range, event, filters),
+    queryKey: eventKeys.propertyValues(siteId, key, range, event, filters, automatic),
     queryFn: () => request(`/api/private/sites/${siteId}/properties/${encodeURIComponent(key)}/values`, orgId, {
-      from: range.from, to: range.to, event: event || undefined, filter: serializeFilters(filters),
+      from: range.from, to: range.to, automatic, event: event || undefined, filter: serializeFilters(filters),
     }),
     enabled: key !== '',
   })
 }
 
-export function useSuggestions(siteId: number, orgId: number, range: DateRange, dimension: string, query: string, enabled = true) {
+export function useSuggestions(siteId: number, orgId: number, range: DateRange, dimension: string, query: string, enabled = true, automatic?: Automatic) {
   return useQuery<Suggestion[], Error>({
-    queryKey: eventKeys.suggestions(siteId, dimension, query, range),
+    queryKey: eventKeys.suggestions(siteId, dimension, query, range, automatic),
     queryFn: () => request(`/api/private/sites/${siteId}/suggestions`, orgId, {
-      dimension, q: query || undefined, from: range.from, to: range.to,
+      dimension, automatic, q: query || undefined, from: range.from, to: range.to,
     }),
     enabled: enabled && dimension !== '' && range.from !== '' && range.to !== '',
     staleTime: 30_000,

@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { DatePicker } from '@/components/DatePicker'
 import { FilterBar } from '@/components/FilterBar'
+import { automaticEvents } from '@/features/events/api'
 import { EventsPage } from '@/features/events/EventsPage'
 import {
   addFilter,
@@ -32,6 +33,7 @@ function parseEventsSearch(value: unknown) {
     ...parseDashboardSearch(raw),
     ...parsePaginationSearch(raw),
     name: searchString(raw.name),
+    ...(raw.automatic === 'show' ? { automatic: 'show' as const } : {}),
     property: searchString(raw.property),
     ...(positiveSearchID(raw.replay) ? { replay: positiveSearchID(raw.replay) } : {}),
   }
@@ -57,6 +59,7 @@ function EventsRoute() {
   const toolbar = (
     <>
       <FilterBar
+        automatic={automaticEvents(site.kind === 'app', search.automatic === 'show')}
         canEdit={membership.role !== 'viewer'}
         dateRange={dateRange}
         dropped={dropped}
@@ -91,6 +94,8 @@ function EventsRoute() {
         filters={filters}
         name={search.name}
         orgId={membership.org.id}
+        showAutomatic={search.automatic === 'show'}
+        onAutomaticChange={(show) => void navigate({ search: firstPage({ ...search, automatic: show ? 'show' as const : undefined, property: '' }) })}
         app={site.kind === 'app'}
         org={org}
         replayId={search.replay}

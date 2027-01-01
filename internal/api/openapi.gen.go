@@ -3328,6 +3328,24 @@ func (e VitalsDimension) Valid() bool {
 	}
 }
 
+// Defines values for AutomaticEvents.
+const (
+	Hide AutomaticEvents = "hide"
+	Show AutomaticEvents = "show"
+)
+
+// Valid indicates whether the value is a known member of the AutomaticEvents enum.
+func (e AutomaticEvents) Valid() bool {
+	switch e {
+	case Hide:
+		return true
+	case Show:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminRestoreOrganization409JSONResponseBodyError.
 const (
 	AdminRestoreOrganization409JSONResponseBodyErrorNotRestorable AdminRestoreOrganization409JSONResponseBodyError = "not_restorable"
@@ -8441,6 +8459,9 @@ type AppRelease = string
 // AppTo defines model for AppTo.
 type AppTo = openapi_types.Date
 
+// AutomaticEvents defines model for AutomaticEvents.
+type AutomaticEvents string
+
 // Compare defines model for Compare.
 type Compare = string
 
@@ -9460,6 +9481,9 @@ type ListEventsParams struct {
 	To   openapi_types.Date `form:"to" json:"to"`
 	Name *string            `form:"name,omitempty" json:"name,omitempty"`
 
+	// Automatic Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering.
+	Automatic *AutomaticEvents `form:"automatic,omitempty" json:"automatic,omitempty"`
+
 	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
 	Filter *Filters `form:"filter,omitempty" json:"filter,omitempty"`
 	Cursor *Cursor  `form:"cursor,omitempty" json:"cursor,omitempty"`
@@ -9498,6 +9522,9 @@ type ListPropertiesParams struct {
 	To    openapi_types.Date `form:"to" json:"to"`
 	Event *string            `form:"event,omitempty" json:"event,omitempty"`
 
+	// Automatic Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering.
+	Automatic *AutomaticEvents `form:"automatic,omitempty" json:"automatic,omitempty"`
+
 	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
 	Filter *Filters `form:"filter,omitempty" json:"filter,omitempty"`
 }
@@ -9507,6 +9534,9 @@ type ListPropertyValuesParams struct {
 	From  openapi_types.Date `form:"from" json:"from"`
 	To    openapi_types.Date `form:"to" json:"to"`
 	Event *string            `form:"event,omitempty" json:"event,omitempty"`
+
+	// Automatic Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering.
+	Automatic *AutomaticEvents `form:"automatic,omitempty" json:"automatic,omitempty"`
 
 	// Filter Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component.
 	Filter *Filters `form:"filter,omitempty" json:"filter,omitempty"`
@@ -9526,6 +9556,8 @@ type ListSessionsParams struct {
 
 // ListSuggestionsParams defines parameters for ListSuggestions.
 type ListSuggestionsParams struct {
+	// Automatic Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering.
+	Automatic *AutomaticEvents   `form:"automatic,omitempty" json:"automatic,omitempty"`
 	Dimension string             `form:"dimension" json:"dimension"`
 	Q         *string            `form:"q,omitempty" json:"q,omitempty"`
 	From      openapi_types.Date `form:"from" json:"from"`
@@ -22842,6 +22874,19 @@ func (siw *ServerInterfaceWrapper) ListEvents(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "filter" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
@@ -23267,6 +23312,19 @@ func (siw *ServerInterfaceWrapper) ListProperties(w http.ResponseWriter, r *http
 		return
 	}
 
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "filter" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
@@ -23353,6 +23411,19 @@ func (siw *ServerInterfaceWrapper) ListPropertyValues(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "event"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "event", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
 		}
 		return
 	}
@@ -23557,6 +23628,19 @@ func (siw *ServerInterfaceWrapper) ListSuggestions(w http.ResponseWriter, r *htt
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListSuggestionsParams
+
+	// ------------- Optional query parameter "automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "automatic", r.URL.Query(), &params.Automatic, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automatic", Err: err})
+		}
+		return
+	}
 
 	// ------------- Required query parameter "dimension" -------------
 

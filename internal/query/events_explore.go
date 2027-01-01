@@ -35,6 +35,7 @@ type normalizedEventExplore struct {
 	start     time.Time
 	end       time.Time
 	name      string
+	automatic api.AutomaticEvents
 	filters   []api.Filter
 	after     *eventCursor
 	limit     int
@@ -111,14 +112,18 @@ func (e *Engine) Properties(ctx context.Context, req api.PropertyExploreRequest)
 	if e.trackingMode != privacy.Identified {
 		return nil, api.ErrAnonymousHistory
 	}
-	builder, fromSQL, where, err := e.propertyBaseSQL(ctx, req.SiteID, req.From, req.To, req.Event, req.Filters)
+	builder, fromSQL, where, err := e.propertyBaseSQL(ctx, req.SiteID, req.From, req.To, req.Event, req.Filters, req.Automatic)
 	if err != nil {
 		return nil, err
+	}
+	order := "count(*) desc,property.key"
+	if req.Automatic != "" {
+		order = "bool_or(e.kind=1 and event_name.value is distinct from " + builder.arg(webVitalsEventName) + ") desc," + order
 	}
 	querySQL := `select property.key,count(*)::int8
 ` + fromSQL + ` cross join lateral jsonb_object_keys(e.props) property(key)
 where ` + where + ` and e.props is not null
-group by property.key order by count(*) desc,property.key limit ` + builder.arg(eventExploreAggregateCap)
+group by property.key order by ` + order + ` limit ` + builder.arg(eventExploreAggregateCap)
 	result := make([]api.PropertyKeyCount, 0)
 	err = e.read(ctx, func(tx pgx.Tx) error {
 		rows, queryErr := tx.Query(ctx, querySQL, builder.args...)
@@ -148,7 +153,7 @@ func (e *Engine) PropertyValues(ctx context.Context, req api.PropertyValueExplor
 	if strings.TrimSpace(req.Key) == "" || len(req.Key) > 2000 {
 		return nil, inputError("property key must be between 1 and 2000 characters")
 	}
-	builder, fromSQL, where, err := e.propertyBaseSQL(ctx, req.SiteID, req.From, req.To, req.Event, req.Filters)
+	builder, fromSQL, where, err := e.propertyBaseSQL(ctx, req.SiteID, req.From, req.To, req.Event, req.Filters, req.Automatic)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +188,7 @@ func (e *Engine) Suggestions(ctx context.Context, req api.SuggestionExploreReque
 	if e.trackingMode != privacy.Identified {
 		return nil, api.ErrAnonymousHistory
 	}
-	rangeValue, err := e.normalizeEvents(ctx, api.EventExploreRequest{SiteID: req.SiteID, From: req.From, To: req.To})
+	rangeValue, err := e.normalizeEvents(ctx, api.EventExploreRequest{SiteID: req.SiteID, From: req.From, To: req.To, Automatic: req.Automatic})
 	if err != nil {
 		return nil, err
 	}
@@ -191,10 +196,13 @@ func (e *Engine) Suggestions(ctx context.Context, req api.SuggestionExploreReque
 		return nil, inputError("suggestion query must not exceed 2000 characters")
 	}
 	builder := &sqlBuilder{classes: rangeValue.retention}
-	where, _ := exploreBaseSQL(builder, rangeValue)
+	where, nameJoin := exploreBaseSQL(builder, rangeValue)
 	valueSQL, joinSQL, extraWhere, err := suggestionValueSQL(builder, req.Dimension)
 	if err != nil {
 		return nil, err
+	}
+	if rangeValue.automatic == api.Hide {
+		joinSQL = nameJoin + " " + joinSQL
 	}
 	countrySQL := "''"
 	if req.Dimension == "region" || req.Dimension == "city" {
@@ -244,8 +252,8 @@ func (e *Engine) exploreSite(siteID int32) (sites.Site, error) {
 	return site, nil
 }
 
-func (e *Engine) propertyBaseSQL(ctx context.Context, siteID int32, from, to time.Time, event string, filters []api.Filter) (*sqlBuilder, string, string, error) {
-	req, err := e.normalizeEvents(ctx, api.EventExploreRequest{SiteID: siteID, From: from, To: to, Name: event, Filters: filters})
+func (e *Engine) propertyBaseSQL(ctx context.Context, siteID int32, from, to time.Time, event string, filters []api.Filter, automatic api.AutomaticEvents) (*sqlBuilder, string, string, error) {
+	req, err := e.normalizeEvents(ctx, api.EventExploreRequest{SiteID: siteID, From: from, To: to, Name: event, Filters: filters, Automatic: automatic})
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -315,7 +323,7 @@ func normalizeEventExplore(req api.EventExploreRequest, site sites.Site, boundar
 	start, end := localday.Range(from, to, location)
 	return normalizedEventExplore{
 		siteID: req.SiteID, retention: []int16{int16(site.Retention)}, from: from, to: to, start: start, end: end,
-		name: strings.TrimSpace(req.Name), filters: append([]api.Filter(nil), req.Filters...), after: after, limit: limit,
+		automatic: req.Automatic, name: strings.TrimSpace(req.Name), filters: append([]api.Filter(nil), req.Filters...), after: after, limit: limit,
 	}, nil
 }
 
@@ -377,6 +385,9 @@ func exploreBaseSQL(builder *sqlBuilder, req normalizedEventExplore) (string, st
 		" and e.local_day between " + builder.arg(dateParam(req.from)) + "::date and " + builder.arg(dateParam(req.to)) + "::date" +
 		" and e.ts>=" + builder.arg(req.start) + " and e.ts<" + builder.arg(req.end)
 	joins := "left join dict event_name on event_name.kind=" + strconv.Itoa(int(dict.EventName)) + " and event_name.id=e.name_id"
+	if req.automatic == api.Hide {
+		where += " and e.kind<>2 and (e.kind<>1 or event_name.value is distinct from " + builder.arg(webVitalsEventName) + ")"
+	}
 	if req.name == "pageview" {
 		where += " and e.kind=0"
 	} else if req.name != "" {

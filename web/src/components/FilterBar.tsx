@@ -38,6 +38,7 @@ import { useDeleteSegment, useSaveSegment, useSegments } from '@/features/segmen
 import type { Segment } from '@/features/segments/types'
 import { useCapability } from '@/lib/authorization'
 import { filterText, removeFilterText } from '@/lib/filterText'
+import type { Automatic } from '@/features/events/api'
 import { cn } from '@/lib/utils'
 import { serializeFilters, type Filter } from '@/lib/search'
 
@@ -59,6 +60,7 @@ type FilterBarProps = {
   onApply: (filters: Filter[]) => void
   onRemove: (index: number) => void
   dateRange?: { from: string; to: string }
+  automatic?: Automatic
   onAdd?: (filter: Filter) => void
   /** The page shows the active filters and the notice itself (FilterChips, InvalidFilterNotice). */
   controlsOnly?: boolean
@@ -166,6 +168,7 @@ export function FilterBar({
   onApply,
   onRemove,
   dateRange,
+  automatic,
   onAdd,
   controlsOnly = false,
   goals = true,
@@ -298,7 +301,7 @@ export function FilterBar({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      {dateRange && onAdd && orgId !== undefined ? <AddFilterPicker dateRange={dateRange} orgId={orgId} siteId={siteId} onAdd={onAdd} /> : null}
+      {dateRange && onAdd && orgId !== undefined ? <AddFilterPicker automatic={automatic} dateRange={dateRange} orgId={orgId} siteId={siteId} onAdd={onAdd} /> : null}
       {controlsOnly ? null : <FilterChips filters={filters} inRow siteId={siteId} onRemove={onRemove} />}
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent>

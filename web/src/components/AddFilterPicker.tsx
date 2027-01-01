@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { useSuggestions } from '@/features/events/api'
+import { useSuggestions, type Automatic } from '@/features/events/api'
 import { CHANNELS } from '@/lib/channels'
 import { countryName } from '@/lib/country'
 import { countryOptions } from '@/lib/countryOptions'
@@ -68,11 +68,13 @@ export function AddFilterPicker({
   siteId,
   orgId,
   dateRange,
+  automatic,
   onAdd,
 }: {
   siteId: number
   orgId: number
   dateRange: { from: string; to: string }
+  automatic?: Automatic
   onAdd: (filter: Filter) => void
 }) {
   const t = shellFilters.picker
@@ -102,6 +104,7 @@ export function AddFilterPicker({
       suggestionDimension !== 'screen_size' &&
       actualDimension !== 'channel' &&
       actualDimension !== 'screen_size',
+    automatic,
   )
   const channelSuggestions = actualDimension === 'channel'
     ? CHANNELS.filter((channel) =>

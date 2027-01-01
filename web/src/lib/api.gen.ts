@@ -2480,6 +2480,8 @@ export interface paths {
                 from: string;
                 to: string;
                 name?: string;
+                /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+                automatic?: components["parameters"]["AutomaticEvents"];
                 /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
                 filter?: components["parameters"]["Filters"];
                 cursor?: components["parameters"]["Cursor"];
@@ -2510,6 +2512,8 @@ export interface paths {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+                automatic?: components["parameters"]["AutomaticEvents"];
                 /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
                 filter?: components["parameters"]["Filters"];
             };
@@ -2538,6 +2542,8 @@ export interface paths {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+                automatic?: components["parameters"]["AutomaticEvents"];
                 /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
                 filter?: components["parameters"]["Filters"];
             };
@@ -2564,6 +2570,8 @@ export interface paths {
     "/api/public/v1/sites/{site_id}/suggestions": {
         parameters: {
             query: {
+                /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+                automatic?: components["parameters"]["AutomaticEvents"];
                 dimension: string;
                 q?: string;
                 from: string;
@@ -9971,6 +9979,8 @@ export interface components {
         Timezone: string;
         /** @description Comma-separated metric names. Endpoint defaults apply when omitted. */
         Metrics: string;
+        /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+        AutomaticEvents: "hide" | "show";
         /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
         Filters: string[];
         Compare: string;
@@ -15259,6 +15269,8 @@ export interface operations {
                 from: string;
                 to: string;
                 name?: string;
+                /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+                automatic?: components["parameters"]["AutomaticEvents"];
                 /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
                 filter?: components["parameters"]["Filters"];
                 cursor?: components["parameters"]["Cursor"];
@@ -15314,6 +15326,8 @@ export interface operations {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+                automatic?: components["parameters"]["AutomaticEvents"];
                 /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
                 filter?: components["parameters"]["Filters"];
             };
@@ -15325,7 +15339,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Property keys ordered by event count */
+            /** @description Property keys ordered by event count, with custom event keys first when automatic is specified */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15348,6 +15362,8 @@ export interface operations {
                 from: string;
                 to: string;
                 event?: string;
+                /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+                automatic?: components["parameters"]["AutomaticEvents"];
                 /** @description Repeat up to ten times as dimension:operator:value1,value2. Region and city accept place alone for any country or place,ISO-country-code for a scoped match, for example city:is:Paris,FR. Percent-encode each value component. */
                 filter?: components["parameters"]["Filters"];
             };
@@ -15380,6 +15396,8 @@ export interface operations {
     listSuggestions: {
         parameters: {
             query: {
+                /** @description Hide or show time-on-page signals and Web Vitals in results and counts. Omit to include both with the original count ordering. */
+                automatic?: components["parameters"]["AutomaticEvents"];
                 dimension: string;
                 q?: string;
                 from: string;
