@@ -42,6 +42,8 @@ type EventsPageProps = {
   timeZone: string
   filters: Filter[]
   name: string
+  /** The name in the address, which is ahead of `name` while the page loads. */
+  addressName?: string
   propertyKey: string
   cursor?: string
   page: number
@@ -63,7 +65,7 @@ type EventsPageProps = {
 }
 
 export function EventsPage({
-  siteId, orgId, dateRange, timeZone, filters, name, propertyKey, cursor, page,
+  siteId, orgId, dateRange, timeZone, filters, name, addressName = name, propertyKey, cursor, page,
   showAutomatic = false, onAutomaticChange, onNameChange, onPropertyChange, onFirst, onNext, onPrevious, org, site, replayId, onReplayChange, app = false, toolbar,
 }: EventsPageProps) {
   const t = pagesSiteProfiles.events
@@ -176,7 +178,7 @@ export function EventsPage({
       <div className="flex flex-wrap items-end gap-4">
         <Field className="max-w-sm">
           <FieldLabel htmlFor="event-name">{t.nameLabel}</FieldLabel>
-          <SearchField id="event-name" label={t.search} placeholder={t.namePlaceholder} value={name} onSearch={onNameChange} />
+          <SearchField id="event-name" label={t.search} placeholder={t.namePlaceholder} value={addressName} onSearch={onNameChange} />
         </Field>
         {!app && (
           <div className="min-w-0 flex-[1_1_20rem]">

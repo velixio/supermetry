@@ -5,7 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { Route } from './app.$org.$site.events'
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }))
+const { get, address } = vi.hoisted(() => ({ get: vi.fn(), address: { search: {} as Record<string, unknown> } }))
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...await original<typeof import('@tanstack/react-router')>(),
+  useLocation: ({ select }: { select: (location: typeof address) => unknown }) => select(address),
+}))
 vi.mock('@/lib/api', () => ({ api: { GET: get } }))
 vi.mock('./app.$org', () => ({
   useMe: () => ({ data: { memberships: [{ org: { id: 3, slug: 'org' }, sites: [{ id: 7, slug: 'site', kind: 'web' }] }] } }),
@@ -26,6 +30,7 @@ function openLink(raw: Record<string, unknown>) {
   const validate = Route.options.validateSearch
   if (typeof validate !== 'function') throw new Error('Expected an events search validator')
   const search = validate(raw)
+  address.search = raw
   vi.spyOn(Route, 'useSearch').mockReturnValue(search)
   vi.spyOn(Route, 'useParams').mockReturnValue({ org: 'org', site: 'site' })
   vi.spyOn(Route, 'useNavigate').mockReturnValue(navigate)

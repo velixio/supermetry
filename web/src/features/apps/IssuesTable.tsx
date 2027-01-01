@@ -128,8 +128,10 @@ export function IssueRowsTable({ org, site, timezone, issues, search, selection,
   )
 }
 
-export function IssuesTable({ org, site, siteId, timezone, search, onSearch, canEdit = false, canSearchUsers = false }: {
+export function IssuesTable({ org, site, siteId, timezone, search, addressQuery = search.q ?? '', onSearch, canEdit = false, canSearchUsers = false }: {
   org: string; site: string; siteId: number; timezone: string; search: AppIssuesSearch; onSearch: (next: AppIssuesSearch) => void; canEdit?: boolean; canSearchUsers?: boolean
+  /** The search text in the address, which is ahead of `search` while the page loads. */
+  addressQuery?: string
 }) {
   const offset = search.offset ?? 0
   const filters = { status: search.status === 'all' ? undefined : search.status, kind: search.kind, q: search.q, query: issueSearchQuery(search) }
@@ -183,7 +185,7 @@ export function IssuesTable({ org, site, siteId, timezone, search, onSearch, can
             </SelectContent>
           </Select>
           <div className="w-60 max-w-full">
-            <SearchField label={t.table.searchPlaceholder} placeholder={t.table.searchPlaceholder} value={search.q ?? ''} onSearch={(q) => change({ q: q || undefined })} />
+            <SearchField label={t.table.searchPlaceholder} placeholder={t.table.searchPlaceholder} value={addressQuery} onSearch={(q) => change({ q: q || undefined })} />
           </div>
         </div>
       </div>

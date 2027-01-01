@@ -1,5 +1,5 @@
 import { resolveSite } from '@/lib/matchSite'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useLocation } from '@tanstack/react-router'
 
 import { DatePicker } from '@/components/DatePicker'
 import { FilterBar } from '@/components/FilterBar'
@@ -62,6 +62,7 @@ function matchesAutomatic({ dimension, operator, values }: Filter) {
 
 function EventsRoute() {
   const search = Route.useSearch()
+  const addressName = useLocation({ select: (location) => searchString((location.search as Record<string, unknown>).name) })
   const { org, site: siteSlug } = Route.useParams()
   const navigate = Route.useNavigate()
   const me = useMe()
@@ -113,6 +114,7 @@ function EventsRoute() {
         timeZone={site.timezone || 'UTC'}
         filters={filters}
         name={search.name}
+        addressName={addressName}
         orgId={membership.org.id}
         showAutomatic={showAutomatic}
         onAutomaticChange={(show) => void navigate({ search: firstPage({ ...search, automatic: show ? 'show' as const : 'hide' as const, property: '' }) })}
