@@ -73,7 +73,7 @@ export function ReleaseName({ name }: { name: string }) {
   return <CutName name={name} className="min-w-0 max-sm:max-w-[min(11rem,100%)]" around={(text, cut) => cut ? (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className="inline-flex min-h-6 max-sm:max-w-full items-center rounded-sm align-middle underline decoration-dotted underline-offset-2 outline-none select-text focus-visible:ring-[3px] focus-visible:ring-ring/50">{text}</button>
+        <button type="button" className="inline-flex min-h-6 max-sm:max-w-[min(11rem,100%)] items-center rounded-sm align-middle underline decoration-dotted underline-offset-2 outline-none select-text focus-visible:ring-[3px] focus-visible:ring-ring/50">{text}</button>
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={appsCore.filters.release} className="w-auto max-w-[min(24rem,calc(100vw-2rem))] text-sm wrap-anywhere" dir="ltr">{name}</PopoverContent>
     </Popover>
